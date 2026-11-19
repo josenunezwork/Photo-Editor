@@ -12,7 +12,7 @@ export interface ProjectImportResultDialogProps {
   result: ProjectImportResult;
   reports?: readonly ProjectImportResult[];
   review: ProjectImportResultReview;
-  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus' | 'openUpgrade' | 'dismissUpgrade' | 'startUpgrade' | 'stopUpgrade' | 'completeUpgrade' | 'undoUpgrade'>;
+  workflow: Pick<ProjectImportResults, 'close' | 'dismiss' | 'restoreFocus' | 'openUpgrade' | 'dismissUpgrade' | 'startUpgrade' | 'stopUpgrade' | 'completeUpgrade' | 'retryUpgrade' | 'undoUpgrade'>;
 }
 /** The private Radix focus return is visit-gated; it cannot restore into a departed Hub. */
 export function ProjectImportResultDialog({ result: initialResult, reports = [initialResult], review, workflow }: ProjectImportResultDialogProps) {
@@ -64,6 +64,8 @@ export function ProjectImportResultDialog({ result: initialResult, reports = [in
             </p> : result.upgrade.phase === 'replaced' ? <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="min-w-0 flex-1 text-primary">{result.upgrade.summaryText}{result.upgrade.undoError ? ` · ${result.upgrade.undoError}` : ''}</p>
+                {(result.upgrade.retryPairs?.length ?? 0) > 0 ? <button type="button" disabled={Boolean(result.upgrade.retrying) || result.upgrade.undoing} className={DIALOG_CANCEL_BUTTON_CLASS}
+                  onClick={() => workflow.retryUpgrade?.(result.id)}>{result.upgrade.retrying ? UPGRADE_COPY.retryingAction : UPGRADE_COPY.tryAgainAction}</button> : null}
                 {result.upgrade.undoReceipt ? <>
                   <span className="text-[11px] text-secondary">{UPGRADE_COPY.undoLifetime}</span>
                   <button type="button" disabled={result.upgrade.undoing} className={DIALOG_CANCEL_BUTTON_CLASS}

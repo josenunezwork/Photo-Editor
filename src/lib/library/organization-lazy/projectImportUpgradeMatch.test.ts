@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from './projectImportUpgradeCopy';
 import {
   classifyImportUpgradeDimensions,
   findImportUpgradeMatches,
@@ -294,5 +295,27 @@ describe('findImportUpgradeMatches', () => {
       ['ex-replaced-only', false],
       ['ex-edited-after-replace', true],
     ]);
+  });
+
+  it('states the real size range for mixed pairs and formats refusal copy without double periods', async () => {
+    const existing = [
+      makePhoto('ex-320', 'SKU-801', 320, 320),
+      makePhoto('ex-420', 'SKU-802', 420, 420),
+    ];
+    const incoming = [
+      makePhoto('in-320', 'SKU-801', 1000, 1000),
+      makePhoto('in-420', 'SKU-802', 1000, 1000),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+    const summary = summarizeImportUpgradeMatches(pairs);
+    expect(COPY.matchNotice(pairs.length, summary)).toBe('2 of these match photos already here (larger: 320–420 px → 1000 px)');
+
+    const refusalSummary = COPY.replacedSummary(0, [{ title: '01-61362GY-A_f1', reason: COPY.refusal.openInEditor }], false);
+    expect(refusalSummary).not.toContain('..');
+    expect(refusalSummary).not.toContain('.).');
   });
 });

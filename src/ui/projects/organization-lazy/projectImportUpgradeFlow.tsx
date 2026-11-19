@@ -24,6 +24,23 @@ function isPhotoOpenInCurrentTab(projectId: string, refId: string): boolean {
   return projectEditorSession(projectId, refId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) !== null;
 }
 
+const RETRYABLE_TAB_REFUSAL_REASONS = new Set<string>([
+  PROJECT_IMPORT_UPGRADE_COPY.refusal.openInEditor,
+  PROJECT_IMPORT_UPGRADE_COPY.refusal.openInOtherTab,
+  PROJECT_IMPORT_UPGRADE_COPY.refusal.peerTab,
+  PROJECT_IMPORT_UPGRADE_COPY.refusal.editorBusy,
+]);
+
+function selectRetryablePairs(
+  selectedPairs: readonly ImportUpgradeMatchPair[],
+  skipped: readonly { readonly existingId: string; readonly reason: string }[],
+): ImportUpgradeMatchPair[] {
+  const retryableIds = new Set(
+    skipped.filter(item => RETRYABLE_TAB_REFUSAL_REASONS.has(item.reason)).map(item => item.existingId),
+  );
+  return selectedPairs.filter(pair => retryableIds.has(pair.existingId));
+}
+
 export async function detectImportUpgradeState(
   input: FindImportUpgradeMatchesInput & { readonly signal: AbortSignal },
 ): Promise<ProjectImportUpgradeState | null> {
@@ -66,11 +83,14 @@ export async function executeImportUpgradeSelection(input: {
   const replacedIds = new Set(runResult.undoReceipt?.entries.map(entry => entry.existingId) ?? []);
   const replacedPairs = input.selectedPairs.filter(pair => replacedIds.has(pair.existingId));
   const allLarger = replacedPairs.length > 0 && replacedPairs.every(pair => pair.sizeChange === 'larger');
+  const retryPairs = selectRetryablePairs(input.selectedPairs, runResult.skipped);
   return {
     phase: 'replaced',
     replacedCount: runResult.replacedCount,
     allLarger,
     skipped: runResult.skipped,
+    ...(retryPairs.length > 0 ? { retryPairs } : {}),
+    retrying: false,
     summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
       runResult.replacedCount,
       runResult.skipped,
@@ -244,10 +264,78 @@ export function createImportUpgradeController(host: {
       host.setReview(null);
     }
   };
+  const retryUpgrade = (id: number) => {
+    const owner = host.current();
+    const report = owner?.reports.find(entry => entry.id === id);
+    if (!owner || report?.upgrade?.phase !== 'replaced' || report.upgrade.retrying || report.upgrade.undoing) return;
+    const retryPairs = report.upgrade.retryPairs;
+    if (!retryPairs || retryPairs.length === 0 || owner.upgradeRunControllers.has(id)) return;
+    const priorReplaced = report.upgrade;
+    const controller = new AbortController();
+    owner.upgradeRunControllers.set(id, controller);
+    host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
+      ? { ...entry, upgrade: { ...entry.upgrade, retrying: true, undoError: null } }
+      : entry);
+    void replaceProjectImportUpgrades(
+      {
+        projectId: report.projectId,
+        projectCreatedAt: report.projectCreatedAt,
+        pairs: retryPairs,
+        signal: controller.signal,
+      },
+      { isPhotoOpenInCurrentTab },
+    ).then(runResult => {
+      if (host.current() !== owner) return;
+      const retriedIds = new Set(retryPairs.map(pair => pair.existingId));
+      const preservedSkipped = priorReplaced.skipped.filter(item => !retriedIds.has(item.existingId));
+      const mergedSkipped = [...preservedSkipped, ...runResult.skipped];
+      const nextRetryPairs = selectRetryablePairs(retryPairs, runResult.skipped);
+      const newlyReplacedIds = new Set(runResult.undoReceipt?.entries.map(entry => entry.existingId) ?? []);
+      const newlyReplacedPairs = retryPairs.filter(pair => newlyReplacedIds.has(pair.existingId));
+      const newAllLarger = newlyReplacedPairs.every(pair => pair.sizeChange === 'larger');
+      const totalReplaced = priorReplaced.replacedCount + runResult.replacedCount;
+      const allLarger = totalReplaced > 0
+        && (priorReplaced.replacedCount === 0 || Boolean(priorReplaced.allLarger))
+        && (runResult.replacedCount === 0 || newAllLarger);
+      const mergedReceipt: ProjectImportUpgradeUndoReceipt | null = priorReplaced.undoReceipt && runResult.undoReceipt
+        ? {
+            ...priorReplaced.undoReceipt,
+            entries: [...priorReplaced.undoReceipt.entries, ...runResult.undoReceipt.entries],
+          }
+        : priorReplaced.undoReceipt ?? runResult.undoReceipt;
+      host.updateReport(owner, id, entry => ({
+        ...entry,
+        upgrade: {
+          phase: 'replaced',
+          replacedCount: totalReplaced,
+          allLarger,
+          skipped: mergedSkipped,
+          ...(nextRetryPairs.length > 0 ? { retryPairs: nextRetryPairs } : {}),
+          retrying: false,
+          summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
+            totalReplaced,
+            mergedSkipped,
+            runResult.stopped,
+            allLarger,
+          ),
+          undoReceipt: mergedReceipt,
+          undoing: false,
+          undoError: null,
+        },
+      }));
+    }).catch(() => {
+      if (host.current() !== owner) return;
+      host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
+        ? { ...entry, upgrade: { ...entry.upgrade, retrying: false } }
+        : entry);
+    }).finally(() => {
+      owner.upgradeRunControllers.delete(id);
+    });
+  };
   const undoUpgrade = (id: number) => {
     const owner = host.current();
     const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing) return;
+    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing || report.upgrade.retrying) return;
     const receipt = report.upgrade.undoReceipt;
     const allLarger = report.upgrade.allLarger ?? false;
     host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
@@ -268,7 +356,7 @@ export function createImportUpgradeController(host: {
         : entry);
     });
   };
-  return { openUpgrade, dismissUpgrade, stopUpgrade, startUpgrade, completeUpgrade, undoUpgrade };
+  return { openUpgrade, dismissUpgrade, stopUpgrade, startUpgrade, completeUpgrade, retryUpgrade, undoUpgrade };
 }
 
 export interface ProjectImportUpgradeStripProps {
@@ -279,7 +367,15 @@ export interface ProjectImportUpgradeStripProps {
 
 export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectImportUpgradeStripProps) {
   const { upgrade } = result;
+  const openTabs = useDocumentTabsStore(state => state.tabs);
+  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
+  const liveDocument = useEditorStore(state => state.document);
   if (!upgrade) return null;
+  const retryPairs = upgrade.phase === 'replaced' ? (upgrade.retryPairs ?? []) : [];
+  const stillOpenInCurrentTab = retryPairs.some(
+    pair => projectEditorSession(result.projectId, pair.existingId, openTabs, activeTabId, liveDocument) !== null
+      || projectEditorSession(result.projectId, pair.incomingId, openTabs, activeTabId, liveDocument) !== null,
+  );
   return (
     <div data-project-import-upgrade={upgrade.phase} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border pt-1.5">
       {upgrade.phase === 'available' ? (
@@ -318,13 +414,25 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
             {upgrade.summaryText}
             {upgrade.undoError ? ` · ${upgrade.undoError}` : ''}
           </span>
+          {retryPairs.length > 0 ? (
+            <button
+              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              data-project-import-upgrade-retry
+              disabled={stillOpenInCurrentTab || Boolean(upgrade.retrying) || upgrade.undoing || shown?.phase === 'ready'}
+              onClick={() => workflow.retryUpgrade?.(result.id)}
+              title={stillOpenInCurrentTab ? PROJECT_IMPORT_UPGRADE_COPY.closeTabToRetryHint : undefined}
+              type="button"
+            >
+              {upgrade.retrying ? PROJECT_IMPORT_UPGRADE_COPY.retryingAction : PROJECT_IMPORT_UPGRADE_COPY.tryAgainAction}
+            </button>
+          ) : null}
           {upgrade.undoReceipt ? (
             <>
               <span className="text-secondary">{PROJECT_IMPORT_UPGRADE_COPY.undoLifetime}</span>
               <button
                 className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-project-import-upgrade-undo
-                disabled={upgrade.undoing || shown?.phase === 'ready'}
+                disabled={upgrade.undoing || Boolean(upgrade.retrying) || shown?.phase === 'ready'}
                 onClick={() => workflow.undoUpgrade?.(result.id)}
                 type="button"
               >

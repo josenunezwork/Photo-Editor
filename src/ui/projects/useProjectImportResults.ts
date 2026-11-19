@@ -9,7 +9,7 @@ import { importResultText, projectImportResult, PROJECT_IMPORT_RESULT_LIMITS,
 
 export interface ProjectImportResultPublisher {
   capture: (projectId: string, route: ProjectImportRoute) => ProjectImportResultTicket | null;
-  publish: (ticket: ProjectImportResultTicket | null, settlement: ProjectImportSettlement) => void;
+  publish: (ticket: ProjectImportResultTicket | null, settlement: ProjectImportSettlement) => boolean;
 }
 export interface ProjectImportResultReview {
   id: number;
@@ -36,6 +36,7 @@ export interface ImportUpgradeController {
   startUpgrade: (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => void;
   stopUpgrade: (id: number) => void;
   completeUpgrade: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
+  retryUpgrade: (id: number) => void;
   undoUpgrade: (id: number) => void;
 }
 export interface ProjectImportResults extends ProjectImportResultPublisher {
@@ -50,11 +51,52 @@ export interface ProjectImportResults extends ProjectImportResultPublisher {
   startUpgrade?: (id: number, selectedIds: ReadonlySet<string>, shown: ProjectImportResultReview) => void;
   stopUpgrade?: (id: number) => void;
   completeUpgrade?: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
+  retryUpgrade?: (id: number) => void;
   undoUpgrade?: (id: number) => void;
   UpgradeStrip?: ComponentType<ProjectImportUpgradeStripProps> | null;
 }
 function projectsVisible(): boolean {
   return useEditorStore.getState().hubOpen && useLibraryStore.getState().hubSection === 'projects';
+}
+
+/**
+ * In-memory retention for open-tab upgrade refusals so leaving the Hub to close
+ * a photo's editor tab and returning immediately offers "Try Again" on the banner.
+ */
+const pendingOpenTabRetryReports = new Map<string, ProjectImportResult>();
+
+function retrySlotKey(projectId: string, projectCreatedAt: number): string {
+  return `${projectId}:${projectCreatedAt}`;
+}
+
+function syncPendingRetryReport(report: ProjectImportResult): void {
+  const key = retrySlotKey(report.projectId, report.projectCreatedAt);
+  if (report.upgrade?.phase === 'replaced' && (report.upgrade.retryPairs?.length ?? 0) > 0) {
+    pendingOpenTabRetryReports.set(key, report);
+  } else {
+    pendingOpenTabRetryReports.delete(key);
+  }
+}
+
+function livePendingRetryReports(): ProjectImportResult[] {
+  if (pendingOpenTabRetryReports.size === 0) return [];
+  const projects = useLibraryStore.getState().projects;
+  const restored: ProjectImportResult[] = [];
+  for (const [key, report] of pendingOpenTabRetryReports) {
+    const project = projects.find(entry => entry.id === report.projectId && entry.createdAt === report.projectCreatedAt);
+    if (!project || report.upgrade?.phase !== 'replaced' || !report.upgrade.retryPairs?.length) {
+      pendingOpenTabRetryReports.delete(key);
+      continue;
+    }
+    const docIds = new Set(project.documents.map(doc => doc.id));
+    const stillPresent = report.upgrade.retryPairs.some(pair => docIds.has(pair.existingId) && docIds.has(pair.incomingId));
+    if (!stillPresent) {
+      pendingOpenTabRetryReports.delete(key);
+      continue;
+    }
+    restored.push(report);
+  }
+  return restored;
 }
 
 /** A Hub departure invalidates tickets and loading continuations, without touching native requests. */
@@ -64,19 +106,50 @@ export function useProjectImportResults(): ProjectImportResults {
   const upgradeStripRef = useRef<ComponentType<ProjectImportUpgradeStripProps> | null>(null);
   const [reports, setReports] = useState<readonly ProjectImportResult[]>([]);
   const [review, setReview] = useState<ProjectImportResultReview | null>(null);
+  const [, setUpgradeReadyTick] = useState(0);
+  const current = () => {
+    const owner = visit.current;
+    return owner?.active && projectsVisible() ? owner : null;
+  };
+  const updateReport = (owner: ImportResultsVisit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
+    if (current() !== owner || !owner.reports.some(entry => entry.id === id)) return;
+    owner.reports = owner.reports.map(entry => {
+      if (entry.id !== id) return entry;
+      const next = map(entry);
+      syncPendingRetryReport(next);
+      return next;
+    });
+    setReports(owner.reports);
+  };
   useLayoutEffect(() => {
+    const visible = projectsVisible();
+    const restored = visible ? livePendingRetryReports() : [];
+    const maxRestoredId = restored.reduce((max, item) => Math.max(max, item.id), 0);
     const owner: ImportResultsVisit = {
       token: {},
-      active: projectsVisible(),
-      serial: 0,
-      reports: [],
+      active: visible,
+      serial: maxRestoredId,
+      reports: restored,
       review: null,
       focus: null,
       matchControllers: new Map(),
       upgradeRunControllers: new Map(),
     };
     visit.current = owner;
-    setReports([]); setReview(null);
+    setReports(restored); setReview(null);
+    if (restored.length > 0 && (!upgradeStripRef.current || !upgradeControllerRef.current)) {
+      void import('@/ui/projects/organization-lazy/projectImportUpgradeFlow').then(flowMod => {
+        if (visit.current !== owner || !owner.active) return;
+        upgradeStripRef.current = flowMod.ProjectImportUpgradeStrip;
+        upgradeControllerRef.current ??= flowMod.createImportUpgradeController({
+          current,
+          updateReport,
+          setReview,
+          hubProjectId: () => useLibraryStore.getState().hubProjectId,
+        });
+        setUpgradeReadyTick(tick => tick + 1);
+      }).catch(() => {});
+    }
     const abortBackground = () => {
       for (const controller of owner.matchControllers.values()) controller.abort();
       owner.matchControllers.clear();
@@ -106,15 +179,6 @@ export function useProjectImportResults(): ProjectImportResults {
       if (visit.current === owner) visit.current = null;
     };
   }, []);
-  const current = () => {
-    const owner = visit.current;
-    return owner?.active && projectsVisible() ? owner : null;
-  };
-  const updateReport = (owner: ImportResultsVisit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
-    if (current() !== owner || !owner.reports.some(entry => entry.id === id)) return;
-    owner.reports = owner.reports.map(entry => (entry.id === id ? map(entry) : entry));
-    setReports(owner.reports);
-  };
   const capture = (projectId: string, route: ProjectImportRoute): ProjectImportResultTicket | null => {
     const owner = current();
     const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId);
@@ -123,13 +187,14 @@ export function useProjectImportResults(): ProjectImportResults {
       projectName: importResultText(project.name, PROJECT_IMPORT_RESULT_LIMITS.name), route,
       priorDocumentIds: new Set(project.documents.map(ref => ref.id)), consumed: false };
   };
-  const publish = (ticket: ProjectImportResultTicket | null, settlement: ProjectImportSettlement) => {
+  const publish = (ticket: ProjectImportResultTicket | null, settlement: ProjectImportSettlement): boolean => {
     const owner = current();
-    if (!ticket || ticket.consumed || !owner || ticket.visit !== owner.token) return;
+    if (!ticket || ticket.consumed || !owner || ticket.visit !== owner.token) return false;
     ticket.consumed = true;
-    if (useLibraryStore.getState().projects.find(entry => entry.id === ticket.projectId)?.createdAt !== ticket.projectCreatedAt) return;
+    if (useLibraryStore.getState().projects.find(entry => entry.id === ticket.projectId)?.createdAt !== ticket.projectCreatedAt) return false;
     try {
       const result = projectImportResult(++owner.serial, ticket, settlement);
+      pendingOpenTabRetryReports.delete(retrySlotKey(ticket.projectId, ticket.projectCreatedAt));
       const retainedIds = new Set([...owner.reports, result].slice(-PROJECT_IMPORT_RESULT_LIMITS.reports).map(entry => entry.id));
       for (const [id, controller] of owner.matchControllers) {
         if (!retainedIds.has(id)) { controller.abort(); owner.matchControllers.delete(id); }
@@ -175,7 +240,8 @@ export function useProjectImportResults(): ProjectImportResults {
           updateReport(owner, result.id, entry => (entry.upgrade ? entry : { ...entry, upgrade }));
         }).catch(() => {}).finally(() => { owner.matchControllers.delete(result.id); });
       }
-    } catch { /* Formatting cannot change the native import result or its release path. */ }
+      return true;
+    } catch { /* Formatting cannot change the native import result or its release path. */ return false; }
   };
   const open = (id: number, opener: HTMLButtonElement) => {
     const owner = current();
@@ -218,6 +284,8 @@ export function useProjectImportResults(): ProjectImportResults {
     owner.matchControllers.delete(id);
     owner.upgradeRunControllers.get(id)?.abort();
     owner.upgradeRunControllers.delete(id);
+    const removed = owner.reports.find(entry => entry.id === id);
+    if (removed) pendingOpenTabRetryReports.delete(retrySlotKey(removed.projectId, removed.projectCreatedAt));
     owner.reports = owner.reports.filter(entry => entry.id !== id);
     if (owner.review?.id === id) {
       owner.focus = owner.review.phase === 'ready' ? owner.review : null;
@@ -266,6 +334,7 @@ export function useProjectImportResults(): ProjectImportResults {
     startUpgrade: (id, selectedIds, shown) => upgradeControllerRef.current?.startUpgrade(id, selectedIds, shown),
     stopUpgrade: id => upgradeControllerRef.current?.stopUpgrade(id),
     completeUpgrade: (id, upgrade, shown) => upgradeControllerRef.current?.completeUpgrade(id, upgrade, shown),
+    retryUpgrade: id => upgradeControllerRef.current?.retryUpgrade(id),
     undoUpgrade: id => upgradeControllerRef.current?.undoUpgrade(id),
     UpgradeStrip: upgradeStripRef.current,
   };

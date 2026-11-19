@@ -41,6 +41,8 @@ export type ProjectImportUpgradeState =
       readonly replacedCount: number;
       readonly allLarger?: boolean;
       readonly skipped: readonly import('@/lib/library/organization-lazy/projectImportUpgradeActions').ImportUpgradeSkippedPair[];
+      readonly retryPairs?: readonly import('@/lib/library/organization-lazy/projectImportUpgradeMatch').ImportUpgradeMatchPair[];
+      readonly retrying?: boolean;
       readonly summaryText: string;
       readonly undoReceipt: import('@/lib/library/organization-lazy/projectImportUpgradeActions').ProjectImportUpgradeUndoReceipt | null;
       readonly undoing: boolean;

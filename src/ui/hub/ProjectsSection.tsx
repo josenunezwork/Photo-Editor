@@ -278,10 +278,10 @@ export function ProjectsSection() {
     if (!request || request.controller.signal.aborted) return;
     request.controller.abort();
     if (request.phase === 'preparing') {
-      if (isCurrentIngest(request)) publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+      const published = isCurrentIngest(request) && publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
         stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: request.scanLimitReached });
       releaseIngest(request);
-      projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importStoppedBeforeAdding, 'info'));
+      if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importStoppedBeforeAdding, 'info'));
     } else {
       request.phase = 'stopping';
       setIngestState((current) => {
@@ -389,10 +389,10 @@ export function ProjectsSection() {
       const handlePromises = fileItems.map((item) => getHandleFromDataTransferItem(item));
       void runIngest(request, files, handlePromises);
     } catch {
-      if (isCurrentIngest(request)) publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+      const published = isCurrentIngest(request) && publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
         stopped: false, reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
       releaseIngest(request);
-      projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
+      if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
     }
   };
 
@@ -444,9 +444,9 @@ export function ProjectsSection() {
             }).catch(() => null);
             if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
             if (entries === null) {
-              publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+              const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
                 reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
-              projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
+              if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
               return;
             }
             // The walk stops at the cap without enumerating what is past it, so
@@ -473,9 +473,9 @@ export function ProjectsSection() {
 
       if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
       if (sources.length === 0) {
-        publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+        const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: request.scanLimitReached });
-        projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error'));
+        if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error'));
         return;
       }
 
@@ -508,18 +508,20 @@ export function ProjectsSection() {
       );
 
       if (isCurrentIngest(request)) {
-        publishImportResult(request.resultTicket, {
+        const published = publishImportResult(request.resultTicket, {
           kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
         });
-        projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
+        if (!published) {
+          projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
+        }
       }
     } catch {
       if (isCurrentIngest(request)) {
-        publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: resolvingSources ? null : sources.length,
+        const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: resolvingSources ? null : sources.length,
           stopped: request.controller.signal.aborted, reason: resolvingSources ? PROJECT_IMPORT_RESULT_COPY.preparationFailed : PROJECT_IMPORT_RESULT_COPY.importFailed,
           scanLimitReached: request.scanLimitReached });
-        if (!request.controller.signal.aborted) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
+        if (!request.controller.signal.aborted && !published) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
       }
     } finally {
       releaseIngest(request);

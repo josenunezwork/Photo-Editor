@@ -7,8 +7,10 @@ import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocument
 import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { rememberProjectDocumentLink, forgetProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { useProjectImportResults, type ProjectImportResults } from '@/ui/projects/useProjectImportResults';
 
@@ -433,5 +435,76 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const editedCheckbox = within(editedRow as HTMLElement).getByRole<HTMLInputElement>('checkbox');
     fireEvent.click(editedCheckbox);
     expect(within(dialog).queryByText('1 photo has edits')).toBeNull();
+  });
+
+  it('offers Try Again on an open-tab refusal once the photo tab is closed, even after leaving and returning to the Hub', async () => {
+    const existing = [makeDoc('ex-open', '01-61362GY-A_f1', 320, 320, THUMB_A, { revisionAtAdd: 2 })];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    // Simulate the photo open in an editor tab.
+    const openDocId = 'editor-doc-open-1';
+    useEditorStore.setState({ document: { id: openDocId } as never });
+    rememberProjectDocumentLink(openDocId, {
+      projectId: 'p1',
+      projectCreatedAt: 1,
+      projectName: 'Lockers',
+      refId: 'ex-open',
+      head: { tileDocumentId: 'tile-ex-open', revisionAtAdd: 2 },
+    });
+    useDocumentTabsStore.setState({
+      tabs: [{ id: 'tab-1', title: '01-61362GY-A_f1', dirty: false, createdAt: 1, order: 0, kind: 'document', session: { document: { id: openDocId } } } as never],
+      activeTabId: 'tab-1',
+    });
+
+    try {
+      let latestWorkflow!: ProjectImportResults;
+      const view = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+      const incoming = [makeDoc('in-open', '01-61362GY-A_f1', 1000, 1000, THUMB_B)];
+      await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+      useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+      latestWorkflow.publish(ticket, {
+        kind: 'returned',
+        summary: { added: 1, skipped: [], total: 1, stopped: false },
+        sources: [{ file: new File([new Uint8Array([1])], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' }) }],
+        scanLimitReached: false,
+        written: [{ id: 'in-open', fileName: '01-61362GY-A_f1.jpg' }],
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
+      const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
+
+      const tryAgainWhileOpen = await screen.findByRole<HTMLButtonElement>('button', { name: 'Try Again' });
+      expect(tryAgainWhileOpen.disabled).toBe(true);
+      const noticeText = document.querySelector('[data-project-import-results]')?.textContent ?? '';
+      expect(noticeText).not.toContain('.).');
+
+      // Leave the Hub to close the open tab, then return (remounting the Hub hook).
+      view.unmount();
+      useEditorStore.setState({ hubOpen: false, document: null });
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      forgetProjectDocumentLink(openDocId);
+      useEditorStore.setState({ hubOpen: true });
+
+      render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const tryAgainReady = await screen.findByRole<HTMLButtonElement>('button', { name: 'Try Again' });
+      await waitFor(() => expect(tryAgainReady.disabled).toBe(false));
+      fireEvent.click(tryAgainReady);
+
+      expect(await screen.findByText(/Replaced 1 photo with a larger original\./u)).toBeTruthy();
+      expect(await screen.findByRole('button', { name: UPGRADE_COPY.undoAction })).toBeTruthy();
+      const updated = (await loadProjectStrict('p1'))!;
+      expect(updated.documents).toHaveLength(1);
+      expect(updated.documents[0]!.width).toBe(1000);
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      useEditorStore.setState({ document: null });
+      forgetProjectDocumentLink(openDocId);
+    }
   });
 });
