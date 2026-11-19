@@ -283,6 +283,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Review
   reviewTitle: 'Review Results',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
+  reviewNoSharedLogoLearned: 'No shared logo was found in these photos, so none was removed.',
   readySection: (count: number) => `Ready to keep (${count})`,
   keptSection: (count: number) => `Kept (${count})`,
   preparedSection: (count: number) => `Prepared results (${count})`,

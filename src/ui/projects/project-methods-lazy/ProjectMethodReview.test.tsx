@@ -13,6 +13,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { encodeReplacementMarkPng, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
@@ -24,10 +25,12 @@ const undo = vi.hoisted(() => vi.fn());
 const reconcileUndo = vi.hoisted(() => vi.fn());
 const reconcileKeep = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
+const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
 const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems: async () => ({ items: items.value, corruptCount: 0 }),
   readMethodCandidate: candidate,
+  readProjectMethodMarkSetJson: readMarkSetJson,
 } }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
   reconcileProjectMethodKeep: reconcileKeep, reconcileProjectMethodUndo: reconcileUndo }));
@@ -78,6 +81,7 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
 
 beforeEach(() => {
   candidate.mockResolvedValue(null);
+  readMarkSetJson.mockReset().mockResolvedValue(null);
   ports.estimatePublication.mockReset().mockResolvedValue(40);
   ports.checkRekeepSource.mockReset().mockResolvedValue(null);
   ports.rekeepCardState.mockReset().mockReturnValue(null);
@@ -705,4 +709,80 @@ it('shows at most two card marks from receipts on review cards and hides extras 
 
   const cardC = screen.getByText('Photo c').closest('li')!;
   expect(cardC.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotFound);
+});
+
+it('says once at the top when a remove or replace run learned no shared logo, and stays quiet otherwise', async () => {
+  const rgba = new Uint8Array(64 * 16 * 4);
+  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 15; rgba[i + 1] = 40; rgba[i + 2] = 120; rgba[i + 3] = 255; }
+  const mark = await encodeReplacementMarkPng({ width: 64, height: 16, rgba, corner: 'bottom-right', size: 0.22, inset: 0.02 });
+  const replaceLook = await handBuiltMethodVersion({
+    ...HAND_BUILT_DEFAULTS,
+    name: 'Replace Look',
+    request: 'Replace Look',
+    logos: { policy: 'replace', mark },
+  });
+  const removeLook = await handBuiltMethodVersion({
+    ...HAND_BUILT_DEFAULTS,
+    name: 'Remove Look',
+    request: 'Remove Look',
+    logos: { policy: 'remove' },
+  });
+  const keepLook = await handBuiltMethodVersion({
+    ...HAND_BUILT_DEFAULTS,
+    name: 'Keep Look',
+    request: 'Keep Look',
+    logos: { policy: 'keep' },
+  });
+  const emptySetJson = serializeBrandMarkSet({ templates: [], photos: 5, distinctPhotos: 5 });
+  const foundSetJson = serializeBrandMarkSet({
+    photos: 5,
+    distinctPhotos: 5,
+    templates: [{
+      id: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      witnesses: 4,
+      members: 5,
+      patchRgba: new Uint8Array(96 * 32 * 4),
+      patchInk: new Uint8Array(96 * 32),
+      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 5 }],
+      sample: { width: 8, height: 4, rgba: new Uint8Array(8 * 4 * 4).fill(255) },
+    }],
+  });
+  const outcomeOk = { status: 'ok' as const, photoSetDigest: 'a'.repeat(64), markSetDigest: 'b'.repeat(64) };
+
+  // 1) Replace look with 0 learned templates -> shows sentence once at the top.
+  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
+  const job1 = await capacityJob([0, 1], replaceLook);
+  useAutomationJobsStore.setState({ jobs: [{ ...job1, methodMarkLearning: outcomeOk }] });
+  renderReview();
+  const notices = await screen.findAllByText(COPY.reviewNoSharedLogoLearned);
+  expect(notices).toHaveLength(1);
+
+  // 2) Remove look with NONE_MARK_SET_DIGEST -> shows sentence once at the top without even needing stored JSON.
+  cleanup();
+  const job2 = await capacityJob([0, 1], removeLook);
+  useAutomationJobsStore.setState({
+    jobs: [{ ...job2, methodMarkLearning: { status: 'ok', photoSetDigest: 'a'.repeat(64), markSetDigest: '0'.repeat(64) } }],
+  });
+  renderReview();
+  expect(await screen.findAllByText(COPY.reviewNoSharedLogoLearned)).toHaveLength(1);
+
+  // 3) Replace look with a learned template -> stays quiet.
+  cleanup();
+  readMarkSetJson.mockResolvedValueOnce(foundSetJson);
+  const job3 = await capacityJob([0, 1], replaceLook);
+  useAutomationJobsStore.setState({ jobs: [{ ...job3, methodMarkLearning: outcomeOk }] });
+  renderReview();
+  await screen.findByText('Photo a');
+  await waitFor(() => expect(readMarkSetJson).toHaveBeenCalled());
+  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
+
+  // 4) Keep look with 0 learned templates -> stays quiet.
+  cleanup();
+  readMarkSetJson.mockResolvedValueOnce(emptySetJson);
+  const job4 = await capacityJob([0, 1], keepLook);
+  useAutomationJobsStore.setState({ jobs: [{ ...job4, methodMarkLearning: outcomeOk }] });
+  renderReview();
+  await screen.findByText('Photo a');
+  expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });

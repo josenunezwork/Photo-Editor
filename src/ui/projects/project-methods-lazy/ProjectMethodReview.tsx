@@ -4,6 +4,7 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
@@ -32,6 +33,7 @@ import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
+const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 
@@ -120,6 +122,26 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { return undefined; }
   }, [proofJson]);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
+  const logoPolicy = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.logos?.policy : undefined;
+  const wantsLogoRemoval = logoPolicy === 'remove' || logoPolicy === 'replace';
+  const markSetDigest = job?.methodMarkLearning?.status === 'ok' ? job.methodMarkLearning.markSetDigest : null;
+  const [learnedTemplateCount, setLearnedTemplateCount] = useState<{ readonly digest: string; readonly count: number } | null>(null);
+  useEffect(() => {
+    if (!wantsLogoRemoval || !markSetDigest || markSetDigest === NONE_MARK_SET_DIGEST) return;
+    let active = true;
+    void automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId)
+      .then(json => {
+        if (!active || !json) return;
+        const parsed = deserializeBrandMarkSet(json);
+        if (parsed) setLearnedTemplateCount({ digest: markSetDigest, count: parsed.templates.length });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [jobId, markSetDigest, wantsLogoRemoval]);
+  const noSharedLogoLearned = wantsLogoRemoval && markSetDigest !== null && (
+    markSetDigest === NONE_MARK_SET_DIGEST
+    || (learnedTemplateCount?.digest === markSetDigest && learnedTemplateCount.count === 0)
+  );
   const lookName = lookDefinition?.name ?? '';
   const hasTransparency = isTransparentLookBackground(profile?.background);
 
@@ -441,6 +463,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
+    {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     {staleLook ? <div className="flex flex-wrap items-center gap-2" ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined} tabIndex={-1}>
       <p className="text-[12px] text-secondary" role="status">{COPY.staleLook}</p>
       {onRetryStaleLook ? <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
