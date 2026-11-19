@@ -433,7 +433,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       modelRouting: GENERAL_IMAGE_TEST_POLICY,
       imageService: geminiService,
     }));
-    f.worker.imageVariants = vi.fn(async req => {
+    f.worker.imageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['imageVariants']>>(async req => {
       variantsCalls += 1;
       return candidateFixtureResult(req, req.variants.map((_v, ordinal) => ({
         kind: 'failed' as const,
@@ -483,7 +483,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       modelRouting: GENERAL_IMAGE_TEST_POLICY,
       imageService: geminiService,
     }));
-    f.worker.imageVariants = vi.fn(async req => {
+    f.worker.imageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['imageVariants']>>(async req => {
       variantsCalls += 1;
       return candidateFixtureResult(req, req.variants.map((_v, ordinal) => ({
         kind: 'failed' as const,
@@ -542,7 +542,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       imageService: geminiService,
     }));
     let rejectVariants!: (err: Error) => void;
-    f.worker.imageVariants = vi.fn((req, signal) => {
+    f.worker.imageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['imageVariants']>>((req, signal) => {
       lastTaskId = req.taskId;
       return new Promise((_resolve, reject) => {
         rejectVariants = reject;

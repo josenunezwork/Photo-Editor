@@ -330,13 +330,13 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
       ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }
       : { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: 'mask', prompt: request.goal, explanation: 'Edit photo.' })),
     experiment: vi.fn(),
-    imageEdit: vi.fn(async request => {
+    imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
       passNumber += 1;
       const bytes = new Uint8Array(decodeGeneralImagePixels(request.source)!);
       bytes[0] = Math.min(255, bytes[0]! + 20 * passNumber);
-      const reply = { pixels: encodeGeneralImagePixels(request.source.width, request.source.height, bytes)!, summary: `Edited pass ${passNumber}.`, measurements: {}, chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: 1_500_000 };
+      const reply: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>> = { pixels: encodeGeneralImagePixels(request.source.width, request.source.height, bytes)!, summary: `Edited pass ${passNumber}.`, measurements: {}, chargedMicros: 47_000, costStatus: 'actual' as const, reservedMicros: 1_500_000 };
       if (passNumber === 1) return reply;
-      return new Promise(resolve => { resolveSecond = resolve; });
+      return new Promise<Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>>(resolve => { resolveSecond = resolve; });
     }),
     cancel: vi.fn().mockResolvedValue(undefined),
   };
