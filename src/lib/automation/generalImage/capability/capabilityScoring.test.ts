@@ -9,6 +9,7 @@ import {
   CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
   CAPABILITY_MASK_MIN_COVER_REQUIRED,
   CAPABILITY_MASK_MIN_IOU,
+  CAPABILITY_MASK_NEAR_COVER_MARGIN_PX,
   CAPABILITY_MIN_HELD_OUT_PHOTOS,
   CAPABILITY_NEAR_DUPLICATE_CORRELATION,
   clusterPhotosIntoFamilies,
@@ -138,6 +139,108 @@ describe('capabilityScoring', () => {
     });
     expect(boxFail.passed).toBe(false);
     expect(boxFail.failureReason).toContain('clear-box-below-bar');
+  });
+
+  it('judges clear-required and cover-required per box (never pooled across boxes)', () => {
+    // 100x100 frame: one large clean clear box (90x90 = 8100 px) and one small clear box (10x10 = 100 px).
+    // Masking the small clear box completely (100 px) is only 1.2% of the pooled 8200 clear pixels,
+    // but 100% of that box — it MUST fail per-box clear scoring.
+    const mask = makeBoxMask(100, 100, 80, 80, 100, 100); // 400 px cover box
+    // Mask the entire 10x10 clear box at (0, 90)
+    for (let y = 90; y < 100; y += 1) {
+      for (let x = 0; x < 10; x += 1) {
+        mask[y * 100 + x] = 255;
+      }
+    }
+    const perBoxClearFail = scoreMaskAgainstExpected(mask, 100, 100, {
+      kind: 'mask',
+      mustCoverBoxes: [{ x: 80, y: 80, width: 20, height: 20 }],
+      mustStayClearBoxes: [
+        { x: 0, y: 0, width: 90, height: 80 }, // 7200 px, 100% clear
+        { x: 0, y: 90, width: 10, height: 10 }, // 100 px, 0% clear (100% masked!)
+      ],
+    });
+    expect(perBoxClearFail.passed).toBe(false);
+    expect(perBoxClearFail.clearRequired).toBe(0);
+    expect(perBoxClearFail.failureReason).toContain('clear-box-below-bar');
+
+    // A 3% leak (3/100 px) in one clear box fails even when a giant clear box is 100% clean.
+    const smallLeakMask = makeBoxMask(100, 100, 80, 80, 100, 100);
+    smallLeakMask[90 * 100 + 0] = 255;
+    smallLeakMask[90 * 100 + 1] = 255;
+    smallLeakMask[90 * 100 + 2] = 255;
+    const perBox3PctFail = scoreMaskAgainstExpected(smallLeakMask, 100, 100, {
+      kind: 'mask',
+      mustCoverBoxes: [{ x: 80, y: 80, width: 20, height: 20 }],
+      mustStayClearBoxes: [
+        { x: 0, y: 0, width: 90, height: 80 },
+        { x: 0, y: 90, width: 10, height: 10 },
+      ],
+    });
+    expect(perBox3PctFail.passed).toBe(false);
+    expect(perBox3PctFail.clearRequired).toBe(0.97);
+    expect(perBox3PctFail.failureReason).toContain('clear-box-below-bar');
+
+    // An exact 2% leak (2/100 px) in the small box passes default 2% cap.
+    const exact2PctMask = makeBoxMask(100, 100, 80, 80, 100, 100);
+    exact2PctMask[90 * 100 + 0] = 255;
+    exact2PctMask[90 * 100 + 1] = 255;
+    const perBox2PctPass = scoreMaskAgainstExpected(exact2PctMask, 100, 100, {
+      kind: 'mask',
+      mustCoverBoxes: [{ x: 80, y: 80, width: 20, height: 20 }],
+      mustStayClearBoxes: [
+        { x: 0, y: 0, width: 90, height: 80 },
+        { x: 0, y: 90, width: 10, height: 10 },
+      ],
+    });
+    expect(perBox2PctPass.passed).toBe(true);
+    expect(perBox2PctPass.clearRequired).toBe(0.98);
+
+    // Same for cover boxes: one large 100% covered box cannot rescue a small 50% covered box.
+    const partialSecondCover = makeBoxMask(100, 100, 60, 80, 100, 100); // 800 px
+    for (let y = 80; y < 85; y += 1) {
+      for (let x = 40; x < 50; x += 1) {
+        partialSecondCover[y * 100 + x] = 255; // only 50/100 = 50% of second cover box
+      }
+    }
+    const perBoxCoverFail = scoreMaskAgainstExpected(partialSecondCover, 100, 100, {
+      kind: 'mask',
+      mustCoverBoxes: [
+        { x: 60, y: 80, width: 40, height: 20 },
+        { x: 40, y: 80, width: 10, height: 10 },
+      ],
+      mustStayClearBoxes: [{ x: 0, y: 0, width: 30, height: 30 }],
+    });
+    expect(perBoxCoverFail.passed).toBe(false);
+    expect(perBoxCoverFail.coverRequired).toBe(0.5);
+    expect(perBoxCoverFail.failureReason).toContain('cover-box-below-bar');
+  });
+
+  it('fails mask scoring when maskMustStayNearCover is true and any pixel lies outside cover boxes grown by the named margin', () => {
+    expect(CAPABILITY_MASK_NEAR_COVER_MARGIN_PX).toBeGreaterThan(0);
+    const width = 120;
+    const height = 120;
+    const coverBox = { x: 80, y: 80, width: 20, height: 20 };
+    const expected = {
+      kind: 'mask' as const,
+      mustCoverBoxes: [coverBox],
+      mustStayClearBoxes: [{ x: 0, y: 0, width: 20, height: 20 }],
+    };
+
+    // Mask covering the cover box plus pixels within the grown margin passes.
+    const nearMask = makeBoxMask(width, height, 80, 80, 100, 100);
+    nearMask[(80 - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX) * width + 80] = 255;
+    const nearPass = scoreMaskAgainstExpected(nearMask, width, height, expected, undefined, true, true);
+    expect(nearPass.passed).toBe(true);
+
+    // Masking even 1 pixel beyond the grown margin (outside every clear box and well under extra-area cap) FAILS.
+    const farMask = makeBoxMask(width, height, 80, 80, 100, 100);
+    farMask[(80 - CAPABILITY_MASK_NEAR_COVER_MARGIN_PX - 1) * width + 80] = 255;
+    const farAllowedWithoutFlag = scoreMaskAgainstExpected(farMask, width, height, expected, undefined, true, false);
+    expect(farAllowedWithoutFlag.passed).toBe(true);
+    const farFailWithFlag = scoreMaskAgainstExpected(farMask, width, height, expected, undefined, true, true);
+    expect(farFailWithFlag.passed).toBe(false);
+    expect(farFailWithFlag.failureReason).toContain('mask-outside-near-cover');
   });
 
   it('fails closed on wrong-size masks, non-binary exclusion masks, out-of-bounds boxes, and empty expectations', () => {
