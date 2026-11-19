@@ -589,4 +589,96 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     expect(sanitized?.documents[0]?.sourceByteHash).toBeUndefined();
     expect(sanitized?.documents[0]?.versions?.[0]?.sourceByteHash).toBeUndefined();
   });
+
+  it('validates optional importedSnapshot provenance on write, tolerates malformed values on read without rewriting storage, and excludes it from Cloud sync and archives', async () => {
+    const start = SYNC_ENGINE_SOURCE.indexOf('function toSyncableProject(');
+    const end = SYNC_ENGINE_SOURCE.indexOf('\n}\n', start);
+    expect(SYNC_ENGINE_SOURCE.slice(start, end)).not.toMatch(/\bimportedSnapshot\b/u);
+
+    const validProvenance = {
+      tileDocumentId: 'tile-1',
+      revision: 1,
+      byteLength: 4096,
+      compositeHash: 'c3'.repeat(32),
+    };
+    const project = makeProject({
+      id: 'proj-imported-snap',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-provenance',
+          sourceByteHash: 'a1'.repeat(32),
+          importedSnapshot: validProvenance,
+        },
+      ],
+    });
+    await saveProject(project);
+    const loaded = await loadProject('proj-imported-snap');
+    expect(loaded?.documents[0]?.importedSnapshot).toEqual(validProvenance);
+
+    const built = await buildProjectArchiveWithManifest(
+      {
+        ...project,
+        documents: [
+          {
+            ...project.documents[0]!,
+            title: 'IMG_0001',
+            source: { kind: 'handle', handle: { kind: 'file', name: 'IMG_0001.jpg' } as FileSystemFileHandle },
+          },
+        ],
+      },
+      {
+        loadSnapshot: async () => null,
+        resolveHandleFile: async () => new File([new Uint8Array([1, 2, 3])], 'IMG_0001.jpg', { type: 'image/jpeg' }),
+      },
+    );
+    expect(built.manifest.documents).toHaveLength(1);
+    expect(JSON.stringify(built.manifest)).not.toContain('importedSnapshot');
+    expect(built.manifest.documents[0]).not.toHaveProperty('importedSnapshot');
+
+    const badValues = [
+      { ...validProvenance, extra: true },
+      { ...validProvenance, tileDocumentId: '' },
+      { ...validProvenance, revision: -1 },
+      { ...validProvenance, byteLength: -5 },
+      { ...validProvenance, compositeHash: 'not-a-hash' },
+      'corrupt',
+    ];
+    for (const bad of badValues) {
+      await expect(saveProject({
+        ...project,
+        documents: [{ ...project.documents[0]!, importedSnapshot: bad as never }],
+      })).rejects.toThrow('Cannot store a malformed library project.');
+    }
+
+    const corruptRow = makeProject({
+      id: 'proj-bad-provenance',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-corrupt-prov',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-bad-prov' },
+          importedSnapshot: { ...validProvenance, extra: 'nope' } as never,
+        },
+      ],
+    });
+    await putRawProject(corruptRow);
+
+    const sanitized = await loadProject('proj-bad-provenance');
+    expect(sanitized?.documents).toHaveLength(1);
+    expect(sanitized?.documents[0]?.id).toBe('doc-corrupt-prov');
+    expect(sanitized?.documents[0]?.importedSnapshot).toBeUndefined();
+    expect('importedSnapshot' in (sanitized?.documents[0] ?? {})).toBe(false);
+
+    // Reads never rewrite storage on disk.
+    const rawAfterRead = (await getRawProject('proj-bad-provenance')) as {
+      documents: Array<{ importedSnapshot?: unknown }>;
+    };
+    expect(rawAfterRead.documents[0]?.importedSnapshot).toEqual({ ...validProvenance, extra: 'nope' });
+
+    // Tile integrity keeps the snapshot referenced.
+    const integrity = await reconcileTileIntegrity(['tile-1', 'tile-bad-prov'], 10_000);
+    expect(integrity.referencedTileIds).toEqual(['tile-1', 'tile-bad-prov']);
+    expect(integrity.orphanTileIds).toEqual([]);
+  });
 });

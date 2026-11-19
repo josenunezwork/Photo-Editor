@@ -47,7 +47,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
-import { isValidPhotoReplacement } from './projectPhotoHead';
+import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
 import type { ProjectNameReservation } from './projectNames';
 
 import type {
@@ -383,7 +383,7 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc)) {
+    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc) || !hasValidStorableImportedSnapshot(doc)) {
       throw new Error('Cannot store a malformed library project.');
     }
     if (!hasValidStorableProductFamily(doc)) {
@@ -564,18 +564,33 @@ function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
   return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidPhotoReplacement(descriptor.value));
 }
 
+function hasValidLoadedImportedSnapshot(doc: LibraryDocumentRef): boolean {
+  if (!('importedSnapshot' in doc)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'importedSnapshot');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidImportedSnapshotProvenance(descriptor.value));
+}
+
+function hasValidStorableImportedSnapshot(doc: LibraryDocumentRef): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'importedSnapshot');
+  if (!descriptor) return !('importedSnapshot' in doc);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidImportedSnapshotProvenance(descriptor.value);
+}
+
 function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validProduct = hasValidLoadedProduct(doc);
   const validProductFamily = hasValidLoadedProductFamily(doc);
   const validReplacedSource = hasValidLoadedReplacedSource(doc);
   const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
+  const validImportedSnapshot = hasValidLoadedImportedSnapshot(doc);
   const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
-  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && !hasInvalidVersionHash) return doc;
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
     replacedSource: _ignoredReplacedSource,
     sourceByteHash: _ignoredSourceByteHash,
+    importedSnapshot: _ignoredImportedSnapshot,
     ...rest
   } = doc;
   const sanitizedVersions = hasInvalidVersionHash && doc.versions
@@ -592,6 +607,7 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
     ...(validProductFamily && doc.productFamily !== undefined ? { productFamily: doc.productFamily } : {}),
     ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
     ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
+    ...(validImportedSnapshot && doc.importedSnapshot !== undefined ? { importedSnapshot: doc.importedSnapshot } : {}),
   };
 }
 

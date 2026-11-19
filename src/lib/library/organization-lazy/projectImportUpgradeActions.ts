@@ -28,6 +28,7 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
+  LibraryImportedSnapshotProvenance,
   LibraryPhotoReplacement,
   LibraryProject,
   SnapshotFidelity,
@@ -108,6 +109,7 @@ export interface ImportUpgradeUndoHeadState {
   readonly filledCaptureFromIncoming: boolean;
   readonly replacedSource?: LibraryPhotoReplacement;
   readonly sourceByteHash?: string;
+  readonly importedSnapshot?: LibraryImportedSnapshotProvenance;
 }
 
 export interface ImportUpgradeUndoEntry {
@@ -484,7 +486,7 @@ export async function replaceProjectImportUpgrades(
               if (!savedPrior) return null;
               expectedHeadTileDocumentId = savedPrior.receipt.tileDocumentId;
               expectedHeadRevisionAtAdd = savedPrior.revision;
-              const { sourceByteHash: _stalePriorHash, ...existingBase } = liveExisting;
+              const { sourceByteHash: _stalePriorHash, importedSnapshot: _staleImportedSnapshot, ...existingBase } = liveExisting;
               const promoted: LibraryDocumentRef = {
                 ...existingBase,
                 originalHandle: liveExisting.originalHandle ?? liveExisting.source.handle,
@@ -580,6 +582,7 @@ export async function replaceProjectImportUpgrades(
               filledCaptureFromIncoming: liveExisting.capture === undefined && liveIncoming.capture !== undefined,
               ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
               ...(liveExisting.sourceByteHash !== undefined ? { sourceByteHash: liveExisting.sourceByteHash } : {}),
+              ...(liveExisting.importedSnapshot !== undefined ? { importedSnapshot: structuredClone(liveExisting.importedSnapshot) } : {}),
             };
 
             return {
@@ -727,6 +730,7 @@ function applyUndoHeadState(
     photoMeasurements?: LibraryDocumentRef['photoMeasurements'];
     replacedSource?: LibraryPhotoReplacement;
     sourceByteHash?: string;
+    importedSnapshot?: LibraryImportedSnapshotProvenance;
   } = {
     ...liveExisting,
     source: structuredClone(priorHeadState.source),
@@ -752,6 +756,8 @@ function applyUndoHeadState(
   }
   if (priorHeadState.sourceByteHash !== undefined) next.sourceByteHash = priorHeadState.sourceByteHash;
   else delete next.sourceByteHash;
+  if (priorHeadState.importedSnapshot !== undefined) next.importedSnapshot = structuredClone(priorHeadState.importedSnapshot);
+  else delete next.importedSnapshot;
   return next;
 }
 

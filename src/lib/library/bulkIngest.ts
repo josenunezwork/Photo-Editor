@@ -33,7 +33,7 @@
  * remaining file only to skip it.
  */
 
-import { sha256Blob } from '@/lib/automation/core/digest';
+import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import { formatBytes } from '@/lib/document/documentStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
@@ -46,12 +46,15 @@ import { readCaptureMetadata } from './captureMetadata';
 import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, LIBRARY_PROJECT_MISSING_ERROR } from './libraryDb';
 import {
   discardFreshProjectDocumentSnapshotV1,
+  loadProjectDocumentSnapshot,
   saveProjectDocumentSnapshotAtIdV1,
   type AuthoritativeSavedProjectDocumentSnapshot,
+  type LoadedProjectDocumentSnapshot,
 } from './projectDocuments';
+import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE, pixelsToLibraryThumbnail } from './thumbnailSizing';
-import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
+import type { LibraryCaptureMetadata, LibraryDocumentRef, LibraryImportedSnapshotProvenance } from './types';
 
 /** One file to ingest, optionally paired with its re-grantable handle. */
 export interface IngestSource {
@@ -107,8 +110,8 @@ export interface IngestOptions {
   onWritten?: (written: readonly IngestWritten[]) => void;
   /**
    * Photos already in the destination project before this drop. Any incoming file matching an
-   * unedited linked original file by name, pixel size, and current raw bytes is skipped rather
-   * than duplicated; photos stored only as editable snapshots are never skipped.
+   * unedited linked original file or a provably untouched imported snapshot is skipped rather
+   * than duplicated; edited, replaced, archived, missing, or legacy snapshots are imported.
    */
   existingDocuments?: readonly LibraryDocumentRef[];
 }
@@ -153,17 +156,33 @@ type IngestOutcome =
   | { alreadyInProject: true }
   | string;
 
-/** Maximum stored original-file candidates read per dropped file before falling back to import. */
+/** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
 export const MAX_DUPLICATE_CANDIDATE_READS = 8;
 
-interface ExistingPhotoCandidate {
-  readonly width: number;
-  readonly height: number;
-  readonly hintHash: string;
-  readonly handle: FileSystemFileHandle;
-  readonly addedAt: number;
-  readonly order: number;
-}
+const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
+
+type ExistingPhotoCandidate =
+  | {
+      readonly kind: 'handle';
+      readonly width: number;
+      readonly height: number;
+      readonly hintHash: string;
+      readonly handle: FileSystemFileHandle;
+      readonly addedAt: number;
+      readonly order: number;
+    }
+  | {
+      readonly kind: 'snapshot';
+      readonly width: number;
+      readonly height: number;
+      readonly hintHash: string;
+      readonly tileDocumentId: string;
+      readonly revision: number;
+      readonly byteLength: number;
+      readonly compositeHash: string;
+      readonly addedAt: number;
+      readonly order: number;
+    };
 
 type ExistingPhotoCandidateIndex = ReadonlyMap<string, readonly ExistingPhotoCandidate[]>;
 
@@ -188,10 +207,16 @@ function buildExistingPhotoCandidateIndex(
       index.set(key, list);
     }
     const existingIndex = list.findIndex((entry) => (
-      entry.width === candidate.width
+      entry.kind === candidate.kind
+      && entry.width === candidate.width
       && entry.height === candidate.height
       && entry.hintHash === candidate.hintHash
-      && entry.handle === candidate.handle
+      && (
+        entry.kind === 'handle' && candidate.kind === 'handle'
+          ? entry.handle === candidate.handle
+          : entry.kind === 'snapshot' && candidate.kind === 'snapshot'
+            && entry.tileDocumentId === candidate.tileDocumentId
+      )
     ));
     if (existingIndex === -1) {
       list.push(candidate);
@@ -201,21 +226,51 @@ function buildExistingPhotoCandidateIndex(
   };
   for (let order = 0; order < documents.length; order += 1) {
     const doc = documents[order]!;
-    // Only an unedited linked original file has untouched source bytes to prove against.
-    // Editable snapshots (layers, masks, adjustments) and placeholders are never skipped.
-    // `sourceByteHash` is only a hint for which handles to read; proof always comes from
-    // reading the handle's current bytes at decision time.
-    if (doc.source.kind !== 'handle' || !doc.sourceByteHash) continue;
-    const candidate: ExistingPhotoCandidate = {
-      width: doc.width,
-      height: doc.height,
-      hintHash: doc.sourceByteHash,
-      handle: doc.source.handle,
-      addedAt: doc.addedAt,
-      order,
-    };
-    const names = new Set<string>([doc.title, doc.source.handle.name]);
-    for (const name of names) record(name, candidate);
+    // Unedited linked original files prove against live bytes read from the handle now.
+    if (doc.source.kind === 'handle' && doc.sourceByteHash) {
+      const candidate: ExistingPhotoCandidate = {
+        kind: 'handle',
+        width: doc.width,
+        height: doc.height,
+        hintHash: doc.sourceByteHash,
+        handle: doc.source.handle,
+        addedAt: doc.addedAt,
+        order,
+      };
+      const names = new Set<string>([doc.title, doc.source.handle.name]);
+      for (const name of names) record(name, candidate);
+      continue;
+    }
+    // A stored snapshot is eligible only when its current head is provably the untouched
+    // import snapshot itself: recorded provenance matches the head tile id and revision,
+    // no versions or replacement lineage exist, and the snapshot loads untouched now.
+    // Archived earlier versions are never indexed.
+    if (
+      doc.source.kind === 'snapshot'
+      && typeof doc.sourceByteHash === 'string'
+      && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
+      && isValidImportedSnapshotProvenance(doc.importedSnapshot)
+      && doc.source.tileDocumentId === doc.importedSnapshot.tileDocumentId
+      && doc.revisionAtAdd === doc.importedSnapshot.revision
+      && (doc.versions === undefined || doc.versions.length === 0)
+      && doc.replacedSource === undefined
+      && doc.originalHandle === undefined
+      && doc.layerCount === 1
+    ) {
+      const candidate: ExistingPhotoCandidate = {
+        kind: 'snapshot',
+        width: doc.width,
+        height: doc.height,
+        hintHash: doc.sourceByteHash,
+        tileDocumentId: doc.importedSnapshot.tileDocumentId,
+        revision: doc.importedSnapshot.revision,
+        byteLength: doc.importedSnapshot.byteLength,
+        compositeHash: doc.importedSnapshot.compositeHash,
+        addedAt: doc.addedAt,
+        order,
+      };
+      record(doc.title, candidate);
+    }
   }
   for (const list of index.values()) {
     list.sort(compareCandidateRecency);
@@ -229,6 +284,78 @@ async function computeSourceByteHash(file: File): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+async function computeCompositeHash(composite: PixelBuffer): Promise<string | undefined> {
+  try {
+    return await sha256Bytes(composite.data);
+  } catch {
+    return undefined;
+  }
+}
+
+function pixelBuffersEqual(left: PixelBuffer, right: PixelBuffer): boolean {
+  if (left.width !== right.width || left.height !== right.height) return false;
+  if (left.data.byteLength !== right.data.byteLength) return false;
+  if (left.data === right.data) return true;
+  for (let index = 0; index < left.data.length; index += 1) {
+    if (left.data[index] !== right.data[index]) return false;
+  }
+  return true;
+}
+
+function isUntouchedSingleRasterLayer(layer: Layer, width: number, height: number): boolean {
+  if (layer.type !== 'raster') return false;
+  if (layer.hasMask) return false;
+  if (layer.visible === false) return false;
+  if (layer.opacity !== undefined && layer.opacity !== 1) return false;
+  if (layer.blendMode !== undefined && layer.blendMode !== 'normal') return false;
+  if (layer.offset !== undefined && (layer.offset.x !== 0 || layer.offset.y !== 0)) return false;
+  if (layer.rotation !== undefined && layer.rotation !== 0) return false;
+  if (layer.size !== undefined && (layer.size.w !== width || layer.size.h !== height)) return false;
+  if (layer.sourceSize !== undefined && (layer.sourceSize.w !== width || layer.sourceSize.h !== height)) return false;
+  if (layer.effects && layer.effects.length > 0) return false;
+  if (layer.styles && layer.styles.length > 0) return false;
+  if (layer.quad || layer.blendIf || layer.text || layer.vector || layer.smartObject) return false;
+  if (layer.parentId !== undefined && layer.parentId !== null) return false;
+  if (layer.clipToBelow) return false;
+  return true;
+}
+
+function isUntouchedImportSnapshot(snap: SnapshotDecode): boolean {
+  const { document: doc, composite, readLayerPixels, readMaskPixels } = snap;
+  if (!composite) return false;
+  if (doc.selection) return false;
+  if (doc.annotations && doc.annotations.length > 0) return false;
+  if (doc.layoutFrames && doc.layoutFrames.length > 0) return false;
+  if (!Array.isArray(doc.layers) || doc.layers.length !== 1) return false;
+  const layer = doc.layers[0]!;
+  if (!isUntouchedSingleRasterLayer(layer, doc.width, doc.height)) return false;
+  if (readMaskPixels(layer) !== null) return false;
+  const solePixels = readLayerPixels(layer);
+  return solePixels !== null && pixelBuffersEqual(solePixels, composite);
+}
+
+async function isUntouchedImportedSnapshotNow(
+  loaded: LoadedProjectDocumentSnapshot,
+  candidate: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>,
+): Promise<boolean> {
+  const { document: doc, composite, layerPixels, maskPixels } = loaded;
+  if (!doc || !composite) return false;
+  if (doc.width !== candidate.width || doc.height !== candidate.height) return false;
+  if (composite.width !== candidate.width || composite.height !== candidate.height) return false;
+  if (doc.revision !== candidate.revision) return false;
+  if (maskPixels.size !== 0) return false;
+  if (doc.selection) return false;
+  if (doc.annotations && doc.annotations.length > 0) return false;
+  if (doc.layoutFrames && doc.layoutFrames.length > 0) return false;
+  if (!Array.isArray(doc.layers) || doc.layers.length !== 1) return false;
+  const layer = doc.layers[0]!;
+  if (!isUntouchedSingleRasterLayer(layer, candidate.width, candidate.height)) return false;
+  const solePixels = layerPixels.get(layer.id);
+  if (!solePixels || !pixelBuffersEqual(solePixels, composite)) return false;
+  const loadedCompositeHash = await computeCompositeHash(composite);
+  return loadedCompositeHash !== undefined && loadedCompositeHash === candidate.compositeHash;
 }
 
 async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<File | null> {
@@ -254,21 +381,35 @@ async function proveDuplicateStoredCopy(
 
   for (const candidate of candidates) {
     if (candidate.hintHash !== incomingHash) continue;
+    if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
     if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
     readsAttempted += 1;
     try {
-      const storedFile = await readReadableHandleFile(candidate.handle);
-      if (!storedFile) continue;
-      // Compare byte length first, then compute SHA-256 over the stored bytes now.
-      if (storedFile.size !== source.file.size) continue;
-      const storedHash = await sha256Blob(storedFile);
-      if (storedHash !== incomingHash) continue;
+      if (candidate.kind === 'handle') {
+        const storedFile = await readReadableHandleFile(candidate.handle);
+        if (!storedFile) continue;
+        // Compare byte length first, then compute SHA-256 over the stored bytes now.
+        if (storedFile.size !== source.file.size) continue;
+        const storedHash = await sha256Blob(storedFile);
+        if (storedHash !== incomingHash) continue;
+        decodedMeta ??= await readHandleMeta(source.file, kind);
+        if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
+          return { duplicate: true };
+        }
+        continue;
+      }
+
+      // Snapshot proof loads the stored snapshot now so missing, corrupt, masked,
+      // adjusted, or byte-altered snapshots always fall back to importing.
+      const loaded = await loadProjectDocumentSnapshot(candidate.tileDocumentId);
+      if (!loaded) continue;
+      if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
       decodedMeta ??= await readHandleMeta(source.file, kind);
       if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
         return { duplicate: true };
       }
     } catch {
-      // Any unreadable handle or decode failure resolves toward importing.
+      // Any unreadable handle, missing/corrupt snapshot, or decode failure resolves toward importing.
     }
   }
 
@@ -611,6 +752,9 @@ async function ingestAsSnapshot(
   }
 
   const capture = await readCaptureForKind(file, kind);
+  const compositeHash = sourceByteHash !== undefined && isUntouchedImportSnapshot(snap)
+    ? await computeCompositeHash(snap.composite)
+    : undefined;
   // Everything that can fail runs before the snapshot is saved: after the save,
   // the receipt must reach the caller so the snapshot can be reclaimed if its
   // ref never commits. A fresh identity is what makes it reclaimable.
@@ -621,6 +765,21 @@ async function ingestAsSnapshot(
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
   }, createId('library-doc'));
+
+  const importedSnapshot: LibraryImportedSnapshotProvenance | undefined =
+    sourceByteHash !== undefined
+    && compositeHash !== undefined
+    && Number.isSafeInteger(file.size)
+    && file.size >= 0
+    && Number.isSafeInteger(snap.document.revision)
+    && snap.document.revision >= 0
+      ? {
+          tileDocumentId: saved.tileDocumentId,
+          revision: snap.document.revision,
+          byteLength: file.size,
+          compositeHash,
+        }
+      : undefined;
 
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -642,6 +801,7 @@ async function ingestAsSnapshot(
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
     ...(capture ? { capture } : {}),
     ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
+    ...(importedSnapshot !== undefined ? { importedSnapshot } : {}),
   };
 
   return { ref, receipt: saved };

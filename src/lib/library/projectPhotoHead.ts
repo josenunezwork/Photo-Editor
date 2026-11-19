@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import type {
   LibraryDocumentRef,
+  LibraryImportedSnapshotProvenance,
   LibraryPhotoReplacement,
   LibraryPhotoReplacementLineage,
 } from './types';
@@ -160,4 +161,23 @@ export function matchesProjectPhotoHead(ref: LibraryDocumentRef | undefined, exp
   const head = ref && projectPhotoHead(ref);
   return !!head && (expected.tileDocumentId === undefined || head.tileDocumentId === expected.tileDocumentId)
     && (expected.revisionAtAdd === undefined || head.revisionAtAdd === expected.revisionAtAdd);
+}
+
+const IMPORTED_SNAPSHOT_HASH_PATTERN = /^[0-9a-f]{64}$/u;
+
+export function isValidImportedSnapshotProvenance(value: unknown): value is LibraryImportedSnapshotProvenance {
+  if (!isRecord(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  if (Reflect.ownKeys(value).length !== 4) return false;
+  for (const key of ['tileDocumentId', 'revision', 'byteLength', 'compositeHash'] as const) {
+    const desc = descriptors[key];
+    if (!desc || !desc.enumerable || !('value' in desc)) return false;
+  }
+  const { tileDocumentId, revision, byteLength, compositeHash } = value;
+  return isBoundedId(tileDocumentId)
+    && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+    && typeof byteLength === 'number' && Number.isSafeInteger(byteLength) && byteLength >= 0
+    && typeof compositeHash === 'string' && IMPORTED_SNAPSHOT_HASH_PATTERN.test(compositeHash);
 }

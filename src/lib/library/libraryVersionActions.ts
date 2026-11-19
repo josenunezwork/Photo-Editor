@@ -159,7 +159,7 @@ export function planProjectDocumentVersionV1(
   const retainedVersions = evictedIds.size === 0
     ? combined
     : combined.filter((version) => version.pinned || !evictedIds.has(version.id));
-  const { sourceByteHash: _priorHash, ...refWithoutHash } = ref;
+  const { sourceByteHash: _priorHash, importedSnapshot: _priorImportedSnapshot, ...refWithoutHash } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...refWithoutHash,
     source: {
@@ -236,7 +236,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
       return { project: null, refusal: 'reserved-version-missing' };
     }
-    const { sourceByteHash: _priorInstallHash, ...refWithoutInstallHash } = ref;
+    const { sourceByteHash: _priorInstallHash, importedSnapshot: _priorInstallImportedSnapshot, ...refWithoutInstallHash } = ref;
     const installedRef: LibraryDocumentRef = {
       ...refWithoutInstallHash,
       source: {
@@ -299,7 +299,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     };
   }
 
-  const { sourceByteHash: _priorHeadHash, ...refWithoutHeadHash } = ref;
+  const { sourceByteHash: _priorHeadHash, importedSnapshot: _priorHeadImportedSnapshot, ...refWithoutHeadHash } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...refWithoutHeadHash,
     source: {
@@ -480,7 +480,12 @@ export function planRestoreProjectDocumentVersionV1(
   };
   const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
   const nextReplacedSource = restorePhotoReplacement(ref, target, archivedHeadId, versions);
-  const { replacedSource: _clearedReplacement, sourceByteHash: _clearedHash, ...restoredBase } = ref;
+  const {
+    replacedSource: _clearedReplacement,
+    sourceByteHash: _clearedHash,
+    importedSnapshot: _clearedImportedSnapshot,
+    ...restoredBase
+  } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...restoredBase,
     ...(nextReplacedSource !== undefined ? { replacedSource: nextReplacedSource } : {}),

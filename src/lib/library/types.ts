@@ -110,6 +110,26 @@ export interface LibraryDocumentRef {
    * existing records load unchanged; excluded from Cloud and portable allowlists.
    */
   sourceByteHash?: string;
+  /**
+   * Local-only provenance of a photo initially imported directly as a snapshot
+   * (no linked file handle). Used with `sourceByteHash` to prove that the
+   * current head is still the untouched import snapshot before skipping a
+   * duplicate drop. Optional so existing records load unchanged; excluded from
+   * Cloud and portable allowlists.
+   */
+  importedSnapshot?: LibraryImportedSnapshotProvenance;
+}
+
+/** Local-only initial import snapshot identity recorded at ingest time. */
+export interface LibraryImportedSnapshotProvenance {
+  /** Snapshot tile document id written by the initial import. */
+  readonly tileDocumentId: string;
+  /** `Document.revision` recorded on the initial import snapshot. */
+  readonly revision: number;
+  /** Raw file byte length (`File.size`) measured at initial import. */
+  readonly byteLength: number;
+  /** Lowercase hex SHA-256 of the initial import snapshot's flattened RGBA composite. */
+  readonly compositeHash: string;
 }
 
 export interface LibraryPhotoReplacementLineage {

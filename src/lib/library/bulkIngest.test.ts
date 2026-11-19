@@ -1035,7 +1035,7 @@ describe('photos already read when storage runs out', () => {
     expect(res3.alreadyInProject).toBeUndefined();
   });
 
-  it('never skips a dropped file because of an editable snapshot (even when composite matches with different layer bytes and a mask)', async () => {
+  it('never skips a dropped file because of an edited snapshot (even when composite and revision match with different layer bytes and a mask)', async () => {
     const bytes = new Uint8Array([71, 72, 73, 74, 75, 76]);
     const file = new File([bytes], 'masked-photo.png', { type: 'image/png' });
     const compositePixels = pixels(4, 4, 88);
@@ -1053,12 +1053,20 @@ describe('photos already read when storage runs out', () => {
     const snapshotRef = first.refs[0]!;
     expect(snapshotRef.source.kind).toBe('snapshot');
 
-    // Reviewer reproduction: stored composite matches the dropped picture, but the
-    // sole editable layer carries different pixels and a mask.
+    // Stored composite and revision match the dropped picture, but the sole
+    // editable layer carries different pixels and a mask: must still import.
     loadSnapshotMock.mockClear();
     loadSnapshotMock.mockResolvedValue({
       fidelity: 'editable',
-      document: { width: 4, height: 4, layers: [{ id: 'l1', type: 'raster', hasMask: true }] } as never,
+      document: {
+        width: 4,
+        height: 4,
+        revision: 1,
+        selection: null,
+        annotations: [],
+        layoutFrames: [],
+        layers: [{ id: 'l1', type: 'raster', hasMask: true, effects: [], styles: [] }],
+      } as never,
       composite: compositePixels,
       layerPixels: new Map([['l1', pixels(4, 4, 12)]]),
       maskPixels: new Map([['l1', pixels(4, 4, 200)]]),
@@ -1075,7 +1083,7 @@ describe('photos already read when storage runs out', () => {
     expect(summary.added).toBe(1);
     expect(summary.alreadyInProject).toBeUndefined();
     expect(second.refs).toHaveLength(1);
-    expect(loadSnapshotMock).not.toHaveBeenCalled();
+    expect(loadSnapshotMock).toHaveBeenCalledWith('snap-masked-1');
   });
 
   it('bounds duplicate-check stored handle reads to at most 8 most-recent candidates per dropped file', async () => {
@@ -1204,5 +1212,395 @@ describe('photos already read when storage runs out', () => {
     expect(resWithinCap.added).toBe(0);
     expect(resWithinCap.alreadyInProject).toBe(1);
     expect(withinCapReads).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
+  });
+
+  it('skips a twice-dropped unedited snapshot file with the plain sentence when its stored snapshot loads untouched now', async () => {
+    const bytes = new Uint8Array([15, 25, 35, 45, 55, 65]);
+    const rawPixels = pixels(6, 6, 44);
+    openImageFileMock.mockResolvedValue({
+      width: 6,
+      height: 6,
+      originalWidth: 6,
+      originalHeight: 6,
+      pixels: rawPixels,
+    } as never);
+    saveSnapshotMock.mockResolvedValue({
+      tileDocumentId: 'snap-untouched-1',
+      estimatedBytes: 256,
+      fidelity: 'editable',
+    });
+
+    const first = captureRefs();
+    const firstSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'locker-01.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      first.deps,
+    );
+    expect(firstSummary.added).toBe(1);
+    const savedRef = first.refs[0]!;
+    expect(savedRef.source.kind).toBe('snapshot');
+
+    loadSnapshotMock.mockResolvedValue({
+      fidelity: 'editable',
+      document: {
+        id: 'doc-1',
+        name: 'locker-01',
+        width: 6,
+        height: 6,
+        revision: 1,
+        selection: null,
+        annotations: [],
+        layoutFrames: [],
+        layers: [
+          {
+            id: 'layer-1',
+            name: 'locker-01',
+            type: 'raster',
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: 'normal',
+            offset: { x: 0, y: 0 },
+            rotation: 0,
+            sourceSize: { w: 6, h: 6 },
+            size: { w: 6, h: 6 },
+            hasMask: false,
+            maskEnabled: true,
+            maskLinked: true,
+            effects: [],
+            styles: [],
+            parentId: null,
+            clipToBelow: false,
+            adjustmentScope: 'backdrop',
+            collapsed: false,
+            colorLabel: 'none',
+          },
+        ],
+      } as never,
+      composite: pixels(6, 6, 44),
+      layerPixels: new Map([['layer-1', pixels(6, 6, 44)]]),
+      maskPixels: new Map(),
+    });
+
+    saveSnapshotMock.mockClear();
+    const second = captureRefs();
+    const secondSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'locker-01.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      second.deps,
+      { existingDocuments: [savedRef] },
+    );
+
+    expect(secondSummary.added).toBe(0);
+    expect(secondSummary.alreadyInProject).toBe(1);
+    expect(secondSummary.skipped).toEqual([]);
+    expect(second.refs).toHaveLength(0);
+    expect(saveSnapshotMock).not.toHaveBeenCalled();
+    expect(loadSnapshotMock).toHaveBeenCalledWith('snap-untouched-1');
+    expect(ingestSummaryToast(secondSummary)).toBe('1 photo is already in this project.');
+  });
+
+  it('imports a dropped file when the stored snapshot was edited after import, has adjustments, is missing, has replacement lineage, or was imported before provenance fields existed', async () => {
+    const bytes = new Uint8Array([81, 82, 83, 84, 85]);
+    const rawPixels = pixels(4, 4, 66);
+    openImageFileMock.mockResolvedValue({
+      width: 4,
+      height: 4,
+      originalWidth: 4,
+      originalHeight: 4,
+      pixels: rawPixels,
+    } as never);
+    saveSnapshotMock.mockResolvedValue({
+      tileDocumentId: 'snap-orig-1',
+      estimatedBytes: 128,
+      fidelity: 'editable',
+    });
+
+    const first = captureRefs();
+    await ingestFilesToProject([{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }], 'p1', first.deps);
+    const untouchedRef = first.refs[0]!;
+
+    const makeLoadedSnapshot = (overrides?: {
+      revision?: number;
+      hasMask?: boolean;
+      layerSeed?: number;
+      maskSeed?: number;
+      effects?: unknown[];
+      extraLayer?: boolean;
+    }) => ({
+      fidelity: 'editable' as const,
+      document: {
+        id: 'doc-1',
+        name: 'edited-check',
+        width: 4,
+        height: 4,
+        revision: overrides?.revision ?? 1,
+        selection: null,
+        annotations: [],
+        layoutFrames: [],
+        layers: [
+          {
+            id: 'l1',
+            name: 'edited-check',
+            type: 'raster',
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: 'normal',
+            offset: { x: 0, y: 0 },
+            rotation: 0,
+            sourceSize: { w: 4, h: 4 },
+            size: { w: 4, h: 4 },
+            hasMask: overrides?.hasMask ?? false,
+            maskEnabled: true,
+            maskLinked: true,
+            effects: overrides?.effects ?? [],
+            styles: [],
+            parentId: null,
+            clipToBelow: false,
+            adjustmentScope: 'backdrop',
+            collapsed: false,
+            colorLabel: 'none',
+          },
+          ...(overrides?.extraLayer ? [{ id: 'l2', name: 'Curves', type: 'adjustment', visible: true, hasMask: false, effects: [], styles: [] }] : []),
+        ],
+      } as never,
+      composite: pixels(4, 4, 66),
+      layerPixels: new Map([['l1', pixels(4, 4, overrides?.layerSeed ?? 66)]]),
+      maskPixels: overrides?.maskSeed !== undefined ? new Map([['l1', pixels(4, 4, overrides.maskSeed)]]) : new Map(),
+    });
+
+    // 1. Edited after import via new head + archived version: must IMPORT without skipping.
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot());
+    const editedVersionedRef: LibraryDocumentRef = {
+      ...untouchedRef,
+      source: { kind: 'snapshot', tileDocumentId: 'snap-edited-head', fidelity: 'editable' },
+      revisionAtAdd: 2,
+      versions: [{
+        id: 'ver-1',
+        tileDocumentId: 'snap-orig-1',
+        savedAt: 10,
+        estimatedBytes: 128,
+        revisionAtSave: 1,
+        title: untouchedRef.title,
+        width: 4,
+        height: 4,
+        sourceByteHash: untouchedRef.sourceByteHash,
+      }],
+    };
+    const resEditedVersion = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [editedVersionedRef] },
+    );
+    expect(resEditedVersion.added).toBe(1);
+    expect(resEditedVersion.alreadyInProject).toBeUndefined();
+
+    // 2. Edited in-place with an adjustment effect on the layer: must IMPORT.
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot({ effects: [{ id: 'adj-1', type: 'exposure', enabled: true, params: {} }] }));
+    const resAdjusted = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [untouchedRef] },
+    );
+    expect(resAdjusted.added).toBe(1);
+    expect(resAdjusted.alreadyInProject).toBeUndefined();
+
+    // 3. Edited in-place with an adjustment layer: must IMPORT.
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot({ extraLayer: true }));
+    const resAdjustmentLayer = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [untouchedRef] },
+    );
+    expect(resAdjustmentLayer.added).toBe(1);
+    expect(resAdjustmentLayer.alreadyInProject).toBeUndefined();
+
+    // 4. Snapshot missing from IndexedDB: must IMPORT.
+    loadSnapshotMock.mockResolvedValue(null);
+    const resMissing = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [untouchedRef] },
+    );
+    expect(resMissing.added).toBe(1);
+    expect(resMissing.alreadyInProject).toBeUndefined();
+
+    // 5. Snapshot load rejects (corrupt/unreadable): must IMPORT.
+    loadSnapshotMock.mockRejectedValue(new Error('corrupt snapshot'));
+    const resCorrupt = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [untouchedRef] },
+    );
+    expect(resCorrupt.added).toBe(1);
+    expect(resCorrupt.alreadyInProject).toBeUndefined();
+
+    // 6. Replacement lineage present: must IMPORT even if snapshot loads cleanly.
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot());
+    const replacedRef: LibraryDocumentRef = {
+      ...untouchedRef,
+      replacedSource: {
+        tileDocumentId: 'snap-orig-1',
+        archivedVersionId: 'ver-prior',
+        priorVersionIds: ['ver-prior'],
+      },
+    };
+    const resReplaced = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [replacedRef] },
+    );
+    expect(resReplaced.added).toBe(1);
+    expect(resReplaced.alreadyInProject).toBeUndefined();
+
+    // 7. Legacy photo imported before this change (has sourceByteHash but no recorded provenance field): must IMPORT.
+    loadSnapshotMock.mockClear();
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot());
+    const legacyRef: LibraryDocumentRef = {
+      id: 'legacy-doc',
+      title: 'edited-check',
+      width: 4,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 100,
+      revisionAtAdd: 1,
+      storageBytes: 128,
+      source: { kind: 'snapshot', tileDocumentId: 'snap-orig-1', fidelity: 'editable' },
+      sourceByteHash: untouchedRef.sourceByteHash,
+    };
+    const resLegacy = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [legacyRef] },
+    );
+    expect(resLegacy.added).toBe(1);
+    expect(resLegacy.alreadyInProject).toBeUndefined();
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
+
+    // 8. Recorded byteLength differs from dropped file length: must IMPORT without loading snapshot.
+    loadSnapshotMock.mockClear();
+    loadSnapshotMock.mockResolvedValue(makeLoadedSnapshot());
+    const mismatchedLengthRef: LibraryDocumentRef = {
+      ...untouchedRef,
+      importedSnapshot: {
+        ...untouchedRef.importedSnapshot!,
+        byteLength: bytes.byteLength + 1,
+      },
+    };
+    const resLengthMismatch = await ingestFilesToProject(
+      [{ file: new File([bytes], 'edited-check.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: [mismatchedLengthRef] },
+    );
+    expect(resLengthMismatch.added).toBe(1);
+    expect(resLengthMismatch.alreadyInProject).toBeUndefined();
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
+  });
+
+  it('enforces the shared cap of 8 candidate reads across both linked handles and untouched snapshots', async () => {
+    const bytes = new Uint8Array([11, 22, 33, 44, 55, 66, 77]);
+    const rawPixels = pixels(4, 4, 21);
+    openImageFileMock.mockResolvedValue({
+      width: 4,
+      height: 4,
+      originalWidth: 4,
+      originalHeight: 4,
+      pixels: rawPixels,
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-cap-seed', estimatedBytes: 128, fidelity: 'editable' });
+
+    const seed = captureRefs();
+    await ingestFilesToProject([{ file: new File([bytes], 'shared-cap.jpg', { type: 'image/jpeg' }) }], 'p1', seed.deps);
+    const seedRef = seed.refs[0]!;
+
+    const readEvents: string[] = [];
+    loadSnapshotMock.mockImplementation(async (tileId: string) => {
+      readEvents.push(`snap:${tileId}`);
+      if (tileId === 'snap-match-9th') {
+        return {
+          fidelity: 'editable',
+          document: {
+            id: 'd', name: 'shared-cap', width: 4, height: 4, revision: 1, selection: null, annotations: [], layoutFrames: [],
+            layers: [{ id: 'l1', name: 'shared-cap', type: 'raster', visible: true, locked: false, opacity: 1, blendMode: 'normal',
+              offset: { x: 0, y: 0 }, rotation: 0, sourceSize: { w: 4, h: 4 }, size: { w: 4, h: 4 }, hasMask: false, maskEnabled: true,
+              maskLinked: true, effects: [], styles: [], parentId: null, clipToBelow: false, adjustmentScope: 'backdrop', collapsed: false, colorLabel: 'none' }],
+          } as never,
+          composite: pixels(4, 4, 21),
+          layerPixels: new Map([['l1', pixels(4, 4, 21)]]),
+          maskPixels: new Map(),
+        };
+      }
+      return null;
+    });
+
+    // 4 missing snapshots + 4 missing handles (most recent 8), followed by a 9th matching snapshot.
+    const mixedDocs: LibraryDocumentRef[] = [
+      {
+        ...seedRef,
+        id: 'oldest-match',
+        addedAt: 100,
+        source: { kind: 'snapshot', tileDocumentId: 'snap-match-9th', fidelity: 'editable' },
+        ...(seedRef.importedSnapshot ? { importedSnapshot: { ...seedRef.importedSnapshot, tileDocumentId: 'snap-match-9th' } } : {}),
+      },
+      ...Array.from({ length: 4 }, (_, i): LibraryDocumentRef => ({
+        ...seedRef,
+        id: `snap-miss-${i}`,
+        addedAt: 200 + i * 2,
+        source: { kind: 'snapshot', tileDocumentId: `snap-miss-${i}`, fidelity: 'editable' },
+        ...(seedRef.importedSnapshot ? { importedSnapshot: { ...seedRef.importedSnapshot, tileDocumentId: `snap-miss-${i}` } } : {}),
+      })),
+      ...Array.from({ length: 4 }, (_, i): LibraryDocumentRef => ({
+        id: `handle-miss-${i}`,
+        title: 'shared-cap',
+        width: 4,
+        height: 4,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 201 + i * 2,
+        sourceByteHash: seedRef.sourceByteHash,
+        source: {
+          kind: 'handle',
+          handle: {
+            kind: 'file',
+            name: 'shared-cap.jpg',
+            queryPermission: vi.fn(async () => 'granted' as PermissionState),
+            getFile: vi.fn(async () => {
+              readEvents.push(`handle:${i}`);
+              throw new DOMException('Not found', 'NotFoundError');
+            }),
+          } as unknown as FileSystemFileHandle,
+        },
+      })),
+    ];
+
+    const res = await ingestFilesToProject(
+      [{ file: new File([bytes], 'shared-cap.jpg', { type: 'image/jpeg' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: mixedDocs },
+    );
+
+    expect(res.added).toBe(1);
+    expect(res.alreadyInProject).toBeUndefined();
+    expect(readEvents).toEqual([
+      'handle:3',
+      'snap:snap-miss-3',
+      'handle:2',
+      'snap:snap-miss-2',
+      'handle:1',
+      'snap:snap-miss-1',
+      'handle:0',
+      'snap:snap-miss-0',
+    ]);
   });
 });
