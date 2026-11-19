@@ -1399,7 +1399,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         measuringMargin={measuringMargin}
         hasMarginText={brandMarkSetHasMarginText(markSet)
           || Boolean(assessedOptions?.some(option => option.subjectRefusal?.reason === 'margin-text'))
-          || trials.some(t => t.trial?.result.receipt.failures.includes('margin-text'))}
+          || trials.some(t => Boolean(t.trial?.result?.receipt?.failures?.includes('margin-text'))
+            || t.trial?.result?.receipt?.derived?.marginTextLeftOut === true)}
         markScopeLabel={markScopeLabel}
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
