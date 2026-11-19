@@ -54,17 +54,19 @@ def _hrm_stats(lab):
 
 
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
-                               match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True, hole_px=4096):
+                               match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True,
+                               hole_px=64, hole_fraction=0.005):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
-    Returns dict: revision, pixels, gains, skinProtectedPixels, filledHolePixels and measurements (flat
+    Returns dict: revision, pixels, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
     numbers, <= 20 keys). All alpha bytes are unchanged.
     """
     # image_rgba: uint8 straight-alpha sRGB HxWx4; subject_mask: HxW bool or float in [0,1] (>=0.5 is subject).
     # strength: 0..1; band_px: 4..96 scene ring outside subject; edit_mask: optional HxW bool.
     # match: any of "tone" (|L|<=12), "contrast" (0.8..1.25) and "color" (|a|,|b|<=6, chroma 0.9..1.1).
     # protect_skin: keeps skin luminance harmonization while capping skin a*/b* shift, chroma loss and hue drift.
-    # fill_holes: fills enclosed mask holes up to hole_px before harmonizing so mask dropouts leave no visible patch.
+    # fill_holes: fills only tiny enclosed pinholes up to min(hole_px, hole_fraction * subject_area) so real
+    # background gaps (such as between an arm and torso) are never recoloured.
     img = _hrm_np.asarray(image_rgba)
     if img.dtype != _hrm_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("harmonize image must be uint8 HxWx4 RGBA")
@@ -86,13 +88,15 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     inside = cover >= 0.5
     if not inside.any() or inside.all():
         raise ValueError("subject_mask needs both subject and scene pixels")
-    if int(hole_px) < 0:
-        raise ValueError("hole_px must be >= 0")
-    filled_hole_px = 0
-    if fill_holes and int(hole_px) > 0:
+    if int(hole_px) < 0 or not 0.0 <= float(hole_fraction) <= 1.0:
+        raise ValueError("hole_px must be >= 0 and hole_fraction 0..1")
+    filled_hole_px = filled_hole_count = 0
+    cap = min(int(hole_px), int(int(inside.sum()) * float(hole_fraction)))
+    if fill_holes and cap > 0:
         lbl, _ = _hrm_ndi.label(_hrm_ndi.binary_fill_holes(inside) & ~inside)
-        sm = _hrm_np.bincount(lbl.ravel()) <= int(hole_px)
+        sm = _hrm_np.bincount(lbl.ravel()) <= cap
         sm[0] = False
+        filled_hole_count = int(sm.sum())
         holes = sm[lbl]
         filled_hole_px = int(holes.sum())
         if filled_hole_px:
@@ -204,4 +208,4 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             "ringL": round(float(mu_r[0]), 2), "subjectLBefore": round(float(mu_s[0]), 2),
             "subjectLAfter": round(float(mu_after[0]), 2),
             "changedPixels": int((delta > 0).sum()), "maxChannelDelta": int(delta.max())}
-    return {"revision": HARMONIZE_REVISION, "pixels": result, "gains": gains, "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "measurements": flat}
+    return {"revision": HARMONIZE_REVISION, "pixels": result, "gains": gains, "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "filledHoleCount": filled_hole_count, "measurements": flat}

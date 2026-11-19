@@ -259,6 +259,17 @@ class DefringeV6Test(unittest.TestCase):
         self.assertLessEqual(max_hair_delta, 10, f"defringe smeared into interior hair (max delta={max_hair_delta})")
         self.assertLessEqual(r["measurements"]["bandInPxMax"], 3, "auto band must stay bounded without a matte rim")
 
+    def test_m_uniform_five_pixel_white_rim_is_removed_to_measured_width(self):
+        # A uniform 5 px white matte rim around the entire subject must be recognized as a verified matte rim and
+        # removed to its measured width (not capped at 2 px leaving >99% of halo energy behind).
+        img, inside, depth, _ = disk()
+        rimmed(img, inside, depth, width=5)
+        r = defringe(img, inside, alpha_source="mask", band_px="auto")
+        self.assertGreaterEqual(r["measurements"]["bandInPxMax"], 5, "verified 5 px white rim needs full band width")
+        self.assertLess(r["haloEnergyAfter"], 0.1 * r["haloEnergyBefore"], "uniform 5 px white rim must be removed")
+        rim = inside & (depth <= 5)
+        self.assertLess(np.abs(r["pixels"][rim, :3].astype(int) - SUBJECT).mean(), 20.0)
+
 
 if __name__ == "__main__":
     unittest.main()

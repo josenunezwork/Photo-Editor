@@ -121,19 +121,26 @@ class HarmonizeTest(unittest.TestCase):
         shirt_ab_shift = np.hypot(shirt_after[:, 1] - shirt_before[:, 1], shirt_after[:, 2] - shirt_before[:, 2]).mean()
         self.assertGreater(shirt_ab_shift, ab_shift + 1.0, "clothing should still receive color harmonization")
 
-    def test_h_fills_enclosed_mask_holes_before_applying(self):
-        # SAM mask dropout hole inside a sleeve must be filled so no uncorrected patch remains.
+    def test_h_fills_tiny_pinholes_only_and_preserves_arm_body_background_gap(self):
+        # Tiny SAM mask pinhole (4x4 = 16 px) is filled and reported; a real 20x35 (700 px) arm-body gap is never filled.
         img, inside = scene(6)
-        hole = np.zeros((SIZE, SIZE), bool)
-        hole[65:85, 70:90] = True  # 400 px hole inside the subject
-        mask_with_hole = inside & ~hole
-        out = harmonize(img, mask_with_hole)["pixels"]
-        # Pixels inside the enclosed hole should be harmonized just like surrounding subject pixels.
-        hole_delta = np.abs(out[hole, :3].astype(int) - img[hole, :3].astype(int)).mean()
-        self.assertGreater(hole_delta, 8.0, "enclosed mask hole must be harmonized, not left as a patch")
-        # Difference between harmonized hole and harmonized neighbors should stay minimal.
-        ring_around_hole = inside & ~hole
-        self.assertLess(abs(lab(out[hole, :3]).mean(0)[0] - lab(out[ring_around_hole, :3]).mean(0)[0]), 3.0)
+        pinhole = np.zeros((SIZE, SIZE), bool)
+        pinhole[75:79, 75:79] = True  # 16 px pinhole inside 4800 px subject
+        r_pin = harmonize(img, inside & ~pinhole)
+        self.assertEqual(r_pin["filledHolePixels"], 16)
+        self.assertEqual(r_pin["filledHoleCount"], 1)
+        pin_delta = np.abs(r_pin["pixels"][pinhole, :3].astype(int) - img[pinhole, :3].astype(int)).mean()
+        self.assertGreater(pin_delta, 8.0, "tiny pinhole must be harmonized with surrounding subject")
+
+        # Real 20x35 enclosed arm/body background gap (700 px) with distinct background colour (150, 160, 175).
+        img2, inside2 = scene(7)
+        gap = np.zeros((SIZE, SIZE), bool)
+        gap[55:90, 70:90] = True  # 35x20 = 700 px enclosed gap
+        img2[gap, :3] = (150, 160, 175)
+        r_gap = harmonize(img2, inside2 & ~gap)
+        self.assertEqual(r_gap["filledHolePixels"], 0, "real 20x35 background gap must not be filled")
+        self.assertEqual(r_gap["filledHoleCount"], 0)
+        self.assertTrue((r_gap["pixels"][gap] == img2[gap]).all(), "background pixels inside arm-body gap must be untouched")
 
 
 if __name__ == "__main__":

@@ -1,17 +1,15 @@
-"""Remove inherited matte halos along a pasted subject's edge in one call.
-
-Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
-it runs inside the qualified toolkit image beside matte_foreground and uses
-only NumPy/SciPy from that image. Only pixels in a band around the subject
-boundary may change; interior, exterior and document alpha are kept. The band
-width is measured per contour segment from color profiles across the edge, so
-an uneven fringe gets an uneven band, and the halo left afterwards is reported.
-A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
-curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
-A wide band is admitted only where its halo color matches the subject's thin matte
-rim, band pixels far from the local subject/scene/matte colors (real structure)
-are kept, and segments the pass did not improve are restored and reported.
-"""
+# Remove inherited matte halos along a pasted subject's edge in one call.
+# Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
+# it runs inside the qualified toolkit image beside matte_foreground and uses
+# only NumPy/SciPy from that image. Only pixels in a band around the subject
+# boundary may change; interior, exterior and document alpha are kept. The band
+# width is measured per contour segment from color profiles across the edge, so
+# an uneven fringe gets an uneven band, and the halo left afterwards is reported.
+# A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
+# curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
+# A wide band is admitted only where its halo color matches the subject's thin matte
+# rim (or a verified uniform pale matte rim), band pixels far from local structure
+# colors are kept, and segments the pass did not improve are restored and reported.
 import time as _dfr_time
 import warnings as _dfr_warn
 import numpy as _dfr_np
@@ -427,8 +425,18 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         mattes = _dfr_np.stack([_dfr_np.median(peak[thin & (nearest_centre == k)], 0) if (thin & (nearest_centre == k)).any()
                                 else centres[k] for k in range(len(centres))])
     else:
-        # Without a coherent thin matte rim across the contour, wide edge jumps are interior structure (hair, boots, skin).
-        off_matte = wide.copy()
+        # Verified uniform pale matte rim (e.g. uniform 5 px white rim): >=5 wide pale segments covering >=60% of contour
+        # with tight colour spread (<=25 sRGB); otherwise wide jumps are interior structure (hair, boots, skin).
+        pw = wide & (sign > 0)
+        mc = _dfr_np.median(hcol[pw], 0) if pw.sum() >= 5 and pw.sum() >= 0.6 * max(1, int(measured.sum())) else None
+        if mc is not None and float(_dfr_np.median(_dfr_np.linalg.norm(hcol[pw] - mc, axis=1))) <= 25.0:
+            centres = mc[None]
+            dist = _dfr_np.linalg.norm(_dfr_np.where(colored[:, None], hcol, 0.0)[:, None] - centres[None], axis=-1)
+            nearest_centre = dist.argmin(1)
+            off_matte = wide & ((dist.min(1) > _dfr_MATTE_DIST) | (sign < 0))
+            mattes = _dfr_np.median(peak[pw], 0)[None]
+        else:
+            off_matte = wide.copy()
     # A band never takes more than half of a thin part (fingers, straps, gaps).
     ncx = (x1 - x0) // _dfr_SEG + 1
     gy, gx = _dfr_np.divmod(cell_ids, ncx)

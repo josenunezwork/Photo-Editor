@@ -362,5 +362,28 @@ class ContactShadowTest(unittest.TestCase):
         self.assertEqual(r["measurements"]["componentsGrounded"], 2)
         self.assertEqual(r["measurements"]["componentsOffFrame"], 1)
 
+    def test_r_mixed_contact_and_cast_shadows_across_subjects_never_stack_beyond_darkest_single(self):
+        # Two subjects whose contact and cast shadows overlap: where subject A's contact meets subject B's cast,
+        # combining across subjects by maximum ensures the overlap never darkens past the darkest single shadow.
+        img = np.zeros((180, 220, 4), np.uint8)
+        img[..., :3] = (175, 170, 165)
+        img[..., 3] = 255
+        a = np.zeros((180, 220), bool)
+        a[40:121, 50:80] = True
+        b = np.zeros_like(a)
+        b[40:121, 86:116] = True
+        img[a | b, :3] = (60, 90, 160)
+        kw = dict(contact_strength=0.20, cast_strength=0.20, light_dir_deg=0.0, cast_length_px=45, softness_px=8)
+        alone_a = shadow(img, a, **kw)["shadow"]
+        alone_b = shadow(img, b, **kw)["shadow"]
+        both = shadow(img, [a, b], **kw)
+        # Exclude subject pixels from alone checks (each subject masks itself, so union excludes both).
+        scene_both = ~(a | b)
+        max_single = np.maximum(alone_a, alone_b)
+        overlap = scene_both & (alone_a > 0.05) & (alone_b > 0.05)
+        self.assertTrue(overlap.any(), "test setup must produce an overlapping contact/cast region")
+        self.assertLessEqual(float(both["shadow"][overlap].max()), float(max_single[overlap].max()) + 1e-6)
+        self.assertTrue((both["shadow"][scene_both] <= max_single[scene_both] + 1e-6).all(), "multi-subject shadows must combine by max, not sum")
+
 if __name__ == "__main__":
     unittest.main()

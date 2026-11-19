@@ -164,7 +164,9 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
     del near, far, tt
     if f > 1:
         cast_r = _shd_ndi.zoom(cast_r, f, order=1, mode="nearest", grid_mode=True)
-    _shd_np.maximum(cast[cy0:cy1, cx0:cx1], cast_r[:cy1 - cy0, :cx1 - cx0], out=cast[cy0:cy1, cx0:cx1])
+    patch = cast_r[:cy1 - cy0, :cx1 - cx0]
+    _shd_np.maximum(cast[cy0:cy1, cx0:cx1], patch, out=cast[cy0:cy1, cx0:cx1])
+    return (cy0, cy1, cx0, cx1, patch)
 
 
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,
@@ -255,10 +257,11 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     else:
         light = float(light_dir_deg) % 360.0
     cast = _shd_np.zeros((h, w), _shd_np.float32)
+    cwins = []
     if cast_strength > 0:
         for body, bottom, height, soft, length in geometry:
-            if length > 0:
-                _shd_cast_into(cast, body, bottom, height, length, soft, light, cast_strength, h, w)
+            cwins.append(_shd_cast_into(cast, body, bottom, height, length, soft, light, cast_strength, h, w) if length > 0 else None)
+    multi_part = len(geometry) > 1
     del geometry, largest_body
 
     scene = (1.0 - cover) * (cover < 0.5)
@@ -266,7 +269,20 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     scene *= _shd_field("ground_mask", ground_mask, h, w) * (img[..., 3] > 0)
     if edit_mask is not None:
         scene *= _shd_field("edit_mask", _shd_np.asarray(edit_mask).astype(bool), h, w)
-    shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
+    if multi_part and contact_strength > 0 and cast_strength > 0:
+        # Per-subject contact+cast, then pixelwise max across subjects so overlapping shadows never stack.
+        comb = _shd_np.maximum(contact, cast)
+        for pw, cw in zip(pwins, cwins):
+            if pw and cw:
+                oy0, oy1, ox0, ox1 = max(pw[0], cw[0]), min(pw[1], cw[1]), max(pw[2], cw[2]), min(pw[3], cw[3])
+                if oy1 > oy0 and ox1 > ox0:
+                    s = 1.0 - (1.0 - pw[4][oy0 - pw[0]:oy1 - pw[0], ox0 - pw[2]:ox1 - pw[2]]) * (1.0 - cw[4][oy0 - cw[0]:oy1 - cw[0], ox0 - cw[2]:ox1 - cw[2]])
+                    _shd_np.maximum(comb[oy0:oy1, ox0:ox1], s, out=comb[oy0:oy1, ox0:ox1])
+        shadow = _shd_np.clip(comb * scene, 0.0, 1.0)
+        del comb
+    else:
+        shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
+    del cwins
     shadow[shadow < 1e-3] = 0.0
     result = img.copy()
     hit = shadow > 0
