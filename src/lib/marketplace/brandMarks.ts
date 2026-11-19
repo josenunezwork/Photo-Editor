@@ -1,6 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from './color';
 import { cutoutBorderStatistics } from './cutoutDetails';
-import { dilate, erode, labelComponents } from './morphology';
+import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackgroundCutout';
 
 /**
@@ -29,7 +29,7 @@ import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackground
 //   3. Repeated Frame Overlays                     — Frame-relative repeated overlay learning across distinct product silhouettes.
 //   4. Streaming Learner and Corner Lookup         — Order-independent streaming corner mark clustering and single-photo matching.
 //   5. Template Verification and Mask Derivation   — Source-pixel template verification, ink derivation, and product protection.
-//   6. Single-Photo Text, Edge and Fragment Checks — Overlay text, frame-edge captions, and rendered detached fragment checks.
+//   6. Single-Photo Text, Edge and Fragment Checks — Overlay text, detached margin-text leave-out, frame-edge captions, and rendered detached fragment checks.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -3521,4 +3521,554 @@ export function checkSourceCornerZonesEmpty(
   }
 
   return { empty: true };
+}
+
+/**
+ * Thresholds for leaving out detached caption text on a plain studio margin.
+ *
+ * Measured margins across 152 real studio catalogue photos (99 lockers, 43 mailboxes, 10 general products):
+ * - Plain backdrop: all 16 real margin-caption photos fit `estimateStudioSweepField` or have border mean >= 210, sigma <= 10.
+ * - Gap to product + continuous floor shadow (`soft > 10`): 40-202 px (4%-20%) on 1000 px photos and 54-92 px (10%-17%) on 525x639 diagrams vs 1.5% floor (min 5 px).
+ * - Stroke thinness: captions measure max stroke radius 4.2-5.4 px (<= 0.28 * medH) and morphological opening fraction 0.000 at r = 0.25 * medH, while solid 3D hardware/accessories (locks, keys, benches) measure opened fraction 0.42-0.88 vs 0.18 cap.
+ * - Plain shadowless surround: outer 3..6 px ring measures 0.994-1.000 plain backdrop vs 0.88 floor; 3D accessories cast soft floor shadows into the ring.
+ * - Block completeness: 100% of non-backdrop pixels (`d > 22`) inside each text block belong to admitted thin-stroke glyphs, rejecting mixed icon/callout diagrams.
+ */
+export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
+  maxWorkingEdge: 1400,
+  plainBorderMinChannel: 210,
+  plainBorderMaxSigma: 10,
+  inkThreshold: 22,
+  softShadowThreshold: 10,
+  minAlpha: 200,
+  minMainProductShare: 0.025,
+  mainComponentRelativeShare: 0.25,
+  mainShadowSeedDilatePx: 2,
+  minGapPx: 5,
+  minGapFraction: 0.015,
+  minGlyphPixels: 3,
+  maxGlyphAreaShare: 0.003,
+  minGlyphHeightPx: 4,
+  minGlyphHeightFraction: 0.010,
+  maxGlyphHeightFraction: 0.065,
+  maxGlyphWidthFraction: 0.09,
+  rowCenterYMinPx: 3,
+  rowCenterYHeightFactor: 0.5,
+  rowHeightRatioMax: 2.1,
+  chainGapMinPx: 9,
+  chainGapHeightFactor: 2.5,
+  anchorMinGlyphs: 5,
+  anchorMinSpanFraction: 0.10,
+  siblingMinGlyphs: 2,
+  siblingMinSpanFraction: 0.035,
+  siblingXSlackFraction: 0.02,
+  siblingCenterSlackFraction: 0.045,
+  siblingMaxVGapFactor: 3.8,
+  siblingMaxHeightRatio: 1.85,
+  punctuationMaxPixelsMin: 12,
+  punctuationMaxAreaShare: 0.0005,
+  punctuationMaxHeightFactor: 1.2,
+  punctuationMaxWidthFactor: 1.8,
+  punctuationPadXMin: 4,
+  punctuationPadXFactor: 0.8,
+  punctuationPadYMin: 3,
+  punctuationPadYFactor: 0.65,
+  blockMergeXSlackFraction: 0.03,
+  blockMergeMaxVGapFactor: 4.2,
+  blockPadMinPx: 3,
+  blockPadHeightFactor: 0.5,
+  unexplainedComponentMinPixels: 4,
+  openRadiusMinPx: 3,
+  openRadiusHeightFactor: 0.25,
+  maxOpenedFraction: 0.18,
+  maxStrokeRadiusMinPx: 4.0,
+  maxStrokeRadiusHeightFactor: 0.29,
+  maxStrokeRadiusAbsoluteMinPx: 5.6,
+  maxStrokeRadiusEdgeFraction: 0.012,
+  surroundInnerDilatePx: 2,
+  surroundOuterDilatePx: 6,
+  surroundPlainMaxDelta: 16,
+  minSurroundPlainShare: 0.88,
+});
+
+export interface DetachedMarginTextResult {
+  readonly found: boolean;
+  readonly reasonIfRejected?: string;
+  readonly blockBoxes: readonly BrandMarkBox[];
+  readonly lineCount: number;
+  readonly glyphCount: number;
+  readonly inkPixelsNative: number;
+  readonly maxStrokeRadiusPx: number;
+  readonly openedFraction: number;
+  readonly minGapToProductPx: number;
+  readonly surroundPlainShare: number;
+  readonly cleanedRgba?: Uint8Array;
+}
+
+/**
+ * Finds and replaces detached thin-stroke caption text sitting on a plain studio margin, well clear of the product
+ * and its continuous floor shadow. Rejects any block containing thick-bodied solid shapes, shadow-casting hardware,
+ * unexplained pixels, or text touching/near the product so accessories and product labels are never touched.
+ */
+export function findAndCleanDetachedMarginText(image: BrandMarkRaster): DetachedMarginTextResult {
+  const R = DETACHED_MARGIN_TEXT_RULES;
+  const rejected = (
+    reasonIfRejected: string,
+    extra: Partial<Omit<DetachedMarginTextResult, 'found' | 'reasonIfRejected' | 'cleanedRgba'>> = {},
+  ): DetachedMarginTextResult => ({
+    found: false,
+    reasonIfRejected,
+    blockBoxes: extra.blockBoxes ?? [],
+    lineCount: extra.lineCount ?? 0,
+    glyphCount: extra.glyphCount ?? 0,
+    inkPixelsNative: extra.inkPixelsNative ?? 0,
+    maxStrokeRadiusPx: extra.maxStrokeRadiusPx ?? 0,
+    openedFraction: extra.openedFraction ?? 0,
+    minGapToProductPx: extra.minGapToProductPx ?? 0,
+    surroundPlainShare: extra.surroundPlainShare ?? 0,
+  });
+
+  const { width: sw, height: sh, rgba: srcRgba } = image;
+  if (sw < 32 || sh < 32 || srcRgba.length !== sw * sh * 4) {
+    return rejected('invalid-source');
+  }
+  const minEdgeNative = Math.min(sw, sh);
+  // Run at native resolution up to 1400 px so 1 px stems (I, l, -, i-dots) are never aliased away.
+  const scale = Math.min(1, R.maxWorkingEdge / Math.max(sw, sh));
+  const w = Math.max(16, Math.round(sw * scale));
+  const h = Math.max(16, Math.round(sh * scale));
+  const n = w * h;
+
+  const rgba = scale === 1 && w === sw && h === sh ? srcRgba : (() => {
+    const out = new Uint8Array(n * 4);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(sh - 1, Math.floor((y + 0.5) / scale));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(sw - 1, Math.floor((x + 0.5) / scale));
+        const sp = (sy * sw + sx) * 4;
+        const o = (y * w + x) * 4;
+        out[o] = srcRgba[sp]!;
+        out[o + 1] = srcRgba[sp + 1]!;
+        out[o + 2] = srcRgba[sp + 2]!;
+        out[o + 3] = srcRgba[sp + 3]!;
+      }
+    }
+    return out;
+  })();
+
+  const working = { width: w, height: h, data: rgba };
+  const sweep = estimateStudioSweepField(working);
+  const border = sweep ? null : cutoutBorderStatistics(working);
+  const plainBackdrop = sweep !== null
+    || (border !== null && Math.min(...border.mean) >= R.plainBorderMinChannel && border.sigma <= R.plainBorderMaxSigma);
+  if (!plainBackdrop) return rejected('non-plain-backdrop');
+
+  const bPix = new Float64Array(3);
+  const bgAtWorking = (x: number, y: number): [number, number, number] => {
+    if (sweep) {
+      const wx = Math.min(sweep.width - 1, Math.floor(((x + 0.5) * sweep.width) / w));
+      const wy = Math.min(sweep.height - 1, Math.floor(((y + 0.5) * sweep.height) / h));
+      sampleStudioSweepAt(sweep, wx, wy, bPix);
+      return [Math.round(bPix[0]!), Math.round(bPix[1]!), Math.round(bPix[2]!)];
+    }
+    return [Math.round(border!.mean[0]!), Math.round(border!.mean[1]!), Math.round(border!.mean[2]!)];
+  };
+
+  const ink = new Uint8Array(n);
+  const soft = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const p = i * 4;
+      if (rgba[p + 3]! < R.minAlpha) continue;
+      const [br, bg, bb] = bgAtWorking(x, y);
+      const d = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
+      if (d > R.inkThreshold) ink[i] = 1;
+      if (d > R.softShadowThreshold) soft[i] = 1;
+    }
+  }
+
+  const { components, labels } = labelComponents(ink, w, h, 8);
+  const largest = components.reduce((m, c) => Math.max(m, c.pixels), 0);
+  if (largest < n * R.minMainProductShare) return rejected('no-main-product');
+  const mains = components.filter(c => c.pixels >= largest * R.mainComponentRelativeShare);
+  const mainIds = new Set(mains.map(c => c.id));
+  const mainMask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (mainIds.has(labels[i]!)) mainMask[i] = 1;
+
+  const mainSeed = dilate(mainMask, w, h, R.mainShadowSeedDilatePx);
+  const mainAndShadow = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (mainSeed[i]) {
+      mainAndShadow[i] = 1;
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= w) continue;
+        const ni = ny * w + nx;
+        if (!mainAndShadow[ni] && soft[ni]) {
+          mainAndShadow[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+    }
+  }
+
+  const minGapWorking = Math.max(R.minGapPx, Math.round(Math.min(w, h) * R.minGapFraction));
+  const mainClearance = dilate(mainAndShadow, w, h, minGapWorking);
+
+  const insideMainBox = (c: (typeof components)[number]) =>
+    mains.some(m =>
+      c.box.x >= m.box.x - 2 && c.box.x + c.box.width <= m.box.x + m.box.width + 2
+      && c.box.y >= m.box.y - 2 && c.box.y + c.box.height <= m.box.y + m.box.height + 2);
+
+  const touchesMainClearance = (c: (typeof components)[number]) => {
+    for (let y = c.box.y; y < c.box.y + c.box.height; y++) {
+      for (let x = c.box.x; x < c.box.x + c.box.width; x++) {
+        const i = y * w + x;
+        if (labels[i] === c.id && mainClearance[i]) return true;
+      }
+    }
+    return false;
+  };
+
+  const detached = components.filter(c =>
+    !mainIds.has(c.id) && !c.touchesFrame && !insideMainBox(c) && !touchesMainClearance(c));
+
+  const minGlyphH = Math.max(R.minGlyphHeightPx, Math.round(h * R.minGlyphHeightFraction));
+  const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
+  const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
+
+  const coreGlyphs = detached.filter(c =>
+    c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
+    && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
+    && c.box.width <= maxGlyphW);
+  if (coreGlyphs.length < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
+
+  type TextLine = { glyphs: typeof coreGlyphs; minX: number; maxX: number; minY: number; maxY: number; medH: number };
+  const usedGlyphs = new Set<number>();
+  const sortedSeeds = [...coreGlyphs].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  const candidateLines: TextLine[] = [];
+
+  for (const seed of sortedSeeds) {
+    if (usedGlyphs.has(seed.id)) continue;
+    const cy = seed.box.y + seed.box.height / 2;
+    const row = coreGlyphs.filter(o =>
+      !usedGlyphs.has(o.id)
+      && Math.abs(o.box.y + o.box.height / 2 - cy) <= Math.max(R.rowCenterYMinPx, seed.box.height * R.rowCenterYHeightFactor)
+      && Math.max(o.box.height, seed.box.height) / Math.min(o.box.height, seed.box.height) <= R.rowHeightRatioMax,
+    ).sort((a, b) => a.box.x - b.box.x);
+    if (row.length < R.siblingMinGlyphs) continue;
+
+    let chain = [row[0]!];
+    const commitChain = (items: typeof coreGlyphs) => {
+      if (items.length < R.siblingMinGlyphs) return;
+      const hs = items.map(g => g.box.height).sort((a, b) => a - b);
+      const medH = hs[hs.length >> 1]!;
+      const minX = Math.min(...items.map(g => g.box.x));
+      const maxX = Math.max(...items.map(g => g.box.x + g.box.width));
+      const minY = Math.min(...items.map(g => g.box.y));
+      const maxY = Math.max(...items.map(g => g.box.y + g.box.height));
+      candidateLines.push({ glyphs: items, minX, maxX, minY, maxY, medH });
+      for (const item of items) usedGlyphs.add(item.id);
+    };
+
+    for (const next of row.slice(1)) {
+      const prev = chain.at(-1)!;
+      const gap = next.box.x - (prev.box.x + prev.box.width);
+      if (gap <= Math.max(R.chainGapMinPx, Math.max(prev.box.height, next.box.height) * R.chainGapHeightFactor)) {
+        chain.push(next);
+      } else {
+        commitChain(chain);
+        chain = [next];
+      }
+    }
+    commitChain(chain);
+  }
+
+  const anchorIndices = new Set<number>();
+  for (let i = 0; i < candidateLines.length; i++) {
+    const ln = candidateLines[i]!;
+    if (ln.glyphs.length >= R.anchorMinGlyphs && (ln.maxX - ln.minX) >= w * R.anchorMinSpanFraction) {
+      anchorIndices.add(i);
+    }
+  }
+  if (anchorIndices.size === 0) return rejected('no-anchor-text-line');
+
+  const admittedLines = new Set<number>(anchorIndices);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (let i = 0; i < candidateLines.length; i++) {
+      if (admittedLines.has(i)) continue;
+      const cand = candidateLines[i]!;
+      if (cand.glyphs.length < R.siblingMinGlyphs || (cand.maxX - cand.minX) < w * R.siblingMinSpanFraction) continue;
+      for (const ai of admittedLines) {
+        const ref = candidateLines[ai]!;
+        const refCenter = (ref.minX + ref.maxX) / 2;
+        const candCenter = (cand.minX + cand.maxX) / 2;
+        const xOverlap = Math.min(ref.maxX, cand.maxX) - Math.max(ref.minX, cand.minX);
+        const horizAligned = xOverlap >= -Math.round(w * R.siblingXSlackFraction)
+          || Math.abs(candCenter - refCenter) <= w * R.siblingCenterSlackFraction;
+        const vGap = cand.minY > ref.maxY ? cand.minY - ref.maxY : ref.minY > cand.maxY ? ref.minY - cand.maxY : 0;
+        const hRatio = Math.max(cand.medH, ref.medH) / Math.max(1, Math.min(cand.medH, ref.medH));
+        if (horizAligned && vGap <= Math.max(ref.medH, cand.medH) * R.siblingMaxVGapFactor && hRatio <= R.siblingMaxHeightRatio) {
+          admittedLines.add(i);
+          grew = true;
+          break;
+        }
+      }
+    }
+  }
+
+  const admittedGlyphIds = new Set<number>();
+  const linesList = [...admittedLines].map(idx => candidateLines[idx]!);
+  for (const ln of linesList) {
+    for (const g of ln.glyphs) admittedGlyphIds.add(g.id);
+    const padX = Math.max(R.punctuationPadXMin, Math.round(ln.medH * R.punctuationPadXFactor));
+    const padY = Math.max(R.punctuationPadYMin, Math.round(ln.medH * R.punctuationPadYFactor));
+    for (const d of detached) {
+      if (admittedGlyphIds.has(d.id)) continue;
+      if (d.pixels <= Math.max(R.punctuationMaxPixelsMin, n * R.punctuationMaxAreaShare)
+        && d.box.height <= ln.medH * R.punctuationMaxHeightFactor
+        && d.box.width <= ln.medH * R.punctuationMaxWidthFactor) {
+        if (d.box.x >= ln.minX - padX && d.box.x + d.box.width <= ln.maxX + padX
+          && d.box.y >= ln.minY - padY && d.box.y + d.box.height <= ln.maxY + padY) {
+          admittedGlyphIds.add(d.id);
+        }
+      }
+    }
+  }
+
+  const parent = linesList.map((_, i) => i);
+  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+  for (let i = 0; i < linesList.length; i++) {
+    for (let j = i + 1; j < linesList.length; j++) {
+      const a = linesList[i]!;
+      const b = linesList[j]!;
+      const xOverlap = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+      const vGap = a.minY > b.maxY ? a.minY - b.maxY : b.minY > a.maxY ? b.minY - a.maxY : 0;
+      if (xOverlap >= -Math.round(w * R.blockMergeXSlackFraction)
+        && vGap <= Math.max(a.medH, b.medH) * R.blockMergeMaxVGapFactor) {
+        parent[find(i)] = find(j);
+      }
+    }
+  }
+  const blockMap = new Map<number, BrandMarkBox>();
+  for (let i = 0; i < linesList.length; i++) {
+    const r = find(i);
+    const ln = linesList[i]!;
+    const pad = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
+    const bx0 = Math.max(0, ln.minX - pad);
+    const by0 = Math.max(0, ln.minY - pad);
+    const bx1 = Math.min(w, ln.maxX + pad);
+    const by1 = Math.min(h, ln.maxY + pad);
+    const prev = blockMap.get(r);
+    if (!prev) {
+      blockMap.set(r, { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 });
+    } else {
+      const nx0 = Math.min(prev.x, bx0);
+      const ny0 = Math.min(prev.y, by0);
+      const nx1 = Math.max(prev.x + prev.width, bx1);
+      const ny1 = Math.max(prev.y + prev.height, by1);
+      blockMap.set(r, { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0 });
+    }
+  }
+
+  for (const blk of blockMap.values()) {
+    for (const c of components) {
+      if (mainIds.has(c.id) || admittedGlyphIds.has(c.id)) continue;
+      const ox = Math.min(blk.x + blk.width, c.box.x + c.box.width) - Math.max(blk.x, c.box.x);
+      const oy = Math.min(blk.y + blk.height, c.box.y + c.box.height) - Math.max(blk.y, c.box.y);
+      if (ox > 0 && oy > 0 && c.pixels >= R.unexplainedComponentMinPixels) {
+        return rejected('unexplained-component-in-text-box', {
+          lineCount: linesList.length,
+          glyphCount: admittedGlyphIds.size,
+        });
+      }
+    }
+  }
+
+  const distFromMainSq = squaredDistanceTransform(mainMask, w, h);
+  let minGapSqW = Infinity;
+  for (let i = 0; i < n; i++) {
+    if (admittedGlyphIds.has(labels[i]!) && distFromMainSq[i]! < minGapSqW) minGapSqW = distFromMainSq[i]!;
+  }
+  const minGapNative = Math.sqrt(minGapSqW) / scale;
+
+  const nativeSweep = scale === 1 && w === sw && h === sh
+    ? sweep
+    : estimateStudioSweepField({ width: sw, height: sh, data: srcRgba });
+  const nativeBorder = nativeSweep
+    ? null
+    : scale === 1 && w === sw && h === sh
+      ? border
+      : cutoutBorderStatistics({ width: sw, height: sh, data: srcRgba });
+  const bgAtNative = (sx: number, sy: number): [number, number, number] => {
+    if (nativeSweep) {
+      sampleStudioSweepAt(nativeSweep, sx, sy, bPix);
+      return [Math.round(bPix[0]!), Math.round(bPix[1]!), Math.round(bPix[2]!)];
+    }
+    const m = nativeBorder?.mean ?? border?.mean ?? [255, 255, 255];
+    return [Math.round(m[0]!), Math.round(m[1]!), Math.round(m[2]!)];
+  };
+
+  const nativePad = Math.ceil(1 / scale) + 3;
+  const nativeBlocks: BrandMarkBox[] = [...blockMap.values()].map(b => {
+    const x0 = Math.max(0, Math.floor(b.x / scale) - nativePad);
+    const y0 = Math.max(0, Math.floor(b.y / scale) - nativePad);
+    const x1 = Math.min(sw, Math.ceil((b.x + b.width) / scale) + nativePad);
+    const y1 = Math.min(sh, Math.ceil((b.y + b.height) / scale) + nativePad);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  });
+
+  const workingAdmitted = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (admittedGlyphIds.has(labels[i]!)) workingAdmitted[i] = 1;
+  const workingHalo = dilate(workingAdmitted, w, h, Math.max(2, Math.ceil(1 / scale) + 1));
+
+  let totalInkNative = 0;
+  let totalOpenedNative = 0;
+  let maxRadiusNative = 0;
+  let surroundClean = 0;
+  let surroundTotal = 0;
+  const cleanedRgba = srcRgba.slice();
+  const maxMedHNative = Math.max(...linesList.map(l => l.medH / scale));
+  const openRadius = Math.max(R.openRadiusMinPx, Math.round(maxMedHNative * R.openRadiusHeightFactor));
+  const maxAllowedStrokeRadius = Math.min(
+    Math.max(R.maxStrokeRadiusMinPx, maxMedHNative * R.maxStrokeRadiusHeightFactor),
+    Math.max(R.maxStrokeRadiusAbsoluteMinPx, minEdgeNative * R.maxStrokeRadiusEdgeFraction),
+  );
+
+  for (const nb of nativeBlocks) {
+    const bw = nb.width;
+    const bh = nb.height;
+    const bn = bw * bh;
+    const localInk = new Uint8Array(bn);
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = nb.y + ly;
+      const wy = Math.min(h - 1, Math.floor((sy * h) / sh));
+      for (let lx = 0; lx < bw; lx++) {
+        const sx = nb.x + lx;
+        const wx = Math.min(w - 1, Math.floor((sx * w) / sw));
+        const inHalo = workingHalo[wy * w + wx] === 1;
+        const [br, bg, bb] = bgAtNative(sx, sy);
+        const p = (sy * sw + sx) * 4;
+        const dist = Math.max(
+          Math.abs(srcRgba[p]! - br),
+          Math.abs(srcRgba[p + 1]! - bg),
+          Math.abs(srcRgba[p + 2]! - bb),
+        );
+        if (dist > R.inkThreshold) {
+          if (!inHalo) {
+            return rejected('unexplained-native-ink', {
+              blockBoxes: nativeBlocks,
+              lineCount: linesList.length,
+              glyphCount: admittedGlyphIds.size,
+              minGapToProductPx: minGapNative,
+            });
+          }
+          localInk[ly * bw + lx] = 1;
+          totalInkNative++;
+        }
+      }
+    }
+
+    const opened = dilate(erode(localInk, bw, bh, openRadius), bw, bh, openRadius);
+    for (let i = 0; i < bn; i++) totalOpenedNative += opened[i]!;
+    const bgMask = Uint8Array.from(localInk, v => (v ? 0 : 1));
+    const dSq = squaredDistanceTransform(bgMask, bw, bh);
+    for (let i = 0; i < bn; i++) {
+      if (localInk[i]) {
+        const r = Math.sqrt(dSq[i]!);
+        if (r > maxRadiusNative) maxRadiusNative = r;
+      }
+    }
+
+    const dilInner = dilate(localInk, bw, bh, R.surroundInnerDilatePx);
+    const dilOuter = dilate(localInk, bw, bh, R.surroundOuterDilatePx);
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = nb.y + ly;
+      for (let lx = 0; lx < bw; lx++) {
+        const idx = ly * bw + lx;
+        if (dilOuter[idx] && !dilInner[idx]) {
+          surroundTotal++;
+          const sx = nb.x + lx;
+          const [br, bg, bb] = bgAtNative(sx, sy);
+          const p = (sy * sw + sx) * 4;
+          const dist = Math.max(
+            Math.abs(srcRgba[p]! - br),
+            Math.abs(srcRgba[p + 1]! - bg),
+            Math.abs(srcRgba[p + 2]! - bb),
+          );
+          if (dist <= R.surroundPlainMaxDelta) surroundClean++;
+        }
+      }
+    }
+
+    const cleanMask = dilate(localInk, bw, bh, Math.max(2, Math.ceil(1 / scale) + 1));
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = nb.y + ly;
+      for (let lx = 0; lx < bw; lx++) {
+        if (!cleanMask[ly * bw + lx]) continue;
+        const sx = nb.x + lx;
+        const [br, bg, bb] = bgAtNative(sx, sy);
+        const p = (sy * sw + sx) * 4;
+        cleanedRgba[p] = br;
+        cleanedRgba[p + 1] = bg;
+        cleanedRgba[p + 2] = bb;
+        cleanedRgba[p + 3] = 255;
+      }
+    }
+  }
+
+  const openedFraction = totalInkNative > 0 ? totalOpenedNative / totalInkNative : 1;
+  const surroundPlainShare = surroundTotal > 0 ? surroundClean / surroundTotal : 0;
+
+  if (maxRadiusNative > maxAllowedStrokeRadius || openedFraction > R.maxOpenedFraction) {
+    return rejected('thick-body', {
+      blockBoxes: nativeBlocks,
+      lineCount: linesList.length,
+      glyphCount: admittedGlyphIds.size,
+      inkPixelsNative: totalInkNative,
+      maxStrokeRadiusPx: maxRadiusNative,
+      openedFraction,
+      minGapToProductPx: minGapNative,
+      surroundPlainShare,
+    });
+  }
+  if (surroundPlainShare < R.minSurroundPlainShare) {
+    return rejected('non-plain-surround', {
+      blockBoxes: nativeBlocks,
+      lineCount: linesList.length,
+      glyphCount: admittedGlyphIds.size,
+      inkPixelsNative: totalInkNative,
+      maxStrokeRadiusPx: maxRadiusNative,
+      openedFraction,
+      minGapToProductPx: minGapNative,
+      surroundPlainShare,
+    });
+  }
+
+  return {
+    found: true,
+    blockBoxes: nativeBlocks,
+    lineCount: linesList.length,
+    glyphCount: admittedGlyphIds.size,
+    inkPixelsNative: totalInkNative,
+    maxStrokeRadiusPx: maxRadiusNative,
+    openedFraction,
+    minGapToProductPx: minGapNative,
+    surroundPlainShare,
+    cleanedRgba,
+  };
 }

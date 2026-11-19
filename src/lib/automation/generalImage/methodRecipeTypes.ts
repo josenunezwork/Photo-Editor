@@ -76,6 +76,7 @@ export type GeneralImageMethodLogos =
   | Readonly<{ policy: 'remove' }>
   | Readonly<{ policy: 'replace'; mark: GeneralImageMethodReplacementMark }>;
 export type GeneralImageMethodWhenTooSmall = 'needs-check' | 'keep-size';
+export type GeneralImageMethodMarginText = 'check' | 'leave-out';
 export interface GeneralImageMethodRecipeArtifact {
   readonly kind: 'recipe';
   readonly execution: 'device-local';
@@ -101,4 +102,6 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   /** Minimum share of the margin-allotted space a native-size product must fill under `whenTooSmall: 'keep-size'` (`0.1..1`, default `0.5`). */
   readonly keepSizeMinFill?: number;
+  /** What to do with detached caption text on the plain margin beside the product; defaults to `'check'`. */
+  readonly marginText?: GeneralImageMethodMarginText;
 }

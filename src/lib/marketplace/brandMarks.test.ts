@@ -7,10 +7,12 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import {
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
+  findAndCleanDetachedMarginText,
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
@@ -1411,4 +1413,140 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       })?.status, `${logo.name} altered`).toBe('differs');
     }
   }, 60_000);
+});
+
+/** Paints thin-stroke block letters (E/H/L/I-like 2 px stems) in a horizontal line on a plain margin. */
+function paintThinGlyphLine(
+  image: BrandMarkRaster,
+  x0: number,
+  y0: number,
+  count: number,
+  glyphW: number,
+  glyphH: number,
+  stepX: number,
+  rgb: readonly [number, number, number] = [95, 95, 95],
+  stroke = 2,
+) {
+  for (let i = 0; i < count; i++) {
+    const gx = x0 + i * stepX;
+    // Left vertical stem
+    paintRect(image, gx, y0, stroke, glyphH, rgb);
+    if (i % 3 === 0) {
+      // E-shape thin bars
+      paintRect(image, gx, y0, glyphW, stroke, rgb);
+      paintRect(image, gx, y0 + Math.floor(glyphH / 2), Math.max(2, glyphW - 2), stroke, rgb);
+      paintRect(image, gx, y0 + glyphH - stroke, glyphW, stroke, rgb);
+    } else if (i % 3 === 1) {
+      // H-shape thin bars
+      paintRect(image, gx + glyphW - stroke, y0, stroke, glyphH, rgb);
+      paintRect(image, gx, y0 + Math.floor(glyphH / 2), glyphW, stroke, rgb);
+    } else {
+      // L-shape + i-dot above
+      paintRect(image, gx, y0 + glyphH - stroke, glyphW, stroke, rgb);
+      paintRect(image, gx + Math.floor(glyphW / 2), y0 - 4, stroke, stroke, rgb);
+    }
+  }
+}
+
+describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
+  it('cleans multi-line detached thin-stroke captions on plain margins (including short sibling lines and i-dots)', () => {
+    const img = canvas(600, 600, [255, 255, 255]);
+    // Main product on the right half
+    paintRect(img, 320, 70, 220, 460, [68, 76, 88]);
+    // Grounded soft floor shadow beneath product
+    paintRect(img, 310, 530, 240, 12, [232, 232, 232]);
+    // 3 stacked thin-stroke lines on the left plain margin (gap >= 100 px)
+    paintThinGlyphLine(img, 36, 160, 8, 10, 18, 15);
+    paintThinGlyphLine(img, 42, 192, 6, 10, 18, 15);
+    // Short sibling line (3 glyphs, like "order")
+    paintThinGlyphLine(img, 54, 224, 3, 10, 18, 15);
+
+    const res = findAndCleanDetachedMarginText(img);
+    expect(res.found).toBe(true);
+    expect(res.lineCount).toBe(3);
+    expect(res.glyphCount).toBeGreaterThanOrEqual(17);
+    expect(res.openedFraction).toBeLessThanOrEqual(DETACHED_MARGIN_TEXT_RULES.maxOpenedFraction);
+    expect(res.surroundPlainShare).toBeGreaterThanOrEqual(DETACHED_MARGIN_TEXT_RULES.minSurroundPlainShare);
+    expect(res.cleanedRgba).toBeInstanceOf(Uint8Array);
+    // After cleaning, detectOverlayText finds nothing and the product pixels are untouched.
+    expect(detectOverlayText({ width: img.width, height: img.height, rgba: res.cleanedRgba! }, null)).toBeNull();
+    const productPixel = (300 * 600 + 420) * 4;
+    expect([res.cleanedRgba![productPixel], res.cleanedRgba![productPixel + 1], res.cleanedRgba![productPixel + 2]]).toEqual([68, 76, 88]);
+  });
+
+  it('never removes a real accessory beside the product (bench, lock, key, or a row of solid hardware)', () => {
+    // 1. Bench + lock + key beside a locker
+    const withAccessories = canvas(600, 600, [255, 255, 255]);
+    paintRect(withAccessories, 330, 60, 220, 470, [60, 72, 90]);
+    // Bench
+    paintRect(withAccessories, 40, 390, 210, 32, [155, 118, 82]);
+    paintRect(withAccessories, 55, 422, 16, 70, [70, 74, 80]);
+    paintRect(withAccessories, 215, 422, 16, 70, [70, 74, 80]);
+    // Solid padlock + key
+    paintRect(withAccessories, 80, 220, 36, 42, [55, 62, 70]);
+    paintRect(withAccessories, 140, 232, 20, 20, [145, 140, 128]);
+    paintRect(withAccessories, 160, 239, 26, 6, [145, 140, 128]);
+    expect(findAndCleanDetachedMarginText(withAccessories).found).toBe(false);
+
+    // 2. Row of 6 small solid hardware locks/bolts aligned horizontally (tests morphological opening guard)
+    const solidRow = canvas(600, 600, [255, 255, 255]);
+    paintRect(solidRow, 340, 60, 210, 470, [65, 74, 88]);
+    for (let i = 0; i < 6; i++) {
+      paintRect(solidRow, 36 + i * 32, 240, 22, 24, [72, 76, 84]);
+    }
+    const solidRes = findAndCleanDetachedMarginText(solidRow);
+    expect(solidRes.found).toBe(false);
+  });
+
+  it('never treats a thin-stroke product (wire shelf / wire rack) as margin text', () => {
+    const wireRack = canvas(600, 600, [255, 255, 255]);
+    // Outer frame and horizontal/vertical 2 px wire grid
+    paintRect(wireRack, 150, 80, 300, 3, [80, 84, 90]);
+    paintRect(wireRack, 150, 520, 300, 3, [80, 84, 90]);
+    paintRect(wireRack, 150, 80, 3, 443, [80, 84, 90]);
+    paintRect(wireRack, 447, 80, 3, 443, [80, 84, 90]);
+    for (let y = 140; y < 520; y += 60) paintRect(wireRack, 150, y, 300, 2, [88, 92, 98]);
+    for (let x = 180; x < 450; x += 24) paintRect(wireRack, x, 80, 2, 440, [96, 100, 106]);
+    expect(findAndCleanDetachedMarginText(wireRack).found).toBe(false);
+  });
+
+  it('leaves the product’s own label on the product completely untouched', () => {
+    const labeled = canvas(600, 600, [255, 255, 255]);
+    paintRect(labeled, 140, 80, 320, 440, [225, 228, 232]);
+    // Label painted directly on the front face of the product
+    paintThinGlyphLine(labeled, 200, 220, 8, 10, 18, 15, [40, 44, 52]);
+    expect(findAndCleanDetachedMarginText(labeled).found).toBe(false);
+  });
+
+  it('holds a caption that touches the product’s shadow or sits closer than 1.5% of the photo', () => {
+    const touchesShadow = canvas(600, 600, [255, 255, 255]);
+    paintRect(touchesShadow, 320, 70, 220, 450, [68, 76, 88]);
+    // Continuous soft studio floor shadow extending left under the caption
+    paintRect(touchesShadow, 120, 505, 420, 28, [238, 238, 238]);
+    // Caption touching the soft shadow
+    paintThinGlyphLine(touchesShadow, 125, 494, 8, 10, 18, 15);
+    expect(findAndCleanDetachedMarginText(touchesShadow).found).toBe(false);
+
+    // Caption separated by only 4 px (< 1.5% of 600 = 9 px)
+    const tooClose = canvas(600, 600, [255, 255, 255]);
+    paintRect(tooClose, 320, 70, 220, 450, [68, 76, 88]);
+    paintThinGlyphLine(tooClose, 198, 220, 8, 10, 18, 15); // ends at 198 + 7*15 + 10 = 313 -> 7 px gap (< 9 px)
+    expect(findAndCleanDetachedMarginText(tooClose).found).toBe(false);
+  });
+
+  it('rejects text over a non-plain background', () => {
+    const busy = canvas(600, 600, [215, 210, 200]);
+    for (let y = 0; y < 600; y++) {
+      for (let x = 0; x < 600; x++) {
+        const v = ((x * 13 + y * 29) % 55) - 27;
+        const p = (y * 600 + x) * 4;
+        busy.rgba[p] = Math.max(0, Math.min(255, 195 + v));
+        busy.rgba[p + 1] = Math.max(0, Math.min(255, 190 + v));
+        busy.rgba[p + 2] = Math.max(0, Math.min(255, 180 + v));
+      }
+    }
+    paintRect(busy, 320, 70, 220, 460, [48, 56, 68]);
+    paintThinGlyphLine(busy, 36, 180, 8, 10, 18, 15, [30, 30, 30]);
+    expect(findAndCleanDetachedMarginText(busy).found).toBe(false);
+  });
 });

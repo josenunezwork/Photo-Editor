@@ -10,6 +10,7 @@ import {
 } from './methodRecipeTypes';
 import {
   detectOverlayText,
+  findAndCleanDetachedMarginText,
   matchReplacementMarkOnSource,
   verifyBrandMarkTemplateOnSource,
   type OverlayTextFinding,
@@ -852,4 +853,68 @@ export function clearMarkFromAlpha(
     }
   }
   return { ok: true };
+}
+
+export interface MarginTextLeaveOutOutcome {
+  readonly overlayText: 'high' | 'low' | null;
+  readonly overlayTextPlacement?: 'over' | 'beside';
+  readonly cleanedRgba: Uint8Array | null;
+  readonly marginTextLeftOut: boolean;
+}
+
+/**
+ * When a look enables `marginText: 'leave-out'` and no over-product text was found, attempts to clean detached
+ * thin-stroke caption text on the plain margin and re-verifies with `detectOverlayText` on the cleaned pixels so
+ * partial removal or text touching the product/shadow stays fail-closed.
+ */
+export function applyMarginTextLeaveOut(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  validatedMark: Extract<ValidatedLocalMethodMarkEvidence, { readonly ok: true }>,
+  leaveOut: boolean,
+): MarginTextLeaveOutOutcome {
+  const baseCleaned = validatedMark.mark?.cleanedRgba ?? null;
+  if (!leaveOut) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  if (validatedMark.overlayText === 'low' || (validatedMark.overlayText === 'high' && validatedMark.overlayTextPlacement !== 'beside')) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  const workingRgba = baseCleaned ?? source.rgba;
+  const mt = findAndCleanDetachedMarginText({ width: source.width, height: source.height, rgba: workingRgba });
+  if (!mt.found || !mt.cleanedRgba) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  const remaining = detectOverlayText({ width: source.width, height: source.height, rgba: mt.cleanedRgba }, null);
+  if (remaining) {
+    const placement = remaining.confidence === 'high'
+      ? (remaining.kinds.length > 0 && remaining.kinds.every(k => k === 'margin-text') ? 'beside' : 'over')
+      : undefined;
+    return {
+      overlayText: remaining.confidence,
+      overlayTextPlacement: placement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  return {
+    overlayText: null,
+    overlayTextPlacement: undefined,
+    cleanedRgba: mt.cleanedRgba,
+    marginTextLeftOut: true,
+  };
 }

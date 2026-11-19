@@ -86,6 +86,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
     maxEnlargement: { type: 'number', minimum: MARK.minEnlargement, maximum: MARK.maxEnlargement },
     whenTooSmall: enumeration('needs-check', 'keep-size'),
     keepSizeMinFill: { type: 'number', minimum: MARK.minKeepSizeMinFill, maximum: MARK.maxKeepSizeMinFill },
+    marginText: enumeration('check', 'leave-out'),
   },
 };
 

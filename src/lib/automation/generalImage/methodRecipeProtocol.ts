@@ -86,13 +86,14 @@ export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters
 function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
   const v = readExactDataRecord(value, {
     required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'],
-    optional: ['subjectPrompt', 'logos', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
+    optional: ['subjectPrompt', 'logos', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill', 'marginText'],
   });
   if (!v || (v.subjectPrompt !== undefined && v.subjectPrompt !== null && !isProductSubjectPrompt(v.subjectPrompt))
     || (v.logos !== undefined && !validLogos(v.logos))
     || (v.maxEnlargement !== undefined && !number(v.maxEnlargement, MARK_LIMIT.minEnlargement, MARK_LIMIT.maxEnlargement))
     || (v.whenTooSmall !== undefined && !oneOf(v.whenTooSmall, ['needs-check', 'keep-size']))
     || (v.keepSizeMinFill !== undefined && !number(v.keepSizeMinFill, MARK_LIMIT.minKeepSizeMinFill, MARK_LIMIT.maxKeepSizeMinFill))
+    || (v.marginText !== undefined && !oneOf(v.marginText, ['check', 'leave-out']))
     || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check'
     || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });

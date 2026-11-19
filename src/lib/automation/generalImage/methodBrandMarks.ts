@@ -6,11 +6,13 @@ import {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
   downscaleForBrandMarkLearning,
+  findAndCleanDetachedMarginText,
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
@@ -26,6 +28,7 @@ import {
   type BrandMarkSet,
   type BrandMarkTemplate,
   type CornerZonesEmptyResult,
+  type DetachedMarginTextResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type OverlayTextFinding,
@@ -44,6 +47,7 @@ import {
   KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
 } from './methodRecipeTypes';
@@ -54,11 +58,13 @@ export {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
   downscaleForBrandMarkLearning,
+  findAndCleanDetachedMarginText,
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
@@ -76,10 +82,12 @@ export {
   type BrandMarkSet,
   type BrandMarkTemplate,
   type CornerZonesEmptyResult,
+  type DetachedMarginTextResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
   type OverlayTextFinding,
@@ -435,11 +443,12 @@ export interface MethodResultCardNotes {
   readonly enlargementLabel: string | null;
   readonly marginAdjusted: boolean;
   readonly effectiveMargin: number | null;
+  readonly marginTextLeftOut: boolean;
   readonly markAction: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotCheckedReason: LocalMethodMarkNotCheckedReason | null;
 }
 
-/** Extracts display-ready enlargement, native-size margin, and logo-treatment facts from a method receipt. */
+/** Extracts display-ready enlargement, native-size margin, margin-text, and logo-treatment facts from a method receipt. */
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
   const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
@@ -450,12 +459,13 @@ export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | u
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,
     marginAdjusted: derived?.marginAdjusted === true,
     effectiveMargin: typeof derived?.effectiveMargin === 'number' ? derived.effectiveMargin : null,
+    marginTextLeftOut: derived?.marginTextLeftOut === true,
     markAction,
     markNotCheckedReason,
   };
 }
 
-/** Updates a look version's optional logo, enlargement, and small-photo fields and recomputes its content digest. */
+/** Updates a look version's optional logo, enlargement, small-photo, and margin-text fields and recomputes its content digest. */
 export async function withLookPresentation(
   version: GeneralImageMethodVersion,
   options: {
@@ -463,6 +473,7 @@ export async function withLookPresentation(
     readonly maxEnlargement?: number | null;
     readonly whenTooSmall?: GeneralImageMethodWhenTooSmall | null;
     readonly keepSizeMinFill?: number | null;
+    readonly marginText?: GeneralImageMethodMarginText | null;
   },
 ): Promise<GeneralImageMethodVersion> {
   if (version.definition.schema !== 'general-image-method-v6') {
@@ -473,6 +484,7 @@ export async function withLookPresentation(
     maxEnlargement: prevMax,
     whenTooSmall: prevSmall,
     keepSizeMinFill: prevKeepSizeMinFill,
+    marginText: prevMarginText,
     ...artifactBase
   } = version.definition.artifact;
   const nextLogos = options.logos === undefined ? prevLogos : options.logos ?? undefined;
@@ -483,6 +495,7 @@ export async function withLookPresentation(
     : nextSmall === 'keep-size'
       ? (prevKeepSizeMinFill ?? KEEP_SIZE_MIN_FILL)
       : undefined;
+  const nextMarginText = options.marginText === undefined ? prevMarginText : options.marginText ?? undefined;
   const definition = parseStoredGeneralImageMethodDefinition({
     ...version.definition,
     artifact: {
@@ -491,6 +504,7 @@ export async function withLookPresentation(
       ...(nextMax !== undefined ? { maxEnlargement: nextMax } : {}),
       ...(nextSmall !== undefined ? { whenTooSmall: nextSmall } : {}),
       ...(nextKeepSizeMinFill !== undefined ? { keepSizeMinFill: nextKeepSizeMinFill } : {}),
+      ...(nextMarginText !== undefined ? { marginText: nextMarginText } : {}),
     },
   });
   if (!definition) throw new Error('The updated look settings are invalid.');

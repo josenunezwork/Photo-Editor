@@ -7,7 +7,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeReplacementMarkSpec,
+  admittedMatteConfidence, applyMarginTextLeaveOut, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
@@ -109,13 +109,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  if (validatedMark.overlayText === 'high') {
+  const marginTextOutcome = applyMarginTextLeaveOut(source, validatedMark, artifact.marginText === 'leave-out');
+  if (marginTextOutcome.overlayText === 'high') {
     return {
-      evidence: { ...bound, refusalReason: validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
+      evidence: { ...bound, refusalReason: marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  if (validatedMark.overlayText === 'low') {
+  if (marginTextOutcome.overlayText === 'low') {
     return {
       evidence: { ...bound, refusalReason: 'possible-overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
@@ -143,8 +144,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  const cleanSource = validatedMark.mark?.cleanedRgba
-    ? { width: source.width, height: source.height, rgba: validatedMark.mark.cleanedRgba }
+  const cleanSource = marginTextOutcome.cleanedRgba
+    ? { width: source.width, height: source.height, rgba: marginTextOutcome.cleanedRgba }
     : source;
   const attempts: Attempt[] = [];
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);

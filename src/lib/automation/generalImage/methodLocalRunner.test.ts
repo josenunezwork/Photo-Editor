@@ -2063,4 +2063,140 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   it.todo(
     'refuses overlapping multi-item single silhouettes (open/luis-trenker-kosmetikartikel cosmetics group and open/northbridge-street-slip shoe pair) under a single-product look',
   );
+
+  it('supports marginText: leave-out to re-frame detached margin captions while keeping check default and all safety guards', async () => {
+    const base = await whiteMethod();
+    const targetProfile = { ...base.artifact.targetProfile, width: 600, height: 600, background: '#ffffff' };
+    const mk = (marginText?: 'check' | 'leave-out') => ({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile,
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        ...(marginText !== undefined ? { marginText } : {}),
+      },
+    });
+
+    const paintRect = (rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) {
+        for (let x = x0; x < x0 + rw; x++) {
+          const p = (y * w + x) * 4;
+          rgba[p] = rgb[0]; rgba[p + 1] = rgb[1]; rgba[p + 2] = rgb[2]; rgba[p + 3] = 255;
+        }
+      }
+    };
+    const paintThinLine = (rgba: Uint8Array, w: number, x0: number, y0: number, count: number, rgb: readonly [number, number, number] = [90, 90, 90]) => {
+      for (let i = 0; i < count; i++) {
+        const gx = x0 + i * 15;
+        paintRect(rgba, w, gx, y0, 2, 18, rgb);
+        paintRect(rgba, w, gx, y0, 10, 2, rgb);
+        paintRect(rgba, w, gx, y0 + 8, 8, 2, rgb);
+        paintRect(rgba, w, gx, y0 + 16, 10, 2, rgb);
+      }
+    };
+
+    // 1. Detached multi-line margin caption beside an off-centre product
+    const detachedRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(detachedRgba, 600, 320, 60, 220, 480, [68, 76, 88]);
+    paintThinLine(detachedRgba, 600, 36, 170, 8);
+    paintThinLine(detachedRgba, 600, 44, 200, 6);
+    paintThinLine(detachedRgba, 600, 56, 230, 3);
+    const detachedSource: LocalMethodSource = {
+      width: 600, height: 600, rgba: detachedRgba, identity: 'detached-caption', revision: '1', decoder: 'test', orientation: 1, profile: 'srgb',
+    };
+
+    // Older look (marginText omitted) and explicit 'check' both hold as margin-text.
+    const defaultRes = await runLocalMethod(mk(), detachedSource);
+    expect(defaultRes.status).toBe('needs-check');
+    expect(defaultRes.receipt.failures).toEqual(['margin-text']);
+    const checkRes = await runLocalMethod(mk('check'), detachedSource);
+    expect(checkRes.status).toBe('needs-check');
+    expect(checkRes.receipt.failures).toEqual(['margin-text']);
+
+    // With marginText: 'leave-out', caption is left out, product is centred, and candidate.source retains original pixels for Before/After.
+    const leaveOutRes = await runLocalMethod(mk('leave-out'), detachedSource);
+    expect(leaveOutRes.status).toBe('checks-passed');
+    if (leaveOutRes.status === 'checks-passed') {
+      expect(leaveOutRes.receipt.derived?.marginTextLeftOut).toBe(true);
+      const centerX = (leaveOutRes.candidate.transform.placedBox.left + leaveOutRes.candidate.transform.placedBox.right) / 2;
+      expect(Math.abs(centerX - 300)).toBeLessThanOrEqual(4);
+      // Original caption pixels remain intact in candidate.source.rgba (for Before/After) and absent from preview.
+      const captionPixel = (170 * 600 + 36) * 4;
+      expect(leaveOutRes.candidate.source.rgba[captionPixel]).toBe(90);
+      expect(leaveOutRes.candidate.preview.rgba[captionPixel]).toBe(255);
+    }
+
+    // 2. Caption touching the product's floor shadow stays held as margin-text even with leave-out.
+    const shadowRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(shadowRgba, 600, 320, 60, 220, 460, [68, 76, 88]);
+    paintRect(shadowRgba, 600, 120, 505, 420, 24, [238, 238, 238]);
+    paintThinLine(shadowRgba, 600, 125, 492, 8);
+    const shadowRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: shadowRgba, identity: 'shadow-touch' });
+    expect(shadowRes.status).toBe('needs-check');
+    expect(shadowRes.receipt.failures).toEqual(['margin-text']);
+
+    // 3. Real accessory beside the product is never removed and stays held as more-than-one-product.
+    const accessoryRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(accessoryRgba, 600, 320, 60, 220, 480, [68, 76, 88]);
+    paintRect(accessoryRgba, 600, 50, 360, 160, 140, [140, 102, 70]);
+    const accessoryRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: accessoryRgba, identity: 'with-bench' });
+    expect(accessoryRes.status).toBe('needs-check');
+    expect(accessoryRes.receipt.failures).not.toEqual([]);
+
+    // 4. Product's own label on the product is untouched and does not set marginTextLeftOut.
+    const labelRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(labelRgba, 600, 140, 60, 320, 480, [215, 218, 222]);
+    paintThinLine(labelRgba, 600, 220, 240, 8, [45, 48, 55]);
+    const labelRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: labelRgba, identity: 'product-label' });
+    expect(labelRes.status).toBe('checks-passed');
+    if (labelRes.status === 'checks-passed') {
+      expect(labelRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
+    }
+
+    // 5. Text OVER the product (crimson promotional glyphs crossing the product boundary) stays held as overlay-text even with marginText: 'leave-out'.
+    const overRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(overRgba, 600, 180, 60, 280, 480, [185, 190, 198]);
+    // Crimson letters crossing from the left margin right across the product face
+    paintThinLine(overRgba, 600, 120, 260, 14, [195, 25, 25]);
+    const overRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: overRgba, identity: 'over-product' });
+    expect(overRes.status).toBe('needs-check');
+    expect(overRes.receipt.failures).toContain('overlay-text');
+  });
+
+  it('records keepSizeEligible on source-enlargement-required refusals (true at >=50% fill, false below)', async () => {
+    const base = await whiteMethod();
+    const method1000 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000, background: '#ffffff' },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        maxEnlargement: 1.25,
+        whenTooSmall: 'needs-check' as const,
+      },
+    };
+    const paint = (size: number, boxW: number, boxH: number): LocalMethodSource => {
+      const rgba = new Uint8Array(size * size * 4).fill(255);
+      const x0 = Math.floor((size - boxW) / 2), y0 = Math.floor((size - boxH) / 2);
+      for (let y = y0; y < y0 + boxH; y++) {
+        for (let x = x0; x < x0 + boxW; x++) {
+          const p = (y * size + x) * 4;
+          rgba[p] = 70; rgba[p + 1] = 80; rgba[p + 2] = 95; rgba[p + 3] = 255;
+        }
+      }
+      return { width: size, height: size, rgba, identity: `sz-${size}-${boxH}`, revision: '1', decoder: 'test', orientation: 1, profile: 'srgb' };
+    };
+
+    // 1000x1000 photo with 600 px product: scaleNeeded = 900/600 = 1.5 > 1.25, native fill = 600/900 = 0.667 >= 0.50
+    const eligible = await runLocalMethod(method1000, paint(1000, 420, 600));
+    expect(eligible.status).toBe('needs-check');
+    expect(eligible.receipt.failures).toEqual(['source-enlargement-required']);
+    expect(eligible.receipt.keepSizeEligible).toBe(true);
+
+    // 320x320 photo with 290 px product: scaleNeeded = 900/290 = 3.1 > 1.25, native fill = 290/900 = 0.322 < 0.50
+    const tooTiny = await runLocalMethod(method1000, paint(320, 200, 290));
+    expect(tooTiny.status).toBe('needs-check');
+    expect(tooTiny.receipt.failures).toEqual(['source-enlargement-required']);
+    expect(tooTiny.receipt.keepSizeEligible).toBe(false);
+  });
 });
