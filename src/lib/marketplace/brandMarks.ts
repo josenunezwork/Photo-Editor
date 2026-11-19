@@ -2405,6 +2405,7 @@ function verifyPlacedTemplatePixels(
   h: number,
   ref: Uint8Array,
   backgroundRgb: readonly [number, number, number],
+  templateSupport?: Uint8Array,
 ): { readonly ok: true; readonly box: BrandMarkBox; readonly ink: Uint8Array } | { readonly ok: false } {
   const R = BRAND_MARK_RULES;
   const P = REPLACEMENT_MARK_PIXEL_RULES;
@@ -2487,39 +2488,84 @@ function verifyPlacedTemplatePixels(
     }
   }
 
-  // Derive the exact ink mask at placed resolution: inside the verified box `(ox, oy, w, h)` every pixel has passed
-  // per-pixel colour+shape verification, so non-backdrop pixels (`dist > 4`, including faint JPEG DCT ringing inside
-  // letter counters) are explained; outside `(ox, oy, w, h)` allow at most a 2-px antialias/ringing halo adjacent to `refInk`.
-  const pad = 2;
+  // Derive the erase mask strictly from the approved crop's visible ink support placed at `(ox, oy)`, plus at most
+  // `APPROVED_MARGIN_MARK_RULES.eraseFringePx` (2 px Euclidean) of adjacent anti-alias pixels. Nothing else inside
+  // the matched rectangle is erased so transparent gaps in a crop can never clear hidden objects.
+  const pad = APPROVED_MARGIN_MARK_RULES.eraseFringePx;
+  const minFringeDist = APPROVED_MARGIN_MARK_RULES.eraseFringeMinDistance;
   const bx0 = Math.max(0, ox - pad);
   const by0 = Math.max(0, oy - pad);
   const bx1 = Math.min(image.width, ox + w + pad);
   const by1 = Math.min(image.height, oy + h + pad);
   const bw = bx1 - bx0, bh = by1 - by0;
+  const support = new Uint8Array(bw * bh);
+  for (let ly = 0; ly < h; ly++) {
+    const py = oy + ly;
+    if (py < by0 || py >= by1) continue;
+    for (let lx = 0; lx < w; lx++) {
+      const px = ox + lx;
+      if (px < bx0 || px >= bx1) continue;
+      const idx = ly * w + lx;
+      const inSupport = templateSupport
+        ? templateSupport[idx]! > 0
+        : (refInk[idx]! > 0 || channelDistance(ref, idx * 4, backgroundRgb) > 8);
+      if (inSupport) support[(py - by0) * bw + (px - bx0)] = 1;
+    }
+  }
   const ink = new Uint8Array(bw * bh);
-  for (let py = by0; py < by1; py++) {
-    for (let px = bx0; px < bx1; px++) {
-      const pp = (py * image.width + px) * 4;
-      const dist = channelDistance(image.rgba, pp, backgroundRgb);
-      const lx = px - ox, ly = py - oy;
-      const insidePlaced = lx >= 0 && lx < w && ly >= 0 && ly < h;
-      if (insidePlaced && (refInk[ly * w + lx] || dist > 4)) {
-        ink[(py - by0) * bw + (px - bx0)] = 255;
-        continue;
-      }
-      if (dist > 8 && dist <= P.pixelChannelTolerance) {
-        let nearRefInk = false;
-        for (let dy = -pad; dy <= pad && !nearRefInk; dy++) {
-          const ry = ly + dy;
-          if (ry < 0 || ry >= h) continue;
-          for (let dx = -pad; dx <= pad; dx++) {
-            const rx = lx + dx;
-            if (rx >= 0 && rx < w && refInk[ry * w + rx]) { nearRefInk = true; break; }
+  for (let i = 0; i < support.length; i++) {
+    if (support[i]) ink[i] = 255;
+  }
+
+  // Grow adjacent anti-alias fringe outward by at most `pad` steps (<= 2 px Euclidean from visible support).
+  const maxDistSq = pad * pad;
+  let frontier = support;
+  for (let step = 1; step <= pad; step++) {
+    const nextFrontier = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) {
+      const py = by0 + y;
+      for (let x = 0; x < bw; x++) {
+        const idx = y * bw + x;
+        if (ink[idx]) continue;
+        let touchesPrev = false;
+        for (let dy = -1; dy <= 1 && !touchesPrev; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= bh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx >= 0 && nx < bw && frontier[ny * bw + nx]) {
+              touchesPrev = true;
+              break;
+            }
           }
         }
-        if (nearRefInk) ink[(py - by0) * bw + (px - bx0)] = 255;
+        if (!touchesPrev) continue;
+        // Enforce Euclidean distance <= pad from original visible support so corners never exceed 2 px.
+        if (step > 1) {
+          let withinEuclidean = false;
+          for (let dy = -pad; dy <= pad && !withinEuclidean; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= bh) continue;
+            for (let dx = -pad; dx <= pad; dx++) {
+              if (dx * dx + dy * dy > maxDistSq) continue;
+              const nx = x + dx;
+              if (nx >= 0 && nx < bw && support[ny * bw + nx]) {
+                withinEuclidean = true;
+                break;
+              }
+            }
+          }
+          if (!withinEuclidean) continue;
+        }
+        const px = bx0 + x;
+        const dist = channelDistance(image.rgba, (py * image.width + px) * 4, backgroundRgb);
+        if (dist >= minFringeDist && dist <= P.pixelChannelTolerance) {
+          ink[idx] = 255;
+          nextFrontier[idx] = 1;
+        }
       }
     }
+    frontier = nextFrontier;
   }
   return { ok: true, box: { x: bx0, y: by0, width: bw, height: bh }, ink };
 }
@@ -3719,6 +3765,14 @@ export const APPROVED_MARGIN_MARK_RULES = Object.freeze({
   maxShiftPx: 3,
   /** Cap on distinct proposed marks shown in Review before refusing group review. */
   maxReviewableMarks: 24,
+  /** Maximum Euclidean distance (in document pixels) from the approved crop's visible ink support for adjacent anti-alias erasure. */
+  eraseFringePx: 2,
+  /** Minimum backdrop channel delta for an adjacent anti-alias fringe pixel to be included in the erase mask. */
+  eraseFringeMinDistance: 5,
+  /** Minimum backdrop channel delta treated as detached unexplained residual ink inside or within the fringe of a matched rectangle. */
+  detachedResidualDistance: 9,
+  /** Minimum connected pixels at `detachedResidualDistance` (outside the erase mask) that keep the photo held. */
+  detachedResidualMinPixels: 4,
 });
 
 export interface ProposedDetachedMarginMark {
@@ -4607,10 +4661,46 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   };
 }
 
+function hasDetachedResidualInkInRect(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  rect: BrandMarkBox,
+  backgroundRgb: readonly [number, number, number],
+  isErased: (px: number, py: number) => boolean,
+): boolean {
+  const R = BRAND_MARK_RULES;
+  const M = APPROVED_MARGIN_MARK_RULES;
+  const x0 = Math.max(0, rect.x);
+  const y0 = Math.max(0, rect.y);
+  const x1 = Math.min(width, rect.x + rect.width);
+  const y1 = Math.min(height, rect.y + rect.height);
+  const rw = x1 - x0;
+  const rh = y1 - y0;
+  if (rw <= 0 || rh <= 0) return false;
+  const residualMask = new Uint8Array(rw * rh);
+  let residualCount = 0;
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      if (isErased(px, py)) continue;
+      const dist = channelDistance(rgba, (py * width + px) * 4, backgroundRgb);
+      if (dist > R.inkDistance) return true;
+      if (dist >= M.detachedResidualDistance) {
+        residualMask[(py - y0) * rw + (px - x0)] = 1;
+        residualCount++;
+      }
+    }
+  }
+  if (residualCount < M.detachedResidualMinPixels) return false;
+  const comps = labelComponents(residualMask, rw, rh, 8).components;
+  return comps.some(c => c.pixels >= M.detachedResidualMinPixels);
+}
+
 /**
  * Matches one proposed detached mark on `image` against an approved template using the shared per-pixel logo
  * template verifier (`verifyPlacedTemplatePixels`). Rejects size mismatches beyond ±`APPROVED_MARGIN_MARK_RULES.maxSizeDiffPx`,
- * colour/lettering differences, and any unexplained ink inside `proposed.paddedBox` outside the matched template.
+ * colour/lettering differences, and any unexplained ink inside the matched rectangle (+2 px fringe) or `proposed.paddedBox`
+ * outside the approved crop's visible-support erase mask.
  */
 export function matchApprovedMarginMark(
   image: BrandMarkRaster,
@@ -4618,11 +4708,14 @@ export function matchApprovedMarginMark(
   template: BrandMarkRaster,
 ): ApprovedMarginMarkMatch | null {
   const M = APPROVED_MARGIN_MARK_RULES;
-  const R = BRAND_MARK_RULES;
   if (template.width < 4 || template.height < 4 || template.rgba.length !== template.width * template.height * 4) return null;
   if (Math.abs(proposed.box.width - template.width) > M.maxSizeDiffPx
     || Math.abs(proposed.box.height - template.height) > M.maxSizeDiffPx) {
     return null;
+  }
+  const templateSupport = new Uint8Array(template.width * template.height);
+  for (let i = 0; i < templateSupport.length; i++) {
+    if (template.rgba[i * 4 + 3]! > 0) templateSupport[i] = 1;
   }
   const ref = compositeTemplateOnBackground(template, proposed.backgroundRgb);
   const cx0 = proposed.box.x + Math.round((proposed.box.width - template.width) / 2);
@@ -4659,21 +4752,21 @@ export function matchApprovedMarginMark(
     template.height,
     ref,
     proposed.backgroundRgb,
+    templateSupport,
   );
   if (!verified.ok) return null;
 
-  // Every non-backdrop pixel inside `proposed.paddedBox` must be explained by the verified template mask so an
-  // adjacent handle, arrow, or unapproved mark inside the same block cannot be slipped past an approved caption.
+  // Every detached ink pixel inside the matched rectangle (+2 px fringe) or `proposed.paddedBox` must belong to the
+  // approved crop's visible-support erase mask so a light fitting or adjacent object between lines keeps the photo held.
   const vb = verified.box;
-  const pb = proposed.paddedBox;
-  for (let py = pb.y; py < pb.y + pb.height; py++) {
-    for (let px = pb.x; px < pb.x + pb.width; px++) {
-      const dist = channelDistance(image.rgba, (py * image.width + px) * 4, proposed.backgroundRgb);
-      if (dist <= R.inkDistance) continue;
-      const inMatch = px >= vb.x && px < vb.x + vb.width && py >= vb.y && py < vb.y + vb.height
-        && verified.ink[(py - vb.y) * vb.width + (px - vb.x)]! > 0;
-      if (!inMatch) return null;
-    }
+  const inMatchMask = (px: number, py: number) =>
+    px >= vb.x && px < vb.x + vb.width && py >= vb.y && py < vb.y + vb.height
+    && verified.ink[(py - vb.y) * vb.width + (px - vb.x)]! > 0;
+  if (hasDetachedResidualInkInRect(image.rgba, image.width, image.height, vb, proposed.backgroundRgb, inMatchMask)) {
+    return null;
+  }
+  if (hasDetachedResidualInkInRect(image.rgba, image.width, image.height, proposed.paddedBox, proposed.backgroundRgb, inMatchMask)) {
+    return null;
   }
   return { box: vb, ink: verified.ink };
 }
@@ -4785,6 +4878,12 @@ export function cleanApprovedDetachedMarginMarks(
         }
         cleanedRgba[p + 3] = 255;
       }
+    }
+  }
+  // Post-erase invariant: if any detached ink remains inside any matched rectangle (or within 2 px of it), hold.
+  for (const { match, bg } of matches) {
+    if (hasDetachedResidualInkInRect(cleanedRgba, image.width, image.height, match.box, bg, () => false)) {
+      return { cleaned: false, cleanedRgba: null, proposedCount: proposal.marks.length, unmatchedCount: 1 };
     }
   }
   return { cleaned: true, cleanedRgba, proposedCount: proposal.marks.length, unmatchedCount: 0 };

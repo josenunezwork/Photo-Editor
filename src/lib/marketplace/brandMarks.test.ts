@@ -1936,4 +1936,85 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     expect(tintedProp.found).toBe(true);
     expect(matchApprovedMarginMark(tinted, tintedProp.marks[0]!, grouped.groups[0]!.crop)).toBeNull();
   });
+
+  it('erases only the approved crop visible ink support plus a <= 2 px adjacent anti-alias fringe and holds when a light fitting sits between caption lines', () => {
+    expect(APPROVED_MARGIN_MARK_RULES.eraseFringePx).toBe(2);
+
+    const makeTwoLineBase = () => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      paintThinVariedGlyphs(img, 36, 170, 8, [80, 80, 80]);
+      paintThinVariedGlyphs(img, 36, 204, 8, [80, 80, 80]);
+      return img;
+    };
+
+    const cleanTwoLine = makeTwoLineBase();
+    const cleanProp = proposeDetachedMarginMarks(cleanTwoLine);
+    expect(cleanProp.found).toBe(true);
+    expect(cleanProp.marks).toHaveLength(1);
+    const approvedCrop = cleanProp.marks[0]!.crop;
+
+    // 1) Reviewer construction: a separate 23x5 light fitting at (74, 192) in RGB (244, 244, 244) between the two lines.
+    const withFitting = makeTwoLineBase();
+    paintRect(withFitting, 74, 192, 23, 5, [244, 244, 244]);
+    const fittingBefore = withFitting.rgba.slice();
+
+    const fittingProp = proposeDetachedMarginMarks(withFitting);
+    if (fittingProp.found && fittingProp.marks.length > 0) {
+      const m = fittingProp.marks[0]!;
+      // Crop rendered from visible support must have alpha=0 over the detached fitting.
+      for (let y = 192; y < 197; y++) {
+        for (let x = 74; x < 97; x++) {
+          const lx = x - m.box.x;
+          const ly = y - m.box.y;
+          if (lx >= 0 && lx < m.crop.width && ly >= 0 && ly < m.crop.height) {
+            expect(m.crop.rgba[(ly * m.crop.width + lx) * 4 + 3]).toBe(0);
+          }
+        }
+      }
+      // Approving either the clean crop or the fitting photo's own crop must hold and erase 0 fitting pixels.
+      expect(matchApprovedMarginMark(withFitting, m, approvedCrop)).toBeNull();
+      expect(matchApprovedMarginMark(withFitting, m, m.crop)).toBeNull();
+      expect(cleanApprovedDetachedMarginMarks(withFitting, [m.crop]).cleaned).toBe(false);
+    }
+
+    const cleanedWithFitting = cleanApprovedDetachedMarginMarks(withFitting, [approvedCrop]);
+    expect(cleanedWithFitting.cleaned).toBe(false);
+    expect(cleanedWithFitting.cleanedRgba).toBeNull();
+    expect(withFitting.rgba).toEqual(fittingBefore);
+
+    // 2) Clean two-line caption cleans cleanly with 0 pixels changed more than 2 px from visible approved ink.
+    const cleaned = cleanApprovedDetachedMarginMarks(cleanTwoLine, [approvedCrop]);
+    expect(cleaned.cleaned).toBe(true);
+    expect(cleaned.cleanedRgba).not.toBeNull();
+    const box = cleanProp.marks[0]!.box;
+    const out = cleaned.cleanedRgba!;
+    const fringeSq = APPROVED_MARGIN_MARK_RULES.eraseFringePx * APPROVED_MARGIN_MARK_RULES.eraseFringePx;
+    let changedBeyond2Px = 0;
+    for (let y = 0; y < cleanTwoLine.height; y++) {
+      for (let x = 0; x < cleanTwoLine.width; x++) {
+        const p = (y * cleanTwoLine.width + x) * 4;
+        if (out[p] === cleanTwoLine.rgba[p] && out[p + 1] === cleanTwoLine.rgba[p + 1] && out[p + 2] === cleanTwoLine.rgba[p + 2]) {
+          continue;
+        }
+        let nearVisible = false;
+        const lx = x - box.x;
+        const ly = y - box.y;
+        for (let dy = -2; dy <= 2 && !nearVisible; dy++) {
+          const cy = ly + dy;
+          if (cy < 0 || cy >= approvedCrop.height) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dy * dy > fringeSq) continue;
+            const cx = lx + dx;
+            if (cx >= 0 && cx < approvedCrop.width && approvedCrop.rgba[(cy * approvedCrop.width + cx) * 4 + 3]! > 0) {
+              nearVisible = true;
+              break;
+            }
+          }
+        }
+        if (!nearVisible) changedBeyond2Px++;
+      }
+    }
+    expect(changedBeyond2Px).toBe(0);
+  });
 });
