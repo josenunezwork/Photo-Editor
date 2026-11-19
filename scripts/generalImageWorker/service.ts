@@ -509,21 +509,22 @@ export function extendBadgeTaglineMask(alpha: Uint8Array, rgba: Uint8Array, widt
     const bh = by1 - by0 + 1;
     const bw = bx1 - bx0 + 1;
     if (bh < 8 || bw < 16 || by1 >= height - 2) continue;
-    // Check that the immediate margin above/left/right of the badge is a light background so overlapping on-product badges stay untouched.
-    let bgSum = 0;
-    let bgCount = 0;
-    const sampleY = Math.max(0, by0 - 2);
-    for (let x = bx0; x <= bx1; x += 2) {
-      const off = (sampleY * width + x) * 4;
-      bgSum += (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
-      bgCount += 1;
-    }
-    if (bgCount === 0 || bgSum / bgCount < 0.85) continue;
-
     const stripY0 = by1 + 1;
     const stripY1 = Math.min(height - 1, by1 + Math.max(8, Math.round(bh * 0.45)));
     const stripX0 = Math.max(0, bx0 - 2);
     const stripX1 = Math.min(width - 1, bx1 + 2);
+    // Require a predominantly light background inside the tagline strip so badges sitting on dark product surfaces stay untouched.
+    let stripLight = 0;
+    let stripTotal = 0;
+    for (let y = stripY0; y <= stripY1; y += 2) {
+      for (let x = stripX0; x <= stripX1; x += 2) {
+        const off = (y * width + x) * 4;
+        const luma = (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
+        if (luma >= 0.85) stripLight += 1;
+        stripTotal += 1;
+      }
+    }
+    if (stripTotal === 0 || stripLight / stripTotal < 0.65) continue;
     // Mark isolated dark ink components inside the strip that do not touch the outer left edge (guarding against touching the product).
     const visited = new Uint8Array(count);
     for (let y = stripY0; y <= stripY1; y += 1) {
@@ -1106,7 +1107,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samDecoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
           const sourceRgba = decodeGeneralImagePixels(source);
           const pixelCount = source.width * source.height;
-          let combined = new Uint8Array(pixelCount);
+          let combined: Uint8Array = new Uint8Array(pixelCount);
           let hasMask = false;
           let combinedInstances = 0;
           let combinedScore = 0;
