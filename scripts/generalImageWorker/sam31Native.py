@@ -1,4 +1,4 @@
-import argparse, base64, hashlib, json, os, sys, time
+import argparse, base64, hashlib, json, os, re, statistics, sys, time
 
 import numpy as np
 import torch
@@ -14,6 +14,26 @@ MAX_TEXT_MASKS = 12
 MAX_UNION_INSTANCES = 128
 MAX_UNION_AREA_FRACTION = 0.95
 MIN_DETECTION_SCORE = 0.5
+# Adaptive multi-instance recovery admits lower-confidence matches matching high-confidence seeds and runs a 2x2
+# overlapping tile pass on large images when small repeated targets lose patch resolution at MAX_SIDE.
+SECONDARY_DETECTION_SCORE = 0.22
+SEED_DETECTION_SCORE = 0.45
+ADAPTIVE_MIN_PRIMARY_BOXES = 6
+SMALL_BOX_MEDIAN_AREA_FRACTION = 0.015
+ADAPTIVE_MIN_PIXELS = 4096
+ADAPTIVE_MAX_SEED_AREA_FRACTION = 0.15
+SEED_SCALE_MIN = 0.4
+SEED_SCALE_MAX = 2.5
+TILE_MIN_LONG_SIDE = 900
+TILE_OVERLAP_FRACTION = 0.20
+NMS_IOU_THRESHOLD = 0.45
+CLIPPED_CONTAINMENT_THRESHOLD = 0.70
+# Hardware and person prompts stay at the strict 0.50 floor so lower thresholds never add false areas on keypads,
+# handles, locks, hinges, or people.
+STRICT_THRESHOLD_PROMPT_RE = re.compile(
+    r'\b(keypad|keypads|handle|handles|hinge|hinges|lock|locks|latch|latches|knob|knobs|nameplate|nameplates|hardware|person|people|human|worker)\b',
+    re.IGNORECASE,
+)
 
 def synchronize():
     torch.mps.synchronize()
@@ -98,6 +118,234 @@ def build_text_union(flat_masks, accepted, score_values, height, width):
         'areaFraction': union_area / total_pixels,
     }, boxes
 
+def is_strict_prompt(text):
+    return bool(STRICT_THRESHOLD_PROMPT_RE.search(text or ''))
+
+def should_run_adaptive_text(accepted_boxes, width, height, text):
+    if is_strict_prompt(text):
+        return False
+    total_pixels = width * height
+    if total_pixels < ADAPTIVE_MIN_PIXELS:
+        return False
+    if not accepted_boxes:
+        return True
+    median_fraction = statistics.median(box['area'] for box in accepted_boxes) / total_pixels
+    if median_fraction >= ADAPTIVE_MAX_SEED_AREA_FRACTION:
+        return False
+    return len(accepted_boxes) < ADAPTIVE_MIN_PRIMARY_BOXES or median_fraction < SMALL_BOX_MEDIAN_AREA_FRACTION
+
+def compute_2x2_tiles(width, height):
+    tile_w = min(width, max(1, int(round(width * (0.5 + TILE_OVERLAP_FRACTION / 2.0)))))
+    tile_h = min(height, max(1, int(round(height * (0.5 + TILE_OVERLAP_FRACTION / 2.0)))))
+    coords = [
+        (0, 0, tile_w, tile_h),
+        (width - tile_w, 0, width, tile_h),
+        (0, height - tile_h, tile_w, height),
+        (width - tile_w, height - tile_h, width, height),
+    ]
+    tiles = []
+    for x0, y0, x1, y1 in coords:
+        interior_edges = (x0 > 0, y0 > 0, x1 < width, y1 < height)
+        tiles.append((x0, y0, x1, y1, interior_edges))
+    return tiles
+
+def extract_instance(mask_bool, score, offset_x=0, offset_y=0, full_width=None, full_height=None, interior_edges=(False, False, False, False)):
+    ys, xs = np.nonzero(mask_bool)
+    area = int(xs.size)
+    if area == 0:
+        return None
+    tile_h, tile_w = mask_bool.shape
+    lx0, lx1 = int(xs.min()), int(xs.max())
+    ly0, ly1 = int(ys.min()), int(ys.max())
+    edge_margin = 2
+    edge_clipped = (
+        (interior_edges[0] and lx0 <= edge_margin)
+        or (interior_edges[1] and ly0 <= edge_margin)
+        or (interior_edges[2] and lx1 >= tile_w - 1 - edge_margin)
+        or (interior_edges[3] and ly1 >= tile_h - 1 - edge_margin)
+    )
+    if full_width is not None and full_height is not None and (offset_x != 0 or offset_y != 0 or tile_w != full_width or tile_h != full_height):
+        full_mask = np.zeros((full_height, full_width), dtype=bool)
+        full_mask[offset_y:offset_y + tile_h, offset_x:offset_x + tile_w] = mask_bool
+        x0, x1 = offset_x + lx0, offset_x + lx1
+        y0, y1 = offset_y + ly0, offset_y + ly1
+    else:
+        full_mask = mask_bool
+        x0, x1, y0, y1 = lx0, lx1, ly0, ly1
+    bw = x1 - x0 + 1
+    bh = y1 - y0 + 1
+    return {
+        'mask': full_mask,
+        'score': max(0.0, min(1.0, float(score))),
+        'bbox': {'x': x0, 'y': y0, 'width': bw, 'height': bh},
+        'area': area,
+        'aspect': bw / max(1, bh),
+        'edge_clipped': edge_clipped,
+    }
+
+def matches_seed_cluster(inst, seeds):
+    if not seeds:
+        return False
+    area = inst['area']
+    aspect = inst['aspect']
+    for seed in seeds:
+        area_ratio = area / max(1, seed['area'])
+        aspect_ratio = aspect / max(1e-6, seed['aspect'])
+        if SEED_SCALE_MIN <= area_ratio <= SEED_SCALE_MAX and SEED_SCALE_MIN <= aspect_ratio <= SEED_SCALE_MAX:
+            return True
+    return False
+
+def filter_adaptive_instances(instances):
+    seeds = [inst for inst in instances if inst['score'] >= SEED_DETECTION_SCORE]
+    admitted = []
+    for inst in instances:
+        if inst['score'] >= MIN_DETECTION_SCORE:
+            admitted.append(inst)
+        elif inst['score'] >= SECONDARY_DETECTION_SCORE and matches_seed_cluster(inst, seeds):
+            admitted.append(inst)
+    return admitted
+
+def nms_merge_instances(instances, iou_threshold=NMS_IOU_THRESHOLD):
+    ordered = sorted(instances, key=lambda inst: (not inst['edge_clipped'], inst['score']), reverse=True)
+    kept = []
+    for inst in ordered:
+        b = inst['bbox']
+        x0, y0, x1, y1 = b['x'], b['y'], b['x'] + b['width'], b['y'] + b['height']
+        m = inst['mask']
+        area = inst['area']
+        suppressed = False
+        for prev in kept:
+            pb = prev['bbox']
+            px0, py0, px1, py1 = pb['x'], pb['y'], pb['x'] + pb['width'], pb['y'] + pb['height']
+            if x1 <= px0 or px1 <= x0 or y1 <= py0 or py1 <= y0:
+                continue
+            ix0, iy0 = max(x0, px0), max(y0, py0)
+            ix1, iy1 = min(x1, px1), min(y1, py1)
+            inter = int(np.logical_and(m[iy0:iy1, ix0:ix1], prev['mask'][iy0:iy1, ix0:ix1]).sum())
+            if inter == 0:
+                continue
+            union = area + prev['area'] - inter
+            if inter / union >= iou_threshold:
+                suppressed = True
+                break
+            if inst['edge_clipped'] and not prev['edge_clipped'] and inter / max(1, area) >= CLIPPED_CONTAINMENT_THRESHOLD:
+                suppressed = True
+                break
+        if not suppressed:
+            kept.append(inst)
+    kept.sort(key=lambda inst: inst['score'], reverse=True)
+    return kept
+
+def build_text_results_from_instances(instances, height, width):
+    if not instances:
+        return [], 0, None, []
+    total_pixels = height * width
+    union = np.zeros((height, width), dtype=bool)
+    union_area = 0
+    boxes = []
+    min_score = 1.0
+    for inst in instances[:MAX_UNION_INSTANCES]:
+        merged = np.logical_or(union, inst['mask'])
+        merged_area = int(merged.sum())
+        if merged_area / total_pixels > MAX_UNION_AREA_FRACTION:
+            continue
+        union = merged
+        union_area = merged_area
+        min_score = min(min_score, inst['score'])
+        boxes.append({
+            'score': inst['score'],
+            'bbox': inst['bbox'],
+            'area': inst['area'],
+        })
+    selected = instances[:MAX_TEXT_MASKS]
+    candidates = [
+        {
+            'alpha8Base64': base64.b64encode((inst['mask'].astype(np.uint8) * 255).tobytes()).decode('ascii'),
+            'score': inst['score'],
+            'scoreKind': 'detector-confidence',
+        }
+        for inst in selected
+    ]
+    detected_count = len(instances)
+    if not boxes:
+        return candidates, detected_count, None, []
+    accepted_union = {
+        'alpha8Base64': base64.b64encode((union.astype(np.uint8) * 255).tobytes()).decode('ascii'),
+        'instances': len(boxes),
+        'minScore': min_score,
+        'areaFraction': union_area / total_pixels,
+    }
+    return candidates, detected_count, accepted_union, boxes
+
+def encode_tiles(detector, image, cache, cache_key):
+    if cache.get('key') == cache_key and 'tiles' in cache:
+        return cache['tiles'], 0.0
+    height, width = image.shape[:2]
+    tile_specs = compute_2x2_tiles(width, height)
+    synchronize()
+    started = time.perf_counter()
+    encoded_tiles = []
+    for x0, y0, x1, y1, interior_edges in tile_specs:
+        crop = image[y0:y1, x0:x1]
+        tile_encoded = detector.encode_image(crop, max_side_length=MAX_SIDE, use_square_sizing=True)
+        encoded_tiles.append((x0, y0, x1, y1, interior_edges, tile_encoded))
+    tile_encode_ms = elapsed(started)
+    if cache.get('key') == cache_key:
+        cache['tiles'] = encoded_tiles
+    return encoded_tiles, tile_encode_ms
+
+def refine_adaptive_text_detections(
+    detector, image, cache, cache_key, text,
+    flat_masks, score_values, indices,
+    accepted_union, accepted_boxes, candidates, detected_count,
+    encode_ms, decode_ms, height, width,
+):
+    if not should_run_adaptive_text(accepted_boxes, width, height, text):
+        return candidates, detected_count, accepted_union, accepted_boxes, encode_ms, decode_ms
+    raw_instances = []
+    for index in indices:
+        score = score_values[index]
+        if score < SECONDARY_DETECTION_SCORE:
+            break
+        inst = extract_instance(binary_mask(flat_masks[index], height, width), score)
+        if inst is not None:
+            raw_instances.append(inst)
+    if max(width, height) > TILE_MIN_LONG_SIDE:
+        encoded_tiles, tile_encode_ms = encode_tiles(detector, image, cache, cache_key)
+        encode_ms += tile_encode_ms
+        synchronize()
+        started = time.perf_counter()
+        for x0, y0, x1, y1, interior_edges, tile_encoded in encoded_tiles:
+            tile_exemplars = detector.encode_exemplars(tile_encoded, text=text)
+            tile_masks, _, tile_scores, _ = detector.generate_detections(tile_encoded, tile_exemplars)
+            if not bool(torch.isfinite(tile_masks).all()) or not bool(torch.isfinite(tile_scores).all()):
+                raise ValueError('nonfinite-result')
+            t_flat_masks = tile_masks.reshape((-1, tile_masks.shape[-2], tile_masks.shape[-1]))
+            t_flat_scores = tile_scores.detach().float().reshape(-1)
+            t_indices = torch.argsort(t_flat_scores, descending=True).tolist()
+            t_scores = t_flat_scores.to('cpu').tolist()
+            tile_h, tile_w = y1 - y0, x1 - x0
+            for t_idx in t_indices:
+                t_score = t_scores[t_idx]
+                if t_score < SECONDARY_DETECTION_SCORE:
+                    break
+                inst = extract_instance(
+                    binary_mask(t_flat_masks[t_idx], tile_h, tile_w),
+                    t_score,
+                    offset_x=x0,
+                    offset_y=y0,
+                    full_width=width,
+                    full_height=height,
+                    interior_edges=interior_edges,
+                )
+                if inst is not None:
+                    raw_instances.append(inst)
+        decode_ms += elapsed(started)
+    admitted = filter_adaptive_instances(raw_instances)
+    merged = nms_merge_instances(admitted, iou_threshold=NMS_IOU_THRESHOLD)
+    new_candidates, new_detected_count, new_union, new_boxes = build_text_results_from_instances(merged, height, width)
+    return new_candidates, new_detected_count, new_union, new_boxes, encode_ms, decode_ms
+
 def ready():
     return {'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'capabilities': ['interactive', 'text']}
 
@@ -152,6 +400,13 @@ def main():
             # unlike an interactive prompt, which is required to produce candidates.
             detected_count = len(accepted)
             accepted_union, accepted_boxes = build_text_union(flat_masks, accepted, score_values, source['height'], source['width'])
+        if request['mode'] == 'text':
+            candidates, detected_count, accepted_union, accepted_boxes, encode_ms, decode_ms = refine_adaptive_text_detections(
+                detector, image, cache, cache_key, request['text'],
+                flat_masks, score_values, indices,
+                accepted_union, accepted_boxes, candidates, detected_count,
+                encode_ms, decode_ms, source['height'], source['width'],
+            )
         payload = {'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'detectedCount': detected_count, 'hasMore': detected_count > len(candidates), 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}
         if accepted_union is not None:
             payload['acceptedUnion'] = accepted_union
