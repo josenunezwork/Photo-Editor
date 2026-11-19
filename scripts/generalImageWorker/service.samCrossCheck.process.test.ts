@@ -78,7 +78,7 @@ describe('the name cross-check on a labelled box', () => {
     expect(rest.map(item => item.alpha8Base64)).toEqual([b64(lid), b64(pot)]);
     expect(rest.every(item => item.detectionUnion === undefined && item.scoreKind === 'predicted-iou')).toBe(true);
     expect(result.body.outcome).toEqual({ kind: 'alternatives', matchedCount: 3, returnedCount: 3, hasMore: false });
-    expect(sam.segment.mock.calls.map(([request]) => request.mode === 'text' ? ['text', request.text] : ['interactive'])).toEqual([['interactive'], ['text', 'person'], ['text', 'pressure cooker']]);
+    expect(sam.segment.mock.calls.map(([request]) => request.mode === 'text' ? ['text', request.text] : ['interactive'])).toEqual([['interactive'], ['text', 'pressure cooker'], ['text', 'person']]);
   });
   it('keeps the box answer exactly when the name agrees, and the same answer an unlabelled box gets', async () => {
     const agreeing: Masks = [{ alpha: pot, score: 0.95 }, { alpha: lid, score: 0.7 }];

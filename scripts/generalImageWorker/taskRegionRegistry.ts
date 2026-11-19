@@ -368,6 +368,45 @@ export class GeneralImageTaskRegionRegistry {
     this.store(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId, input:input??null }, capacity); this.consumeCapacity(capacity, 1);
     return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
   }
+
+  /** Updates a stored region's mask in place (e.g. final-step person subtraction) without consuming extra region capacity. */
+  replaceRegionAlpha(id: string, alpha: Uint8Array, input?: WorkingInputAcceptedRasterWitness): GeneralImageRegionResource {
+    const existing = this.region(id, input);
+    if (!existing || alpha.length !== this.protectedAlpha.length || alpha.some(value => value !== 0 && value !== 255)) {
+      throw new GeneralImageRegionAdmissionError();
+    }
+    const measuredBounds = bounds(alpha, this.source.width, this.source.height);
+    if (!measuredBounds) throw new GeneralImageRegionAdmissionError('empty-region');
+    const nextAlpha = new Uint8Array(alpha);
+    let covered = 0;
+    for (const value of nextAlpha) if (value > 0) covered += 1;
+    const reference: GeneralImageRegionReference = {
+      ...existing.reference,
+      maskSha256: hash(nextAlpha),
+      bounds: measuredBounds,
+      coverage: covered / nextAlpha.length,
+    };
+    const updated: StoredRegion = { ...existing, reference, alpha: nextAlpha };
+    const holder = this.holders.get(existing);
+    if (holder) this.holders.set(updated, holder);
+    existing.alpha.fill(0);
+    this.regions.set(id, updated);
+    this.lastUse.set(id, ++this.clock);
+    return { ...reference, alpha8Base64: Buffer.from(nextAlpha).toString('base64') };
+  }
+
+  /** Removes a stored region when final-step subtraction leaves zero editable pixels. */
+  removeRegion(id: string): void {
+    const existing = this.regions.get(id);
+    if (!existing) return;
+    this.alphaBytes -= existing.alpha.byteLength;
+    existing.alpha.fill(0);
+    this.regions.delete(id);
+    this.lastUse.delete(id);
+    if (![...this.regions.values()].some(other => other.refinementRootId === existing.refinementRootId)) {
+      this.refinementReservations.delete(existing.refinementRootId);
+    }
+  }
 }
 
 export interface GeneralImageRegionChainAdmission {

@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_COPY, GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE, GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as gateV1, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as gateV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { parseGeneralImageDeliveryGateEvaluateResult, parseGeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, type GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { parseGeneralImageRegionResult } from '@/lib/automation/generalImage/protocol';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageRegionChainResult, parseGeneralImageRegionResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { SAM_SELECTION_VERSION } from '@/lib/segmentation/samSelectionProtocol';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
@@ -64,10 +68,26 @@ function countOverlap(regionAlpha: Uint8Array, personAlpha: Uint8Array): number 
 
 const PERSON_RECT = [24, 24, 34, 34] as const; // exactly 10 x 10 = 100 person pixels
 const WALL_RECT = [8, 8, 56, 56] as const;     // large single region completely covering the 100 person pixels
+const ADJACENT_WALL_RECT = [12, 24, 24, 34] as const; // touches left edge of PERSON_RECT so dilate grows into person
+const CORNER_RECT = [0, 0, 16, 16] as const;   // disjoint from person so outside (invert) covers all 100 person pixels
 const personMask = makeRect(...PERSON_RECT);
 const wallMask = makeRect(...WALL_RECT);
+const adjacentWallMask = makeRect(...ADJACENT_WALL_RECT);
+const cornerMask = makeRect(...CORNER_RECT);
 const sourceBytes = makeSourceRgba(PERSON_RECT);
 const source = { id: 'source', name: 'Photo', role: 'source' as const, ...encodeGeneralImagePixels(W, H, sourceBytes)! };
+
+function countChangedPersonPixels(editedRgba: Uint8Array): number {
+  let changed = 0;
+  for (let i = 0; i < personMask.length; i += 1) {
+    if (!personMask[i]) continue;
+    const off = i * 4;
+    if (editedRgba[off] !== sourceBytes[off] || editedRgba[off + 1] !== sourceBytes[off + 1] || editedRgba[off + 2] !== sourceBytes[off + 2]) {
+      changed += 1;
+    }
+  }
+  return changed;
+}
 
 function samAnswer(request: Sam31Request, masks: readonly Uint8Array[]): Sam31Response {
   return {
@@ -94,7 +114,7 @@ function samAnswer(request: Sam31Request, masks: readonly Uint8Array[]): Sam31Re
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
 
-async function startFixture() {
+async function startFixture(options?: { readonly proposal?: GeneralImageProposal; readonly chainFeature?: boolean }) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -110,7 +130,7 @@ async function startFixture() {
   });
   const backend: GeneralImageWorkerBackend = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService })),
-    propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+    propose: vi.fn(async request => turn(request, options?.proposal ?? { kind: 'question', question: 'Proceed?', options: [] })),
     imageEdit: vi.fn(async request => {
       // Simulate a model that tries to paint over the entire photo including the person.
       const out = new Uint8Array(sourceBytes);
@@ -132,6 +152,8 @@ async function startFixture() {
       if (request.mode === 'interactive') return samAnswer(request, [wallMask]);
       if (request.text === 'person' || request.text === 'worker') return samAnswer(request, [personMask]);
       if (request.text === 'wall' || request.text === 'locker window') return samAnswer(request, [wallMask]);
+      if (request.text === 'adjacent wall') return samAnswer(request, [adjacentWallMask]);
+      if (request.text === 'corner') return samAnswer(request, [cornerMask]);
       return samAnswer(request, []);
     }),
     close: vi.fn(async () => undefined),
@@ -161,6 +183,7 @@ async function startFixture() {
     shareEvidence: true,
     remainingExperiments: 8,
     remainingInspections: 4,
+    remainingRegionOperations: 8,
     observations: [],
     userDirections: [],
     imageServicesAllowed: true,
@@ -168,8 +191,10 @@ async function startFixture() {
     maxImageCostMicros: 500,
     requirements: [{ id: 'req-1', text: 'Adjust wall', status: 'open' }],
     step: 1,
+    regionCapabilities: [{ modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }],
   };
-  expect((await call('turn', baseTurn)).status).toBe(200);
+  const turnPath = options?.chainFeature ? `turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}` : 'turn';
+  expect((await call(turnPath, baseTurn)).status).toBe(200);
   return { call, sam31, backend };
 }
 
@@ -332,5 +357,261 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     const evaluated = parseGeneralImageDeliveryGateEvaluateResult(await evalRes.json())!;
     expect(evaluated.pass).toBe(true);
     expect(evaluated.notes).toContain(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE);
+  });
+
+  it('Final-step subtraction on invert: inverting an engine-derived wall (or person) region still leaves 0/100 person pixels editable', async () => {
+    const { call } = await startFixture();
+
+    const wallRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'text', text: 'wall', exemplarBox: null },
+      },
+    });
+    expect(wallRes.status).toBe(200);
+    const wallId = parseGeneralImageRegionResult(await wallRes.json())!.regions[0]!.id;
+
+    // Inverting wall puts the subtracted person hole back unless subtraction runs on the final derived region.
+    const invertRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'invert', regionIds: [wallId] },
+    });
+    expect(invertRes.status).toBe(200);
+    const inverted = parseGeneralImageRegionResult(await invertRes.json())!.regions[0]!;
+    const invertedAlpha = new Uint8Array(Buffer.from(inverted.alpha8Base64, 'base64'));
+    expect(countOverlap(invertedAlpha, personMask)).toBe(0);
+
+    const editRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Darken everything outside the wall.',
+      source,
+      mask: null,
+      targetRegionId: inverted.id,
+      imageService,
+      maxCostMicros: 100,
+    });
+    expect(editRes.status).toBe(200);
+    expect(countChangedPersonPixels(decodeGeneralImagePixels((await editRes.json()).pixels)!)).toBe(0);
+
+    // Inverting a person-class region yields background, not a person-class region, so people stay protected.
+    const personRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'text', text: 'person', exemplarBox: null },
+      },
+    });
+    expect(personRes.status).toBe(200);
+    const personId = parseGeneralImageRegionResult(await personRes.json())!.regions[0]!.id;
+    const invPersonRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'invert', regionIds: [personId] },
+    });
+    expect(invPersonRes.status).toBe(200);
+    const invPersonAlpha = new Uint8Array(Buffer.from(parseGeneralImageRegionResult(await invPersonRes.json())!.regions[0]!.alpha8Base64, 'base64'));
+    expect(countOverlap(invPersonAlpha, personMask)).toBe(0);
+  });
+
+  it('Final-step subtraction on union and grow (dilate): non-person union and dilation subtract people while all-person union keeps the person-class exception', async () => {
+    const { call } = await startFixture();
+
+    const seg = async (text: string) => {
+      const res = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch: 0,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text, exemplarBox: null } },
+      });
+      expect(res.status).toBe(200);
+      return parseGeneralImageRegionResult(await res.json())!.regions[0]!;
+    };
+
+    const personRegion = await seg('person');
+    const workerRegion = await seg('worker');
+    const wallRegion = await seg('wall');
+    const adjacentRegion = await seg('adjacent wall');
+
+    // Mixed union (person + wall) is not a person-class region: people must be subtracted from the final union.
+    const mixedUnionRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'union', regionIds: [personRegion.id, wallRegion.id] },
+    });
+    expect(mixedUnionRes.status).toBe(200);
+    const mixedUnionAlpha = new Uint8Array(Buffer.from(parseGeneralImageRegionResult(await mixedUnionRes.json())!.regions[0]!.alpha8Base64, 'base64'));
+    expect(countOverlap(mixedUnionAlpha, personMask)).toBe(0);
+
+    // Growing (dilating) an adjacent non-person wall over the person must still leave 0/100 person pixels editable.
+    const dilateRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'dilate', regionIds: [adjacentRegion.id], radiusPx: 8 },
+    });
+    expect(dilateRes.status).toBe(200);
+    const dilateAlpha = new Uint8Array(Buffer.from(parseGeneralImageRegionResult(await dilateRes.json())!.regions[0]!.alpha8Base64, 'base64'));
+    expect(countOverlap(dilateAlpha, personMask)).toBe(0);
+
+    // All-person union preserves the person-class exception (100/100 person pixels).
+    const personUnionRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'union', regionIds: [personRegion.id, workerRegion.id] },
+    });
+    expect(personUnionRes.status).toBe(200);
+    const personUnionAlpha = new Uint8Array(Buffer.from(parseGeneralImageRegionResult(await personUnionRes.json())!.regions[0]!.alpha8Base64, 'base64'));
+    expect(countOverlap(personUnionAlpha, personMask)).toBe(100);
+  });
+
+  it('Final-step subtraction on region-chain: segment wall -> invert -> edit subtracts people from the final target region', async () => {
+    const chainProposal: GeneralImageRegionChainProposal = {
+      kind: 'chain',
+      steps: [
+        { id: '$1', operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall', exemplarBox: null } }, minCoverage: 0.4, maxCoverage: 0.7, minScore: 0.8, scoreKind: 'detector-confidence' },
+        { id: '$2', operation: { kind: 'derive', operation: 'invert', regionIds: ['$1'] }, minCoverage: 0.3, maxCoverage: 0.6, minScore: null, scoreKind: null },
+      ],
+      edit: { stepId: '$2', prompt: 'Darken the border outside the wall.' },
+      explanation: 'Invert wall region to edit border.',
+    };
+    const { call } = await startFixture({ proposal: chainProposal, chainFeature: true });
+
+    const chainRes = await call('region-chain', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+    });
+    expect(chainRes.status).toBe(200);
+    const chain = parseGeneralImageRegionChainResult(await chainRes.json())!;
+    expect(chain.targetRegionId).toBeTruthy();
+    const targetRegion = chain.regions.find(r => r.id === chain.targetRegionId)!;
+    expect(targetRegion).toBeDefined();
+    expect(countOverlap(new Uint8Array(Buffer.from(targetRegion.alpha8Base64, 'base64')), personMask)).toBe(0);
+
+    const editRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Darken the border outside the wall.',
+      source,
+      mask: null,
+      targetRegionId: chain.targetRegionId,
+      imageService,
+      maxCostMicros: 100,
+    });
+    expect(editRes.status).toBe(200);
+    expect(countChangedPersonPixels(decodeGeneralImagePixels((await editRes.json()).pixels)!)).toBe(0);
+  });
+
+  it('Final-step subtraction on method region-prepare (V3 inside, V3 outside, V5 support-set outside) while keeping V3 person-class exception', async () => {
+    const { call } = await startFixture();
+    const invocation = { parameters: [], referenceBindings: [] };
+    const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(imageService);
+
+    const runPrepare = async (definition: GeneralImageMethodDefinition, intentEpoch: number) => {
+      const contentDigest = await digestGeneralImageMethodDefinition(definition);
+      const method = { methodId: `m-${intentEpoch}`, version: 1, contentDigest, parentDigest: null, definition, provenance: { model: 'sol', route: 'repair' as const } };
+      const prepRes = await call('method/region-prepare', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch,
+        source,
+        protectionMask: null,
+        method,
+        invocation,
+        invocationDigest,
+      });
+      expect(prepRes.status).toBe(200);
+      const prepared = await prepRes.json() as GeneralImageMethodRegionPreparationResult;
+      const editRes = await call('image-edit', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch,
+        prompt: 'Adjust region.',
+        source,
+        mask: null,
+        targetRegionId: prepared.invocation.targetRegionId,
+        imageService,
+        maxCostMicros: 100,
+        method: {
+          definition,
+          contentDigest,
+          invocation: prepared.invocation,
+          invocationDigest: prepared.receipt.resolvedInvocationDigest,
+          serviceContextDigest,
+          preparation: prepared.receipt,
+        },
+      });
+      expect(editRes.status).toBe(200);
+      const edited = decodeGeneralImagePixels((await editRes.json()).pixels)!;
+      return { prepared, edited };
+    };
+
+    const model = { modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION };
+
+    // V3 inside ('wall' overlaps person): 0/100 person pixels editable or changed.
+    const v3Inside = await runPrepare({
+      schema: 'general-image-method-v3', name: 'Wall', purpose: 'Adjust wall', appliesWhen: 'Wall', excludes: '', guidance: '',
+      parameters: [], referenceSlots: [],
+      artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Adjust region.' }] },
+      regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'wall' }], matches: 'exactly-one', target: 'inside' },
+    }, 0);
+    expect(countOverlap(new Uint8Array(Buffer.from(v3Inside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
+    expect(countChangedPersonPixels(v3Inside.edited)).toBe(0);
+
+    // V3 outside ('corner' is disjoint from person, so inverting puts all 100 person pixels inside): 0/100 editable or changed.
+    const v3Outside = await runPrepare({
+      schema: 'general-image-method-v3', name: 'Outside corner', purpose: 'Adjust outside corner', appliesWhen: 'Corner', excludes: '', guidance: '',
+      parameters: [], referenceSlots: [],
+      artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Adjust region.' }] },
+      regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'corner' }], matches: 'exactly-one', target: 'outside' },
+    }, 1);
+    expect(countOverlap(new Uint8Array(Buffer.from(v3Outside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
+    expect(countChangedPersonPixels(v3Outside.edited)).toBe(0);
+
+    // V5 support-set outside ('corner' group inverted): 0/100 person pixels editable or changed.
+    const v5Outside = await runPrepare({
+      schema: 'general-image-method-v5', name: 'Support outside corner', purpose: 'Adjust outside corner', appliesWhen: 'Corner', excludes: '', guidance: '',
+      parameters: [], referenceSlots: [],
+      artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Adjust region.' }] },
+      regionPreparation: { kind: 'sam-support-set', model, groups: [{ name: 'corner', queryParts: [{ kind: 'literal', text: 'corner' }], matches: 'all-complete' }], target: 'outside' },
+    }, 2);
+    expect(countOverlap(new Uint8Array(Buffer.from(v5Outside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
+    expect(countChangedPersonPixels(v5Outside.edited)).toBe(0);
+
+    // V3 person-class inside ('person'): exception stands, 100/100 person pixels preserved.
+    const v3Person = await runPrepare({
+      schema: 'general-image-method-v3', name: 'Person', purpose: 'Adjust person', appliesWhen: 'Person', excludes: '', guidance: '',
+      parameters: [], referenceSlots: [],
+      artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Adjust region.' }] },
+      regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'person' }], matches: 'exactly-one', target: 'inside' },
+    }, 3);
+    expect(countOverlap(new Uint8Array(Buffer.from(v3Person.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(100);
   });
 });

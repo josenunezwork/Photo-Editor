@@ -46,7 +46,7 @@ async function fixture(counts: readonly number[] = [2,2,2], outside = true) {
       release() { if (!released) { held-=remaining; remaining=0; released=true; } },
     };
   });
-  const host:MethodRegionPreparationHost={registry,signal:controller.signal,current:()=>current,capability:async()=>({version:'general-image-method-region-preparation-v2',executionRevision:'sam-text-region-preparation-v2',ready:true,models:[model]}),supportSetCapability:async()=>capability,reserveSupportSetOperations:reserve,region:async()=>{throw new Error('V5 must use its held operation lane.');}};
+  const host:MethodRegionPreparationHost={registry,signal:controller.signal,current:()=>current,capability:async()=>({version:'general-image-method-region-preparation-v2',executionRevision:'sam-text-region-preparation-v2',ready:true,models:[model]}),supportSetCapability:async()=>capability,reserveSupportSetOperations:reserve,region:async()=>{throw new Error('V5 must use its held operation lane.');},finalizeRegion:async regionId=>{const ref=registry.reference(regionId),raw=registry.getRawMask(regionId);return ref&&raw?{...ref,alpha8Base64:Buffer.from(raw).toString('base64')}:null;}};
   const variation=async(amount:number,subject='chairs')=>{const invocation={parameters:[{name:'amount',value:amount},{name:'subject',value:subject}],referenceBindings:[]};return{...request,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)};};
   return { request,capability,registry,preparations,host,controller,reserve,dispatched,admitted,variation,consumed:()=>consumed,held:()=>held,setCurrent:(value:boolean)=>{current=value;} };
 }

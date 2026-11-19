@@ -7,7 +7,7 @@ import { digestGeneralImageMethodInvocation, renderGeneralImageMethodRegionQuery
 import { digestGeneralImageMethodRegionPreparationSupportKey, digestGeneralImagePreparedReferenceSupportKey, verifyGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodExecution } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageMethodPreparedReferenceCapability, GeneralImageMethodRegionPreparationCapability, GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
-import type { GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
+import type { GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { GeneralImageSupportSetPreparations, type SupportSetOperationReservation } from './supportSetPreparation';
@@ -36,6 +36,7 @@ export interface MethodRegionPreparationHost {
   resolvePreparedReference?(request: GeneralImageMethodRegionPreparationRequest): Promise<GeneralImageAsset | null>;
   capability(): Promise<GeneralImageMethodRegionPreparationCapability>;
   region(operation: GeneralImageRegionOperation): Promise<GeneralImageRegionResult | null>;
+  finalizeRegion(regionId: string): Promise<GeneralImageRegionResource | null>;
 }
 function rawDigest(value: Parameters<typeof decodeGeneralImagePixels>[0]): string | null {
   const bytes = decodeGeneralImagePixels(value);
@@ -141,6 +142,9 @@ export class GeneralImageMethodRegionPreparations {
       if (!inverted || inverted.outcome.kind !== 'derived' || inverted.outcome.hasMore || inverted.outcome.matchedCount !== 1 || inverted.outcome.returnedCount !== 1 || inverted.regions.length !== 1) return null;
       selected = inverted.regions[0]!;
     }
+    const finalized = await host.finalizeRegion(selected.id);
+    if (!finalized || !active()) return null;
+    selected = finalized;
     const effectiveMask = host.registry.effectiveMaskAsset(selected.id);
     if (!effectiveMask || !active()) return null;
     return await this.issue(request, host, selected, effectiveMask, sourceSha256, protectionDigest, supportKey, completedOperations, completedOperations, null, active, reference);
