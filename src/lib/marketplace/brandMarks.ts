@@ -2281,9 +2281,42 @@ function resampleCompositedLogoLinear(src: Uint8Array, sw: number, sh: number, d
   return out;
 }
 
+function findCompositedInkBox(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  bgRgb: readonly [number, number, number],
+  inkDistance: number,
+): BrandMarkBox | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (channelDistance(rgba, (y * width + x) * 4, bgRgb) > inkDistance) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < x0 || y1 < y0) return null;
+  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
+function cropCompositedRgba(rgba: Uint8Array, sw: number, box: BrandMarkBox): Uint8Array {
+  const out = new Uint8Array(box.width * box.height * 4);
+  for (let y = 0; y < box.height; y++) {
+    const srcStart = ((box.y + y) * sw + box.x) * 4;
+    out.set(rgba.subarray(srcStart, srcStart + box.width * 4), y * box.width * 4);
+  }
+  return out;
+}
+
 /**
- * Compares the composited replacement logo ink crop directly against the photo at its placed size, checking both
- * colour and shape on ink and background pixels with 1-px registration and JPEG Q70 noise tolerance.
+ * Compares the composited replacement logo directly against the photo at its placed size, checking both colour and
+ * shape on ink and background pixels with 1-px registration and JPEG Q70 noise tolerance. Generates candidates from
+ * the full composited logo resampled at placed dimensions first (matching `prepareReplacementLogoLayer` rounding and
+ * border phase), and also checks cropped-ink resamples for logos placed without outer padding.
  */
 function verifyReplacementMarkAtPlacedSize(
   image: BrandMarkRaster,
@@ -2292,27 +2325,20 @@ function verifyReplacementMarkAtPlacedSize(
   croppedLogoRgba: Uint8Array,
   cropWidth: number,
   cropHeight: number,
+  fullLogo: {
+    readonly rgba: Uint8Array;
+    readonly width: number;
+    readonly height: number;
+    readonly placedWidth: number;
+    readonly placedHeight: number;
+    readonly markBg: readonly [number, number, number];
+    readonly placedInkRef: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
+  },
 ): { readonly ok: true; readonly box: BrandMarkBox; readonly ink: Uint8Array } | { readonly ok: false } {
   const R = BRAND_MARK_RULES;
   const P = REPLACEMENT_MARK_PIXEL_RULES;
-  const candidates: Array<{ w: number; h: number }> = [];
-  const seen = new Set<string>();
-  const addDim = (w: number, h: number) => {
-    if (w < 8 || h < 4 || w > image.width || h > image.height) return;
-    const key = `${w}:${h}`;
-    if (!seen.has(key)) { seen.add(key); candidates.push({ w, h }); }
-  };
-  addDim(alignedBox.width, alignedBox.height);
-  for (let dw = -4; dw <= 2; dw++) {
-    const w = alignedBox.width + dw;
-    const h = Math.round(w * (cropHeight / cropWidth));
-    addDim(w, h);
-    addDim(w, alignedBox.height);
-  }
-
   let bestFit: { w: number; h: number; ox: number; oy: number; ref: Uint8Array; score: number } | null = null;
-  for (const { w, h } of candidates) {
-    const ref = resampleCompositedLogoLinear(croppedLogoRgba, cropWidth, cropHeight, w, h);
+  const evaluateRef = (w: number, h: number, ref: Uint8Array) => {
     const cx0 = alignedBox.x + Math.round((alignedBox.width - w) / 2);
     const cy0 = alignedBox.y + Math.round((alignedBox.height - h) / 2);
     for (let dy = -3; dy <= 3; dy++) {
@@ -2335,6 +2361,51 @@ function verifyReplacementMarkAtPlacedSize(
         const score = samples > 0 ? sum / samples : Infinity;
         if (!bestFit || score < bestFit.score) bestFit = { w, h, ox, oy, ref, score };
       }
+    }
+  };
+  const seenFull = new Set<string>();
+  const tryFullPlaced = (fw: number, fh: number, precomputed?: { width: number; height: number; rgba: Uint8Array } | null) => {
+    if (fw < 8 || fh < 4 || fw > image.width || fh > image.height) return;
+    const key = `${fw}:${fh}`;
+    if (seenFull.has(key)) return;
+    seenFull.add(key);
+    if (precomputed) {
+      if (precomputed.width >= 8 && precomputed.height >= 4 && precomputed.width <= image.width && precomputed.height <= image.height) {
+        evaluateRef(precomputed.width, precomputed.height, precomputed.rgba);
+      }
+      return;
+    }
+    const resampled = resampleCompositedLogoLinear(fullLogo.rgba, fullLogo.width, fullLogo.height, fw, fh);
+    const inkBox = findCompositedInkBox(resampled, fw, fh, fullLogo.markBg, R.inkDistance);
+    if (!inkBox || inkBox.width < 8 || inkBox.height < 4 || inkBox.width > image.width || inkBox.height > image.height) return;
+    evaluateRef(inkBox.width, inkBox.height, cropCompositedRgba(resampled, fw, inkBox));
+  };
+  // Try the exact placed-size reference first; an exact self-output match (mean sum-of-channels error <= 2) skips
+  // redundant resampling sweeps while still running full per-pixel verification below.
+  tryFullPlaced(fullLogo.placedWidth, fullLogo.placedHeight, fullLogo.placedInkRef);
+  if (!bestFit || (bestFit as { score: number }).score > 2) {
+    const estFullW = Math.max(8, Math.round(alignedBox.width * (fullLogo.width / cropWidth)));
+    for (let dfw = -3; dfw <= 3; dfw++) {
+      const fw = estFullW + dfw;
+      const fh = Math.max(4, Math.round(fw * (fullLogo.height / fullLogo.width)));
+      tryFullPlaced(fw, fh);
+    }
+    const seenCrop = new Set<string>();
+    const tryCropDim = (w: number, h: number) => {
+      if (w < 8 || h < 4 || w > image.width || h > image.height) return;
+      const key = `${w}:${h}`;
+      if (seenCrop.has(key)) return;
+      seenCrop.add(key);
+      evaluateRef(w, h, resampleCompositedLogoLinear(croppedLogoRgba, cropWidth, cropHeight, w, h));
+    };
+    tryCropDim(alignedBox.width, alignedBox.height);
+    for (let dw = -4; dw <= 2; dw++) {
+      const w = alignedBox.width + dw;
+      const h = Math.round(w * (cropHeight / cropWidth));
+      tryCropDim(w, h);
+      tryCropDim(w, h - 1);
+      tryCropDim(w, h + 1);
+      tryCropDim(w, alignedBox.height);
     }
   }
   if (!bestFit) return { ok: false };
@@ -2539,33 +2610,52 @@ export function matchReplacementMarkOnSource(
   const inkW = ix1 - ix0 + 1, inkH = iy1 - iy0 + 1;
   if (inkW < 8 || inkH < 4) return null;
 
-  const patchRgba = canonicalPatch({ width: mw, height: mh, rgba: composited }, { x: ix0, y: iy0, width: inkW, height: inkH });
-  const derived = deriveBrandMarkTemplateInk(patchRgba);
-  if (!derived.ok) return null;
-  const patchInk = derived.derivedInk;
-  for (let p = 0; p < PW * PH; p++) {
-    if (!patchInk[p]) {
-      patchRgba[p * 4 + 3] = 0;
-      continue;
+  const buildTemplatePatch = (
+    raster: BrandMarkRaster,
+    box: BrandMarkBox,
+  ): { readonly patchRgba: Uint8Array; readonly patchInk: Uint8Array } | null => {
+    const patchRgba = canonicalPatch(raster, box);
+    const derived = deriveBrandMarkTemplateInk(patchRgba);
+    if (!derived.ok) return null;
+    const patchInk = derived.derivedInk;
+    for (let p = 0; p < PW * PH; p++) {
+      if (!patchInk[p]) {
+        patchRgba[p * 4 + 3] = 0;
+        continue;
+      }
+      const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
+      patchRgba[p * 4 + 3] = Math.min(255, Math.max(1, Math.round((difference - 8) * 255 / 48)));
     }
-    const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
-    patchRgba[p * 4 + 3] = Math.min(255, Math.max(1, Math.round((difference - 8) * 255 / 48)));
-  }
-  if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) return null;
+    return validateBrandMarkTemplatePatch(patchRgba, patchInk).ok ? { patchRgba, patchInk } : null;
+  };
+  const fullPatch = buildTemplatePatch({ width: mw, height: mh, rgba: composited }, { x: ix0, y: iy0, width: inkW, height: inkH });
+  if (!fullPatch) return null;
 
-  const fullW = image.width * mark.size;
-  const fullH = fullW * (mh / mw);
-  const expInkW = fullW * (inkW / mw);
-  const expInkH = fullH * (inkH / mh);
+  const placedW = Math.max(4, Math.round(image.width * mark.size));
+  const placedH = Math.max(4, Math.round(placedW * (mh / mw)));
+  const expInkW = placedW * (inkW / mw);
+  const expInkH = placedH * (inkH / mh);
   const expWF = expInkW / image.width;
   const expHF = expInkH / image.height;
   const shortEdge = Math.min(image.width, image.height);
   const padOuterX = right(mark.corner) ? (mw - 1 - ix1) : ix0;
   const padOuterY = bottom(mark.corner) ? (mh - 1 - iy1) : iy0;
-  const rawInsetX = shortEdge * mark.insetX;
-  const rawInsetY = shortEdge * mark.insetY;
-  const paddedInsetX = rawInsetX + fullW * (padOuterX / mw);
-  const paddedInsetY = rawInsetY + fullH * (padOuterY / mh);
+  const rawInsetX = Math.round(shortEdge * mark.insetX);
+  const rawInsetY = Math.round(shortEdge * mark.insetY);
+  const paddedInsetX = rawInsetX + placedW * (padOuterX / mw);
+  const paddedInsetY = rawInsetY + placedH * (padOuterY / mh);
+  const placedRef = placedW <= image.width && placedH <= image.height
+    ? resampleCompositedLogoLinear(composited, mw, mh, placedW, placedH)
+    : null;
+  const placedInkLocal = placedRef
+    ? findCompositedInkBox(placedRef, placedW, placedH, markBg, R.inkDistance)
+    : null;
+  const placedInkRef = placedRef && placedInkLocal && placedInkLocal.width >= 8 && placedInkLocal.height >= 4
+    ? { width: placedInkLocal.width, height: placedInkLocal.height, rgba: cropCompositedRgba(placedRef, placedW, placedInkLocal) }
+    : null;
+  const placedPatch = placedInkRef
+    ? buildTemplatePatch(placedInkRef, { x: 0, y: 0, width: placedInkRef.width, height: placedInkRef.height })
+    : null;
   const posTol = 0.04;
   const inPositionTolerance = (insetXFrac: number, insetYFrac: number) =>
     (Math.abs(insetXFrac - paddedInsetX / image.width) <= posTol || Math.abs(insetXFrac - rawInsetX / image.width) <= posTol)
@@ -2573,30 +2663,54 @@ export function matchReplacementMarkOnSource(
   const inScaleTolerance = (wf: number, hf: number) =>
     wf >= expWF * 0.80 && wf <= expWF * 1.25 && hf >= expHF * 0.80 && hf <= expHF * 1.25;
 
-  type Match = { box: BrandMarkBox; correlation: number; difference: number };
+  type PatchTemplate = { readonly patchRgba: Uint8Array; readonly patchInk: Uint8Array };
+  type Match = { box: BrandMarkBox; correlation: number; difference: number; patch: PatchTemplate };
   let best: Match | null = null;
   let bestNearMiss: Match | null = null;
-  const consider = (box: BrandMarkBox, agreement: { correlation: number; difference: number }) => {
+  const consider = (box: BrandMarkBox, agreement: { correlation: number; difference: number }, patch: PatchTemplate) => {
     if (agreement.correlation >= REPLACEMENT_MARK_PIXEL_RULES.nearMissCorrelation
       && (!bestNearMiss || agreement.correlation > bestNearMiss.correlation)) {
-      bestNearMiss = { box, ...agreement };
+      bestNearMiss = { box, ...agreement, patch };
     }
     if (agreement.correlation >= R.matchCorrelation && agreement.difference <= R.matchDifference && (!best || agreement.correlation > best.correlation)) {
-      best = { box, ...agreement };
+      best = { box, ...agreement, patch };
     }
   };
 
+  // Probe the exact integer box where `prepareReplacementLogoLayer` places this logo first so rounding on small or
+  // non-integer scaled widths (e.g. 5%..35% at 800..1600 px) never misses by a pixel or coarse search stride.
+  if (placedInkLocal && placedInkRef) {
+    const placedX = right(mark.corner) ? image.width - rawInsetX - placedW : rawInsetX;
+    const placedY = bottom(mark.corner) ? image.height - rawInsetY - placedH : rawInsetY;
+    const exactBox: BrandMarkBox = {
+      x: placedX + placedInkLocal.x,
+      y: placedY + placedInkLocal.y,
+      width: placedInkLocal.width,
+      height: placedInkLocal.height,
+    };
+    const exactPatch = placedPatch ?? fullPatch;
+    const scaledExact = prepareTemplateForBoxSize(exactPatch.patchRgba, exactBox.width, exactBox.height);
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const box = { x: exactBox.x + dx, y: exactBox.y + dy, width: exactBox.width, height: exactBox.height };
+        if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
+        consider(box, patchAgreementForBox(exactPatch.patchRgba, image, box, scaledExact), exactPatch);
+      }
+    }
+  }
+
   const direct = detachedCornerCandidate(image, 0, mark.corner);
   if (direct && inScaleTolerance(direct.widthFraction, direct.heightFraction) && inPositionTolerance(direct.insetXFraction, direct.insetYFraction)) {
-    const directAgreement = patchAgreement(patchRgba, direct.patch, 0, 0);
-    consider(direct.box, directAgreement);
+    const scaledDirect = prepareTemplateForBoxSize(fullPatch.patchRgba, direct.box.width, direct.box.height);
+    const directAgreement = patchAgreementForBox(fullPatch.patchRgba, image, direct.box, scaledDirect);
+    consider(direct.box, directAgreement, fullPatch);
     if (directAgreement.correlation < 0.90) {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         if (!dx && !dy) continue;
         const box = { ...direct.box, x: direct.box.x + dx, y: direct.box.y + dy };
         if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
-        const next = patchAgreement(patchRgba, canonicalPatch(image, box), 0, 0);
-        if (next.correlation > directAgreement.correlation + 0.01) consider(box, next);
+        const next = patchAgreementForBox(fullPatch.patchRgba, image, box, scaledDirect);
+        if (next.correlation > directAgreement.correlation + 0.01) consider(box, next, fullPatch);
       }
     }
   }
@@ -2612,6 +2726,7 @@ export function matchReplacementMarkOnSource(
       const bw = Math.max(16, Math.round(expInkW * sx));
       const bh = Math.max(8, Math.round(expInkH * sy));
       if (bw > image.width * 0.40 || bh > image.height * 0.20) continue;
+      const scaledWin = prepareTemplateForBoxSize(fullPatch.patchRgba, bw, bh);
       for (const [baseIX, baseIY] of insetPairs) {
         const baseX = right(mark.corner) ? Math.round(image.width - bw - baseIX) : Math.round(baseIX);
         const baseY = bottom(mark.corner) ? Math.round(image.height - bh - baseIY) : Math.round(baseIY);
@@ -2622,7 +2737,7 @@ export function matchReplacementMarkOnSource(
             const x = baseX + kx * stepX;
             if (x < 0 || x + bw > image.width) continue;
             const box = { x, y, width: bw, height: bh };
-            consider(box, patchAgreement(patchRgba, canonicalPatch(image, box), 0, 0));
+            consider(box, patchAgreementForBox(fullPatch.patchRgba, image, box, scaledWin), fullPatch);
           }
         }
       }
@@ -2637,8 +2752,8 @@ export function matchReplacementMarkOnSource(
   const verified = verifyBrandMarkTemplateOnSource(image, {
     corner: mark.corner,
     templateBox: match.box,
-    templatePatchRgba: patchRgba,
-    templatePatchInk: patchInk,
+    templatePatchRgba: match.patch.patchRgba,
+    templatePatchInk: match.patch.patchInk,
   });
   if (!verified.matched) {
     return { status: 'differs', box: match.box, correlation: match.correlation };
@@ -2646,11 +2761,7 @@ export function matchReplacementMarkOnSource(
   if (verified.touchesProduct) {
     return { status: 'matched', ...verified };
   }
-  const croppedLogo = new Uint8Array(inkW * inkH * 4);
-  for (let y = 0; y < inkH; y++) {
-    const srcStart = ((iy0 + y) * mw + ix0) * 4;
-    croppedLogo.set(composited.subarray(srcStart, srcStart + inkW * 4), y * inkW * 4);
-  }
+  const croppedLogo = cropCompositedRgba(composited, mw, { x: ix0, y: iy0, width: inkW, height: inkH });
   const placedMatch = verifyReplacementMarkAtPlacedSize(
     image,
     verified.alignedBox,
@@ -2658,6 +2769,15 @@ export function matchReplacementMarkOnSource(
     croppedLogo,
     inkW,
     inkH,
+    {
+      rgba: composited,
+      width: mw,
+      height: mh,
+      placedWidth: placedW,
+      placedHeight: placedH,
+      markBg,
+      placedInkRef,
+    },
   );
   if (!placedMatch.ok) {
     return { status: 'differs', box: verified.alignedBox, correlation: match.correlation };

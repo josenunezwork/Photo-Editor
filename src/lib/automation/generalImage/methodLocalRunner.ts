@@ -1,7 +1,7 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
+import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -647,8 +647,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const fillX = (transform.placedBox.right - transform.placedBox.left) / target.width;
     const fillY = (transform.placedBox.bottom - transform.placedBox.top) / target.height;
     const effectiveMargin = Math.round(Math.max(0, (1 - Math.max(fillX, fillY)) / 2) * 10000) / 10000;
+    const alreadyHadReplacementLogo = logosPolicy === 'replace' && verifiedPlainMark !== null && (
+      verifiedPlainMark.template === 'replacement-logo'
+      || (decodedReplacementMark !== null
+        && verifiedPlainMark.corner === decodedReplacementMark.corner
+        && matchReplacementMarkOnSource(source, decodedReplacementMark)?.status === 'matched')
+    );
     const markAction: LocalMethodDerivedSummary['markAction'] = logosPolicy === 'replace'
-      ? 'replaced'
+      ? (alreadyHadReplacementLogo ? 'kept' : 'replaced')
       : verifiedPlainMark
         ? (logosPolicy === 'remove' ? 'removed' : 'kept')
         : validatedMark.markNotCheckedReason
