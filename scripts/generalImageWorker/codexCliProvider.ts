@@ -23,11 +23,11 @@ export const CODEX_CLI_PLANNER_MAX_OUTPUT = 8192;
 /** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
 export const CODEX_CLI_NOMINAL_CEILING_MICROS = 1000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
-/** Planner routes think little; critic routes get medium effort. Every route defaults to the configured Codex model. */
+/** Planner and routine critic routes use low effort; only expert-critic uses medium effort. Every route defaults to the configured Codex model. */
 export const CODEX_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: CodexCliEffort }>>> = Object.freeze({
   routine: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
   repair: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
-  critic: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
+  critic: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
   'expert-critic': Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
 });
 export type CodexCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: CodexCliEffort }>>>>;

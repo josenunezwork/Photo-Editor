@@ -2027,7 +2027,34 @@ export function createGeneralImageTaskController(
     return { proposal: Object.freeze({ ...proposal, verdict: 'revise' as const, issues: Object.freeze([...proposal.issues, issue]) }), quality: recorded };
   };
   const priorFindingCandidate = (excludeId: string): GeneralImageCandidate | null => [...view.candidates].reverse().find(entry => entry.id !== excludeId && entry.qualityEvidence !== undefined && entry.reviewRevision === view.intentRevision) ?? null;
-  const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number, oneOffImage = false, gatesPassedCleanly = false): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number; scopeDigest: string | null; expertReceipt: GeneralImageModelReceipt | null; reviewBasis: 'routine' | 'expert' | 'none'; quality?: GeneralImageRetainedQualityReview }> | 'stale' | null> => {
+  const acceptedLineageSkipCritique = (
+    parent: GeneralImageCandidate | null,
+    claimed: readonly string[],
+    gatesPassedCleanly: boolean,
+  ): Extract<GeneralImageProposal, { kind: 'critique' }> | null => {
+    if (
+      !gatesPassedCleanly
+      || parent === null
+      || parent.review !== 'accepted'
+      || parent.reviewRevision !== view.intentRevision
+      || pendingMethod !== null
+      || view.pace === 'each-candidate'
+      || view.holdRequested
+      || pendingDirection !== null
+    ) return null;
+    const visualIds = new Set(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+    const metIds = Object.freeze([...new Set([...parent.metRequirementIds, ...claimed].filter(id => visualIds.has(id)))]);
+    const unmetIds = Object.freeze([...visualIds].filter(id => !metIds.includes(id)));
+    return Object.freeze({
+      kind: 'critique',
+      verdict: 'accept',
+      summary: 'Deterministic gates passed on an accepted candidate lineage; skipped redundant critic turn.',
+      issues: Object.freeze([]),
+      metRequirementIds: metIds,
+      unmetRequirementIds: unmetIds,
+    });
+  };
+  const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number, oneOffImage = false, routineFirst = false): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number; scopeDigest: string | null; expertReceipt: GeneralImageModelReceipt | null; reviewBasis: 'routine' | 'expert' | 'none'; quality?: GeneralImageRetainedQualityReview }> | 'stale' | null> => {
     if (input === null || !input.sharePreviews) return null;
     const { qualityEvidence: _previousQuality, qualityReviewContext: _previousContext, ...unreviewed } = candidate;
     candidate = Object.freeze(unreviewed);
@@ -2051,8 +2078,8 @@ export function createGeneralImageTaskController(
     let autoEvidenceAttached = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
-    // When deliveryGate + local checks pass cleanly, run routine critic first; ambiguous verdicts still escalate to expert.
-    let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = requiresGenerative && pendingMethod === null && !gatesPassedCleanly ? 'generative' : 'none';
+    // Routine critic (low effort) is the default; expert-critic runs only for the final candidate before Keep, method qualification, or uncertain escalation.
+    let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = requiresGenerative && pendingMethod === null && !routineFirst ? 'generative' : 'none';
     let scopeDigest: string | null = null;
     if (pendingMethod) {
       const revision = view.intentRevision;
@@ -3856,6 +3883,25 @@ export function createGeneralImageTaskController(
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(proposal.explanation, 'result', requestRevision);
           if (measurement.changedPixels === 0) { if (rejectLocalCandidate(candidate, requestRevision, true)) return; feedback = NATIVE_COPY.noChange; continue; }
           if (!input.sharePreviews) { running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return; }
+          warmGate(candidate);
+          const nativePriorAccepted = parent !== null && parent !== undefined && parent.review === 'accepted' && parent.reviewRevision === view.intentRevision;
+          let nativeGatesPassedCleanly = false;
+          if (deliveryGate !== undefined && nativePriorAccepted) {
+            if (!(await deliveryGateSettled(runEpoch, candidate))) return;
+            if (!live(runEpoch)) return;
+            if (requestRevision !== view.intentRevision) { releaseCandidateComposition(candidate.id); feedback = NATIVE_COPY.stale; continue; }
+            const settled = settledGate(candidate);
+            nativeGatesPassedCleanly = candidate.hardChecks === 'passed'
+              && deliveryGateDisposition(candidate, settled) === 'pass'
+              && settled.pass === true
+              && settled.failures.length === 0;
+          }
+          const skippedNativeCritique = acceptedLineageSkipCritique(parent ?? null, claimed, nativeGatesPassedCleanly);
+          if (skippedNativeCritique !== null) {
+            const settlement = settleCritique(candidate, skippedNativeCritique, requestRevision, true, null, null, 'none');
+            if (settlement === 'ready') return;
+            feedback = ''; continue;
+          }
           const critique = await criticCandidate(runEpoch, candidate, requestRevision);
           if (!live(runEpoch)) return;
           if (critique === 'stale') { releaseCandidateComposition(candidate.id); feedback = NATIVE_COPY.stale; continue; }
@@ -4151,6 +4197,7 @@ export function createGeneralImageTaskController(
         const usesRepair = proposal.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID;
         if (proposal.reference && ((!usesCurrent && !usesRepair) || request.originalReferenceEligible !== true || !originalReferenceCapability())) { feedback = GENERAL_IMAGE_ORIGINAL_REFERENCE_COPY.unavailable; continue; }
         const incumbent = usesCurrent ? currentIncumbent() : null;
+        if (usesCurrent && incumbent) activeParentCandidate = incumbent;
         if ((usesCurrent || usesRepair) && (proposal.targetRegionId !== undefined || pendingMethod !== null || input!.assets.some(asset => asset.role === 'reference') || proposal.maskAssetId !== (mask?.id ?? null))) { feedback = usesRepair ? REPAIR_COPY.restrictions : WORKING_COPY.restrictions; continue; }
         if (usesCurrent && incumbent) { selectRepairCandidate(null); set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds, incumbent.id) }); }
         const context = usesCurrent || usesRepair ? workingContext() : null;
@@ -4535,12 +4582,15 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
         running = false; set({ phase: 'ready', terminalReason: 'planner-complete', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
       }
-      // The identity check runs beside the review instead of after it; when a generative candidate has a delivery gate,
-      // wait for the gate first so clean gate + local checks route to routine critic instead of slow expert-critic.
+      // Run the deterministic delivery gate first when configured: clean gates + an already-accepted parent lineage
+      // skip a redundant critic turn, and clean gates or intermediate retries route to the routine critic instead of expert-critic.
       warmGate(candidate);
       const requiresGenerativeReview = (attemptKind === 'image-edit' || localSelection !== null || regionSelection?.imageDerived === true) && pendingMethod === null;
+      const priorLineageAccepted = parentForCandidate !== null
+        && parentForCandidate.review === 'accepted'
+        && parentForCandidate.reviewRevision === view.intentRevision;
       let gatesPassedCleanly = false;
-      if (requiresGenerativeReview && deliveryGate !== undefined) {
+      if (deliveryGate !== undefined && (requiresGenerativeReview || priorLineageAccepted)) {
         if (!(await deliveryGateSettled(runEpoch, candidate))) return;
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before reviewing the candidate.'; continue; }
@@ -4550,7 +4600,24 @@ export function createGeneralImageTaskController(
           && settled.pass === true
           && settled.failures.length === 0;
       }
-      const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, requiresGenerativeReview, gatesPassedCleanly);
+      const skippedCritique = acceptedLineageSkipCritique(parentForCandidate, claimed, gatesPassedCleanly);
+      if (skippedCritique !== null) {
+        const settlement = settleCritique(candidate, skippedCritique, requestRevision, false, null, null, 'none');
+        if (settlement === 'ready') return;
+        feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
+        continue;
+      }
+      const morePaidRetriesRemaining = attemptKind === 'image-edit'
+        && autoImageRepairsLimit > 0
+        && turnPaidImageCalls < turnPaidImageCallLimit
+        && turnPaidImageCalls <= GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS
+        && view.pace !== 'each-candidate'
+        && !view.holdRequested
+        && imageServiceCapacity()
+        && hasWorkCapacity()
+        && view.modelCalls < modelCallCap;
+      const routineFirst = gatesPassedCleanly || morePaidRetriesRemaining;
+      const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, requiresGenerativeReview, routineFirst);
       if (!live(runEpoch) || critiqueResult === null) return;
       if (critiqueResult === 'stale' || critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
       const critique = critiqueResult.proposal;

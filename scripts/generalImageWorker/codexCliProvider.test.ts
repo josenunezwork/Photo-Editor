@@ -69,13 +69,13 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0]).toMatchObject({ serviceTier: 'fast' });
     expect(() => backend({ serviceTier: 'turbo' as never })).toThrow();
   });
-  it('defaults planner routes to low effort and critic routes to medium, and honours per-route overrides', async () => {
+  it('defaults planner and routine critic routes to low effort and expert-critic to medium, and honours per-route overrides', async () => {
     const provider = backend();
     await provider.propose(turn('planner', 'routine'), signal()).catch(() => null);
     await provider.propose(turn('planner', 'repair'), signal()).catch(() => null);
     await provider.propose(turn('critic', 'critic'), signal()).catch(() => null);
     await provider.propose(turn('critic', 'expert-critic'), signal()).catch(() => null);
-    expect(vi.mocked(runCodexCliProcess).mock.calls.map(([input]) => [input.model, input.effort])).toEqual([[MODEL, 'low'], [MODEL, 'low'], [MODEL, 'medium'], [MODEL, 'medium']]);
+    expect(vi.mocked(runCodexCliProcess).mock.calls.map(([input]) => [input.model, input.effort])).toEqual([[MODEL, 'low'], [MODEL, 'low'], [MODEL, 'low'], [MODEL, 'medium']]);
     vi.mocked(runCodexCliProcess).mockClear();
     const routes = { 'expert-critic': { model: 'gpt-fixture-expert', effort: 'high' } } as const;
     const custom = createCodexCliRoutingPolicy({ routes });
