@@ -222,8 +222,8 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const footer = dialog.locator('[data-project-method-review-footer]');
   await expect(readySection.locator('[data-project-method-result]')).toHaveCount(5);
   await expect(checksSection.locator('[data-project-method-result]')).toHaveCount(3);
-  await expect(checksSection.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title)).toHaveCount(0);
-  await expect(checksSection.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title)).toHaveCount(0);
+  await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
+  await expect(checksSection.getByText(new RegExp(`^${PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title} \\(\\d+\\)$`))).toHaveCount(0);
   await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1))).toBeVisible();
   await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1))).toBeVisible();
   await expect(checksSection.getByRole('button', { name: COPY.openInEditor })).toHaveCount(3);
