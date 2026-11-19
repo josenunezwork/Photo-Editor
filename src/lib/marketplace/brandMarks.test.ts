@@ -593,7 +593,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(hit!.onPlainBackground).toBe(true);
   });
 
-  it('learns colour- and angle-agnostic repeated overlays across >=3 different products (frame and product-bbox relative), states single-photo limits, and avoids locker-part false positives', () => {
+  it('learns colour- and angle-agnostic frame-relative repeated overlays across >=3 distinct silhouettes, states single-photo limits, and avoids locker-part false positives', () => {
     const FONT: Record<string, readonly string[]> = {
       A: ['  #  ', ' # # ', '#####', '#   #', '#   #'],
       C: [' ####', '#    ', '#    ', '#    ', ' ####'],
@@ -716,8 +716,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(findRepeatedOverlay(makeDistinctProduct(0), set), `${tc.name}-clean`).toBeNull();
     }
 
-    // 2) Product-bbox-relative repeated overlay: products shifted/scaled to different positions across frames,
-    //    with the stamp placed at the same relative position inside each product's bounding box.
+    // 2) Shifted products with identical centred punched vents must NOT be flagged (product-bbox learning is removed).
     const placements: ReadonlyArray<[number, number, number]> = [
       [-36, -24, 1.0],
       [34, -18, 1.0],
@@ -725,9 +724,8 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       [32, 24, 1.0],
       [0, -30, 1.0],
     ];
-    const bboxPhotos = placements.map(([sx, sy, sm], v) => {
+    const shiftedVentPhotos = placements.map(([sx, sy, sm], v) => {
       const img = makeDistinctProduct(v, sx, sy, sm);
-      // Find actual product bounding box so the stamp is placed relative to the product bbox.
       let x0 = img.width, y0 = img.height, x1 = 0, y1 = 0;
       for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
         const p = (y * img.width + x) * 4;
@@ -737,14 +735,57 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       }
       const pcx = Math.round((x0 + x1) / 2);
       const pcy = Math.round((y0 + y1) / 2);
-      drawStamp(img, 'CUSTOM', pcx, pcy, 4, [24, 72, 204], { angleDeg: -25 });
+      for (let row = -2; row <= 2; row++) {
+        for (let col = -3; col <= 3; col++) {
+          paintRect(img, pcx + col * 10 - 3, pcy + row * 8 - 2, 6, 4, [24, 24, 26]);
+        }
+      }
       return img;
     });
-    const bboxSet = learnBrandMarks(bboxPhotos);
-    expect(bboxSet.overlayTemplates?.some(t => t.space === 'product-bbox')).toBe(true);
-    for (let i = 0; i < bboxPhotos.length; i++) {
-      const hit = findRepeatedOverlay(bboxPhotos[i]!, bboxSet);
-      expect(hit, `bbox[${i}]`).not.toBeNull();
+    const shiftedVentSet = learnBrandMarks(shiftedVentPhotos);
+    expect(shiftedVentSet.overlayTemplates ?? []).toHaveLength(0);
+
+    // 2b) Five DIFFERENT product silhouettes of the SAME body colour (e.g. grey lockers) with identical punched vents
+    //     at the exact same frame position must NOT be flagged: the feature sits inside the silhouette and the
+    //     underlying product colour does not vary across those photos.
+    const sameColourDistinctShapes = [0, 1, 2, 3, 4].map(v => {
+      const img = canvas(360, 360);
+      if (v === 0) paintRect(img, 100, 70, 160, 240, [162, 162, 162]);
+      else if (v === 1) paintRect(img, 40, 140, 280, 140, [166, 166, 166]);
+      else if (v === 2) { paintRect(img, 140, 60, 80, 260, [160, 160, 160]); paintRect(img, 60, 170, 240, 70, [160, 160, 160]); }
+      else if (v === 3) {
+        for (let y = 0; y < 360; y++) for (let x = 0; x < 360; x++) {
+          const dx = (x - 180) / 110, dy = (y - 210) / 100;
+          if (dx * dx + dy * dy <= 1) img.rgba.set([164, 164, 164, 255], (y * 360 + x) * 4);
+        }
+      } else {
+        paintRect(img, 70, 80, 220, 80, [165, 165, 165]);
+        paintRect(img, 140, 160, 80, 160, [165, 165, 165]);
+      }
+      // Identical punched vent grid at the same frame coordinates inside all 5 distinct shapes.
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 4; col++) {
+          paintRect(img, 152 + col * 15, 176 + row * 12, 8, 5, [24, 24, 26]);
+        }
+      }
+      return img;
+    });
+    const sameColourVentsSet = learnBrandMarks(sameColourDistinctShapes);
+    expect(sameColourVentsSet.overlayTemplates ?? []).toHaveLength(0);
+
+    // 2c) Banner text that lies partly outside the product silhouette across >= 3 different silhouettes MUST be flagged
+    //     even when the products share the same neutral grey paint.
+    const greyWithBanner = sameColourDistinctShapes.map(base => {
+      const img: BrandMarkRaster = { width: base.width, height: base.height, rgba: base.rgba.slice() };
+      drawStamp(img, 'SALE NOW', 180, 34, 4, [72, 72, 72]);
+      return img;
+    });
+    const bannerSet = learnBrandMarks(greyWithBanner);
+    expect(bannerSet.overlayTemplates?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(bannerSet.overlayTemplates!.every(t => t.space === 'frame')).toBe(true);
+    for (let i = 0; i < greyWithBanner.length; i++) {
+      const hit = findRepeatedOverlay(greyWithBanner[i]!, bannerSet);
+      expect(hit, `banner[${i}]`).not.toBeNull();
       expect(hit?.kinds).toContain('repeated-overlay');
     }
 
@@ -757,20 +798,109 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(findRepeatedOverlay(singlePromo, singleSet)).toBeNull();
     expect(detectOverlayText(singlePromo)).toBeNull();
 
-    // 4) Same-model lockers in 5 different colours with identical louvres/keypad/number plate must NOT trigger a repeated overlay.
+    // 4) Same-model lockers in 5 different colours with identical vents, handles, locks, number plates, and louvres
+    //    must NOT trigger a repeated overlay.
     const lockerColours: ReadonlyArray<readonly [number, number, number]> = [
       [172, 162, 146], [132, 140, 150], [72, 108, 154], [146, 86, 78], [94, 128, 102],
     ];
     const lockers = lockerColours.map(col => {
       const img = canvas(360, 360);
       paintRect(img, 100, 30, 160, 300, col);
-      // Louvres (horizontal dark slits), keypad, and silver number plate at identical positions on the same locker model.
+      // Punched vents, louvres, number plate, handle recess, and lock cylinder at identical positions on one model line.
       for (let s = 0; s < 5; s++) paintRect(img, 136, 74 + s * 10, 88, 4, [28, 28, 30]);
+      for (let row = 0; row < 4; row++) {
+        for (let colIdx = 0; colIdx < 5; colIdx++) {
+          paintRect(img, 138 + colIdx * 16, 224 + row * 12, 9, 6, [24, 24, 26]);
+        }
+      }
       paintRect(img, 166, 52, 28, 14, [222, 224, 228]);
-      paintRect(img, 220, 155, 22, 36, [34, 34, 38]);
+      paintRect(img, 216, 150, 26, 44, [188, 190, 194]);
+      paintRect(img, 222, 158, 14, 14, [34, 34, 38]);
       return img;
     });
     const lockerSet = learnBrandMarks(lockers);
     expect(lockerSet.overlayTemplates ?? []).toHaveLength(0);
+  });
+
+  it('explains crisp high-resolution black lettering over a coloured pill badge learned from 320px thumbnails without permitting foreign screws', () => {
+    const paintTwoToneBadge = (img: BrandMarkRaster, x: number, y: number, w: number, h: number) => {
+      // Rounded blue pill in the upper 74% with crisp black lettering + tagline below (matching the real catalogue badge geometry).
+      const pillH = Math.round(h * 0.74);
+      const border = Math.max(2, Math.round(h * 0.08));
+      paintRect(img, x + border, y, w - border * 2, pillH, [24, 24, 24]);
+      paintRect(img, x, y + border, w, pillH - border * 2, [24, 24, 24]);
+      paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [146, 174, 206]);
+      const rowY = y + Math.floor(pillH * 0.62);
+      const strokeH = Math.max(1, Math.round(pillH * 0.10));
+      const strokeW = Math.max(1, Math.round(w * 0.03));
+      for (let k = 0; k < 10; k++) {
+        const lx = x + Math.round(w * (0.12 + k * 0.076));
+        paintRect(img, lx, rowY, strokeW, strokeH, [26, 22, 22]);
+      }
+      // Tagline below the pill so the bounding box includes white margin just like the Salsbury badge.
+      const tagY = y + Math.round(h * 0.88);
+      const tagH = Math.max(1, Math.round(h * 0.07));
+      const tagW = Math.max(1, Math.round(w * 0.02));
+      for (let k = 0; k < 18; k++) {
+        const lx = x + Math.round(w * (0.10 + k * 0.044));
+        paintRect(img, lx, tagY, tagW, tagH, [42, 42, 42]);
+      }
+    };
+
+    const thumbs = [0, 1, 2, 3].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 40 + i * 12, 24 + i * 8, 120 + i * 10, 210 - i * 10, [70 + i * 35, 110, 140 - i * 20]);
+      paintTwoToneBadge(img, 237, 290, 80, 27);
+      return img;
+    });
+    const set = learnBrandMarks(thumbs);
+    expect(set.templates).toHaveLength(1);
+
+    // High-res 1000x1000 photo with the same two-tone badge: crisp black lettering over blue pill must be explained cleanly.
+    const hiRes = canvas(1000, 1000);
+    paintRect(hiRes, 240, 40, 460, 880, [158, 158, 158]);
+    paintTwoToneBadge(hiRes, 741, 906, 250, 84);
+    const hit = findBrandMark(hiRes, set);
+    expect(hit).not.toBeNull();
+    expect(hit!.hasUnexplainedInk).toBe(false);
+    expect(hit!.onPlainBackground).toBe(true);
+
+    // A foreign dark 6x6 screw placed on the uniform blue area of the badge (no template stroke there) is still blocked.
+    const withScrew: BrandMarkRaster = { width: hiRes.width, height: hiRes.height, rgba: hiRes.rgba.slice() };
+    paintRect(withScrew, 850, 922, 6, 6, [22, 22, 22]);
+    const screwHit = findBrandMark(withScrew, set);
+    expect(screwHit).not.toBeNull();
+    expect(screwHit!.hasUnexplainedInk).toBe(true);
+    expect(screwHit!.onPlainBackground).toBe(false);
+  });
+
+  it('does not treat a 1-px white row with faint JPEG ringing between product and mark as touching', () => {
+    const thumbs = [0, 1, 2, 3].map(i => {
+      const img = canvas(320, 320);
+      paintRect(img, 40 + i * 15, 25 + i * 10, 130, 200, [80 + i * 30, 95, 120 - i * 15]);
+      paintPillBadge(img, 250, 295, 68, 23);
+      return img;
+    });
+    const set = learnBrandMarks(thumbs);
+    expect(set.templates).toHaveLength(1);
+
+    // Product ends at y=293, row y=294 is clean white with faint ringing (dist <= 9), badge starts at y=295.
+    const cleanGap = canvas(320, 320);
+    paintRect(cleanGap, 60, 20, 204, 274, [42, 34, 28]); // y=20..293, x=60..263
+    for (let x = 250; x <= 263; x++) cleanGap.rgba.set([246, 246, 246, 255], (294 * 320 + x) * 4); // faint dist=9 JPEG ringing on gap row
+    paintPillBadge(cleanGap, 250, 295, 68, 23);
+    const gapHit = findBrandMark(cleanGap, set);
+    expect(gapHit).not.toBeNull();
+    expect(gapHit!.touchesProduct).toBe(false);
+    expect(gapHit!.onPlainBackground).toBe(true);
+
+    // Product reaching y=294 (adjacent to badge at y=295 with no white row between) MUST still be marked touching.
+    const touching = canvas(320, 320);
+    paintRect(touching, 60, 20, 204, 275, [42, 34, 28]); // y=20..294
+    paintPillBadge(touching, 250, 295, 68, 23);
+    const touchHit = findBrandMark(touching, set);
+    expect(touchHit).not.toBeNull();
+    expect(touchHit!.touchesProduct).toBe(true);
+    expect(touchHit!.onPlainBackground).toBe(false);
   });
 });
