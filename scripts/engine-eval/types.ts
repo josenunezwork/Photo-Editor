@@ -1,0 +1,258 @@
+export interface EvalBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface EvalCropBox extends EvalBox {
+  readonly label: string;
+}
+
+export type EvalApprovedArea =
+  | 'engine-finds-it'
+  | Readonly<{
+      readonly kind: 'boxes';
+      readonly boxes: readonly EvalBox[];
+    }>;
+
+export interface EvalRubricCheck {
+  readonly id: string;
+  readonly check: string;
+}
+
+export interface EvalTaskDefinition {
+  readonly id: string;
+  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant';
+  readonly photoPaths: readonly string[];
+  readonly prompt: string;
+  readonly approvedArea: EvalApprovedArea;
+  /** Target area used to measure outside-target pixel deltas when approvedArea is "engine-finds-it". */
+  readonly evaluationTargetBoxes?: readonly EvalBox[];
+  readonly cropBoxes: readonly EvalCropBox[];
+  readonly paidCallCap: number;
+  readonly rubric: readonly EvalRubricCheck[];
+  readonly notes?: string;
+}
+
+export interface EvalTaskFile {
+  readonly version: 1;
+  readonly defaultPhotoRoot: string;
+  readonly tasks: readonly EvalTaskDefinition[];
+}
+
+export interface BudgetLedgerEntry {
+  readonly callId: string;
+  readonly taskRunId: string;
+  readonly kind: 'image-edit' | 'image-variants' | 'judge';
+  readonly holdMicros: number;
+  readonly settledMicros: number | null;
+  readonly status: 'held' | 'settled' | 'fail-closed' | 'released';
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly note?: string;
+}
+
+export interface BudgetLedgerSnapshot {
+  readonly budgetMicros: number;
+  readonly settledMicros: number;
+  readonly heldMicros: number;
+  readonly entries: readonly BudgetLedgerEntry[];
+}
+
+export interface RecordedPlannerTurn {
+  readonly turnIndex: number;
+  readonly role: 'planner' | 'critic';
+  readonly route: string;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly model: string | null;
+  readonly proposalKind: string | null;
+  readonly explanation: string | null;
+  readonly summary: string | null;
+  readonly prompt: string | null;
+  readonly program: string | null;
+  readonly verdict: string | null;
+  readonly issues: readonly string[];
+  readonly metRequirementIds: readonly string[];
+  readonly unmetRequirementIds: readonly string[];
+  readonly targetRegionId: string | null;
+  readonly maskAssetId: string | null;
+  readonly inspectViewsCount: number;
+  readonly error: string | null;
+}
+
+export interface RecordedRegionItem {
+  readonly id: string;
+  readonly coverage: number;
+  readonly score: number | null;
+  readonly scoreKind: string | null;
+  readonly bounds: EvalBox;
+  readonly maskFile: string | null;
+}
+
+export interface RecordedRegionCall {
+  readonly callIndex: number;
+  readonly kind: 'region' | 'region-chain';
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly operation: unknown;
+  readonly outcome: unknown;
+  readonly regions: readonly RecordedRegionItem[];
+  readonly error: string | null;
+}
+
+export interface RecordedExperimentCall {
+  readonly callIndex: number;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly targetRegionId: string | null;
+  readonly maskRegionIds: readonly string[];
+  readonly program: string;
+  readonly outcomeKind: string | null;
+  readonly summary: string | null;
+  readonly measurements: Readonly<Record<string, number>> | null;
+  readonly error: string | null;
+}
+
+export interface RecordedImageEditCall {
+  readonly callIndex: number;
+  readonly kind: 'image-edit' | 'image-variants';
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly prompt: string;
+  readonly hasMask: boolean;
+  readonly maskOrigin: string | null;
+  readonly targetRegionId: string | null;
+  readonly targetRects: readonly EvalBox[] | null;
+  readonly hasReference: boolean;
+  readonly hasWorkingInput: boolean;
+  readonly hasRepairInput: boolean;
+  readonly reservedMicros: number;
+  readonly chargedMicros: number | null;
+  readonly costStatus: string | null;
+  readonly usage: unknown;
+  readonly summary: string | null;
+  readonly measurements: Readonly<Record<string, number>> | null;
+  readonly localCritic: unknown;
+  readonly blockedByBench: string | null;
+  readonly error: string | null;
+}
+
+export interface RecordedDeliveryGateCall {
+  readonly callIndex: number;
+  readonly startedAtMs: number;
+  readonly durationMs: number;
+  readonly pass: boolean | null;
+  readonly failures: readonly string[];
+  readonly notes: readonly string[];
+  readonly metrics: unknown;
+  readonly error: string | null;
+}
+
+export interface RecordedCandidate {
+  readonly id: string;
+  readonly file: string;
+  readonly width: number;
+  readonly height: number;
+  readonly hardChecks: string;
+  readonly review: string;
+  readonly reviewSummary: string | null;
+  readonly deliveryGateNotes: readonly string[];
+  readonly measurement: unknown;
+  readonly verifiedFacts: unknown;
+}
+
+export interface PixelDiffMetrics {
+  readonly totalPixels: number;
+  readonly changedGt0: number;
+  readonly changedGt2: number;
+  readonly changedGt5: number;
+  readonly changedGt15: number;
+  readonly meanAbsDelta: number;
+  readonly maxDelta: number;
+  readonly pctGt0: number;
+  readonly pctGt2: number;
+  readonly pctGt5: number;
+  readonly pctGt15: number;
+}
+
+export interface OutsideChangeReport {
+  readonly basis: 'approved-boxes' | 'evaluation-target-boxes' | 'engine-region-mask' | 'whole-image';
+  readonly wholeImage: PixelDiffMetrics;
+  readonly insideTarget: PixelDiffMetrics | null;
+  readonly outsideTarget: PixelDiffMetrics | null;
+  readonly outsideEngineMask: PixelDiffMetrics | null;
+}
+
+export interface JudgeCheckVerdict {
+  readonly id: string;
+  readonly pass: boolean;
+  readonly reason: string;
+}
+
+export interface JudgeResult {
+  readonly model: string;
+  readonly overallPass: boolean;
+  readonly checks: readonly JudgeCheckVerdict[];
+  readonly summary: string;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly settledMicros: number;
+  readonly durationMs: number;
+  readonly error: string | null;
+}
+
+export interface EvalTaskRunRecord {
+  readonly schemaVersion: 1;
+  readonly runKey: string;
+  readonly taskId: string;
+  readonly runTag: string | null;
+  readonly category: EvalTaskDefinition['category'];
+  readonly dryRun: boolean;
+  readonly startedAt: string;
+  readonly finishedAt: string;
+  readonly sourcePhoto: string;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+  readonly workingWidth: number;
+  readonly workingHeight: number;
+  readonly prompt: string;
+  readonly approvedArea: EvalApprovedArea;
+  readonly paidCallCap: number;
+  readonly imageHoldMicrosPerCall: number;
+  readonly plannerProvider: string | null;
+  readonly plannerModel: string | null;
+  readonly imageProvider: string | null;
+  readonly imageModel: string | null;
+  readonly finalPhase: string;
+  readonly terminalReason: string | null;
+  readonly finalSummary: string | null;
+  readonly deliveryBasis: string | null;
+  readonly selectedCandidateId: string | null;
+  readonly resultFile: string | null;
+  readonly resultWidth: number | null;
+  readonly resultHeight: number | null;
+  readonly sourceFile: string;
+  readonly effectiveMaskFile: string | null;
+  readonly firstResultMs: number | null;
+  readonly totalMs: number;
+  readonly paidImageCalls: number;
+  readonly settledImageMicros: number;
+  readonly heldImageMicros: number;
+  readonly modelCalls: number;
+  readonly experimentsCount: number;
+  readonly regionCallsCount: number;
+  readonly wholePhotoPauses: readonly Readonly<{ atMs: number; turnCount: number; text: string }>[];
+  readonly autonomousAnswers: readonly Readonly<{ atMs: number; question: string; answer: string }>[];
+  readonly cappedReason: string | null;
+  readonly plannerTurns: readonly RecordedPlannerTurn[];
+  readonly regions: readonly RecordedRegionCall[];
+  readonly experiments: readonly RecordedExperimentCall[];
+  readonly imageEdits: readonly RecordedImageEditCall[];
+  readonly deliveryGateResults: readonly RecordedDeliveryGateCall[];
+  readonly candidates: readonly RecordedCandidate[];
+  readonly outsideChange: OutsideChangeReport | null;
+  readonly judge: JudgeResult | null;
+  readonly error: string | null;
+}
