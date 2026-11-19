@@ -3,14 +3,18 @@
  *
  * `authorCapability` drives an injectable model/scripted `author` callback through a bounded
  * compile → sandbox → score → feedback loop on sample photos, followed by a single unretried
- * verification pass on held-out photos. Held-out photos, digests, and scores never enter any
- * author request, and sample pixel thumbnails are omitted unless `limits.shareThumbnails` is
- * explicitly true.
+ * verification pass on held-out photos that stops at the first held-out failure. Held-out photos,
+ * digests, and scores never enter any author request; request metadata is projected field-by-field
+ * onto fresh plain objects; and sample pixel thumbnails are omitted unless `limits.shareThumbnails`
+ * is explicitly true.
  *
- * Fail direction: invalid task/sample/held-out inputs refuse before calling the author; compile
- * policy errors, fuel exhaustion, timeouts, memory limits, and malformed or wrong-size outputs fail
- * the attempt without ever counting as a pass; any held-out failure ends the run as `not-proven`
- * with no retry.
+ * Fail direction: invalid task/sample/held-out inputs, looser-than-default thresholds without an
+ * explicit named policy, cross-split photo digest overlap, fewer than 3 held-out or distinct
+ * held-out photos, missing held-out positives/negatives, or sandbox open failures return `refused`
+ * (or `not-proven` when no distinct held-out positive exists) without rejecting; compile policy
+ * errors, fuel exhaustion, timeouts, memory limits, and malformed or wrong-size outputs fail the
+ * attempt without ever counting as a pass; any held-out failure stops immediately as `not-proven`
+ * with no further held-out execution and no retry.
  *
  * Pointer: `src/lib/automation/generalImage/capability/capabilityProof.ts` serializes, parses, and
  * re-verifies the resulting saved capability and deterministic proof bytes.
@@ -29,9 +33,11 @@ import {
   CAPABILITY_PROOF_SCHEMA,
   CAPABILITY_RUNTIME_DIGEST,
   CAPABILITY_SET_REDUCTION_EDGE,
+  CAPABILITY_TASK_DIGEST_DOMAIN,
   computeCapabilityOutputDigest,
   computeCapabilityPhotoDigest,
   computeCapabilitySetSummaryDigest,
+  computeCapabilityTaskDigest,
   containsCredentialShapedString,
   encodeCapabilityProofBytes,
   finalizeCapabilityProof,
@@ -42,6 +48,7 @@ import {
   type CapabilityProof,
   type CapabilityProofPhotoRecord,
   type CapabilitySandboxFactory,
+  type CapabilitySandboxSession,
   type CapabilityTaskKind,
   type SavedCapability,
 } from './capabilityProof';
@@ -54,6 +61,7 @@ import {
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
   computeCapabilitySourceDigest,
+  sha256Utf8Sync,
   utf8ByteLength,
   type CapabilityInputKind,
   type CapabilityLimits,
@@ -68,8 +76,14 @@ import {
   CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
   CAPABILITY_MASK_MIN_COVER_REQUIRED,
   CAPABILITY_MASK_MIN_IOU,
+  CAPABILITY_MIN_HELD_OUT_PHOTOS,
+  classifyExpectedPolarity,
+  computePhotoGrayscaleThumbnail96,
+  isNearDuplicatePhoto96,
+  projectMeasurementSpec,
+  projectRegionBound,
   resampleRgba8Deterministic,
-  resolveMaskThresholds,
+  resolveMaskThresholdPolicy,
   scoreValidatedResult,
   summarizeExpectedAnswer,
   validateExpectedAnswer,
@@ -77,6 +91,8 @@ import {
   type CapabilityExpectedSummary,
   type CapabilityMaskThresholds,
   type CapabilityPhotoScore,
+  type CapabilityThresholdPolicy,
+  type ResolvedMaskThresholdPolicy,
 } from './capabilityScoring';
 import { CAPABILITY_STD_MEMBER_NAMES } from './capabilityStd';
 
@@ -88,6 +104,8 @@ export const DEFAULT_CAPABILITY_AUTHORING_LIMITS: CapabilityLimits = Object.free
   maxFuel: 45_000_000,
   maxMilliseconds: 500,
 });
+
+const EMPTY_REFUSED_TASK_DIGEST = sha256Utf8Sync('refused-invalid-task', CAPABILITY_TASK_DIGEST_DOMAIN);
 
 export const CAPABILITY_LANGUAGE_REFERENCE: string = [
   `Language: ${CAPABILITY_RUNTIME_ID} | Std: ${CAPABILITY_STD_REVISION}`,
@@ -124,7 +142,10 @@ export interface CapabilityAuthoringTask {
   readonly measurementSpec?: CapabilityMeasurementSpec;
   /** True to require two-phase `reduceSet`, false to forbid it, undefined to accept either. */
   readonly useSetSummary?: boolean;
+  /** Optional stricter-or-equal mask threshold overrides (looser thresholds are refused). */
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
+  /** Explicit named policy required when loosening any default mask threshold. */
+  readonly thresholdPolicy?: CapabilityThresholdPolicy;
 }
 
 export interface CapabilityAuthoringLimits {
@@ -249,34 +270,47 @@ function roundMs(ms: number): number {
   return Math.round(ms * 1_000) / 1_000;
 }
 
-function deriveCapabilityId(task: CapabilityAuthoringTask): string {
-  if (task.capabilityId && /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/.test(task.capabilityId)) {
-    return task.capabilityId;
+function deriveCapabilityId(task: CapabilityAuthoringTask | undefined): string {
+  if (task?.capabilityId && /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/.test(task.capabilityId)) {
+    return String(task.capabilityId);
   }
-  const slug = task.sentence
+  const sentence = typeof task?.sentence === 'string' ? task.sentence : '';
+  const kind = task?.kind === 'measure' || task?.kind === 'verdict' ? task.kind : 'mask';
+  const slug = sentence
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  const base = `cap-${task.kind}-${slug || 'authored'}`.replace(/-+$/g, '');
-  return base.length >= 3 ? base.slice(0, 64) : `cap-${task.kind}-authored`;
+  const base = `cap-${kind}-${slug || 'authored'}`.replace(/-+$/g, '');
+  return base.length >= 3 ? base.slice(0, 64) : `cap-${kind}-authored`;
 }
 
-function deriveCapabilityName(task: CapabilityAuthoringTask): string {
-  if (task.name && task.name.trim().length >= 1 && task.name.trim().length <= 60 && !/[\u0000-\u001f\u007f]/.test(task.name)) {
-    return task.name.trim();
+function deriveCapabilityName(task: CapabilityAuthoringTask | undefined): string {
+  if (
+    task?.name
+    && typeof task.name === 'string'
+    && task.name.trim().length >= 1
+    && task.name.trim().length <= 60
+    && !/[\u0000-\u001f\u007f]/.test(task.name)
+  ) {
+    return String(task.name.trim());
   }
-  const clean = task.sentence.trim().replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 56).trim();
+  const sentence = typeof task?.sentence === 'string' ? task.sentence : '';
+  const clean = sentence.trim().replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 56).trim();
   return clean.length > 0 ? clean : 'Authored Capability';
 }
 
-function resolveTaskSpec(task: CapabilityAuthoringTask): {
+function resolveTaskSpec(task: CapabilityAuthoringTask | undefined): {
   readonly outputKind: CapabilityOutputKind;
   readonly stage: CapabilityStage;
   readonly regionBound?: CapabilityRegionBound;
   readonly measurementSpec?: CapabilityMeasurementSpec;
+  readonly thresholdPolicy?: ResolvedMaskThresholdPolicy;
   readonly error: string | null;
 } {
+  if (!task || typeof task !== 'object') {
+    return { outputKind: 'exclusion-mask', stage: 'pre-subject', error: 'invalid-task' };
+  }
   if (task.kind !== 'mask' && task.kind !== 'measure' && task.kind !== 'verdict') {
     return { outputKind: 'exclusion-mask', stage: 'pre-subject', error: 'invalid-task-kind' };
   }
@@ -304,50 +338,44 @@ function resolveTaskSpec(task: CapabilityAuthoringTask): {
       return { outputKind: 'exclusion-mask', stage: 'pre-subject', error: 'invalid-mask-kind' };
     }
     const stage: CapabilityStage = outputKind === 'exclusion-mask' ? 'pre-subject' : 'post-subject';
-    const regionBound: CapabilityRegionBound = Object.freeze({
-      scope: task.regionBound?.scope ?? 'full-frame',
-      maxChangedFraction: task.regionBound?.maxChangedFraction ?? CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+    const regionBound = task.regionBound !== undefined
+      ? projectRegionBound(task.regionBound)
+      : Object.freeze({
+          scope: 'full-frame' as const,
+          maxChangedFraction: CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+        });
+    if (!regionBound) {
+      return { outputKind, stage, error: 'invalid-region-bound' };
+    }
+    const policyRes = resolveMaskThresholdPolicy({
+      maskThresholds: task.maskThresholds,
+      thresholdPolicy: task.thresholdPolicy,
     });
-    if (
-      regionBound.scope !== 'corners'
-      && regionBound.scope !== 'border-band'
-      && regionBound.scope !== 'exterior-only'
-      && regionBound.scope !== 'full-frame'
-    ) {
-      return { outputKind, stage, error: 'invalid-region-bound' };
+    if (!policyRes.ok) {
+      return { outputKind, stage, regionBound, error: policyRes.reason };
     }
-    if (
-      !Number.isFinite(regionBound.maxChangedFraction)
-      || regionBound.maxChangedFraction < CAPABILITY_HARD_CEILINGS.minChangedFraction
-      || regionBound.maxChangedFraction > CAPABILITY_HARD_CEILINGS.maxChangedFraction
-    ) {
-      return { outputKind, stage, error: 'invalid-region-bound' };
-    }
-    if (!resolveMaskThresholds(task.maskThresholds)) {
-      return { outputKind, stage, error: 'invalid-mask-thresholds' };
-    }
-    return { outputKind, stage, regionBound, error: null };
+    return {
+      outputKind,
+      stage,
+      regionBound,
+      thresholdPolicy: policyRes.policy,
+      error: null,
+    };
+  }
+
+  if (task.maskThresholds !== undefined || task.thresholdPolicy !== undefined) {
+    return { outputKind: task.kind === 'measure' ? 'measurement' : 'verdict', stage: 'pre-check', error: 'unexpected-mask-thresholds' };
   }
 
   if (task.kind === 'measure') {
-    const spec = task.measurementSpec;
-    if (
-      !spec
-      || !Number.isSafeInteger(spec.count)
-      || spec.count < 1
-      || spec.count > CAPABILITY_HARD_CEILINGS.maxMeasurementCount
-      || !Number.isFinite(spec.min)
-      || !Number.isFinite(spec.max)
-      || spec.min < -CAPABILITY_HARD_CEILINGS.maxMeasurementMagnitude
-      || spec.max > CAPABILITY_HARD_CEILINGS.maxMeasurementMagnitude
-      || spec.min > spec.max
-    ) {
+    const projectedSpec = projectMeasurementSpec(task.measurementSpec);
+    if (!projectedSpec) {
       return { outputKind: 'measurement', stage: 'pre-check', error: 'invalid-measurement-spec' };
     }
     return {
       outputKind: 'measurement',
       stage: 'pre-check',
-      measurementSpec: Object.freeze({ ...spec }),
+      measurementSpec: projectedSpec,
       error: null,
     };
   }
@@ -411,6 +439,9 @@ function validatePhotoSplits(
   if (!Array.isArray(heldOut) || heldOut.length === 0 || heldOut.length > MAX_PROOF_PHOTOS_PER_SPLIT) {
     return 'invalid-held-out-list';
   }
+  if (heldOut.length < CAPABILITY_MIN_HELD_OUT_PHOTOS) {
+    return 'too-few-held-out-photos';
+  }
   const seenIds = new Set<string>();
   const validateOne = (entry: CapabilityAuthoringSample, label: string): string | null => {
     if (!entry || !entry.photo || !entry.expected) return `${label}-malformed`;
@@ -456,6 +487,19 @@ function validatePhotoSplits(
     const err = validateOne(heldOut[i]!, `heldOut[${i}]`);
     if (err !== null) return err;
   }
+
+  if (taskKind === 'mask' || taskKind === 'verdict') {
+    let heldOutPositives = 0;
+    let heldOutNegatives = 0;
+    for (let i = 0; i < heldOut.length; i += 1) {
+      const polarity = classifyExpectedPolarity(heldOut[i]!.expected);
+      if (polarity === 'positive') heldOutPositives += 1;
+      else if (polarity === 'negative') heldOutNegatives += 1;
+    }
+    if (heldOutPositives < 1) return 'held-out-missing-positive';
+    if (heldOutNegatives < 1) return 'held-out-missing-negative';
+  }
+
   return null;
 }
 
@@ -478,6 +522,7 @@ function buildResult(input: {
   readonly status: CapabilityAuthoringStatus;
   readonly capabilityId: string;
   readonly name: string;
+  readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
   readonly taskSentence: string;
   readonly outputKind: CapabilityOutputKind;
@@ -485,11 +530,14 @@ function buildResult(input: {
   readonly stage: CapabilityStage;
   readonly regionBound?: CapabilityRegionBound;
   readonly measurementSpec?: CapabilityMeasurementSpec;
+  readonly thresholdPolicyName: string | null;
+  readonly maskThresholds?: CapabilityMaskThresholds;
   readonly limits: CapabilityLimits;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly setSummaryDigest: string | null;
   readonly attemptsUsed: number;
+  readonly distinctHeldOut: number;
   readonly samplePhotoDigests: readonly string[];
   readonly heldOutPhotoDigests: readonly string[];
   readonly sampleRecords: readonly CapabilityProofPhotoRecord[];
@@ -508,6 +556,7 @@ function buildResult(input: {
     languageVersion: CAPABILITY_RUNTIME_ID,
     stdRevision: CAPABILITY_STD_REVISION,
     runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    taskDigest: input.taskDigest,
     taskKind: input.taskKind,
     taskSentence: input.taskSentence,
     outputKind: input.outputKind,
@@ -515,11 +564,14 @@ function buildResult(input: {
     stage: input.stage,
     ...(input.regionBound !== undefined ? { regionBound: input.regionBound } : {}),
     ...(input.measurementSpec !== undefined ? { measurementSpec: input.measurementSpec } : {}),
+    thresholdPolicyName: input.thresholdPolicyName,
+    ...(input.maskThresholds !== undefined ? { maskThresholds: input.maskThresholds } : {}),
     limits: input.limits,
     sourceDigest,
     setSummaryDigest: input.setSummaryDigest,
     status: input.status,
     attemptsUsed: input.attemptsUsed,
+    distinctHeldOut: input.distinctHeldOut,
     samplePhotoDigests: input.samplePhotoDigests,
     heldOutPhotoDigests: input.heldOutPhotoDigests,
     samples: input.sampleRecords,
@@ -549,49 +601,110 @@ function buildResult(input: {
   });
 }
 
+function projectAttemptFeedback(feedback: CapabilityAttemptFeedback | null): CapabilityAttemptFeedback | null {
+  if (!feedback) return null;
+  if (feedback.outcome === 'compile-error' && feedback.compileError) {
+    return Object.freeze({
+      attempt: Number(feedback.attempt),
+      outcome: 'compile-error',
+      compileError: Object.freeze({
+        unit: feedback.compileError.unit,
+        line: Number(feedback.compileError.line),
+        message: String(feedback.compileError.message),
+      }),
+    });
+  }
+  if (feedback.outcome === 'runtime-error' && feedback.runtimeError) {
+    return Object.freeze({
+      attempt: Number(feedback.attempt),
+      outcome: 'runtime-error',
+      runtimeError: Object.freeze({
+        ...(feedback.runtimeError.photoId !== undefined ? { photoId: String(feedback.runtimeError.photoId) } : {}),
+        code: feedback.runtimeError.code,
+        message: String(feedback.runtimeError.message),
+      }),
+    });
+  }
+  return Object.freeze({
+    attempt: Number(feedback.attempt),
+    outcome: 'score-failed',
+    ...(feedback.sampleScores !== undefined
+      ? {
+          sampleScores: Object.freeze(
+            feedback.sampleScores.map((row) => Object.freeze({
+              photoId: String(row.photoId),
+              passed: Boolean(row.passed),
+              score: row.score,
+              fuelUsed: Number(row.fuelUsed),
+              usedBytes: Number(row.usedBytes),
+            })),
+          ),
+        }
+      : {}),
+  });
+}
+
 /**
  * Authors and proves a `capability-js-v1` program through a bounded sample tuning loop followed by
- * one unretried held-out verification pass.
+ * one unretried held-out verification pass that stops at the first held-out failure.
  */
 export async function authorCapability(
   input: AuthorCapabilityInput,
 ): Promise<CapabilityAuthoringResult> {
-  const taskSpec = resolveTaskSpec(input.task);
-  const limitsSpec = resolveAuthoringLimits(input.limits);
-  const capabilityId = deriveCapabilityId(input.task);
-  const name = deriveCapabilityName(input.task);
-  const sentence = typeof input.task?.sentence === 'string' && input.task.sentence.trim().length > 0
-    ? input.task.sentence.trim().slice(0, 240)
+  const taskSpec = resolveTaskSpec(input?.task);
+  const limitsSpec = resolveAuthoringLimits(input?.limits);
+  const capabilityId = deriveCapabilityId(input?.task);
+  const name = deriveCapabilityName(input?.task);
+  const sentence = typeof input?.task?.sentence === 'string' && input.task.sentence.trim().length > 0
+    ? String(input.task.sentence.trim().slice(0, 240))
     : 'Invalid capability task.';
-  const defaultInputKind: CapabilityInputKind = input.task?.useSetSummary === true
+  const defaultInputKind: CapabilityInputKind = input?.task?.useSetSummary === true
     ? 'photo-and-set-summary'
     : 'photo-rgba8';
+  const taskKind: CapabilityTaskKind = taskSpec.error === 'invalid-task-kind' || taskSpec.error === 'invalid-task'
+    ? 'mask'
+    : input.task.kind;
+  const thresholdPolicyName = taskSpec.thresholdPolicy?.policyName ?? null;
+  const maskThresholds = taskSpec.thresholdPolicy?.thresholds;
 
-  const earlyRefusal = (reason: string): CapabilityAuthoringResult => buildResult({
-    status: 'refused',
+  const earlyOutcome = (
+    status: 'refused' | 'not-proven',
+    reason: string,
+    extra?: {
+      readonly taskDigest?: string;
+      readonly distinctHeldOut?: number;
+      readonly samplePhotoDigests?: readonly string[];
+      readonly heldOutPhotoDigests?: readonly string[];
+    },
+  ): CapabilityAuthoringResult => buildResult({
+    status,
     capabilityId,
     name,
-    taskKind: taskSpec.error === 'invalid-task-kind' ? 'mask' : input.task.kind,
+    taskDigest: extra?.taskDigest ?? EMPTY_REFUSED_TASK_DIGEST,
+    taskKind,
     taskSentence: sentence,
     outputKind: taskSpec.outputKind,
     inputKind: defaultInputKind,
     stage: taskSpec.stage,
     regionBound: taskSpec.regionBound,
     measurementSpec: taskSpec.measurementSpec,
+    thresholdPolicyName,
+    maskThresholds,
     limits: limitsSpec.sandboxLimits,
     source: '',
     setSummaryDigest: null,
     attemptsUsed: 0,
-    samplePhotoDigests: [],
-    heldOutPhotoDigests: [],
+    distinctHeldOut: extra?.distinctHeldOut ?? 0,
+    samplePhotoDigests: extra?.samplePhotoDigests ?? [],
+    heldOutPhotoDigests: extra?.heldOutPhotoDigests ?? [],
     sampleRecords: [],
     heldOutRecords: [],
     attempts: [],
     refusalReason: reason,
   });
 
-  if (taskSpec.error !== null) return earlyRefusal(taskSpec.error);
-  if (limitsSpec.error !== null) return earlyRefusal(limitsSpec.error);
+  if (taskSpec.error !== null) return earlyOutcome('refused', taskSpec.error);
+  if (limitsSpec.error !== null) return earlyOutcome('refused', limitsSpec.error);
 
   const splitErr = validatePhotoSplits(
     input.samples,
@@ -599,22 +712,99 @@ export async function authorCapability(
     input.task.kind,
     taskSpec.measurementSpec,
   );
-  if (splitErr !== null) return earlyRefusal(splitErr);
-
-  const openSandbox: CapabilitySandboxFactory | null = input.openSandbox
-    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
-  if (!openSandbox) {
-    return earlyRefusal('sandbox-unavailable');
-  }
+  if (splitErr !== null) return earlyOutcome('refused', splitErr);
 
   const samplePhotoDigests = input.samples.map((s) => computeCapabilityPhotoDigest(s.photo));
   const heldOutPhotoDigests = input.heldOut.map((h) => computeCapabilityPhotoDigest(h.photo));
 
-  const sampleSummaries: readonly CapabilitySampleSummary[] = Object.freeze(
-    input.samples.map((s) => Object.freeze({
-      photoId: s.photo.id,
+  // Samples and held-out must be strictly disjoint by content digest before any author call.
+  const sampleDigestSet = new Set<string>(samplePhotoDigests);
+  for (let i = 0; i < heldOutPhotoDigests.length; i += 1) {
+    if (sampleDigestSet.has(heldOutPhotoDigests[i]!)) {
+      return earlyOutcome('refused', 'sample-held-out-digest-overlap');
+    }
+  }
+
+  // Near-duplicate screen (96 x 96 grayscale correlation >= 0.90 between held-out and any sample).
+  const sampleThumbs96 = input.samples.map((s) => computePhotoGrayscaleThumbnail96(s.photo));
+  const heldOutLookAlike: boolean[] = [];
+  let distinctHeldOut = 0;
+  let distinctHeldOutPositives = 0;
+  for (let i = 0; i < input.heldOut.length; i += 1) {
+    const heldThumb = computePhotoGrayscaleThumbnail96(input.heldOut[i]!.photo);
+    let lookAlike = false;
+    for (let s = 0; s < sampleThumbs96.length; s += 1) {
+      if (isNearDuplicatePhoto96(heldThumb, sampleThumbs96[s]!)) {
+        lookAlike = true;
+        break;
+      }
+    }
+    heldOutLookAlike.push(lookAlike);
+    if (!lookAlike) {
+      distinctHeldOut += 1;
+      if (classifyExpectedPolarity(input.heldOut[i]!.expected) === 'positive') {
+        distinctHeldOutPositives += 1;
+      }
+    }
+  }
+
+  const taskDigest = computeCapabilityTaskDigest({
+    taskKind: input.task.kind,
+    outputKind: taskSpec.outputKind,
+    stage: taskSpec.stage,
+    regionBound: taskSpec.regionBound,
+    measurementSpec: taskSpec.measurementSpec,
+    thresholdPolicyName,
+    maskThresholds,
+    samples: input.samples.map((s, idx) => ({
+      photoDigest: samplePhotoDigests[idx]!,
       width: s.photo.width,
       height: s.photo.height,
+      expected: s.expected,
+    })),
+    heldOut: input.heldOut.map((h, idx) => ({
+      photoDigest: heldOutPhotoDigests[idx]!,
+      width: h.photo.width,
+      height: h.photo.height,
+      expected: h.expected,
+    })),
+  });
+
+  if (distinctHeldOut < CAPABILITY_MIN_HELD_OUT_PHOTOS) {
+    return earlyOutcome('refused', 'too-few-distinct-held-out-photos', {
+      taskDigest,
+      distinctHeldOut,
+      samplePhotoDigests,
+      heldOutPhotoDigests,
+    });
+  }
+
+  if ((input.task.kind === 'mask' || input.task.kind === 'verdict') && distinctHeldOutPositives < 1) {
+    return earlyOutcome('not-proven', 'too few distinct held-out positives', {
+      taskDigest,
+      distinctHeldOut,
+      samplePhotoDigests,
+      heldOutPhotoDigests,
+    });
+  }
+
+  const openSandbox: CapabilitySandboxFactory | null = input.openSandbox
+    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
+  if (!openSandbox) {
+    return earlyOutcome('refused', 'sandbox-unavailable', {
+      taskDigest,
+      distinctHeldOut,
+      samplePhotoDigests,
+      heldOutPhotoDigests,
+    });
+  }
+
+  // Project sample summaries strictly onto declared primitive fields (never pass caller objects through).
+  const sampleSummaries: readonly CapabilitySampleSummary[] = Object.freeze(
+    input.samples.map((s) => Object.freeze({
+      photoId: String(s.photo.id),
+      width: Number(s.photo.width),
+      height: Number(s.photo.height),
       expected: summarizeExpectedAnswer(s.expected, s.photo.width, s.photo.height),
     })),
   );
@@ -630,9 +820,9 @@ export async function authorCapability(
             limitsSpec.thumbnailMaxEdge,
           );
           return Object.freeze({
-            photoId: s.photo.id,
-            width: thumb.width,
-            height: thumb.height,
+            photoId: String(s.photo.id),
+            width: Number(thumb.width),
+            height: Number(thumb.height),
             rgba: thumb.rgba,
           });
         }),
@@ -679,31 +869,49 @@ export async function authorCapability(
     const requestThumbnails = baseSampleThumbnails
       ? Object.freeze(
           baseSampleThumbnails.map((t) => Object.freeze({
-            photoId: t.photoId,
-            width: t.width,
-            height: t.height,
+            photoId: String(t.photoId),
+            width: Number(t.width),
+            height: Number(t.height),
             rgba: t.rgba.slice(),
           })),
         )
       : undefined;
 
+    // Build author request strictly by field-by-field projection onto fresh plain objects.
+    const projectedTask = Object.freeze({
+      kind: input.task.kind,
+      sentence: String(sentence),
+      outputKind: taskSpec.outputKind,
+      useSetSummary: Boolean(input.task.useSetSummary === true),
+      ...(taskSpec.regionBound !== undefined
+        ? {
+            regionBound: Object.freeze({
+              scope: taskSpec.regionBound.scope,
+              maxChangedFraction: Number(taskSpec.regionBound.maxChangedFraction),
+            }),
+          }
+        : {}),
+      ...(taskSpec.measurementSpec !== undefined
+        ? {
+            measurementSpec: Object.freeze({
+              count: Number(taskSpec.measurementSpec.count),
+              min: Number(taskSpec.measurementSpec.min),
+              max: Number(taskSpec.measurementSpec.max),
+            }),
+          }
+        : {}),
+    });
+
     const request: CapabilityAuthorRequest = Object.freeze({
-      attempt,
-      maxAttempts: limitsSpec.maxAttempts,
+      attempt: Number(attempt),
+      maxAttempts: Number(limitsSpec.maxAttempts),
       languageVersion: CAPABILITY_RUNTIME_ID,
       stdRevision: CAPABILITY_STD_REVISION,
-      languageReference: CAPABILITY_LANGUAGE_REFERENCE,
-      task: Object.freeze({
-        kind: input.task.kind,
-        sentence,
-        outputKind: taskSpec.outputKind,
-        useSetSummary: input.task.useSetSummary === true,
-        ...(taskSpec.regionBound !== undefined ? { regionBound: taskSpec.regionBound } : {}),
-        ...(taskSpec.measurementSpec !== undefined ? { measurementSpec: taskSpec.measurementSpec } : {}),
-      }),
+      languageReference: String(CAPABILITY_LANGUAGE_REFERENCE),
+      task: projectedTask,
       samples: sampleSummaries,
       ...(requestThumbnails !== undefined ? { sampleThumbnails: requestThumbnails } : {}),
-      previousAttempt,
+      previousAttempt: projectAttemptFeedback(previousAttempt),
     });
 
     let response: CapabilityAuthorResponse;
@@ -940,7 +1148,48 @@ export async function authorCapability(
       continue;
     }
 
-    const session = await openSandbox(def);
+    let session: CapabilitySandboxSession;
+    try {
+      session = await openSandbox(def);
+    } catch {
+      recordAttempt({
+        attempt,
+        outcome: 'refused',
+        reason: 'sandbox-open-failed',
+        samplesPassed: 0,
+        samplesTotal: input.samples.length,
+        heldOutPassed: null,
+        heldOutTotal: null,
+      });
+      return buildResult({
+        status: 'refused',
+        capabilityId,
+        name,
+        taskDigest,
+        taskKind: input.task.kind,
+        taskSentence: sentence,
+        outputKind: taskSpec.outputKind,
+        inputKind: activeInputKind,
+        stage: taskSpec.stage,
+        regionBound: taskSpec.regionBound,
+        measurementSpec: taskSpec.measurementSpec,
+        thresholdPolicyName,
+        maskThresholds,
+        limits: limitsSpec.sandboxLimits,
+        source: rawSource,
+        setReducerSource: activeReducer,
+        setSummaryDigest: null,
+        attemptsUsed: attempt,
+        distinctHeldOut,
+        samplePhotoDigests,
+        heldOutPhotoDigests,
+        sampleRecords: [],
+        heldOutRecords: [],
+        attempts,
+        refusalReason: 'sandbox-open-failed',
+      });
+    }
+
     try {
       let summaryBytes: Uint8Array | undefined;
       let summaryDigest: string | null = null;
@@ -987,12 +1236,12 @@ export async function authorCapability(
             sample.photo.width,
             sample.photo.height,
             sample.expected,
-            input.task.maskThresholds,
+            taskSpec.thresholdPolicy,
           );
           const fuelUsed = Math.max(0, limitsSpec.sandboxLimits.maxFuel - exec.fuelRemaining);
           const outputDigest = computeCapabilityOutputDigest(exec.result);
           const record: CapabilityProofPhotoRecord = Object.freeze({
-            photoId: sample.photo.id,
+            photoId: String(sample.photo.id),
             photoDigest,
             width: sample.photo.width,
             height: sample.photo.height,
@@ -1005,7 +1254,7 @@ export async function authorCapability(
           });
           sampleRecords.push(record);
           feedbackRows.push(Object.freeze({
-            photoId: sample.photo.id,
+            photoId: String(sample.photo.id),
             passed: score.passed,
             score,
             fuelUsed,
@@ -1014,7 +1263,7 @@ export async function authorCapability(
         } catch (err) {
           const modelErr = toFixedModelRuntimeError(err);
           sampleRuntimeErr = Object.freeze({
-            photoId: sample.photo.id,
+            photoId: String(sample.photo.id),
             code: modelErr.code,
             message: modelErr.message,
           });
@@ -1064,13 +1313,14 @@ export async function authorCapability(
         continue;
       }
 
-      // Every sample met the pass bar: run ONCE on the held-out photos. Never retry or feed back.
+      // Every sample met the pass bar: run ONCE on the held-out photos, stopping at the FIRST failure.
       const heldOutRecords: CapabilityProofPhotoRecord[] = [];
       let heldOutErrorReason: string | null = null;
 
       for (let i = 0; i < input.heldOut.length; i += 1) {
         const held = input.heldOut[i]!;
         const photoDigest = heldOutPhotoDigests[i]!;
+        const lookAlike = heldOutLookAlike[i]!;
         try {
           const exec = await session.executePhoto(held.photo, summaryBytes);
           const score = scoreValidatedResult(
@@ -1078,12 +1328,12 @@ export async function authorCapability(
             held.photo.width,
             held.photo.height,
             held.expected,
-            input.task.maskThresholds,
+            taskSpec.thresholdPolicy,
           );
           const fuelUsed = Math.max(0, limitsSpec.sandboxLimits.maxFuel - exec.fuelRemaining);
           const outputDigest = computeCapabilityOutputDigest(exec.result);
           heldOutRecords.push(Object.freeze({
-            photoId: held.photo.id,
+            photoId: String(held.photo.id),
             photoDigest,
             width: held.photo.width,
             height: held.photo.height,
@@ -1092,8 +1342,12 @@ export async function authorCapability(
             fuelUsed,
             usedBytes: exec.usedBytes,
             outputDigest,
+            lookAlike,
             timeMs: roundMs(exec.elapsedMs),
           }));
+          if (!score.passed) {
+            break;
+          }
         } catch (err) {
           const modelErr = toFixedModelRuntimeError(err);
           heldOutErrorReason = `held-out-runtime-error (${held.photo.id}): ${modelErr.code}`;
@@ -1102,7 +1356,9 @@ export async function authorCapability(
       }
 
       const heldOutPassedCount = heldOutRecords.filter((r) => r.passed).length;
-      const allHeldOutPassed = heldOutErrorReason === null && heldOutPassedCount === input.heldOut.length;
+      const allHeldOutPassed = heldOutErrorReason === null
+        && heldOutRecords.length === input.heldOut.length
+        && heldOutPassedCount === input.heldOut.length;
 
       if (allHeldOutPassed) {
         recordAttempt({
@@ -1118,6 +1374,7 @@ export async function authorCapability(
           status: 'proven',
           capabilityId,
           name,
+          taskDigest,
           taskKind: input.task.kind,
           taskSentence: sentence,
           outputKind: taskSpec.outputKind,
@@ -1125,11 +1382,14 @@ export async function authorCapability(
           stage: taskSpec.stage,
           regionBound: taskSpec.regionBound,
           measurementSpec: taskSpec.measurementSpec,
+          thresholdPolicyName,
+          maskThresholds,
           limits: limitsSpec.sandboxLimits,
           source: rawSource,
           setReducerSource: activeReducer,
           setSummaryDigest: summaryDigest,
           attemptsUsed: attempt,
+          distinctHeldOut,
           samplePhotoDigests,
           heldOutPhotoDigests,
           sampleRecords,
@@ -1139,7 +1399,7 @@ export async function authorCapability(
         });
       }
 
-      // Held-out failure terminates immediately as not-proven (no retry, no held-out feedback).
+      // Held-out failure terminates immediately as not-proven (no further held-out runs, no retry).
       const failureSummary = heldOutErrorReason
         ?? `held-out passed ${heldOutPassedCount}/${input.heldOut.length}`;
       recordAttempt({
@@ -1155,6 +1415,7 @@ export async function authorCapability(
         status: 'not-proven',
         capabilityId,
         name,
+        taskDigest,
         taskKind: input.task.kind,
         taskSentence: sentence,
         outputKind: taskSpec.outputKind,
@@ -1162,11 +1423,14 @@ export async function authorCapability(
         stage: taskSpec.stage,
         regionBound: taskSpec.regionBound,
         measurementSpec: taskSpec.measurementSpec,
+        thresholdPolicyName,
+        maskThresholds,
         limits: limitsSpec.sandboxLimits,
         source: rawSource,
         setReducerSource: activeReducer,
         setSummaryDigest: summaryDigest,
         attemptsUsed: attempt,
+        distinctHeldOut,
         samplePhotoDigests,
         heldOutPhotoDigests,
         sampleRecords,
@@ -1175,7 +1439,11 @@ export async function authorCapability(
         refusalReason: failureSummary,
       });
     } finally {
-      await session.close();
+      try {
+        await session.close();
+      } catch {
+        // Never allow sandbox teardown errors to reject authoring.
+      }
     }
   }
 
@@ -1183,6 +1451,7 @@ export async function authorCapability(
     status: anyCleanSampleRun ? 'not-proven' : 'refused',
     capabilityId,
     name,
+    taskDigest,
     taskKind: input.task.kind,
     taskSentence: sentence,
     outputKind: taskSpec.outputKind,
@@ -1190,11 +1459,14 @@ export async function authorCapability(
     stage: taskSpec.stage,
     regionBound: taskSpec.regionBound,
     measurementSpec: taskSpec.measurementSpec,
+    thresholdPolicyName,
+    maskThresholds,
     limits: limitsSpec.sandboxLimits,
     source: lastSource,
     setReducerSource: lastSetReducerSource,
     setSummaryDigest: lastSetSummaryDigest,
     attemptsUsed: limitsSpec.maxAttempts,
+    distinctHeldOut,
     samplePhotoDigests,
     heldOutPhotoDigests,
     sampleRecords: lastSampleRecords,

@@ -103,3 +103,10 @@ and set summaries).
 - **Run duration is visible to the parent.** The host measures elapsed wall-clock time (`elapsedMs`)
   around each call; timing of the capability's own execution is not hidden from the parent
   coordinator.
+- **Pre-author held-out hashing and near-duplicate screening timing.** `authorCapability` hashes
+  held-out photos and runs the 96 × 96 grayscale near-duplicate screen before issuing the first
+  author request so disjointness and distinct-held-out gates refuse bad splits before any model
+  call. An observer who knows the exact start time of the authoring call can infer coarse held-out
+  pixel volume from the delay before the first callback even though author request payloads contain
+  zero held-out identifiers, digests, pixels, or scores. This timing side-channel is accepted as
+  out of scope.
