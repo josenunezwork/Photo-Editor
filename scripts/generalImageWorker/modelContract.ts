@@ -42,7 +42,7 @@ function imageVariantsPlanning(request: GeneralImageModelRequest) {
   const sources = request.assets.filter(asset => asset.role === 'source');
   const source = sources[0];
   if (request.role !== 'planner' || !request.shareEvidence || !request.imageServicesAllowed || !request.imageService || request.planRequired || request.criteriaRevision
-    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence
+    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence || upscaleExceedsSourceDimensions(request) !== null
     || request.assets.some(asset => asset.role === 'reference') || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || !capacity || sources.length !== 1 || source?.id !== 'source' || capacity.imageCeilingMicros !== request.imageService.maxCostMicrosPerCall
     || capacity.imageCeilingMicros > request.maxImageCostMicros) return null;
@@ -80,7 +80,7 @@ const helperFirstContract = generalImageHelperFirstContract;
 const SHADOW_TARGET_GUIDANCE = ' Before routing a defect to contact or cast shadow, confirm that no visible matte remnant or white rim remains at that location; a remnant there is an edge defect.';
 const IMAGE_EDIT_BEST_OF_GUIDANCE = ' This image service renders each image-edit several independent ways and returns only the best-ranked rendering as the one candidate for review, so one image-edit costs one review, not one per rendering. Prefer image-edit over image-edit-variants.';
 function imageEditPreference(request: GeneralImageModelRequest): '' | 'prefer' | 'best-of' {
-  if (request.role !== 'planner' || !request.imageServicesAllowed || !request.imageService || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall) return '';
+  if (request.role !== 'planner' || !request.imageServicesAllowed || !request.imageService || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || upscaleExceedsSourceDimensions(request) !== null) return '';
   return /-best-of-\d/.test(request.imageService.executionRevision) ? 'best-of' : 'prefer';
 }
 
@@ -193,7 +193,8 @@ export type GeneralImageTaskIntent =
 
 const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
 const ERASE_RECONSTRUCT_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|promo(?:tional)?|badge|logo|seal|sticker|label|watermark|stamp|banner|caption|overlay|mark|tag|sign|object|stain|spot|blemish)\b/i;
-const UPSCALE_DETAIL_RE = /\b(?:upscale|enlarge|super[- ]?res(?:olution)?|higher[- ]resolution|high[- ]res)\b|\b\d{3,4}\s*[×x]\s*\d{3,4}\b/i;
+const UPSCALE_DIMENSIONS_RE = /\b(\d{3,5})\s*[×x]\s*(\d{3,5})\b/i;
+const UPSCALE_DETAIL_RE = /\b(?:upscale|enlarge|super[- ]?res(?:olution)?|higher[- ]resolution|high[- ]res)\b|\b\d{3,5}\s*[×x]\s*\d{3,5}\b/i;
 const RECOLOR_INTENT_RE = /\b(?:recolou?r|change\s+(?:the\s+)?colou?r|repaint)\b|\bmake\s+(?:this|the)\s+(?:[\w-]+\s+){1,4}(?:dark\s+|light\s+|deep\s+|bright\s+|matte\s+|glossy\s+|navy\s+|royal\s+|forest\s+|hunter\s+|slate\s+|charcoal\s+)?(?:red|blue|green|yellow|orange|purple|violet|pink|black|white|grey|gray|tan|beige|brown|bronze|silver|gold|navy|teal|maroon|burgundy|olive|cream|ivory)\b/i;
 const COMPOSITE_GROUNDING_RE = /\b(?:sit\s+in\s+the\s+room|pasted\s+onto\s+the\s+floor|touch\s+the\s+floor|on\s+the\s+floor|floor\s+(?:contact\s+)?shadows?|contact\s+shadows?|ground(?:ed|ing)?\s+(?:in|on|to)\s+the\s+(?:room|floor|scene)|badly\s+photoshopped|look\s+like\s+one\s+real\s+photo|cut[- ]?out\s+edges?)\b/i;
 const COMPOSITE_REALISM_INTENT_RE = /\b(?:through\s+the\s+(?:\w+\s+)?glass|behind\s+(?:the\s+)?glass|pasted[- ]?(?:in|on)|composite|make\s+(?:it|this|what\s+you\s+see.{0,40})\s+look\s+(?:real|natural|cohesive)|match\s+.{0,60}(?:lighting|colour|color))\b/i;
@@ -209,13 +210,50 @@ function classifyIntentText(text: string): GeneralImageTaskIntent {
   return 'general';
 }
 
+function activeIntentText(goal: string, userDirections: readonly string[] = []): string {
+  for (let index = userDirections.length - 1; index >= 0; index -= 1) {
+    const direction = userDirections[index] ?? '';
+    if (classifyIntentText(direction) !== 'general') return direction;
+  }
+  return goal;
+}
+
 /** Classifies a task goal (and newest steering directions) into its prompt-routing intent class. */
 export function classifyGeneralImageTaskIntent(goal: string, userDirections: readonly string[] = []): GeneralImageTaskIntent {
-  for (let index = userDirections.length - 1; index >= 0; index -= 1) {
-    const intent = classifyIntentText(userDirections[index] ?? '');
-    if (intent !== 'general') return intent;
+  return classifyIntentText(activeIntentText(goal, userDirections));
+}
+
+export interface UpscaleSizeMismatch {
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+  readonly requestedWidth: number | null;
+  readonly requestedHeight: number | null;
+}
+
+/** Returns the exact plain-language explanation when the person asks for a larger photo than the source pixels allow. */
+export function formatUpscaleHonestyMessage(width: number, height: number): string {
+  return `This photo is ${width} × ${height}; I can't add real detail. Find a larger original, or I can enlarge it on this device without inventing detail.`;
+}
+
+/**
+ * Detects when an upscale/resize request asks for dimensions larger than the source photo while the engine
+ * can only map pixels back to source size. Explicit target dimensions within source size return null.
+ */
+export function upscaleExceedsSourceDimensions(request: GeneralImageModelRequest): UpscaleSizeMismatch | null {
+  const text = activeIntentText(request.goal, request.userDirections);
+  if (classifyIntentText(text) !== 'upscale-detail') return null;
+  const source = request.assets.find(asset => asset.role === 'source');
+  if (!source || source.width < 1 || source.height < 1) return null;
+  const dims = UPSCALE_DIMENSIONS_RE.exec(text);
+  if (dims) {
+    const requestedWidth = Number.parseInt(dims[1]!, 10);
+    const requestedHeight = Number.parseInt(dims[2]!, 10);
+    if (!Number.isSafeInteger(requestedWidth) || !Number.isSafeInteger(requestedHeight)) return null;
+    return requestedWidth > source.width || requestedHeight > source.height
+      ? { sourceWidth: source.width, sourceHeight: source.height, requestedWidth, requestedHeight }
+      : null;
   }
-  return classifyIntentText(goal);
+  return { sourceWidth: source.width, sourceHeight: source.height, requestedWidth: null, requestedHeight: null };
 }
 
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): string {
@@ -235,8 +273,14 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
       return hasToolkit
         ? ' Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (with unpainted chrome/silver handles, locks, and number plates protected via keep_details=True or protect_mask) before calling the image service; call the image service only if the deterministic pass fails the gate or leaves unrecoloured patches or seams. For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.'
         : ' Intent: product recolour. Recolour only the painted surface while keeping metal handles, locks, number plates, seams, and perforation geometry crisp and untouched; keep "do not change anything outside the area" brief.';
-    case 'upscale-detail':
-      return ' Intent: upscale and sharpen detail. Explicitly preserve relevant internal landmarks and structure: keep exact product proportions, colour, door/tier layout, louver/vent counts, recessed handles, locks, and legible original markings while sharpening edges and removing compression blockiness to target resolution with zero invented hardware or garbled text. Keep "do not change anything outside the area" brief.';
+    case 'upscale-detail': {
+      const exceeds = upscaleExceedsSourceDimensions(request);
+      if (exceeds) {
+        const sentence = formatUpscaleHonestyMessage(exceeds.sourceWidth, exceeds.sourceHeight);
+        return ` Intent: upscale and sharpen detail. Both local Python experiments and the image service map every output strictly back to the source size (${exceeds.sourceWidth} × ${exceeds.sourceHeight}); neither can enlarge the canvas or invent real optical detail. Do NOT call image-edit or spend a paid call, and do NOT run a source-sized sharpening workaround that hides the size limit. Reply immediately with finish (outcome "unsupported") or a single clarifying question offering on-device enlargement, using this exact sentence: "${sentence}" Explicitly preserve relevant internal landmarks and structure whenever sharpening at source size is requested.`;
+      }
+      return ' Intent: upscale and sharpen detail. Explicitly preserve relevant internal landmarks and structure: keep exact product proportions, colour, door/tier layout, louver/vent counts, recessed handles, locks, and legible original markings while sharpening edges and removing compression blockiness with zero invented hardware or garbled text. Keep "do not change anything outside the area" brief.';
+    }
     case 'general':
       return ' For newly authored synthesis prompts, explicitly preserve relevant internal landmarks and structure unless the person asked to remove or replace them. Keep "do not change anything outside the area" brief; the device pixel lock enforces it.';
   }
@@ -853,10 +897,12 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (endGame(request, repair !== null || localRepair !== null) ? END_GAME_GUIDANCE : ''),
   ];
   const metadata = requestMetadata(request, pythonTools);
+  const upscaleBlocked = request.role === 'planner' && upscaleExceedsSourceDimensions(request) !== null;
+  const allowImageService = request.imageServicesAllowed && !upscaleBlocked;
   return {
     instructions: request.role === 'critic' ? CRITIC_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + (helperFirstContract() ? CRITIC_LOSS_PATTERN_GUIDANCE : '') : PLANNER_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + WORKING_IMAGE_PRESERVATION_GUIDANCE,
     metadata: metadata.stable, previews, turnMetadata: metadata.turn, turnGuidance: turnGuidanceText(guidance),
-    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, request.imageServicesAllowed, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request)),
+    schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request), request.routing.route === 'repair' && request.remainingMethodCreations !== 0 && methodsInPlay(request), request.planRequired === true, request.remainingRegionOperations !== 0, allowImageService, methodRegionPreparationAllowed, methodPreparedReferenceAllowed, methodSupportSetAllowed, workingInputAllowed(request), repair !== null, localRepair !== null, currentRegions === null ? null : currentRegions.map(region => region.id), [...request.assets.filter(asset => asset.role === 'source').map(asset => asset.id), ...(currentRegions !== null && request.regionCapabilities?.length ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : [])], nativeAdjustment, request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id), quality, [...diagnosticRasterSchemas(request), ...diagnosticCandidateSchemas(request)], criteriaRevisionSchemas(request), originalReference?.actionAvailableNow ? originalReference.targets : [], imageVariantsPlanning(request)?.maxVariantsNow ?? 0, request.assets.find(asset => asset.role === 'mask')?.id ?? null, regionMaskCapacity(request), generalImageRegionChainCapacity(request)),
   };
 }
 
@@ -882,6 +928,10 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
   const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
   if (chainProposal && !generalImageRegionChainProposalAllowed(request, chainProposal)) throw notAllowed(proposal);
+  if (request.role === 'planner' && upscaleExceedsSourceDimensions(request) !== null
+    && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants' || chainProposal?.edit != null)) {
+    throw notAllowed(proposal);
+  }
   if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (proposal.kind === 'experiment' && proposal.input === 'repair-integration' && (!localRepairInputContext(request) || proposal.targetRegionId !== undefined)) throw notAllowed(proposal);
