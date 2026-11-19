@@ -1,6 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
-import type { Rect } from '@/lib/marketplace/types';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   resolveReplacementMarkInsets,
@@ -649,9 +648,10 @@ export function validateLocalMethodMarkEvidence(
 }
 
 /**
- * Removes a verified plain-background mark's ink from the product matte, then drops any small detached
- * rim component left inside the cleared mark's box plus antialias fringe. Any pixel connected (8-way,
- * even softly) to the main product piece is never touched.
+ * Removes a verified plain-background mark's pixels from the product matte. When `clearDetached` is true,
+ * measures 8-way connectivity on the matte BEFORE clearing anything (treating verified ink as the only allowed
+ * bridge) and clears only pixels that lie strictly inside `mark.box` and were not connected to any matte pixel
+ * outside `mark.box`. Pixels outside `mark.box` and pixels connected to the product are never touched.
  */
 export function clearMarkFromAlpha(
   alpha: Uint8Array,
@@ -663,74 +663,40 @@ export function clearMarkFromAlpha(
   const sourceHeight = Math.floor(alpha.length / sourceWidth);
   if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight !== alpha.length) return;
   const { x, y, width: bw, height: bh } = mark.box;
-  for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
-    if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
+  if (!clearDetached) {
+    for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
+      if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
+    }
+    return;
   }
-  if (!clearDetached) return;
-  const on = Uint8Array.from(alpha, v => (v > 0 ? 1 : 0));
-  const { labels, components } = labelComponents(on, sourceWidth, sourceHeight, 8);
-  if (components.length <= 1) return;
-  const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
-  const maxSpeckPixels = largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece;
-  const fringe = Math.max(5, Math.min(12, Math.round(Math.min(sourceWidth, sourceHeight) * 0.01)));
-  const fx0 = Math.max(0, x - fringe);
-  const fy0 = Math.max(0, y - fringe);
-  const fx1 = Math.min(sourceWidth, x + bw + fringe);
-  const fy1 = Math.min(sourceHeight, y + bh + fringe);
-  const drop = new Set<number>();
-  for (const comp of components) {
-    if (comp.id === largest.id || comp.pixels >= maxSpeckPixels) continue;
-    const cx0 = comp.box.x, cy0 = comp.box.y;
-    const cx1 = cx0 + comp.box.width, cy1 = cy0 + comp.box.height;
-    if (cx0 >= fx0 && cy0 >= fy0 && cx1 <= fx1 && cy1 <= fy1) drop.add(comp.id);
-  }
-  if (!drop.size) return;
-  for (let py = fy0; py < fy1; py++) {
-    const row = py * sourceWidth;
-    for (let px = fx0; px < fx1; px++) {
-      if (drop.has(labels[row + px]!)) alpha[row + px] = 0;
+  const onWithInkBridge = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) if (alpha[i]! > 0) onWithInkBridge[i] = 1;
+  for (let ly = 0; ly < bh; ly++) {
+    const row = (y + ly) * sourceWidth + x;
+    const iRow = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      if (mark.ink[iRow + lx]) onWithInkBridge[row + lx] = 1;
     }
   }
-}
-
-function significantComponentBounds(on: Uint8Array, width: number, height: number): Rect | null {
-  const { components } = labelComponents(on, width, height, 8);
-  if (!components.length) return null;
-  const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
-  const floor = largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece;
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (const c of components) {
-    if (c.id !== largest.id && c.pixels < floor) continue;
-    minX = Math.min(minX, c.box.x);
-    minY = Math.min(minY, c.box.y);
-    maxX = Math.max(maxX, c.box.x + c.box.width - 1);
-    maxY = Math.max(maxY, c.box.y + c.box.height - 1);
+  const { labels } = labelComponents(onWithInkBridge, sourceWidth, sourceHeight, 8);
+  const connectedOutside = new Set<number>();
+  for (let py = 0; py < sourceHeight; py++) {
+    const inY = py >= y && py < y + bh;
+    const row = py * sourceWidth;
+    for (let px = 0; px < sourceWidth; px++) {
+      if (inY && px >= x && px < x + bw) continue;
+      if (alpha[row + px]! > 0) {
+        const lbl = labels[row + px]!;
+        if (lbl > 0) connectedOutside.add(lbl);
+      }
+    }
   }
-  if (maxX < minX || maxY < minY) return null;
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-}
-
-/**
- * Computes product bounds from the main piece and any legitimately admitted pieces (`>= significantPiece` of
- * the main piece) at `alpha >= 31`, ignoring detached noise specks while preserving thin extremities connected
- * to the main piece.
- */
-export function localMethodProductBounds(alpha: Uint8Array, size: { readonly width: number; readonly height: number }): Rect | null {
-  const { width, height } = size;
-  if (width < 1 || height < 1 || alpha.length !== width * height) return null;
-  const on = Uint8Array.from(alpha, v => (v >= 31 ? 1 : 0));
-  return significantComponentBounds(on, width, height);
-}
-
-/** Rendered float-alpha counterpart of `localMethodProductBounds` so placement checks ignore detached noise specks. */
-export function localMethodRenderedProductBounds(
-  alpha: Float32Array,
-  size: { readonly width: number; readonly height: number },
-  threshold = 0.12,
-): Rect | null {
-  const { width, height } = size;
-  if (width < 1 || height < 1 || alpha.length !== width * height) return null;
-  const on = new Uint8Array(alpha.length);
-  for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= threshold) on[i] = 1;
-  return significantComponentBounds(on, width, height);
+  for (let ly = 0; ly < bh; ly++) {
+    const row = (y + ly) * sourceWidth + x;
+    for (let lx = 0; lx < bw; lx++) {
+      const idx = row + lx;
+      if (alpha[idx] === 0) continue;
+      if (!connectedOutside.has(labels[idx]!)) alpha[idx] = 0;
+    }
+  }
 }

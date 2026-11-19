@@ -7,7 +7,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
-import { clearMarkFromAlpha, localMethodProductBounds, type ValidatedLocalMethodMark } from './methodLocalSubject';
+import { clearMarkFromAlpha, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
@@ -549,7 +549,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const withStrayDot = studioProductWithCornerMark({
       width: 320,
       height: 320,
-      productBox: { x: 82, y: 30, w: 154, h: 210, rgb: [110, 122, 138] },
+      productBox: { x: 82, y: 40, w: 154, h: 200, rgb: [110, 122, 138] },
       withMark: false,
     });
     for (let k = 0; k < 4; k++) {
@@ -560,7 +560,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       }
     }
     const strayAlpha = new Uint8Array(320 * 320);
-    for (let y = 30; y < 240; y++) for (let x = 82; x < 236; x++) strayAlpha[y * 320 + x] = 255;
+    for (let y = 40; y < 240; y++) for (let x = 82; x < 236; x++) strayAlpha[y * 320 + x] = 255;
     for (let k = 0; k < 4; k++) {
       for (let y = 258; y < 262; y++) {
         for (let x = 110 + k * 24; x < 115 + k * 24; x++) strayAlpha[y * 320 + x] = 255;
@@ -870,50 +870,41 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
-  it('clears detached rim specks in the mark fringe without touching connected product pixels and ignores noise specks in product bounds', async () => {
+  it('clears only detached pixels inside the cleared mark box without touching outside or connected product pixels', async () => {
     const w = 320, h = 320;
     const alpha = new Uint8Array(w * h);
-    // Main product: 100x260 rectangle (26,000 px)
+    // Main product: 100x260 rectangle
     for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * w + x] = 255;
-    // Thin attached handle extending above the product with soft alpha (90 >= 31)
-    for (let y = 10; y < 20; y++) alpha[y * w + 160] = 90;
-    // Soft bridge connecting the main product into the fringe box: must NEVER be cleared!
-    for (let x = 210; x <= 236; x++) alpha[275 * w + x] = 12;
-    alpha[275 * w + 237] = 180;
-    // Detached badge rim specks inside mark box (236..316, 288..316) + fringe: MUST be cleared!
+    // Soft bridge connecting the main product into mark.box: must NEVER be cleared!
+    for (let x = 210; x <= 236; x++) alpha[295 * w + x] = 12;
+    alpha[295 * w + 237] = 180;
+    // Detached badge pixels strictly inside mark.box (236..316, 288..316): cleared.
+    alpha[300 * w + 280] = 250;
+    alpha[300 * w + 281] = 250;
+    // Pixel outside mark.box (even 2 px away): must NEVER be cleared!
     alpha[286 * w + 318] = 250;
-    alpha[287 * w + 318] = 250;
     alpha[317 * w + 240] = 240;
-    // Detached 2-px dust speck outside mark fringe: ignored by localMethodProductBounds
-    alpha[150 * w + 10] = 255;
-    alpha[150 * w + 11] = 255;
 
+    const markInk = new Uint8Array(80 * 28);
+    for (let ly = 8; ly < 20; ly++) for (let lx = 30; lx < 60; lx++) markInk[ly * 80 + lx] = 255;
     const mark: ValidatedLocalMethodMark = {
       template: 'mark-1-bottom-right',
       corner: 'bottom-right',
       box: { x: 236, y: 288, width: 80, height: 28 },
-      ink: new Uint8Array(80 * 28).fill(255),
+      ink: markInk,
       onPlainBackground: true,
       hasUnexplainedInk: false,
       fillRgb: [255, 255, 255],
       cleanedRgba: null,
     };
     clearMarkFromAlpha(alpha, w, mark);
-    expect(alpha[286 * w + 318]).toBe(0);
-    expect(alpha[287 * w + 318]).toBe(0);
-    expect(alpha[317 * w + 240]).toBe(0);
-    // Connected pixels (even through alpha=12) stay intact!
-    expect(alpha[275 * w + 237]).toBe(180);
-    // Bounds include the main product + attached thin handle, exclude the 2-px detached dust speck at x=10.
-    const bounds = localMethodProductBounds(alpha, { width: w, height: h })!;
-    expect(bounds.x).toBe(110);
-    expect(bounds.y).toBe(10);
-    expect(bounds.x + bounds.width).toBe(210);
-
-    // Legitimately admitted second piece (>= 2% of main piece, e.g. 600 px) IS included in bounds.
-    for (let y = 100; y < 130; y++) for (let x = 20; x < 40; x++) alpha[y * w + x] = 255;
-    const pairBounds = localMethodProductBounds(alpha, { width: w, height: h })!;
-    expect(pairBounds.x).toBe(20);
+    expect(alpha[300 * w + 280]).toBe(0);
+    expect(alpha[300 * w + 281]).toBe(0);
+    // Pixels outside mark.box are untouched.
+    expect(alpha[286 * w + 318]).toBe(250);
+    expect(alpha[317 * w + 240]).toBe(240);
+    // Connected pixels (even through alpha=12) stay intact.
+    expect(alpha[295 * w + 237]).toBe(180);
   });
 
   it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
@@ -928,8 +919,8 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     };
     const files = (await readdir(lockersDir)).filter(f => f.endsWith('.jpg')).sort();
     const imgs = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
-    // Learn from the locker catalogue (first 30 JPEGs + target photos include enough distinct witnesses).
-    const targets = ['10-54368TN-A_f.jpg', '17-72024BL-U_f1.jpg', '34-46368WF_f.jpg', '78-66165gy-u_f.jpg'];
+    // Learn from the locker catalogue (first 25 JPEGs + target photos with corner badges include enough distinct witnesses).
+    const targets = ['10-54368TN-A_f.jpg', '17-72024BL-U_f1.jpg', '77-64358gy-u_f.jpg', '78-66165gy-u_f.jpg'];
     for (const f of new Set([...files.slice(0, 25), ...targets])) imgs.set(f, await decodeJpeg(f));
     const markSet = learnBrandMarks([...imgs.values()]);
 
@@ -942,6 +933,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     for (const file of targets) {
       const img = imgs.get(file)!;
       const markEvidence = await buildLocalMethodMarkEvidence(img, markSet);
+      expect(markEvidence?.mark?.onPlainBackground, `${file} mark verified`).toBe(true);
       const method = {
         ...base,
         artifact: {
@@ -1245,6 +1237,96 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       }
     }
   }, 60_000);
+
+  it('never drops small admitted product components from bounds or preservation and measures connectivity before clearing mark ink', async () => {
+    // 1. 400x400 with a 12x10 right-hand adapter (detached, alpha-12 linked, and alpha-30 linked) under a cleared mark:
+    //    bounds and preservation must include the adapter and keep it inside the frame.
+    const w = 400, h = 400;
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 48 + i * 16, y: 40 + i * 10, w: 160, h: 240, rgb: [60 + i * 30, 88, 120 - i * 15] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    const logoRgba = new Uint8Array(64 * 16 * 4);
+    for (let i = 0; i < 64 * 16; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 64, height: 16, rgba: logoRgba, corner: 'bottom-right', size: 0.16, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const method400 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: w, height: h, shadow: 'remove' as const },
+        helpers: base.artifact.helpers.map(hp =>
+          hp.op === 'frame-subject' ? { ...hp, margin: 0.05 }
+            : hp.op === 'shadow' ? { ...hp, preserve: false } : hp),
+        logos: { policy: 'replace' as const, mark: replacementMark },
+        maxEnlargement: 1.5,
+      },
+    };
+    for (const bridgeAlpha of [0, 12, 30]) {
+      const marked = studioProductWithCornerMark({
+        width: w, height: h,
+        productBox: { x: 54, y: 50, w: 176, h: 300, rgb: [72, 87, 110] },
+        withMark: true,
+      });
+      const alpha = new Uint8Array(w * h);
+      for (let y = 50; y < 350; y++) for (let x = 54; x < 230; x++) alpha[y * w + x] = 255;
+      // 12x10 admitted adapter at x=345..357, y=150..160 (far from bottom-right mark at y=378..394).
+      for (let y = 150; y < 160; y++) for (let x = 345; x < 357; x++) {
+        marked.rgba.set([72, 87, 110, 255], (y * w + x) * 4);
+        alpha[y * w + x] = 255;
+      }
+      if (bridgeAlpha > 0) {
+        for (let x = 230; x < 345; x++) alpha[155 * w + x] = bridgeAlpha;
+      }
+      const digest = await sha256Bytes(marked.rgba);
+      const markEvidence = await buildLocalMethodMarkEvidence(marked, markSet, digest);
+      const res = await runLocalMethod(method400, {
+        ...marked,
+        evidence: { width: w, height: h, pixelDigest: digest, alpha, confidence: 0.99, route: 'sam31-text' },
+        markEvidence,
+      });
+      // Must NOT crop the adapter outside [0, 400] and report Ready!
+      expect(res.receipt.measurements?.sourceBounds.width, `bridgeAlpha=${bridgeAlpha}`).toBe(303);
+      if (res.status === 'checks-passed') {
+        const rightEdge = res.candidate.transform.scale * 357 + res.candidate.transform.translateX;
+        expect(rightEdge, `bridgeAlpha=${bridgeAlpha} rightEdge`).toBeLessThanOrEqual(w + 1e-4);
+      }
+    }
+
+    // 2. clearMarkFromAlpha must never zero a 4x8 accessory sitting outside mark.box (in the old fringe),
+    //    and must measure connectivity BEFORE clearing mark.ink so a bridge crossing verified ink is never severed.
+    const mw = 320, mh = 320;
+    const alpha = new Uint8Array(mw * mh);
+    for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * mw + x] = 255;
+    // 4x8 accessory sitting left of mark.box (x=230..234, y=290..298 when mark.box.x=236): strictly outside mark.box.
+    for (let y = 290; y < 298; y++) for (let x = 230; x < 234; x++) alpha[y * mw + x] = 240;
+    // Alpha-12 bridge on a separate row (y=302) crossing verified mark.ink (x=240..250, y=292..306) to an endpoint inside mark.box.
+    for (let x = 210; x < 258; x++) alpha[302 * mw + x] = 12;
+    for (let y = 301; y < 305; y++) for (let x = 254; x < 258; x++) alpha[y * mw + x] = 255;
+
+    const markInk = new Uint8Array(80 * 28);
+    // Verified ink band inside mark.box at lx=4..14, ly=4..18 (x=240..250, y=292..306)
+    for (let ly = 4; ly < 18; ly++) for (let lx = 4; lx < 14; lx++) markInk[ly * 80 + lx] = 255;
+    const mark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 236, y: 288, width: 80, height: 28 },
+      ink: markInk,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    clearMarkFromAlpha(alpha, mw, mark, true);
+    // Accessory outside mark.box survives untouched.
+    expect(alpha[294 * mw + 231]).toBe(240);
+    // Bridge endpoint connected across verified ink survives untouched (never severed or deleted).
+    expect(alpha[302 * mw + 255]).toBe(255);
+  });
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.

@@ -25,8 +25,6 @@ import {
   decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
-  localMethodProductBounds,
-  localMethodRenderedProductBounds,
   localMethodWorkingSource,
   methodRequiresSubject,
   STUDIO_GLASS_SUBJECT_ROUTE,
@@ -493,9 +491,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
-    const box = frame
-      ? (markCleared ? localMethodProductBounds(mask, cleanSource) : wholeProductBounds(mask, cleanSource))
-      : { x: 0, y: 0, width: source.width, height: source.height };
+    const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
@@ -572,9 +568,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('detached-ink-islands');
     }
 
-    const bounds = markCleared
-      ? localMethodRenderedProductBounds(rendered.alpha, rendered, 0.12)
-      : alphaBoundingBox(rendered.alpha, rendered, 0.12);
+    const bounds = alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges, framingOptions) : null;
     values.set('subject-position', placement?.positionError ?? null);
@@ -598,7 +592,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       subjectChannels++;
     }
     values.set('tone-clipping', subjectChannels ? newlyClipped / subjectChannels : null);
-    values.set('source-preservation', transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
+    const preservedBounds = requiresSubject ? wholeProductBounds(mask, source) : { x: 0, y: 0, width: source.width, height: source.height };
+    const admittedFitsFrame = preservedBounds !== null
+      && transform.scale * preservedBounds.x + transform.translateX >= -1e-5
+      && transform.scale * (preservedBounds.x + preservedBounds.width) + transform.translateX <= target.width + 1e-5
+      && transform.scale * preservedBounds.y + transform.translateY >= -1e-5
+      && transform.scale * (preservedBounds.y + preservedBounds.height) + transform.translateY <= target.height + 1e-5;
+    values.set('source-preservation', admittedFitsFrame && transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
     const checks = artifact.checks.map(check => {
       const value = values.get(check.metric) ?? null;
       const declared = 'maximum' in check ? numeric(check.maximum) : 'tolerance' in check ? numeric(check.tolerance) : 0;
