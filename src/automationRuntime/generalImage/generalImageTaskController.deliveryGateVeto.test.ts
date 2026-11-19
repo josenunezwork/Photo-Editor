@@ -368,4 +368,85 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(view.terminalReason).toBe('people-unchecked');
     expect(view.delivery).toBeNull();
   });
+
+  it('forwards the union of maskRegionIds as the deliveryGate target for Python experiments without bounding hardChecks', async () => {
+    const wideSource: GeneralImageAsset = {
+      id: 'source',
+      name: 'locker.png',
+      role: 'source',
+      ...encodeGeneralImagePixels(4, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]))!,
+    };
+    const wideRecolored = encodeGeneralImagePixels(
+      4,
+      1,
+      // Pixels 0 and 1 are inside maskRegionIds; pixel 2 simulates a 1-px Python dilation/feather outside maskRegionIds.
+      new Uint8Array([20, 40, 110, 255, 25, 45, 115, 255, 72, 82, 95, 255, 100, 110, 120, 255]),
+    )!;
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(wideSource)!);
+    const alpha1 = new Uint8Array([255, 0, 0, 0]);
+    const alpha2 = new Uint8Array([0, 255, 0, 0]);
+    const region1 = {
+      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256,
+      maskSha256: await sha256Bytes(alpha1), width: 4, height: 1, provenance: 'model' as const,
+      bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.25, version: 1, parentIds: [] as string[],
+      overlayPreviewId: null, modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64),
+      score: 0.95, scoreKind: 'detector-confidence' as const, alpha8Base64: Buffer.from(alpha1).toString('base64'),
+    };
+    const region2 = {
+      id: 'region-2', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256,
+      maskSha256: await sha256Bytes(alpha2), width: 4, height: 1, provenance: 'model' as const,
+      bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 0.25, version: 1, parentIds: [] as string[],
+      overlayPreviewId: null, modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64),
+      score: 0.93, scoreKind: 'detector-confidence' as const, alpha8Base64: Buffer.from(alpha2).toString('base64'),
+    };
+    const contexts: GeneralImageDeliveryGateContext[] = [];
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
+        provider: 'openai', model: 'planner', providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 1 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          const step = request.regions?.length ? 2 : 1;
+          return generalImageTestTurn(
+            request,
+            step === 1
+              ? { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'locker', exemplarBox: null } }, explanation: 'Locate locker panels.' }
+              : { kind: 'experiment', program: 'def edit(images, context): return images', maskRegionIds: ['region-1', 'region-2'], explanation: 'Recolor locker using maskRegionIds.' },
+          );
+        }
+        return generalImageTestTurn(request, review(request, 'accept'));
+      }),
+      region: vi.fn(async () => ({ regions: [region1, region2], outcome: { kind: 'instances' as const, matchedCount: 2, returnedCount: 2, hasMore: false } })),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: wideRecolored, report: { summary: 'Recolored locker.', measurements: {} } })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(
+      worker,
+      { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'h1', layerId: 'l1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) },
+      {
+        now: () => 0,
+        createTaskId: () => 'task-1',
+        deliveryPolicy: {
+          gate: (_candidate, context) => {
+            if (context) contexts.push(context);
+            return context?.target ? PASS : FAIL;
+          },
+          gateVetoesAccept: true,
+        },
+      },
+    );
+    controllers.push(controller);
+    await controller.start({ goal: 'Make this locker dark blue.', assets: [wideSource], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10000000 });
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]!.target).not.toBeNull();
+    const targetBytes = decodeGeneralImagePixels(contexts[0]!.target!)!;
+    expect([targetBytes[3], targetBytes[7], targetBytes[11], targetBytes[15]]).toEqual([255, 255, 0, 0]);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { candidateId: 'candidate-1', basis: 'accepted', gate: PASS } });
+  });
 });
