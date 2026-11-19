@@ -136,8 +136,10 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly imageProviderTimeoutMs?: number }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
+/** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
+export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 32;
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
 const MAX_TASK_TOMBSTONES = 4096;
@@ -2481,16 +2483,22 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       imageCache.clear();
       wholePhotoGrants.clear();
       closing = true;
+      paidCallRunner.beginShutdown();
       prewarmShutdown.abort();
       clearInterval(expirySweep);
       collection?.revokeAll();
       for (const [id,grant] of grants) {retireGrant(grant);const child=finiteChild(id);if(child)child.finish();idleRetirements.add(id);}
       const activeOperations = [...operations];
-      for (const operation of activeOperations) operation.controller.abort();
-      // Operation settlement includes retirement writes; closing rejects only after every journal producer drains.
       const nonDetachedOperations = activeOperations.filter(operation => !operation.detachedPaidSettlement);
+      for (const operation of nonDetachedOperations) operation.controller.abort();
+      // Operation settlement includes retirement writes; closing rejects only after every journal producer drains.
       const cleanupResults = await Promise.allSettled(nonDetachedOperations.map(settleOperation));
-      // Open holds at shutdown stay counted as unconfirmed on disk across restarts; never release them silently.
+      // Graceful shutdown keeps the ledger lock while waiting for in-flight upstream calls to settle up to the bounded deadline.
+      await paidCallRunner.drain(options.shutdownDrainTimeoutMs ?? WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS);
+      for (const operation of activeOperations) {
+        if (operation.detachedPaidSettlement) operation.controller.abort();
+      }
+      // Anything still open after the drain deadline stays counted as unconfirmed at its hold on disk across restarts.
       await reservationLedger.markAllHeldUnconfirmed().catch(() => undefined);
       await reservationLedger.close().catch(() => undefined);
       await Promise.allSettled([...backgroundRetirements]);

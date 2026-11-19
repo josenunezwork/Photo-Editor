@@ -11,7 +11,7 @@ import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/im
 import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { deriveSpendLedgerLockPort, resolveSpendLedgerRealPath } from './imageReservationLedger';
-import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 const origin = 'http://127.0.0.1:38482';
@@ -103,6 +103,7 @@ async function freePort(): Promise<number> {
 
 async function startFixture(options?: Readonly<{
   providerTimeoutMs?: number;
+  shutdownDrainTimeoutMs?: number;
   ledgerPath?: string;
   taskId?: string;
   assignmentId?: string;
@@ -150,6 +151,7 @@ async function startFixture(options?: Readonly<{
     port,
     reservationLedgerPath: ledgerPath,
     ...(options?.providerTimeoutMs !== undefined ? { imageProviderTimeoutMs: options.providerTimeoutMs } : {}),
+    ...(options?.shutdownDrainTimeoutMs !== undefined ? { shutdownDrainTimeoutMs: options.shutdownDrainTimeoutMs } : {}),
   });
   services.push(service);
   await service.listen();
@@ -684,6 +686,108 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       unconfirmedMicros: 1_500_000,
       remainingMicros: 500_000,
     });
+  });
+
+  it('graceful shutdown keeps the ledger lock while draining in-flight upstream settlement up to a bounded deadline (120s default)', async () => {
+    expect(WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS).toBe(120_000);
+
+    // 1. Definite $2.10 reply arriving during graceful shutdown settles into the ledger before close() returns.
+    {
+      tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-drain-ok-'));
+      const ledgerPath = join(tempDir, 'image-reservations.json');
+      const f = await startFixture({ ledgerPath, allowanceMicros: 2_000_000, shutdownDrainTimeoutMs: 5_000 });
+
+      let entered!: () => void;
+      const started = new Promise<void>(resolve => { entered = resolve; });
+      let resolveEdit!: (result: GeneralImageServiceResult) => void;
+      vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => {
+        entered();
+        return new Promise<GeneralImageServiceResult>(resolve => { resolveEdit = resolve; });
+      });
+
+      const editPending = f.call('image-edit', makeEdit('task-stop'));
+      await started;
+
+      // Begin graceful shutdown while the upstream call is still in flight.
+      const closePromise = f.service.close();
+      services.splice(services.indexOf(f.service), 1);
+
+      // Give close() a tick to enter drain; the worker MUST still hold the loopback lock!
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const contender = await startFixture({ ledgerPath, skipInitialTask: true });
+      const contenderSnap = parseGeneralImageWorkerSpendLedgerResponse(await (await contender.call('spend/ledger?assignmentId=asg-stop')).json());
+      expect(contenderSnap?.ledgerState).toBe('locked');
+      await contender.service.close();
+      services.splice(services.indexOf(contender.service), 1);
+
+      // Deliver the definite $2.10 reply while draining: shutdown must record it before releasing the lock.
+      const usage = { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
+      resolveEdit({
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Settled during shutdown',
+        measurements: {},
+        chargedMicros: 2_100_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      });
+      await closePromise;
+      await editPending.catch(() => undefined);
+
+      // Restarting after graceful shutdown sees $2.10 settled, $0 held, $0 unconfirmed.
+      const restarted = await startFixture({ ledgerPath, skipInitialTask: true });
+      const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await restarted.call('spend/ledger?assignmentId=asg-stop')).json());
+      expect(snap?.ledgerState).toBe('ready');
+      expect(snap?.assignment).toMatchObject({
+        settledMicros: 2_100_000,
+        heldMicros: 0,
+        unconfirmedMicros: 0,
+        remainingMicros: 0,
+      });
+      await restarted.service.close();
+      services.splice(services.indexOf(restarted.service), 1);
+    }
+
+    // 2. Upstream call still open past the drain deadline exits at the deadline and leaves the hold unconfirmed.
+    {
+      const drainDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-drain-timeout-'));
+      try {
+        const ledgerPath = join(drainDir, 'image-reservations.json');
+        const f = await startFixture({ ledgerPath, allowanceMicros: 2_000_000, shutdownDrainTimeoutMs: 60 });
+
+        let entered!: () => void;
+        const started = new Promise<void>(resolve => { entered = resolve; });
+        vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => {
+          entered();
+          return new Promise<GeneralImageServiceResult>(() => { /* never replies */ });
+        });
+
+        const editPending = f.call('image-edit', makeEdit('task-stop'));
+        await started;
+
+        const t0 = Date.now();
+        await f.service.close();
+        services.splice(services.indexOf(f.service), 1);
+        const elapsed = Date.now() - t0;
+        expect(elapsed).toBeGreaterThanOrEqual(45);
+        expect(elapsed).toBeLessThan(2_000);
+        await editPending.catch(() => undefined);
+
+        const restarted = await startFixture({ ledgerPath, skipInitialTask: true });
+        const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await restarted.call('spend/ledger?assignmentId=asg-stop')).json());
+        expect(snap?.ledgerState).toBe('ready');
+        expect(snap?.assignment).toMatchObject({
+          settledMicros: 0,
+          heldMicros: 0,
+          unconfirmedMicros: 1_500_000,
+          remainingMicros: 500_000,
+        });
+        await restarted.service.close();
+        services.splice(services.indexOf(restarted.service), 1);
+      } finally {
+        await rm(drainDir, { recursive: true, force: true });
+      }
+    }
   });
 
   it('Ruling 3: queued variant options on a second task do not dispatch past budget after a running call overage', async () => {

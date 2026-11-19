@@ -123,6 +123,8 @@ export interface PaidImageCallRunner {
   }>): Promise<readonly PaidImageCallOutcome[]>;
   releaseReserved(reservationId: string): Promise<boolean>;
   pendingCount(): number;
+  beginShutdown(): void;
+  drain(maxWaitMs: number): Promise<Readonly<{ drained: boolean; remaining: number }>>;
 }
 
 function isSaneMicros(value: unknown): value is number {
@@ -344,6 +346,7 @@ export function createPaidImageCallRunner(
 ): PaidImageCallRunner {
   const timeoutMs = Math.max(10, Math.round(providerTimeoutMs));
   const pendingSettlements = new Set<Promise<unknown>>();
+  let shuttingDown = false;
 
   const track = <T>(promise: Promise<T>): Promise<T> => {
     pendingSettlements.add(promise);
@@ -475,7 +478,7 @@ export function createPaidImageCallRunner(
       return await getLedger().release(reservationId);
     },
     dispatchReserved({ reservationId, assignmentId, reservedMicros, pricingMicros, signal, dispatch, callbacks }) {
-      if (signal.aborted) {
+      if (shuttingDown || signal.aborted) {
         return track(settleFromFailure(
           reservationId,
           assignmentId,
@@ -488,6 +491,17 @@ export function createPaidImageCallRunner(
       }
 
       const run = async (): Promise<PaidImageCallOutcome> => {
+        if (shuttingDown) {
+          return await settleFromFailure(
+            reservationId,
+            assignmentId,
+            reservedMicros,
+            pricingMicros,
+            new ImageServiceFailure('unknown', 'notSent'),
+            undefined,
+            callbacks,
+          );
+        }
         const ledger = getLedger();
         const admitted = await ledger.admitForDispatch(reservationId);
         if (!admitted) {
@@ -504,7 +518,7 @@ export function createPaidImageCallRunner(
             ),
           });
         }
-        if (signal.aborted) {
+        if (shuttingDown || signal.aborted) {
           return await settleFromFailure(
             reservationId,
             assignmentId,
@@ -563,7 +577,7 @@ export function createPaidImageCallRunner(
       return track(run());
     },
     dispatchReservedBatch({ reservationIds, assignmentId, reservedMicrosPerCall, pricingMicrosPerCall, signal, dispatch, callbacks }) {
-      if (signal.aborted) {
+      if (shuttingDown || signal.aborted) {
         const notSent = new ImageServiceFailure('unknown', 'notSent');
         return track(Promise.all(reservationIds.map((reservationId, ordinal) =>
           settleFromFailure(reservationId, assignmentId, reservedMicrosPerCall, pricingMicrosPerCall, notSent, undefined, {
@@ -573,6 +587,14 @@ export function createPaidImageCallRunner(
       }
 
       const run = async (): Promise<readonly PaidImageCallOutcome[]> => {
+        if (shuttingDown) {
+          const notSent = new ImageServiceFailure('unknown', 'notSent');
+          return await Promise.all(reservationIds.map((reservationId, ordinal) =>
+            settleFromFailure(reservationId, assignmentId, reservedMicrosPerCall, pricingMicrosPerCall, notSent, undefined, {
+              onNotSent: () => callbacks?.onNotSent?.(ordinal),
+            }),
+          ));
+        }
         const ledger = getLedger();
         const admitted = await ledger.admitBatchForDispatch(reservationIds);
         if (!admitted) {
@@ -588,7 +610,7 @@ export function createPaidImageCallRunner(
             return Object.freeze({ kind: 'notSent' as const, reservationId, failure });
           }));
         }
-        if (signal.aborted) {
+        if (shuttingDown || signal.aborted) {
           const notSent = new ImageServiceFailure('unknown', 'notSent');
           return await Promise.all(reservationIds.map((reservationId, ordinal) =>
             settleFromFailure(reservationId, assignmentId, reservedMicrosPerCall, pricingMicrosPerCall, notSent, undefined, {
@@ -665,5 +687,35 @@ export function createPaidImageCallRunner(
       return track(run());
     },
     pendingCount: () => pendingSettlements.size,
+    beginShutdown() {
+      shuttingDown = true;
+    },
+    async drain(maxWaitMs: number) {
+      const waitMs = Math.max(0, Math.round(maxWaitMs));
+      if (pendingSettlements.size === 0) {
+        return Object.freeze({ drained: true, remaining: 0 });
+      }
+      const deadlineAt = Date.now() + waitMs;
+      while (pendingSettlements.size > 0) {
+        const remainingMs = deadlineAt - Date.now();
+        if (remainingMs <= 0) {
+          return Object.freeze({ drained: false, remaining: pendingSettlements.size });
+        }
+        const snapshot = [...pendingSettlements];
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const timedOut = await Promise.race([
+          Promise.allSettled(snapshot).then(() => false),
+          new Promise<boolean>(resolve => {
+            timer = setTimeout(() => resolve(true), remainingMs);
+            timer.unref?.();
+          }),
+        ]);
+        if (timer !== null) clearTimeout(timer);
+        if (timedOut) {
+          return Object.freeze({ drained: false, remaining: pendingSettlements.size });
+        }
+      }
+      return Object.freeze({ drained: true, remaining: 0 });
+    },
   };
 }
