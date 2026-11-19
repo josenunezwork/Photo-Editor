@@ -840,92 +840,17 @@ function validCollectionAssets(assets: readonly (GeneralImageAssetInfo | null)[]
   return assets.length === (reference ? 2 : 1) && assets[0]?.id === 'source' && assets[0].role === 'source' && assets[0].name === 'Source' && (!reference || assets[1]?.id === 'collection-reference' && assets[1].role === 'reference' && assets[1].name === 'Reference' && assets[1].width * assets[1].height <= 2_000_000);
 }
 
-const SPEND_CALL_STATUSES: readonly import('./types').GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
-
-function parseSpendCallEntry(value: unknown): import('./types').GeneralImageSpendCallEntry | null {
-  const v = readExactDataRecord(value, {
-    required: ['reservationId', 'assignmentId', 'taskId', 'reservedMicros', 'heldAt', 'status'],
-    optional: ['chargedMicros', 'costStatus', 'estimated', 'usage', 'usageStatus', 'overageMicros', 'settledAt', 'clearedAt'],
-  });
-  if (
-    !v
-    || typeof v.reservationId !== 'string' || v.reservationId.length === 0 || v.reservationId.length > 128
-    || typeof v.assignmentId !== 'string' || v.assignmentId.length === 0 || v.assignmentId.length > 128
-    || typeof v.taskId !== 'string' || v.taskId.length === 0 || v.taskId.length > 128
-    || !count(v.reservedMicros) || v.reservedMicros <= 0
-    || !count(v.heldAt)
-    || typeof v.status !== 'string' || !(SPEND_CALL_STATUSES as readonly string[]).includes(v.status)
-  ) return null;
-  if (v.chargedMicros !== undefined && !count(v.chargedMicros)) return null;
-  if (v.costStatus !== undefined && v.costStatus !== 'actual' && v.costStatus !== 'reported' && v.costStatus !== 'upper-bound') return null;
-  if (v.estimated !== undefined && typeof v.estimated !== 'boolean') return null;
-  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
-  if (v.overageMicros !== undefined && (!count(v.overageMicros) || v.overageMicros <= 0)) return null;
-  if (v.settledAt !== undefined && !count(v.settledAt)) return null;
-  if (v.clearedAt !== undefined && !count(v.clearedAt)) return null;
-  let usage: import('./types').GeneralImageImageUsage | undefined;
-  if (v.usage !== undefined) {
-    const parsedReceipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros ?? 0, costStatus: 'actual', usage: v.usage });
-    if (!parsedReceipt?.usage) return null;
-    usage = parsedReceipt.usage;
-  }
-  return Object.freeze({
-    reservationId: v.reservationId,
-    assignmentId: v.assignmentId,
-    taskId: v.taskId,
-    reservedMicros: v.reservedMicros,
-    heldAt: v.heldAt,
-    status: v.status as import('./types').GeneralImageSpendCallStatus,
-    ...(typeof v.chargedMicros === 'number' ? { chargedMicros: v.chargedMicros } : {}),
-    ...(v.costStatus ? { costStatus: v.costStatus } : {}),
-    ...(typeof v.estimated === 'boolean' ? { estimated: v.estimated } : {}),
-    ...(usage ? { usage } : {}),
-    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
-    ...(typeof v.overageMicros === 'number' ? { overageMicros: v.overageMicros } : {}),
-    ...(typeof v.settledAt === 'number' ? { settledAt: v.settledAt } : {}),
-    ...(typeof v.clearedAt === 'number' ? { clearedAt: v.clearedAt } : {}),
-  });
-}
-
-function parseSpendLedgerSnapshot(value: unknown): import('./types').GeneralImageSpendLedgerSnapshot | null {
-  const v = readExactDataRecord(value, { required: ['assignmentId', 'allowanceMicros', 'settledMicros', 'heldMicros', 'unconfirmedMicros', 'remainingMicros', 'calls'] });
-  if (!v || typeof v.assignmentId !== 'string' || v.assignmentId.length === 0 || v.assignmentId.length > 128
-    || !count(v.allowanceMicros) || !count(v.settledMicros) || !count(v.heldMicros) || !count(v.unconfirmedMicros) || !count(v.remainingMicros)) return null;
-  const rawCalls = readDenseDataArray(v.calls, 256);
-  if (!rawCalls) return null;
-  const calls = rawCalls.map(parseSpendCallEntry);
-  if (calls.some(item => item === null)) return null;
-  return Object.freeze({
-    assignmentId: v.assignmentId,
-    allowanceMicros: v.allowanceMicros,
-    settledMicros: v.settledMicros,
-    heldMicros: v.heldMicros,
-    unconfirmedMicros: v.unconfirmedMicros,
-    remainingMicros: v.remainingMicros,
-    calls: Object.freeze(calls as import('./types').GeneralImageSpendCallEntry[]),
-  });
-}
-
-export function parseGeneralImageWorkerSpendLedgerResponse(value: unknown): import('./types').GeneralImageWorkerSpendLedgerResponse | null {
-  const v = readExactDataRecord(value, { required: ['version', 'assignment', 'unconfirmed'] });
-  if (!v || v.version !== VERSION) return null;
-  const assignment = v.assignment === null ? null : parseSpendLedgerSnapshot(v.assignment);
-  if (v.assignment !== null && !assignment) return null;
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 256);
-  if (!rawUnconfirmed) return null;
-  const unconfirmed = rawUnconfirmed.map(parseSpendCallEntry);
-  if (unconfirmed.some(item => item === null)) return null;
-  return Object.freeze({ version: VERSION, assignment, unconfirmed: Object.freeze(unconfirmed as import('./types').GeneralImageSpendCallEntry[]) });
-}
-
-export function parseGeneralImageClearUnconfirmedHoldResponse(value: unknown): import('./types').GeneralImageClearUnconfirmedHoldResponse | null {
-  const v = readExactDataRecord(value, { required: ['version', 'cleared', 'reservationId', 'assignment', 'unconfirmed'] });
-  if (!v || v.version !== VERSION || v.cleared !== true || typeof v.reservationId !== 'string' || v.reservationId.length === 0 || v.reservationId.length > 128) return null;
-  const assignment = v.assignment === null ? null : parseSpendLedgerSnapshot(v.assignment);
-  if (v.assignment !== null && !assignment) return null;
-  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 256);
-  if (!rawUnconfirmed) return null;
-  const unconfirmed = rawUnconfirmed.map(parseSpendCallEntry);
-  if (unconfirmed.some(item => item === null)) return null;
-  return Object.freeze({ version: VERSION, cleared: true as const, reservationId: v.reservationId, assignment, unconfirmed: Object.freeze(unconfirmed as import('./types').GeneralImageSpendCallEntry[]) });
-}
+export {
+  parseGeneralImageClearUnconfirmedHoldResponse,
+  parseGeneralImageResetUnreadableLedgerResponse,
+  parseGeneralImageSetAllowanceResponse,
+  parseGeneralImageSpendCallEntry,
+  parseGeneralImageSpendLedgerSnapshot,
+  parseGeneralImageWorkerSpendLedgerResponse,
+  serializeGeneralImageClearUnconfirmedHoldResponse,
+  serializeGeneralImageResetUnreadableLedgerResponse,
+  serializeGeneralImageSetAllowanceResponse,
+  serializeGeneralImageSpendCallEntry,
+  serializeGeneralImageSpendLedgerSnapshot,
+  serializeGeneralImageWorkerSpendLedgerResponse,
+} from './spendLedgerProtocol';

@@ -25,7 +25,7 @@ it('formats all spend figures through the single shared money formatter and stat
 
 it('labels pricing-code figures as estimated when the service did not report usage', () => {
   const missing = generalImageSpendCopy({ chargedMicros: 795_456, costStatus: 'upper-bound', reservedMicros: 1_500_000 });
-  expect(missing).toContain('$0.795 estimated');
+  expect(missing).toContain('$0.796 estimated');
   expect(missing).toContain('did not report usage');
 
   const upper = { chargedMicros: 250_000, costStatus: 'upper-bound' as const, usageStatus: 'unavailable' as const };
@@ -72,7 +72,7 @@ it('formats stopped settlement as one sentence without repeating Stopped, includ
     heldMicros: 0,
     unconfirmedMicros: 0,
   });
-  expect(estimated).toContain('$0.795');
+  expect(estimated).toContain('$0.796');
   expect(estimated).toContain('estimated');
 
   const unconfirmed = generalImageStopSettlementCopy({

@@ -4814,11 +4814,13 @@ export function createGeneralImageTaskController(
     async continueWithThreeOptions(direction = null) {
       await runContinuation(direction, 3);
     },
-    async clearUnconfirmedHold(reservationId) {
+    async clearUnconfirmedHold(reservationId, assignmentId) {
       if (disposed || !reservationId.trim()) return false;
+      const targetAssignmentId = assignmentId ?? view.assignmentId;
       if (worker.clearUnconfirmedHold) {
+        if (!targetAssignmentId || (view.assignmentId !== null && targetAssignmentId !== view.assignmentId)) return false;
         try {
-          const response = await worker.clearUnconfirmedHold(reservationId, view.assignmentId, new AbortController().signal);
+          const response = await worker.clearUnconfirmedHold(reservationId, targetAssignmentId, new AbortController().signal);
           if (disposed) return false;
           if (response.assignment && response.assignment.assignmentId === view.assignmentId) {
             applyWorkerLedger(response.assignment);

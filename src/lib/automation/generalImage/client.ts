@@ -38,7 +38,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -569,8 +569,18 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return admitted(parseGeneralImageWorkerSpendLedgerResponse(await request(path, null, signal, SHORT_REQUEST_TIMEOUT_MS)));
     },
     async clearUnconfirmedHold(reservationId, assignmentId, signal) {
-      const body = { version: GENERAL_IMAGE_PROTOCOL, reservationId, ...(assignmentId ? { assignmentId } : {}) };
+      if (!assignmentId.trim() || !reservationId.trim()) throw new Error('Exact assignment and reservation ids are required to clear an unconfirmed hold.');
+      const body = { version: GENERAL_IMAGE_PROTOCOL, reservationId, assignmentId };
       return admitted(parseGeneralImageClearUnconfirmedHoldResponse(await request('spend/clear-unconfirmed', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
+    },
+    async setSpendAllowance(assignmentId, allowanceMicros, signal) {
+      if (!assignmentId.trim() || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0) throw new Error('Valid assignment id and allowance are required.');
+      const body = { version: GENERAL_IMAGE_PROTOCOL, assignmentId, allowanceMicros };
+      return admitted(parseGeneralImageSetAllowanceResponse(await request('spend/allowance', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
+    },
+    async resetUnreadableSpendLedger(signal) {
+      const body = { version: GENERAL_IMAGE_PROTOCOL };
+      return admitted(parseGeneralImageResetUnreadableLedgerResponse(await request('spend/reset-unreadable', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
     },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };
