@@ -1,9 +1,13 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { candidateFixtureResult, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -13,6 +17,7 @@ import {
   type GeneralImageServiceResult,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { createGeneralImageFollowupController } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const sourcePixels = encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))!;
@@ -340,7 +345,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         heldMicros: 0,
       });
       const copy = generalImageStopSettlementCopy(settled.stopSettlement!);
-      expect(copy).toContain('$0.795');
+      expect(copy).toContain('$0.796');
       expect(copy).toContain('estimated');
       expect(copy).toContain('did not report usage');
     } finally {
@@ -659,5 +664,475 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     expect(imageSignal.aborted).toBe(true);
     rejectEdit(new Error('aborted'));
     await pending;
+  });
+
+  it('Ruling 4: keeps polling while a hold is unconfirmed and updates the stopped card when a late receipt arrives after timeout', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let phase: 'idle' | 'held' | 'unconfirmed' | 'settled' = 'idle';
+    let assignmentId = '';
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => {
+      phase = 'held';
+      return new Promise(() => undefined);
+    });
+    f.worker.spendLedger = vi.fn(async requestedAssignment => {
+      if (requestedAssignment) assignmentId = requestedAssignment;
+      const calls = phase === 'idle'
+        ? []
+        : phase === 'held'
+          ? [{
+              reservationId: 'res-timeout',
+              assignmentId: assignmentId || 'asg-1',
+              taskId: 'fast-task-1',
+              reservedMicros: 1_500_000,
+              heldAt: 1000,
+              status: 'held' as const,
+            }]
+          : phase === 'unconfirmed'
+            ? [{
+                reservationId: 'res-timeout',
+                assignmentId: assignmentId || 'asg-1',
+                taskId: 'fast-task-1',
+                reservedMicros: 1_500_000,
+                heldAt: 1000,
+                status: 'unconfirmed' as const,
+              }]
+            : [{
+                reservationId: 'res-timeout',
+                assignmentId: assignmentId || 'asg-1',
+                taskId: 'fast-task-1',
+                reservedMicros: 1_500_000,
+                heldAt: 1000,
+                status: 'settled' as const,
+                chargedMicros: 1_300_000,
+                costStatus: 'actual' as const,
+                estimated: false,
+                usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+                settledAt: 5000,
+              }];
+      const heldMicros = phase === 'held' ? 1_500_000 : 0;
+      const unconfirmedMicros = phase === 'unconfirmed' ? 1_500_000 : 0;
+      const settledMicros = phase === 'settled' ? 1_300_000 : 0;
+      const assignment = {
+        assignmentId: assignmentId || 'asg-1',
+        allowanceMicros: 2_000_000,
+        settledMicros,
+        heldMicros,
+        unconfirmedMicros,
+        unmatchedMicros: 0,
+        remainingMicros: 2_000_000 - settledMicros - heldMicros - unconfirmedMicros,
+        calls,
+        unmatched: [],
+      };
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready' as const,
+        assignment,
+        unconfirmed: calls.filter(c => c.status === 'unconfirmed'),
+      };
+    });
+
+    const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+      createTaskId: () => 'fast-task-1',
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      spendLedgerPollMs: 25,
+    });
+    try {
+      const pending = controller.start({
+        goal: 'Edit photo.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+      controller.stop();
+      await pending;
+
+      // Provider times out -> worker marks hold unconfirmed (heldMicros drops to 0).
+      phase = 'unconfirmed';
+      await vi.waitFor(() => expect(controller.getSnapshot().stopSettlement?.status).toBe('unconfirmed'));
+      expect(controller.getSnapshot().imageUnconfirmedMicros).toBe(1_500_000);
+
+      // Late $1.30 receipt arrives after timeout -> controller polling updates the stopped card!
+      phase = 'settled';
+      await vi.waitFor(() => expect(controller.getSnapshot().stopSettlement?.status).toBe('settled'));
+      expect(controller.getSnapshot().imageUnconfirmedMicros).toBe(0);
+      expect(controller.getSnapshot().imageCostMicros).toBe(1_300_000);
+      expect(controller.getSnapshot().stopSettlement).toMatchObject({
+        status: 'settled',
+        totalSpentMicros: 1_300_000,
+        stoppedCallMicros: 1_300_000,
+      });
+    } finally {
+      controller.dispose();
+      f.controller.dispose();
+    }
+  });
+
+  it('Ruling 5: fresh controller after restart & re-pair loads unconfirmed holds into view for Details, and source scan proves clearUnconfirmedHold has only one UI caller', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    f.worker.spendLedger = vi.fn(async () => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      ledgerState: 'ready' as const,
+      assignment: null,
+      unconfirmed: [{
+        reservationId: 'res-after-restart',
+        assignmentId: 'asg-old',
+        taskId: 'task-old',
+        reservedMicros: 1_500_000,
+        heldAt: 1000,
+        status: 'unconfirmed' as const,
+      }],
+    }));
+    f.worker.clearUnconfirmedHold = vi.fn(async (reservationId, assignmentId) => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      cleared: true as const,
+      reservationId,
+      assignmentId,
+      assignment: null,
+      unconfirmed: [],
+    }));
+
+    const fresh = createGeneralImageTaskController(f.worker, f.canvas, {
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    try {
+      expect(fresh.getSnapshot().assignmentId).toBeNull();
+      await fresh.refreshSpendLedger!();
+      expect(fresh.getSnapshot().unconfirmedHolds).toEqual([
+        expect.objectContaining({ reservationId: 'res-after-restart', assignmentId: 'asg-old', reservedMicros: 1_500_000 }),
+      ]);
+      expect(fresh.getSnapshot().imageUnconfirmedMicros).toBe(1_500_000);
+      expect(await fresh.clearUnconfirmedHold!('res-after-restart', 'asg-old')).toBe(true);
+      expect(f.worker.clearUnconfirmedHold).toHaveBeenCalledWith('res-after-restart', 'asg-old', expect.any(AbortSignal));
+    } finally {
+      fresh.dispose();
+      f.controller.dispose();
+    }
+
+    // Source scan (Ruling 5): verify clearUnconfirmedHold has NO unauthorized callers anywhere in src/.
+    const srcRoot = join(process.cwd(), 'src');
+    const foundCallers: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) {
+          walk(full);
+        } else if ((entry.endsWith('.ts') || entry.endsWith('.tsx')) && !entry.includes('.test.')) {
+          const text = readFileSync(full, 'utf8');
+          if (text.includes('clearUnconfirmedHold(') || text.includes('clearUnconfirmedHold?.(')) {
+            foundCallers.push(relative(srcRoot, full).replace(/\\/g, '/'));
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(foundCallers.sort()).toEqual([
+      'automationRuntime/generalImage/generalImageFollowupController.ts',
+      'automationRuntime/generalImage/generalImageTaskController.ts',
+      'lib/automation/generalImage/client.ts',
+      'ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
+    ]);
+  });
+
+  it('Ruling 7 & 9: preserves estimated label after Stop on an already-settled no-usage reply and formats $2.100001 overage as $2.101', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let assignmentId = 'asg-est';
+    let ledgerMode: 'estimated' | 'overage' = 'estimated';
+    vi.mocked(f.worker.imageEdit).mockResolvedValueOnce({
+      pixels: editedPixels(30),
+      summary: 'Edited without usage',
+      measurements: {},
+      chargedMicros: 795_456,
+      costStatus: 'upper-bound',
+      reservedMicros: 1_500_000,
+    });
+    f.worker.spendLedger = vi.fn(async requestedAssignment => {
+      if (requestedAssignment) assignmentId = requestedAssignment;
+      const call = ledgerMode === 'estimated'
+        ? {
+            reservationId: 'res-est',
+            assignmentId,
+            taskId: 'task-est',
+            reservedMicros: 1_500_000,
+            heldAt: 1000,
+            status: 'settled' as const,
+            chargedMicros: 795_456,
+            costStatus: 'upper-bound' as const,
+            estimated: true,
+            settledAt: 2000,
+          }
+        : {
+            reservationId: 'res-over',
+            assignmentId,
+            taskId: 'task-est',
+            reservedMicros: 1_500_000,
+            heldAt: 1000,
+            status: 'settled' as const,
+            chargedMicros: 2_100_001,
+            costStatus: 'actual' as const,
+            estimated: false,
+            overageMicros: 600_001,
+            usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+            settledAt: 2000,
+          };
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready' as const,
+        assignment: {
+          assignmentId,
+          allowanceMicros: 2_000_000,
+          settledMicros: call.chargedMicros,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: Math.max(0, 2_000_000 - call.chargedMicros),
+          calls: [call],
+          unmatched: [],
+        },
+        unconfirmed: [],
+      };
+    });
+
+    const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+      createTaskId: () => 'task-est',
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      spendLedgerPollMs: 25,
+    });
+    try {
+      await controller.start({
+        assignmentId: 'asg-est',
+        goal: 'Edit photo.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      // Stop after the no-usage reply already settled!
+      controller.stop();
+      await controller.refreshSpendLedger!();
+      const stoppedEst = controller.getSnapshot().stopSettlement!;
+      expect(stoppedEst.estimated).toBe(true);
+      const estCopy = generalImageStopSettlementCopy(stoppedEst);
+      expect(estCopy).toContain('$0.796 estimated');
+      expect(estCopy).not.toContain('$0.796 spent');
+
+      // Overage display after Stop formats $2.100001 -> $2.101.
+      ledgerMode = 'overage';
+      await controller.refreshSpendLedger!();
+      const stoppedOver = controller.getSnapshot().stopSettlement!;
+      expect(stoppedOver.overage).toEqual({ reportedMicros: 2_100_001, heldMicros: 1_500_000 });
+      expect(generalImageStopSettlementCopy(stoppedOver)).toContain('The service reported $2.101 for a $1.50 hold.');
+    } finally {
+      controller.dispose();
+      f.controller.dispose();
+    }
+  });
+
+  it('Ruling 8: stopped-card continueWithThreeOptions keeps earlier 3 results until a replacement arrives (stopping leaves all 3 intact)', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    f.worker.status = vi.fn(async () => ({
+      ...candidateFixtureStatus,
+      workerId: 'worker-spend',
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: geminiService,
+    }));
+    f.worker.selectImageVariants = vi.fn();
+    f.worker.finishImageVariants = vi.fn(async req => ({ ...req, finished: true as const }));
+    f.worker.revokeImageVariants = vi.fn();
+    vi.mocked(f.canvas.capture).mockResolvedValue({
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    });
+    let lastPlannerRequest: GeneralImageModelRequest | null = null;
+    const basePropose = f.worker.propose;
+    f.worker.propose = vi.fn(async (req, signal) => {
+      if (req.role === 'planner') lastPlannerRequest = req;
+      return await basePropose(req, signal);
+    });
+    let variantBatchCall = 0;
+    let rejectSecondBatch!: (error: Error) => void;
+    f.worker.imageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['imageVariants']>>(async (req, _signal, onOutcome) => {
+      variantBatchCall += 1;
+      if (variantBatchCall === 1) {
+        const raw = await streamCandidateFixtureOutcomes(req, lastPlannerRequest!);
+        const maskedOutcomes = await Promise.all(raw.map(async (outcome, ordinal) => {
+          if (outcome.kind !== 'candidate') return outcome;
+          const pixels = editedPixels((ordinal + 1) * 25);
+          const candidatePixelDigest = (await digestGeneralImagePixels(pixels))!;
+          return {
+            ...outcome,
+            result: {
+              ...outcome.result,
+              pixels,
+              workingOutput: { ...outcome.result.workingOutput!, candidatePixelDigest },
+            },
+          };
+        }));
+        return candidateFixtureResult(req, maskedOutcomes);
+      }
+      // Second batch hangs until stopped (no replacement arrives).
+      return await new Promise((_, reject) => { rejectSecondBatch = reject; });
+    });
+
+    await f.controller.start({
+      candidateCount: 3,
+      goal: 'Make locker glass look real.',
+      assets: [sourceAsset, personMask],
+      areaEdit: true,
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      sharePreviews: true,
+      maxImageCostMicros: 10_000_000,
+      maxModelCostMicros: 5_000_000,
+    });
+    expect(f.controller.getSnapshot().candidates).toHaveLength(3);
+    const originalIds = f.controller.getSnapshot().candidates.map(c => c.id);
+
+    // Stop, then trigger stopped-card Make 3 Options (continueWithThreeOptions).
+    f.controller.stop();
+    const secondRun = f.controller.continueWithThreeOptions!();
+    await vi.waitFor(() => expect(f.worker.imageVariants).toHaveBeenCalledTimes(2));
+
+    // Earlier 3 results MUST still be present while waiting for replacements!
+    expect(f.controller.getSnapshot().candidates.map(c => c.id)).toEqual(originalIds);
+
+    // Stopping before any replacement arrives leaves all 3 earlier results intact!
+    f.controller.stop();
+    rejectSecondBatch(new Error('stopped'));
+    await secondRun;
+    expect(f.controller.getSnapshot().candidates.map(c => c.id)).toEqual(originalIds);
+    f.controller.dispose();
+  });
+
+  it('Ruling 9: follow-up Stop reads the shared worker ledger and shows $0.094 total with zero held', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+    let passCount = 0;
+    let pass2Settled = false;
+    let sharedAssignmentId = '';
+    vi.mocked(f.worker.imageEdit).mockImplementation(async () => {
+      passCount += 1;
+      if (passCount === 1) {
+        return {
+          pixels: editedPixels(35),
+          summary: 'Pass 1',
+          measurements: {},
+          chargedMicros: 47_000,
+          costStatus: 'actual',
+          reservedMicros: 1_500_000,
+          usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+        };
+      }
+      return await new Promise(() => undefined);
+    });
+    f.worker.spendLedger = vi.fn(async requestedAssignment => {
+      if (requestedAssignment) sharedAssignmentId = requestedAssignment;
+      const calls = [
+        {
+          reservationId: 'res-pass-1',
+          assignmentId: sharedAssignmentId || 'asg-fu',
+          taskId: 'fu-1',
+          reservedMicros: 1_500_000,
+          heldAt: 1000,
+          status: 'settled' as const,
+          chargedMicros: 47_000,
+          costStatus: 'actual' as const,
+          estimated: false,
+          usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+          settledAt: 2000,
+        },
+        ...(passCount >= 2 ? [{
+          reservationId: 'res-pass-2',
+          assignmentId: sharedAssignmentId || 'asg-fu',
+          taskId: 'fu-2',
+          reservedMicros: 1_500_000,
+          heldAt: 3000,
+          status: pass2Settled ? 'settled' as const : 'held' as const,
+          ...(pass2Settled ? {
+            chargedMicros: 47_000,
+            costStatus: 'actual' as const,
+            estimated: false,
+            usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
+            settledAt: 5000,
+          } : {}),
+        }] : []),
+      ];
+      const settledMicros = calls.reduce((s, c) => s + (c.status === 'settled' ? c.chargedMicros! : 0), 0);
+      const heldMicros = calls.reduce((s, c) => s + (c.status === 'held' ? c.reservedMicros : 0), 0);
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready' as const,
+        assignment: {
+          assignmentId: sharedAssignmentId || 'asg-fu',
+          allowanceMicros: 4_000_000,
+          settledMicros,
+          heldMicros,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: 4_000_000 - settledMicros - heldMicros,
+          calls,
+          unmatched: [],
+        },
+        unconfirmed: [],
+      };
+    });
+
+    let seq = 0;
+    const followup = createGeneralImageFollowupController(
+      () => createGeneralImageTaskController(f.worker, f.canvas, {
+        createTaskId: () => `fu-${++seq}`,
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+        spendLedgerPollMs: 25,
+      }),
+      f.canvas,
+    );
+    try {
+      await followup.start({
+        assignmentId: 'asg-fu',
+        goal: 'Warm the light.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 4_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(followup.getSnapshot().phase).toBe('ready');
+      expect(followup.getSnapshot().imageCostMicros).toBe(47_000);
+
+      // Start follow-up pass 2 via continueAssignment/followup, stop while pass 2 is in flight, then settle pass 2 at $0.047.
+      const pass2Promise = followup.continueAssignment('Make it cooler.');
+      await vi.waitFor(() => expect(passCount).toBe(2));
+      followup.stop();
+      await pass2Promise;
+
+      pass2Settled = true;
+      await vi.waitFor(() => expect(followup.getSnapshot().stopSettlement?.status).toBe('settled'));
+      const snap = followup.getSnapshot();
+      expect(snap.phase).toBe('stopped');
+      expect(snap.imageHeldMicros).toBe(0);
+      expect(snap.imageCostMicros).toBe(94_000);
+      expect(snap.stopSettlement).toMatchObject({
+        status: 'settled',
+        totalSpentMicros: 94_000,
+        heldMicros: 0,
+      });
+    } finally {
+      followup.dispose();
+      f.controller.dispose();
+    }
   });
 });

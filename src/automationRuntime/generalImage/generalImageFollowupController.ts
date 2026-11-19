@@ -136,7 +136,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const showing = candidate ?? originalCandidate;
     const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);
     const settled = !waitingForInput && !activeWorking && !activeStopped && !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
-    const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
+    const priorImageMicros = sharedLedgerBacked || view.spendSnapshot != null ? 0 : spentImage;
     const combinedStopSettlement = view.stopSettlement && priorImageMicros > 0
       ? Object.freeze({ ...view.stopSettlement, totalSpentMicros: priorImageMicros + view.stopSettlement.totalSpentMicros })
       : view.stopSettlement;
@@ -225,10 +225,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const inheritedAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(step?.areaOrigin ?? original.areaOrigin);
       const assets = [...original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? source : asset), ...(permission ? [permission] : [])];
       const { canonicalRegionKey: _k, canonicalRegion: _r, areaEdit: _ae, areaOrigin: _ao, ...passBase } = original;
+      const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
         ...passBase,
         candidateCount: 1,
-        ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: original.maxImageCostMicros } : {}),
+        ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         originalReferenceSharing: undefined,
         goal: nextRequest,
         assets,
@@ -379,8 +380,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
-    clearUnconfirmedHold: reservationId => active.clearUnconfirmedHold?.(reservationId) ?? Promise.resolve(false),
-    refreshSpendLedger: () => active.refreshSpendLedger?.() ?? Promise.resolve(false),
+    clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),
+    setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
+    resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),
+    refreshSpendLedger: assignmentId => active.refreshSpendLedger?.(assignmentId) ?? Promise.resolve(false),
     answer: (text, references) => {
       const before = active.getSnapshot().intentRevision;
       const completion = active.answer(text, references);

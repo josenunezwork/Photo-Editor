@@ -32,15 +32,22 @@ function openBalanceClause(heldMicros: number, unconfirmedMicros: number, unconf
 
 /**
  * One sentence summarizing spend and open holds after Stop, without repeating the "Stopped" heading.
+ * Preserves the "estimated" label across every terminal and stopped rendering whenever any settled charge was estimated.
  */
 export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettlement): string {
   const count = settlement.stoppedCallCount ?? 1;
   const subject = stoppedSubject(count);
   const total = formatGeneralImageMoney(settlement.totalSpentMicros);
   const stopped = formatGeneralImageMoney(settlement.stoppedCallMicros);
+  const spentWord = settlement.estimated ? 'estimated' : 'spent';
   const openClause = openBalanceClause(settlement.heldMicros, settlement.unconfirmedMicros, count);
   const overageSuffix = settlement.overage
     ? ` ${generalImageOverageCopy(settlement.overage.reportedMicros, settlement.overage.heldMicros)}`
+    : '';
+  const sentSuffix = settlement.sentCount !== undefined
+    && settlement.requestedCount !== undefined
+    && settlement.sentCount < settlement.requestedCount
+    ? ` ${String(settlement.sentCount)} of ${String(settlement.requestedCount)} images were sent.`
     : '';
   switch (settlement.status) {
     case 'settling': {
@@ -48,49 +55,56 @@ export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettl
         ? `; ${formatGeneralImageMoney(settlement.unconfirmedMicros)} is counted as unconfirmed`
         : '';
       return settlement.totalSpentMicros > 0
-        ? `${total} spent on this request so far; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`
+        ? `${total} ${spentWord} on this request so far; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`
         : `Nothing spent yet; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`;
     }
     case 'settled': {
+      if (settlement.estimated) {
+        const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
+        const body = earlier
+          ? `${total} estimated on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
+          : `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`;
+        return `${body}${sentSuffix}${overageSuffix}`;
+      }
       const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
       const body = earlier
         ? `${total} spent on this request (${stopped} for ${subject}); ${openClause}.`
         : `${total} spent on this request for ${subject}; ${openClause}.`;
-      return `${body}${overageSuffix}`;
+      return `${body}${sentSuffix}${overageSuffix}`;
     }
     case 'settled-estimated': {
       const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
       const body = earlier
-        ? `${total} spent on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
+        ? `${total} estimated on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
         : `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`;
-      return `${body}${overageSuffix}`;
+      return `${body}${sentSuffix}${overageSuffix}`;
     }
     case 'unconfirmed': {
       const unconfirmedSentence = generalImageUnconfirmedHoldCopy(settlement.unconfirmedMicros, count);
       const heldTail = settlement.heldMicros > 0 ? ` ${formatGeneralImageMoney(settlement.heldMicros)} is still held.` : '';
       return settlement.totalSpentMicros > 0
-        ? `${total} spent on this request; ${unconfirmedSentence}${heldTail}`
-        : `Nothing confirmed spent; ${unconfirmedSentence}${heldTail}`;
+        ? `${total} ${spentWord} on this request; ${unconfirmedSentence}${heldTail}${sentSuffix}${overageSuffix}`
+        : `Nothing confirmed spent; ${unconfirmedSentence}${heldTail}${sentSuffix}${overageSuffix}`;
     }
     case 'released-not-sent':
       return settlement.totalSpentMicros > 0
-        ? `${total} spent on this request; ${subject} was not sent and ${openClause}.`
-        : `Nothing was sent on this request; ${openClause}.`;
+        ? `${total} ${spentWord} on this request; ${subject} was not sent and ${openClause}.${sentSuffix}${overageSuffix}`
+        : `Nothing was sent on this request; ${openClause}.${sentSuffix}${overageSuffix}`;
     case 'idle':
       if (settlement.unconfirmedMicros > 0) {
         const unconfirmedSentence = generalImageUnconfirmedHoldCopy(settlement.unconfirmedMicros, count);
         return settlement.totalSpentMicros > 0
-          ? `${total} spent on this request; ${unconfirmedSentence}`
-          : unconfirmedSentence;
+          ? `${total} ${spentWord} on this request; ${unconfirmedSentence}${sentSuffix}${overageSuffix}`
+          : `${unconfirmedSentence}${sentSuffix}${overageSuffix}`;
       }
       if (settlement.heldMicros > 0) {
         return settlement.totalSpentMicros > 0
-          ? `${total} spent on this request; ${formatGeneralImageMoney(settlement.heldMicros)} is still held.`
-          : `${formatGeneralImageMoney(settlement.heldMicros)} is still held.`;
+          ? `${total} ${spentWord} on this request; ${formatGeneralImageMoney(settlement.heldMicros)} is still held.${sentSuffix}${overageSuffix}`
+          : `${formatGeneralImageMoney(settlement.heldMicros)} is still held.${sentSuffix}${overageSuffix}`;
       }
       return settlement.totalSpentMicros > 0
-        ? `${total} spent on this request; nothing is held.`
-        : 'Nothing was spent on this request; nothing is held.';
+        ? `${total} ${spentWord} on this request; nothing is held.${sentSuffix}${overageSuffix}`
+        : `Nothing was spent on this request; nothing is held.${sentSuffix}${overageSuffix}`;
   }
 }
 
