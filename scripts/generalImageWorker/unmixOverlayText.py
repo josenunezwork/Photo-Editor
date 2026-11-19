@@ -198,7 +198,7 @@ def _uot_detect_plates(u_neutral, stroke_seed, stroke_fringe):
     # Locate small white/light nameplates and embossed/printed labels overlapped by the translucent strokes.
     h, w, _ = u_neutral.shape
     luma_u = _uot_luma(u_neutral)
-    border_white = luma_u > 240.0
+    border_white = luma_u > 232.0
     bw_lbl, _ = ndimage.label(border_white)
     border_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
     ext_bg = np.isin(bw_lbl, list(border_ids)) if border_ids else np.zeros((h, w), dtype=bool)
@@ -341,8 +341,8 @@ def unmix_overlay_text(
     d_c = rgb - rgb.mean(axis=-1, keepdims=True)
     a_chroma = np.clip((d_c * d_o).sum(axis=-1) / d_o2, 0.0, alpha_core)
 
-    active = ndimage.binary_dilation(stroke_fringe, iterations=5) & perm
-    deep_it = 5 if min(h, w) >= 400 else 2
+    active = ndimage.binary_dilation(stroke_fringe, iterations=4) & perm
+    deep_it = 4 if min(h, w) >= 400 else 2
     deep_interior = ndimage.binary_erosion(stroke_seed, iterations=deep_it) & perm
     collar = active & ~deep_interior
 
@@ -374,7 +374,7 @@ def unmix_overlay_text(
             out_rgb = out_rgb * (1.0 - w_soft[..., None]) + u_neutral * w_soft[..., None]
     elif mode == "unmix":
         out_rgb[active] = u_neutral[active]
-        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=2)
+        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
         out_rgb[bg_clean] = 255.0
     else:
         # Full on-device recovery: harmonic collar cleanup on smooth panels, razor-sharp alpha-unmix on plates and structural edges.
@@ -404,7 +404,7 @@ def unmix_overlay_text(
                 d_out = res_rgb - res_rgb.mean(axis=-1, keepdims=True)
                 p_out = (d_out * d_o).sum(axis=-1) / d_o2
                 res_rgb[active] = np.clip(res_rgb[active] - 0.90 * p_out[active, None] * d_o[None, None, :], 0.0, 255.0)
-        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=2)
+        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
         res_rgb[bg_clean] = 255.0
         out_rgb[active] = res_rgb[active]
 
