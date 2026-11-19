@@ -23,7 +23,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
-import { projectWaitingMethod, resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
+import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
@@ -362,8 +362,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
   const projectHeadsKey = useMemo(() => project.documents.map(ref => `${ref.id}:${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'h'}:${ref.revisionAtAdd ?? ''}:${ref.versions?.length ?? 0}`).join('|'), [project.documents]);
   const reviewSelectionKey = `${methodJobsKey}#${projectHeadsKey}`;
-  const fallbackReviewId = projectWaitingMethod(methodJobs)?.id;
-  const [resolvedReview, setResolvedReview] = useState<{ readonly key: string; readonly jobId: string | undefined } | null>(null);
+  const [reviewLookupAttempt, setReviewLookupAttempt] = useState(0);
+  const [resolvedReview, setResolvedReview] = useState<
+    | { readonly key: string; readonly attempt: number; readonly status: 'ready'; readonly jobId: string | undefined }
+    | { readonly key: string; readonly attempt: number; readonly status: 'failed' }
+    | null
+  >(null);
   useEffect(() => {
     if (!methodJobs.length) {
       setResolvedReview(null);
@@ -376,15 +380,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       undefined,
       project,
     ).then(resolved => {
-      if (current) setResolvedReview({ key: reviewSelectionKey, jobId: resolved.job?.id ?? fallbackReviewId });
+      if (current) setResolvedReview({ key: reviewSelectionKey, attempt: reviewLookupAttempt, status: 'ready', jobId: resolved.job?.id });
     }).catch(() => {
-      if (current) setResolvedReview({ key: reviewSelectionKey, jobId: fallbackReviewId });
+      // Leave selection unresolved on a failed ledger read so Review Results stays disabled instead of opening a fallback run.
+      if (current) setResolvedReview({ key: reviewSelectionKey, attempt: reviewLookupAttempt, status: 'failed' });
     });
     return () => { current = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by reviewSelectionKey so equivalent job/head lists do not re-trigger reads.
-  }, [fallbackReviewId, reviewSelectionKey]);
-  const reviewSelectionReady = resolvedReview?.key === reviewSelectionKey;
-  const recentReviewId = reviewSelectionReady ? resolvedReview.jobId : undefined;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by reviewSelectionKey and reviewLookupAttempt so equivalent job/head lists do not re-trigger reads.
+  }, [reviewSelectionKey, reviewLookupAttempt]);
+  const currentReviewLookup = resolvedReview?.key === reviewSelectionKey && resolvedReview.attempt === reviewLookupAttempt
+    ? resolvedReview
+    : null;
+  const reviewSelectionReady = currentReviewLookup?.status === 'ready';
+  const reviewSelectionFailed = currentReviewLookup?.status === 'failed';
+  const recentReviewId = reviewSelectionReady ? currentReviewLookup.jobId : undefined;
   const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
   const scoped = newPhotos || fixedScope || scopedRunIds || (view === 'review' && reviewedPlan?.projectMethod?.browserOnly);
   const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);
@@ -1268,6 +1277,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           </div> : null}
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
+        {methodJobs.length > 0 && !fixedScope && reviewSelectionFailed ? (
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-method-review-lookup-failed="true" role="status">
+            <span>{COPY.reviewLookupFailed}</span>
+            <button className={BUTTON} onClick={() => setReviewLookupAttempt(count => count + 1)} type="button">
+              {COPY.retryReviewLookup}
+            </button>
+          </div>
+        ) : null}
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
         {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}

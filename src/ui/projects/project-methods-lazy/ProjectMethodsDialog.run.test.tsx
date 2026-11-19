@@ -882,3 +882,119 @@ it('disables Review Results until ledger selection resolves, then opens the newe
     listItemsSpy.mockRestore();
   }
 });
+
+it('leaves Review Results disabled with a retry when the ledger read fails instead of opening a fallback run', async () => {
+  const { ids, project, sources, version, proof } = await catalogue();
+  const makeTarget = async (index: number) => ({
+    documentRefId: ids[index]!,
+    source: (await methodSampleWitness(ids[index]!, sources[index]!))!,
+  });
+  const olderSub = await createProjectMethodSubmission({
+    id: 'older-ready-run',
+    dedupeKey: 'older-ready-retry',
+    project,
+    version,
+    proof,
+    targets: [await makeTarget(0)],
+  });
+  const newerKeptSub = await createProjectMethodSubmission({
+    id: 'newer-kept-run',
+    dedupeKey: 'newer-kept-retry',
+    project,
+    version,
+    proof,
+    targets: [await makeTarget(1)],
+  });
+  const olderJob = {
+    id: 'older-ready-run',
+    status: 'succeeded',
+    createdAt: 100,
+    updatedAt: 100,
+    lease: null,
+    plan: olderSub.plan,
+    steps: [],
+    artifacts: [],
+  } as unknown as AutomationJobRecord;
+  const newerKeptJob = {
+    id: 'newer-kept-run',
+    status: 'succeeded',
+    createdAt: 200,
+    updatedAt: 200,
+    lease: null,
+    plan: newerKeptSub.plan,
+    steps: [],
+    artifacts: [],
+  } as unknown as AutomationJobRecord;
+
+  let shouldFail = true;
+  const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async jobId => {
+    if (shouldFail) throw new Error('ledger read failed');
+    if (jobId === 'newer-kept-run') {
+      return {
+        corruptCount: 0,
+        items: [{
+          jobId,
+          ordinal: 0,
+          attachmentId: 'm:0',
+          documentRefId: ids[1]!,
+          status: 'succeeded',
+          startedAt: 1,
+          endedAt: 2,
+          exportCount: 0,
+          skipReason: null,
+          methodResult: { candidateId: 'c1', payloadDigest: 'a'.repeat(64), storageBytes: 16, executionJson: '{}' },
+          methodKeep: {
+            operationId: 'op-1',
+            state: 'kept',
+            publication: {
+              operationId: 'op-1',
+              commandId: 'cmd-1',
+              versionId: 'v-1',
+              headTileDocumentId: ids[1]!,
+              priorHeadTileDocumentId: ids[1]!,
+              documentRevision: 0,
+            },
+          },
+        } as unknown as AutomationJobItem],
+      };
+    }
+    return {
+      corruptCount: 0,
+      items: [{
+        jobId,
+        ordinal: 0,
+        attachmentId: 'm:0',
+        documentRefId: ids[0]!,
+        status: 'succeeded',
+        startedAt: 1,
+        endedAt: 2,
+        exportCount: 0,
+        skipReason: null,
+        methodResult: { candidateId: 'c0', payloadDigest: 'b'.repeat(64), storageBytes: 16, executionJson: '{}' },
+      } as unknown as AutomationJobItem],
+    };
+  });
+
+  try {
+    useAutomationJobsStore.setState({ jobs: [newerKeptJob, olderJob] });
+    mount({ project, selectedIds: [] });
+
+    // Failed ledger read must leave Review Results disabled and show a retry, never falling back to the newer kept run.
+    const reviewBtn = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.reviewTitle });
+    await screen.findByText(COPY.reviewLookupFailed);
+    const retryBtn = screen.getByRole<HTMLButtonElement>('button', { name: COPY.retryReviewLookup });
+    expect(reviewBtn.disabled).toBe(true);
+    fireEvent.click(reviewBtn);
+    expect(document.querySelector('[data-review-job]')).toBeNull();
+
+    // Retrying once storage recovers resolves to the older run with unkept Ready work.
+    shouldFail = false;
+    fireEvent.click(retryBtn);
+    await waitFor(() => expect(reviewBtn.disabled).toBe(false));
+    expect(screen.queryByText(COPY.reviewLookupFailed)).toBeNull();
+    fireEvent.click(reviewBtn);
+    expect(await screen.findByText((_, el) => el?.getAttribute('data-review-job') === 'older-ready-run')).toBeTruthy();
+  } finally {
+    listItemsSpy.mockRestore();
+  }
+});
