@@ -3023,6 +3023,11 @@ export function createGeneralImageTaskController(
           feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote + (closeUpBinding && closeUps.length ? ' Native close-ups of the new region (source and overlay at matching coordinates) are attached.' : '');
           continue;
         } catch (error) {
+          if (live(runEpoch) && error instanceof GeneralImageImageServiceError && error.reason === 'people-check-failed') {
+            set({ activeRequirementIds: [], imageServiceFailure: 'people-check-failed' });
+            fail(runEpoch, 'provider-unavailable', error.message, hasDeliverable() ? 'partial' : 'failed');
+            return;
+          }
           if (live(runEpoch) && error instanceof GeneralImageRegionRefusedError) {
             // A recoverable refusal is planner feedback, never a task failure; maxRegionOperations still bounds retries.
             refusedRegionRequests.add(refusalKey);

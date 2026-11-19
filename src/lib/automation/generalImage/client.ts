@@ -124,6 +124,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
     // The worker refuses the packet version while parsing the body, before any model or image work starts.
     if (status === 415 && readExactDataRecord(value, { required: ['code'] })?.code === 'image-transport-mismatch') throw new GeneralImageUnsentModelRequestError('transport-mismatch');
+    if (isExactDataRecord(value) && value.code === 'people-check-failed') throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'people-check-failed');
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
     throw new Error(`The local image worker refused the request${code}.`);

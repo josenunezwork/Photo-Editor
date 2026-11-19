@@ -120,7 +120,12 @@ function samAnswer(request: Sam31Request, masks: readonly Uint8Array[]): Sam31Re
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
 
-async function startFixture(options?: { readonly proposal?: GeneralImageProposal; readonly chainFeature?: boolean }) {
+async function startFixture(options?: {
+  readonly proposal?: GeneralImageProposal;
+  readonly chainFeature?: boolean;
+  readonly personQueryMode?: 'ok' | 'throw' | 'timeout' | 'unavailable-status' | 'no-text-capability';
+  readonly extraAssets?: readonly { id: string; name: string; role: 'mask'; width: number; height: number }[];
+}) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -152,11 +157,28 @@ async function startFixture(options?: { readonly proposal?: GeneralImageProposal
     experiment: vi.fn(async () => { throw new Error('unused'); }),
     cancel: vi.fn(async () => undefined),
   };
+  let personQueryShouldThrow = options?.personQueryMode === 'throw';
   const sam31: Sam31WorkerRunner = {
-    status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+    status: vi.fn(async () => ({
+      version: SAM31_VERSION,
+      state: options?.personQueryMode === 'unavailable-status' ? 'unavailable' as const : 'ready' as const,
+      modelId: SAM31_MODEL_ID,
+      checkpointSha256: SAM31_CHECKPOINT_SHA256,
+      backend: options?.personQueryMode === 'unavailable-status' ? null : 'mps' as const,
+      capabilities: options?.personQueryMode === 'no-text-capability' ? ['interactive'] as const : ['interactive', 'text'] as const,
+    })),
     segment: vi.fn(async request => {
       if (request.mode === 'interactive') return samAnswer(request, [wallMask]);
-      if (request.text === 'person' || request.text === 'worker' || request.text === 'foreground target') return samAnswer(request, [personMask]);
+      if (request.text === 'person') {
+        if (personQueryShouldThrow) throw new Error('person-detector-crashed');
+        if (options?.personQueryMode === 'timeout') {
+          const timeoutError = new Error('person-detector-timeout');
+          timeoutError.name = 'TimeoutError';
+          throw timeoutError;
+        }
+        return samAnswer(request, [personMask]);
+      }
+      if (request.text === 'worker' || request.text === 'foreground target') return samAnswer(request, [personMask]);
       if (request.text === 'wall' || request.text === 'locker window' || request.text === 'wall behind the person') return samAnswer(request, [wallMask]);
       if (request.text === 'half wall half person' || request.text === 'person with wall') return samAnswer(request, [halfWallHalfPersonMask]);
       if (request.text === 'mostly person') return samAnswer(request, [mostlyPersonMask]);
@@ -183,7 +205,7 @@ async function startFixture(options?: { readonly proposal?: GeneralImageProposal
     maxModelCostMicros: 5_000_000,
     planAllowed: true,
     goal: 'Adjust the wall colour',
-    assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }],
+    assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }, ...(options?.extraAssets ?? [])],
     journal: [],
     previews: [],
     feedback: '',
@@ -203,7 +225,7 @@ async function startFixture(options?: { readonly proposal?: GeneralImageProposal
   };
   const turnPath = options?.chainFeature ? `turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}` : 'turn';
   expect((await call(turnPath, baseTurn)).status).toBe(200);
-  return { call, sam31, backend };
+  return { call, sam31, backend, setPersonQueryThrows: (value: boolean) => { personQueryShouldThrow = value; } };
 }
 
 describe('people in auto-derived vs person-class vs user-pointed/drawn regions', () => {
@@ -756,5 +778,147 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     expect(serviceSource).not.toContain('PERSON_REGION_CLASS_RE');
     expect(serviceSource).not.toContain('personClassRegionIds');
     expect(serviceSource).toContain('isRegionPersonByGeometry(');
+  });
+
+  it('Fail-closed person check (reviewer reproduction): throwing, timed-out, or unavailable person detection returns 422 with exact message, 0 dispatch, 0 reservation', async () => {
+    const expectedMessage = "Couldn't check this photo for people, so nothing was sent.";
+
+    // 1) Auxiliary person query throws during /v1/region (wall) -> 422, nothing finalized or dispatched.
+    {
+      const { call, backend } = await startFixture({ personQueryMode: 'throw' });
+      const wallRes = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch: 0,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
+      });
+      expect(wallRes.status).toBe(422);
+      expect(await wallRes.json()).toMatchObject({
+        code: 'people-check-failed',
+        dispatch: 'notSent',
+        message: expectedMessage,
+      });
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      await service?.close();
+      service = null;
+    }
+
+    // 2) Auxiliary person query throws on union (wall + corner) via /v1/region-chain -> 422, nothing sent.
+    {
+      const chainProposal: GeneralImageRegionChainProposal = {
+        kind: 'chain',
+        explanation: 'Segment wall and corner, then union.',
+        steps: [
+          {
+            id: '$1',
+            operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
+            minCoverage: 0.01, maxCoverage: 0.99, minScore: 0.5, scoreKind: 'detector-confidence',
+          },
+          {
+            id: '$2',
+            operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'corner', exemplarBox: null } },
+            minCoverage: 0.01, maxCoverage: 0.99, minScore: 0.5, scoreKind: 'detector-confidence',
+          },
+          {
+            id: '$3',
+            operation: { kind: 'derive', operation: 'union', regionIds: ['$1', '$2'] },
+            minCoverage: 0.01, maxCoverage: 0.99, minScore: null, scoreKind: null,
+          },
+        ],
+        edit: { stepId: '$3', prompt: 'Edit union.' },
+      };
+      const { call, backend } = await startFixture({ proposal: chainProposal, chainFeature: true, personQueryMode: 'throw' });
+      const chainRes = await call('region-chain', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch: 0,
+        assets: [source],
+      });
+      expect(chainRes.status).toBe(422);
+      expect(await chainRes.json()).toMatchObject({
+        code: 'people-check-failed',
+        dispatch: 'notSent',
+        message: expectedMessage,
+      });
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      await service?.close();
+      service = null;
+    }
+
+    // 3) Timed-out person detection -> 422 with exact message.
+    {
+      const { call, backend } = await startFixture({ personQueryMode: 'timeout' });
+      const res = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch: 0,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
+      });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        code: 'people-check-failed',
+        dispatch: 'notSent',
+        message: expectedMessage,
+      });
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      await service?.close();
+      service = null;
+    }
+
+    // 4) Unavailable person detection (text capability missing or SAM3.1 unavailable) -> 422 with exact message.
+    for (const mode of ['unavailable-status', 'no-text-capability'] as const) {
+      const { call, backend } = await startFixture({ personQueryMode: mode });
+      const res = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-people-policy',
+        intentEpoch: 0,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
+      });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        code: 'people-check-failed',
+        dispatch: 'notSent',
+        message: expectedMessage,
+      });
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      await service?.close();
+      service = null;
+    }
+  });
+
+  it('Fail-closed person check: user-drawn mask and user-pointed (/v1/sam/segment) exceptions still succeed when person detection fails', async () => {
+    const userMaskRgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < wallMask.length; i += 1) userMaskRgba[i * 4 + 3] = wallMask[i]!;
+    const userMask = { id: 'mask', name: 'Drawn', role: 'mask' as const, ...encodeGeneralImagePixels(W, H, userMaskRgba)! };
+    const { call, backend } = await startFixture({
+      personQueryMode: 'throw',
+      extraAssets: [{ id: userMask.id, name: userMask.name, role: 'mask', width: W, height: H }],
+    });
+
+    // 1) User-pointed region via /v1/sam/segment needs no auxiliary person detection -> 200.
+    const pointedRes = await call('sam/segment', {
+      version: SAM_SELECTION_VERSION,
+      requestId: 'user-point-failclosed',
+      source: { width: W, height: H, rgbaBase64: source.rgbaBase64, sha256: 'a'.repeat(64) },
+      prompts: { foreground: [[0.5, 0.5]], background: [], box: null },
+    });
+    expect(pointedRes.status).toBe(200);
+
+    // 2) User-drawn mask on /v1/image-edit needs no auxiliary person detection -> 200.
+    const editRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Edit user-drawn area.',
+      source,
+      mask: userMask,
+      imageService,
+      maxCostMicros: 100,
+    });
+    expect(editRes.status).toBe(200);
+    expect(backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 });

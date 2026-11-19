@@ -113,6 +113,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
   'misaligned-candidate': 'The result did not line up with your photo.',
+  'people-check-failed': "Couldn't check this photo for people, so nothing was sent.",
 });
 export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;
 export function isGeneralImageServiceFailureReason(value: unknown): value is GeneralImageServiceFailureReason {

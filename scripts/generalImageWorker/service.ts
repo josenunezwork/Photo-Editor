@@ -40,7 +40,7 @@ import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from '@/lib/automation/gene
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { parseGeneralImageLocalRepairActivationRequest } from '@/lib/automation/generalImage/localRepairInputProtocol';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/generalImage/continuationReviewTypes';
-import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, parseGeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_SERVICE_FAILURE_COPY, parseGeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews, getVerifiedContinuationReview, copyVerifiedContinuationReview } from './workingInputReview';
@@ -131,6 +131,17 @@ const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_P
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
 const MAX_TASK_TOMBSTONES = 4096;
 interface VariantRequestRecord { readonly taskId: string; readonly intentEpoch: number; readonly requestId: string; readonly controller: AbortController; readonly pending: Set<Promise<void>>; generationAttached: boolean; generationAdmitted: boolean; batch: ImageVariantsBatch | null; revoked: boolean; failedCleanup: boolean; drain: Promise<GeneralImageImageVariantsRevokeResult | null> | null; result: GeneralImageImageVariantsRevokeResult | null }
+type PersonDetectionOutcome =
+  | Readonly<{ ok: true; masks: readonly Uint8Array[] }>
+  | Readonly<{ ok: false; reason: 'unavailable' | 'failed' | 'timeout' | 'invalid-response' }>;
+
+class PersonCheckFailedError extends Error {
+  constructor(readonly reason: 'unavailable' | 'failed' | 'timeout' | 'invalid-response') {
+    super(GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed']);
+    this.name = 'PersonCheckFailedError';
+  }
+}
+
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
 interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
@@ -439,21 +450,27 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     return [{ alpha: union.alpha, score: union.score, scoreKind: 'detector-confidence', detectionUnion: { basis: 'name-cross-check', instances: union.instances } }, ...box.filter((_, index) => index !== top)];
   };
   /**
-   * Queries detected people once per (task grant, source raster) and caches the non-empty masks so
+   * Queries detected people once per (task grant, source raster) and caches verified outcomes so
    * multi-step derivations and chains never repeat person inference.
+   * Fail-closed: unavailability, timeout, malformed output, or thrown errors return `{ ok: false }`
+   * and are NEVER cached or silently treated as "no people".
    */
   const queryTaskPersonMasks = async (
     grant: TaskGrant,
     source: Pick<GeneralImageAsset, 'width' | 'height' | 'rgbaBase64'>,
     sourceSha256: string,
     signal: AbortSignal,
-  ): Promise<readonly Uint8Array[]> => {
-    if (!options.sam31 || signal.aborted) return [];
+  ): Promise<PersonDetectionOutcome> => {
+    if (!options.sam31) return { ok: false, reason: 'unavailable' };
+    if (signal.aborted) return { ok: false, reason: 'timeout' };
     const cached = grant.personMasksBySource?.get(sourceSha256);
-    if (cached) return cached;
+    if (cached) return { ok: true, masks: cached };
     try {
       const status = await options.sam31.status(signal);
-      if (status.state !== 'ready' || !status.capabilities.includes('text') || signal.aborted) return [];
+      if (signal.aborted) return { ok: false, reason: 'timeout' };
+      if (status.state !== 'ready' || !status.capabilities.includes('text')) {
+        return { ok: false, reason: 'unavailable' };
+      }
       const occ = cleanSam31ResponseMasks(await options.sam31.segment({
         version: SAM31_VERSION,
         requestId: `region_${grant.regionCalls}_occ_person`,
@@ -461,16 +478,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         mode: 'text',
         text: 'person',
       }, signal));
-      if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) return [];
+      if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) {
+        return { ok: false, reason: 'invalid-response' };
+      }
       const rawMasks = occ.acceptedUnion
         ? [new Uint8Array(Buffer.from(occ.acceptedUnion.alpha8Base64, 'base64'))]
         : occ.masks.map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
       const nonEmpty = rawMasks.filter(mask => mask.some(value => value > 0));
       grant.personMasksBySource ??= new Map();
       grant.personMasksBySource.set(sourceSha256, nonEmpty);
-      return nonEmpty;
-    } catch {
-      return [];
+      return { ok: true, masks: nonEmpty };
+    } catch (error) {
+      const isTimeout = signal.aborted
+        || (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || /timeout/i.test(error.message)));
+      return { ok: false, reason: isTimeout ? 'timeout' : 'failed' };
     }
   };
   /**
@@ -478,8 +499,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
    * Every region-producing route (/v1/region, /v1/region-chain, /v1/method/region-prepare) and the edit-dispatch
    * safety gate calls this function after all segment/refine/invert/union/intersect/dilate/chain steps complete.
    * Person-class exemption is decided SOLELY by geometry (>= 80% of the region's own pixels lie on detected people),
-   * recomputed on every derived result — never by label text or inheritance. User-drawn and user-pointed (/v1/sam/segment)
-   * regions never pass through this function.
+   * recomputed on every derived result — never by label text or inheritance.
+   * Fail-closed: if person detection fails, times out, or is unavailable, unfinalized engine regions are removed
+   * and PersonCheckFailedError is thrown so routes return 422 without finalizing, reserving, or dispatching.
+   * User-drawn and user-pointed (/v1/sam/segment) regions never pass through this function.
    */
   const finalizeEngineRegionsWithoutPeople = async (
     grant: TaskGrant,
@@ -489,11 +512,23 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     signal: AbortSignal,
     witness?: WorkingInputAcceptedRasterWitness,
   ): Promise<readonly GeneralImageRegionResource[]> => {
-    const needsCheck = regionIds.some(id => grant.unfinalizedEngineRegionIds?.has(id));
-    const sourceSha256 = needsCheck ? sourceDigest(source) : null;
-    const personMasks = needsCheck && sourceSha256
-      ? await queryTaskPersonMasks(grant, source, sourceSha256, signal)
-      : [];
+    const unfinalizedIds = regionIds.filter(id => grant.unfinalizedEngineRegionIds?.has(id));
+    const needsCheck = unfinalizedIds.length > 0;
+    let personMasks: readonly Uint8Array[] = [];
+    if (needsCheck) {
+      const sourceSha256 = sourceDigest(source);
+      const detection: PersonDetectionOutcome = sourceSha256
+        ? await queryTaskPersonMasks(grant, source, sourceSha256, signal)
+        : { ok: false, reason: 'invalid-response' };
+      if (!detection.ok) {
+        for (const id of unfinalizedIds) {
+          registry.removeRegion(id);
+          grant.unfinalizedEngineRegionIds?.delete(id);
+        }
+        throw new PersonCheckFailedError(detection.reason);
+      }
+      personMasks = detection.masks;
+    }
     const finalized: GeneralImageRegionResource[] = [];
     for (const id of regionIds) {
       const ref = registry.reference(id, witness);
@@ -544,7 +579,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (signal.aborted || liveGrant(request.taskId) !== grant || grant.intentEpoch !== request.intentEpoch) return null;
         if (finalized.length === 0) return refused(new GeneralImageRegionAdmissionError('empty-region'));
         return { regions: finalized, outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, ...evicted() };
-      } catch (error) { return refused(error); }
+      } catch (error) {
+        if (error instanceof PersonCheckFailedError) throw error;
+        return refused(error);
+      }
     }
     const parent = request.operation.kind === 'refine' ? registry.reference(request.operation.regionId,witness) : null;
     const modelId = request.operation.kind === 'segment' ? request.operation.modelId : parent?.modelId;
@@ -604,7 +642,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               };
               const isPaneQuery = /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
                 && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
-              const detectedPeople = await queryTaskPersonMasks(grant, source, sourceSha256, signal);
+              const detectedPeopleOutcome = await queryTaskPersonMasks(grant, source, sourceSha256, signal);
+              if (!detectedPeopleOutcome.ok) throw new PersonCheckFailedError(detectedPeopleOutcome.reason);
+              const detectedPeople = detectedPeopleOutcome.masks;
               const panePersonMasks = isRegionPersonByGeometry(unionAlpha, detectedPeople) ? [] : detectedPeople;
               const hardwareMasks = isPaneQuery ? await queryHardware('keypad', 0.5) : [];
               const sourceRgba = decodeGeneralImagePixels(source);
@@ -667,7 +707,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (signal.aborted || liveGrant(request.taskId)!==grant || grant.intentEpoch!==request.intentEpoch) return null;
         if (finalized.length === 0) return { regions: [], outcome: { ...outcome, matchedCount: 0, returnedCount: 0, hasMore: false }, ...evicted() };
         return { regions: finalized, outcome: { ...outcome, returnedCount: finalized.length }, ...evicted() };
-      } catch (error) { return refused(error); }
+      } catch (error) {
+        if (error instanceof PersonCheckFailedError) throw error;
+        return refused(error);
+      }
     } finally { if (pinned) registry.releaseRegion(pinned); }
   };
   const preparationCapability = (status: Sam31Status | null): GeneralImageMethodRegionPreparationCapability => {
@@ -1616,7 +1659,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           });
           if (!result || (child && !child.prepared(result))) { if(child) child.finish(); if(beforeDeadline(grant)) send(response,409,{code:'method-region-unavailable'},origin); return; }
           if(beforeDeadline(grant) && liveGrant(parsed.taskId)===grant) send(response,200,result,origin);
-        } catch(error) { if(child) child.finish(); throw error; }
+        } catch(error) {
+          if (child) child.finish();
+          if (error instanceof PersonCheckFailedError) {
+            if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
+              send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+            }
+            return;
+          }
+          throw error;
+        }
         return;
       }
       if (path === '/v1/region-chain') {
@@ -1638,9 +1690,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           controller.signal,
         );
         // Apply final-step person subtraction once to all regions produced by the chain before returning.
-        const finalizedRegions = rawChain.regions.length > 0
-          ? await finalizeEngineRegionsWithoutPeople(grant, registry, rawChain.regions.map(item => item.id), registry.sourceAsset(), controller.signal)
-          : [];
+        let finalizedRegions: readonly GeneralImageRegionResource[];
+        try {
+          finalizedRegions = rawChain.regions.length > 0
+            ? await finalizeEngineRegionsWithoutPeople(grant, registry, rawChain.regions.map(item => item.id), registry.sourceAsset(), controller.signal)
+            : [];
+        } catch (error) {
+          if (error instanceof PersonCheckFailedError) {
+            chain.targetRegionId = null;
+            if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
+              send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+            }
+            return;
+          }
+          throw error;
+        }
         const finalizedById = new Map(finalizedRegions.map(item => [item.id, item]));
         const nextRegions = rawChain.regions.flatMap(item => {
           const updated = finalizedById.get(item.id);
@@ -1670,7 +1734,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!parsed || !grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const refusal: { reason?: GeneralImageRegionRefusalReason } = {};
-        const result = await region(parsed, grant, controller.signal, false, undefined, 4, false, refusal);
+        let result: GeneralImageRegionResult | null;
+        try {
+          result = await region(parsed, grant, controller.signal, false, undefined, 4, false, refusal);
+        } catch (error) {
+          if (error instanceof PersonCheckFailedError) {
+            if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
+              send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+            }
+            return;
+          }
+          throw error;
+        }
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) await sendPacketOrJson(request, response, result ? 200 : 409, result ?? { code: 'region-unavailable', ...(refusal.reason ? { reason: refusal.reason } : {}) }, origin);
         return;
       }
@@ -1690,7 +1765,17 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (registry && !parsed.currentRegionInput && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
-          const finalized = await finalizeEngineRegionsWithoutPeople(grant, registry, [parsed.targetRegionId], registry.sourceAsset(), controller.signal);
+          let finalized: readonly GeneralImageRegionResource[];
+          try {
+            finalized = await finalizeEngineRegionsWithoutPeople(grant, registry, [parsed.targetRegionId], registry.sourceAsset(), controller.signal);
+          } catch (error) {
+            if (error instanceof PersonCheckFailedError) {
+              if (child) child.finish();
+              send(response, 422, { code: 'people-check-failed', dispatch: 'notSent', message: GENERAL_IMAGE_SERVICE_FAILURE_COPY['people-check-failed'] }, origin);
+              return;
+            }
+            throw error;
+          }
           if (finalized.length === 0) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         }
         const targetMask = parsed.currentRegionInput||parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
@@ -1769,7 +1854,17 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(parsed.mask ? [parsed.mask] : [])]);
       if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (registry && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
-        const finalized = await finalizeEngineRegionsWithoutPeople(grant, registry, [parsed.targetRegionId], registry.sourceAsset(), controller.signal);
+        let finalized: readonly GeneralImageRegionResource[];
+        try {
+          finalized = await finalizeEngineRegionsWithoutPeople(grant, registry, [parsed.targetRegionId], registry.sourceAsset(), controller.signal);
+        } catch (error) {
+          if (error instanceof PersonCheckFailedError) {
+            if (child) child.finish();
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'people-check-failed' }, origin);
+            return;
+          }
+          throw error;
+        }
         if (finalized.length === 0) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       }
       const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;

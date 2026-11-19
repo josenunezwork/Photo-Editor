@@ -99,7 +99,14 @@ describe('the name cross-check on a labelled box', () => {
     expect((await outside.region(labelled)).body.regions[0].alpha8Base64).toBe(b64(backdrop));
     await closeService();
     const interactiveOnly = await fixture({ capabilities: ['interactive'] });
-    expect((await interactiveOnly.region(labelled)).body.regions[0].alpha8Base64).toBe(b64(backdrop));
+    const interactiveRes = await interactiveOnly.region(labelled);
+    // Without text capability, person detection is unavailable so engine-derived region finalization fails closed (422).
+    expect(interactiveRes.status).toBe(422);
+    expect(interactiveRes.body).toMatchObject({
+      code: 'people-check-failed',
+      dispatch: 'notSent',
+      message: "Couldn't check this photo for people, so nothing was sent.",
+    });
     expect(interactiveOnly.sam.segment.mock.calls.every(([request]) => request.mode === 'interactive')).toBe(true);
   });
   it('unites cleaned detections: a speck inside the box never reaches the union', async () => {
