@@ -16,11 +16,20 @@ export const GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS = 60_000;
 export const GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY = 'The host identity check found the product or a person changed from the original, so this result was not accepted.';
 /** The check itself failed to run: the result is still not accepted, but nothing was measured, so the planner is not told a change was found. */
 export const GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY = 'The host identity check could not run, so this result was not accepted. Nothing was measured: do not repair an identity change on this account.';
-/** Held for human review when the request, plan or targeted regions mention people but person detection returned none. */
+/** Held for human review when source detection or a targeted person segmentation region expects people that could not be measured in the candidate. */
 export const GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY = 'People could not be checked automatically — review the people in the photo before keeping.';
-const PEOPLE_MENTION_RE = /\b(?:person|people|man|men|woman|women|worker|workers|face|faces|portrait|portraits|child|children|boy|boys|girl|girls|human|humans|model|models|employee|employees|staff|guy|guys|lady|ladies)\b/iu;
-export function generalImageExpectsPeople(texts: readonly (string | null | undefined)[]): boolean {
-  return texts.some(text => typeof text === 'string' && PEOPLE_MENTION_RE.test(text));
+const PERSON_SEGMENTATION_CLASSES = new Set([
+  'person', 'people', 'human', 'humans',
+  'man', 'men', 'woman', 'women',
+  'child', 'children', 'boy', 'boys', 'girl', 'girls',
+  'worker', 'workers', 'employee', 'employees', 'pedestrian', 'pedestrians',
+  'face', 'faces',
+]);
+/** True only when a segmentation tool's own class/prompt category (not free-form user request text) resolves to a person class. */
+export function isGeneralImagePersonSegmentationClass(label: string | null | undefined): boolean {
+  if (typeof label !== 'string') return false;
+  const normalized = label.trim().toLowerCase().replace(/^(?:a|an|the|two|three|four|both|all)\s+/u, '').trim();
+  return PERSON_SEGMENTATION_CLASSES.has(normalized);
 }
 export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string => result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending') ? GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY : GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY;
 
@@ -30,9 +39,22 @@ export interface GeneralImageDeliveryGateNumericMetrics {
   readonly peopleDeP95: number | null;
   readonly peopleSsim: number | null;
 }
+export interface GeneralImageDeliveryGatePeopleMeta {
+  /** True when the delivery-gate source detector admitted at least one person instance on the source image. */
+  readonly sourceDetectedPerson: boolean;
+  /** True when people were detected in the source or reported unchecked and could not be measured in the candidate. */
+  readonly peopleUnchecked: boolean;
+}
 const gateNumericMetrics = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGateNumericMetrics>();
+const gatePeopleMeta = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGatePeopleMeta>();
 export const readGeneralImageDeliveryGateNumericMetrics = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGateNumericMetrics | null =>
   result ? gateNumericMetrics.get(result) ?? null : null;
+export const readGeneralImageDeliveryGatePeopleMeta = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGatePeopleMeta | null =>
+  result ? gatePeopleMeta.get(result) ?? null : null;
+export function attachGeneralImageDeliveryGatePeopleMeta<T extends GeneralImageDeliveryGateResult>(result: T, meta: GeneralImageDeliveryGatePeopleMeta): T {
+  gatePeopleMeta.set(result, Object.freeze({ sourceDetectedPerson: meta.sourceDetectedPerson, peopleUnchecked: meta.peopleUnchecked }));
+  return result;
+}
 
 /** The opt-in veto admits only the existing persisted three-key result shape. */
 export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralImageDeliveryGateResult {
@@ -46,6 +68,8 @@ export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralIm
   const out = Object.freeze({ pass: v.pass, failures: Object.freeze([...failures]), measured: Object.freeze([...measured]) });
   const metrics = gateNumericMetrics.get(value as GeneralImageDeliveryGateResult);
   if (metrics) gateNumericMetrics.set(out, metrics);
+  const peopleMeta = gatePeopleMeta.get(value as GeneralImageDeliveryGateResult);
+  if (peopleMeta) gatePeopleMeta.set(out, peopleMeta);
   return out;
 }
 
@@ -97,6 +121,10 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
             peopleDeP95: result.people?.dePixelP95 ?? null,
             peopleSsim: result.people?.ssim ?? null,
           }));
+          const sourceDetectedPerson = preparation.instances.some(instance => instance.kind === 'person');
+          const peopleUnchecked = result.unmeasured['person-identity'] === 'people could not be checked'
+            || (sourceDetectedPerson && !result.measured.includes('person-identity'));
+          gatePeopleMeta.set(out, Object.freeze({ sourceDetectedPerson, peopleUnchecked }));
           return out;
         } catch (error) {
           if (!signal.aborted && error instanceof Error) {
