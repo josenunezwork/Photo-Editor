@@ -10,7 +10,7 @@ const createGeneralImageTaskController: typeof createRawGeneralImageTaskControll
 import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const experiment: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Improve appearance'], summary: 'Improve it.' };
 const PLANNER_STOP = 'No accepted improvement within the attempts.';
@@ -37,7 +37,7 @@ function setup(script: Script, clock = { at: 0 }) {
       if (request.role === 'planner') { planners.push(request); plannerCalls.push(calls()); return generalImageTestTurn(request, script.planner(request, planners.length, calls())); }
       critics.push(request); return generalImageTestTurn(request, script.critic(request, critics.length, calls()));
     }),
-    experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: pixels(100 + ++experiments), report: { summary: 'Local result', measurements: {} } })),
+    experiment: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { kind: 'candidate' as const, pixels: pixels(60 + edits), report: { summary: 'Local result', measurements: {} } }; }),
     cancel: vi.fn(async () => undefined),
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: pixels(60 + edits), summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
@@ -53,7 +53,7 @@ async function run(script: Script, clock = { at: 0 }) { const f = setup(script, 
 describe('delivering the best minor-only result when the planner or the budget ends the task', () => {
   it('selects the inherited-minor result over a later introduced-minor one when the planner finishes partial (s07 W17 c4 over c5)', async () => {
     const f = await run({ planner: (_request, index) => index <= 2 ? edit : finish, critic: (request, index) => revise(request, ['minor'], index === 1 ? 'inherited' : 'introduced') });
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(2);
     const view = f.controller.getSnapshot();
     expect(view).toMatchObject({ phase: 'partial', terminalReason: 'budget-minor', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor });
     expect(view.unmet).toContain(PLANNER_STOP);
@@ -124,7 +124,7 @@ describe('cycle estimate from the s06 W17 timings', () => {
       onEdit: index => { clock.at += cycles[index - 1] ?? 0; },
     }, clock);
     expect(f.planners[3]).toMatchObject({ remainingTaskMs: 449_000, cycleEstimateMs: 134_000 });
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(4);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(4);
     expect(f.controller.getSnapshot().summary).not.toBe(GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor);
     f.controller.dispose();
   });

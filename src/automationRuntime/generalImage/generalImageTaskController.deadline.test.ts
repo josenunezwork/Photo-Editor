@@ -9,7 +9,7 @@ const createGeneralImageTaskController: typeof createRawGeneralImageTaskControll
 import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const finding = (severity: GeneralImageQualityFinding['severity'], viewIds: readonly string[], x = 0): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds, bbox: { x, y: 0, width: 0.25, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Soft edge.', origin: 'introduced', disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
 /** A revise verdict whose findings cite the host quality views, so the host retains it as quality evidence. */
 const revise = (request: GeneralImageModelRequest, severities: readonly GeneralImageQualityFinding['severity'][]): GeneralImageProposal => {
@@ -28,7 +28,8 @@ function setup(script: Script, clock = { at: 0 }) {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, await script.planner(request, planners.length, signal)); }
       critics.push(request); script.onCritic?.(critics.length); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
-    experiment: vi.fn(), cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
+    experiment: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, report: { summary: 'Edited', measurements: {} } }; }),
+    cancel: vi.fn(async () => undefined), ...(script.regions ? { region: vi.fn() } : {}),
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const canvas = { capture: vi.fn(), publish: vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
@@ -124,13 +125,13 @@ describe('delivering the best result near the deadline', () => {
     const clock = { at: 0 };
     const f = await run({ planner: (_request, index) => { if (index === 3) clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS - 50_000; return edit; },
       critic: (request, index) => revise(request, index === 1 ? ['minor'] : ['minor', 'minor', 'minor']), onEdit: () => { clock.at += 100_000; } }, clock);
-    expect(f.planners).toHaveLength(3); expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.planners).toHaveLength(3); expect(f.worker.experiment).toHaveBeenCalledTimes(2);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_DEADLINE_RESERVE_COPY.minor, terminalReason: 'deadline-minor' }); expect(f.unexplained).toEqual([]);
     f.controller.dispose();
   });
   it('still dispatches while a cycle fits, even with a minor-only result in hand', async () => {
     const f = await run({ planner: (_request, index) => index < 3 ? edit : finish, critic: request => revise(request, ['minor']) });
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2); expect(f.planners).toHaveLength(3);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(2); expect(f.planners).toHaveLength(3);
     f.controller.dispose();
   });
   it('ends a hard expiry that holds a minor-only result as partial with that result selected', async () => {

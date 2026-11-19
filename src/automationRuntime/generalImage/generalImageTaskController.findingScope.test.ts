@@ -124,7 +124,7 @@ const priorFinding = (bbox: GeneralImageQualityBox, viewIds: readonly string[], 
 describe('first critic turn evidence', () => {
   it('attaches native source and candidate crops containing every open prior finding, and lists the findings', async () => {
     const critics: GeneralImageModelRequest[] = []; let edits = 0;
-    const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+    const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' }, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
@@ -133,8 +133,8 @@ describe('first critic turn evidence', () => {
         const viewIds = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId).slice(0, 2);
         return generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Rims remain', issues: ['Rims remain'], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: critics.length === 1 ? boxes.map((box, index) => priorFinding(box, viewIds, severities[index]!)) : [] } });
       }),
-      experiment: vi.fn(), cancel: vi.fn(async () => undefined),
-      imageEdit: vi.fn(async () => ({ pixels: image(200 - 20 * ++edits), summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: image(200 - 20 * ++edits), report: { summary: 'Edited', measurements: {} } })), cancel: vi.fn(async () => undefined),
+      imageEdit: vi.fn(),
     };
     const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() });
     await controller.start({ goal: 'Improve appearance', assets: [bigSource], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });

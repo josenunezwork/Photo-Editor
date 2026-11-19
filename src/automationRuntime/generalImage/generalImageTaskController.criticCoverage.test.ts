@@ -55,22 +55,20 @@ describe('critic coverage for generative candidates', () => {
     expect(pair.map(([role]) => role).sort()).toEqual(['candidate', 'source']);
     f.controller.dispose();
   });
-  it('withholds the first accept once while a strong box has no finding, then honours the next accept', async () => {
+  it('withholds the first accept once while a strong box has no finding, stops after one paid draft, and honours the next accept after an explicit retry', async () => {
     const f = await run(`External image-edit candidate received. ${STRONG}`, { criticCoverage: 'atlas+rim' });
-    expect(f.critics).toHaveLength(2); expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.critics).toHaveLength(1); expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
     const snapshot = f.controller.getSnapshot();
-    expect(snapshot.candidates.map(candidate => candidate.review)).toEqual(['revise', 'accepted']);
-    expect(snapshot).toMatchObject({ phase: 'ready', terminalReason: 'accepted', incumbentCandidateId: 'candidate-2' });
+    expect(snapshot.candidates.map(candidate => candidate.review)).toEqual(['revise']);
+    expect(snapshot).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1' });
     expect(snapshot.journal.some(entry => entry.summary === 'Accept withheld once: 1 flagged collateral box had no review finding.')).toBe(true);
-    // The planner's next request carries the withheld boxes as the revise issue.
-    const planner = vi.mocked(f.worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner')[1]!;
-    expect(planner.feedback).toContain('Host collateral check: the review gave no finding at the flagged x 10-16, y 60-66.');
+    expect(snapshot.unmet.some(item => item.includes('Host collateral check: the review gave no finding at the flagged x 10-16, y 60-66.'))).toBe(true);
     f.controller.dispose();
   });
   it('records the withheld box as an open minor finding, so the revised candidate stays deliverable as a minor-only result', async () => {
     const f = await run(`External image-edit candidate received. ${STRONG}`, { criticCoverage: 'atlas+rim' }, { quality: true });
     const snapshot = f.controller.getSnapshot(), first = snapshot.candidates[0]!;
-    expect(snapshot.candidates.map(candidate => candidate.review)).toEqual(['revise', 'accepted']);
+    expect(snapshot.candidates.map(candidate => candidate.review)).toEqual(['revise']);
     expect(first.qualityEvidence?.findings).toEqual([expect.objectContaining({ severity: 'minor', disposition: 'uncertain', bbox: { x: 10 / SIZE, y: 60 / SIZE, width: 6 / SIZE, height: 6 / SIZE } })]);
     expect(validateGeneralImageQualityEvidence(first.qualityEvidence!, first.qualityReviewContext!, snapshot.requirements)).toBe(true);
     expect(generalImageMinorFindingDelivery([first], snapshot.intentRevision)?.id).toBe('candidate-1');

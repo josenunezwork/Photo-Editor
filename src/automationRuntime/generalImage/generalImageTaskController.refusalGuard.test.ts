@@ -151,13 +151,12 @@ describe('repeated pre-dispatch image-edit refusals on the REPAIR path', () => {
     expect(f.controller.getSnapshot().phase).not.toMatch(/planning|experimenting|reviewing/);
     f.controller.dispose();
   });
-  it('a candidate issued between refusals resets the streak', async () => {
+  it('stops after one dispatched paid candidate even after a pre-dispatch refusal', async () => {
     const f = await repairFixture(['refuse', 'ok', 'refuse', 'refuse']); await f.start();
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(4);
-    // Without the reset, the third call (second refusal after a success) would already steer and the fourth would disable.
-    expect(plannerAfterEdit(f.worker, 3)?.feedback).not.toContain(STEER);
-    const fourth = plannerAfterEdit(f.worker, 4)!;
-    expect(fourth.feedback).toContain(STEER); expect(fourth.feedback).not.toContain(DISABLED); expect(fourth.repairInput).toBeDefined();
+    // 1 notSent refusal (0 paid) + 1 ok candidate (1 paid call) -> turn stops for the person; never spends a 2nd paid call.
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.controller.getSnapshot().candidates.length).toBeGreaterThanOrEqual(2);
+    expect(f.controller.getSnapshot().phase).toBe('partial');
     f.controller.dispose();
   });
 });
@@ -173,13 +172,11 @@ describe('repeated pre-dispatch image-edit refusals on another path', () => {
     expect(f.controller.getSnapshot().journal.some(entry => entry.summary.includes('image edits are disabled for this task'))).toBe(true);
     f.controller.dispose();
   });
-  it('a dispatched (paid) failure does not count toward the streak', async () => {
+  it('a dispatched (paid) failure consumes the turn’s single paid image call and does not count as a pre-dispatch refusal streak', async () => {
     const f = sourceFixture(['refuse', 'sent', 'refuse', 'refuse']); await f.start();
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(4);
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
     expect(plannerAfterEdit(f.worker, 2)?.feedback).not.toContain(STEER);
-    const third = plannerAfterEdit(f.worker, 3)!;
-    expect(third.feedback).toContain(STEER); expect(third.imageServicesAllowed).toBe(true);
-    expect(plannerAfterEdit(f.worker, 4)?.imageServicesAllowed).toBe(false);
+    expect(plannerAfterEdit(f.worker, 2)?.imageServicesAllowed).toBe(false);
     f.controller.dispose();
   });
 });

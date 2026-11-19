@@ -21,14 +21,15 @@ async function run(script: Script, clock = { at: 0 }) {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, script.planner(request, planners.length)); }
       critics.push(request); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
-    experiment: vi.fn(), imageEdit: vi.fn(async () => { script.onEdit?.(); edits += 1; return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits,20,30,255,40,50,60,255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }), cancel: vi.fn(async () => undefined),
+    experiment: vi.fn(async () => { script.onEdit?.(); edits += 1; return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits,20,30,255,40,50,60,255]))!, report: { summary: 'Edited', measurements: {} } }; }),
+    imageEdit: vi.fn(async () => { script.onEdit?.(); edits += 1; return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([20 + edits,20,30,255,40,50,60,255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }), cancel: vi.fn(async () => undefined),
   };
   // Downscaled whole-image previews leave every native crop as new detail; quality review binds only real previews.
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => clock.at, ...(script.quality ? {} : { createPreview: async (_pixels, assetId, role) => ({ assetId, role, width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }) }) });
   await controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
   return { worker, controller, planners, critics };
 }
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 describe('bounded close-ups per review and per post-critique planner turn', () => {
   it('stops advertising critic close-ups after two in one review, then takes the verdict', async () => {
     const f = await run({ planner: () => edit, critic: (request, index) => request.remainingInspections > 0 ? look(index - 1) : critique('accept') });
@@ -62,14 +63,14 @@ describe('deadline reserve', () => {
     const clock = { at: 0 };
     const f = await run({ planner: () => edit, critic: () => critique('revise'), onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; } }, clock);
     expect(f.critics).toHaveLength(1); expect(f.critics[0]!.remainingInspections).toBe(0);
-    expect(f.worker.imageEdit).toHaveBeenCalledOnce(); expect(f.planners).toHaveLength(1);
+    expect(f.worker.experiment).toHaveBeenCalledOnce(); expect(f.planners).toHaveLength(1);
     // Best-effort delivery (default on): the revise verdict localized nothing, so no minor-only result exists, but the checked
     // candidate is still handed over inside the reserve under the 'deadline-none' reason.
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'deadline-none', summary: GENERAL_IMAGE_BEST_EFFORT_COPY.deadline, delivery: { basis: 'best-effort' } }); f.controller.dispose();
   });
   it('keeps planning outside the reserve', async () => {
     const f = await run({ planner: () => edit, critic: (_request, index) => critique(index === 1 ? 'revise' : 'accept') });
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2); expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready' }); f.controller.dispose();
+    expect(f.worker.experiment).toHaveBeenCalledTimes(2); expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready' }); f.controller.dispose();
   });
   const finding = (severity: GeneralImageQualityFinding['severity'], disposition: GeneralImageQualityFinding['disposition'] = 'defect'): GeneralImageQualityFinding => ({ requirementId: 'req-1', viewIds: ['a', 'b'], bbox: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 }, category: 'contact', sourceObservation: 'seen', candidateObservation: 'seen', origin: 'introduced', disposition, severity, confidence: 'high', suggestedIntervention: 'local-compositing' });
   const candidate = (id: string, review: GeneralImageCandidate['review'], findings?: readonly GeneralImageQualityFinding[], extra: Partial<GeneralImageCandidate> = {}): GeneralImageCandidate => ({ id, pixels: result, summary: '', measurement: {} as GeneralImageCandidate['measurement'], hardChecks: 'passed', review, reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [], ...(findings ? { qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: 'd'.repeat(64), findings } } : {}), ...extra });

@@ -355,7 +355,7 @@ describe('general image requirement continuation boundaries', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('initial-local', ['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, critique(['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, finish('Hold the accepted result before the remaining work.')));
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 1; index += 1) {
       vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: `Service attempt ${index + 1}.`, sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the paired image service.', requirementIds: ['req-2'] }));
     }
     for (let index = 0; index < GENERAL_IMAGE_LIMITS.maxExperiments - 1; index += 1) vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, experiment(`local-observation-${index + 1}`, ['req-2'])));
@@ -366,23 +366,18 @@ describe('general image requirement continuation boundaries', () => {
     vi.mocked(worker.imageEdit).mockRejectedValue(new Error('image service unavailable'));
 
     controller.setPace('until-complete');
-    await controller.start(input(source, { maxImageCostMicros: 4 }));
+    await controller.start(input(source, { maxImageCostMicros: 1 }));
     const before = controller.getSnapshot();
     expect(before).toMatchObject({ phase: 'partial', incumbentCandidateId: 'candidate-1', experiments: 1 });
     await controller.proceed();
 
     const after = controller.getSnapshot();
     const plannerRequests = vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
-    expect(worker.imageEdit).toHaveBeenCalledTimes(4);
-    // With fewer model calls left than another cycle needs, the accepted incumbent is delivered before the last local experiment.
-    expect(worker.experiment).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments - 1);
-    expect(after).toMatchObject({ phase: 'ready', terminalReason: 'accepted', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.accepted, experiments: GENERAL_IMAGE_LIMITS.maxExperiments - 1, imageCostMicros: 4, canProceed: true, deadlineAt: before.deadlineAt });
-    expect(after.modelCalls).toBe(GENERAL_IMAGE_LIMITS.maxModelCalls - 2);
-    expect(after.attempts).toHaveLength(GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
-    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 4));
-    expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 2 });
-    expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(4);
-    expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(4);
-    expect(plannerRequests.at(-1)?.feedback).toContain(generalImageServiceAvailabilityFeedback('allowance-exhausted'));
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(worker.experiment).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments);
+    expect(after).toMatchObject({ phase: 'partial', experiments: GENERAL_IMAGE_LIMITS.maxExperiments, imageCostMicros: 1, canProceed: false, deadlineAt: before.deadlineAt });
+    expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 0 });
+    expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(1);
+    expect(plannerRequests.at(-1)?.feedback).toContain(generalImageServiceAvailabilityFeedback('call-limit'));
   });
 });
