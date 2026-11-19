@@ -626,4 +626,92 @@ describe('fast-loop retry cap, clean-source retries, routine critic, and target-
       controller.dispose();
     }
   });
+
+  it('uses routine critic on intermediate retries and clean-gate finals, and expert-critic only on a final candidate whose gates did not pass cleanly', async () => {
+    let runSeq = 0;
+
+    async function runTwoCallGateSequence(gates: readonly GeneralImageDeliveryGateResult[]) {
+      let gateIndex = 0;
+      const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(sourceAsset)!);
+      const protectionMaskSha256 = await sha256Bytes(decodeGeneralImagePixels(maskAsset)!);
+      const serviceContextDigest = await digestGeneralImageImageServiceContext(imageService);
+      let editCalls = 0;
+      const criticRequests: GeneralImageModelRequest[] = [];
+      let lastPlanner: GeneralImageModelRequest | null = null;
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker-routing', runtime: 'ready' as const,
+          provider: 'openai', model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+          imageService,
+          generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        })),
+        propose: vi.fn(async (request: GeneralImageModelRequest) => {
+          if (request.role === 'planner') {
+            lastPlanner = request;
+            return generalImageTestTurn(request, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: 'mask', prompt: 'Refine glass', explanation: 'Refine glass' });
+          }
+          criticRequests.push(request);
+          const isFinal = criticRequests.length >= 2;
+          return generalImageTestTurn(request, {
+            kind: 'critique',
+            verdict: isFinal ? 'accept' : 'revise',
+            summary: isFinal ? 'Clean.' : 'Needs another pass.',
+            issues: isFinal ? [] : ['Still faint.'],
+            metRequirementIds: isFinal ? ['req-1'] : [],
+            unmetRequirementIds: isFinal ? [] : ['req-1'],
+          });
+        }),
+        experiment: vi.fn(),
+        imageEdit: vi.fn(async () => {
+          editCalls += 1;
+          const pixels = editedPixels(15 * editCalls);
+          const planner = lastPlanner!;
+          return {
+            pixels,
+            workingOutput: {
+              version: 'general-image-working-input-v1' as const,
+              taskId: planner.taskId,
+              intentEpoch: planner.intentEpoch,
+              outputId: `out-${String(editCalls)}`,
+              kind: 'image-service' as const,
+              sourceSha256,
+              protectionMaskSha256,
+              scopeDigest: await digestGeneralImageWorkingScope({ taskId: planner.taskId, intentEpoch: planner.intentEpoch, width: sourceAsset.width, height: sourceAsset.height, sourceSha256, protectionMaskSha256, serviceContextDigest, goal: planner.goal, userDirections: planner.userDirections, requirements: planner.requirements.map(({ id, text, proof: p }) => ({ id, text, ...(p ? { proof: p } : {}) })) }),
+              serviceContextDigest,
+              width: sourceAsset.width,
+              height: sourceAsset.height,
+              candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(pixels)!),
+              candidatePngDigest: 'b'.repeat(64),
+              effectiveMaskSha256: protectionMaskSha256,
+            },
+            summary: `Pass ${String(editCalls)}`,
+            measurements: {},
+            chargedMicros: 50_000,
+            costStatus: 'actual' as const,
+            reservedMicros: 1_500_000,
+          };
+        }),
+        cancel: vi.fn(async () => undefined),
+      };
+      const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+        createTaskId: () => `task-route-${++runSeq}`,
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+        maxAutoImageRepairs: 1,
+        deliveryPolicy: { gate: () => gates[Math.min(gateIndex++, gates.length - 1)]!, gateVetoesAccept: true },
+      });
+      try {
+        await controller.start({ goal: 'Refine glass', assets: [sourceAsset, maskAsset], areaEdit: true, areaOrigin: 'person', binding: { documentId: 'doc-r', revision: 1, generation: 1 }, sourceKey: 'src-r', sharePreviews: true, maxImageCostMicros: 10_000_000, maxModelCostMicros: 5_000_000 });
+        return criticRequests.map(r => r.routing.route);
+      } finally {
+        controller.dispose();
+      }
+    }
+
+    const passGate: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['product-hue'] };
+    const failGate: GeneralImageDeliveryGateResult = { pass: false, failures: ['product-hue'], measured: ['product-hue'] };
+    // Intermediate failing gate -> routine critic; final passing gate -> routine critic.
+    expect(await runTwoCallGateSequence([failGate, passGate])).toEqual(['critic', 'critic']);
+    // Intermediate failing gate -> routine critic; final failing gate -> expert-critic.
+    expect(await runTwoCallGateSequence([failGate, failGate])).toEqual(['critic', 'expert-critic']);
+  });
 });
