@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -10,10 +10,18 @@ import {
   type CapabilityAuthoringSample,
 } from '@/lib/automation/generalImage/capability/capabilityAuthoring';
 import {
+  computeCapabilityPhotoDigest,
   parseSavedCapabilityJson,
   verifyCapabilityProof,
   type CapabilityNamedPhoto,
 } from '@/lib/automation/generalImage/capability/capabilityProof';
+import {
+  CAPABILITY_MIN_HELD_OUT_PHOTOS,
+  classifyExpectedPolarity,
+  scoreMaskAgainstExpected,
+  splitItemsByFamily,
+  type CapabilityMaskBox,
+} from '@/lib/automation/generalImage/capability/capabilityScoring';
 import {
   CORNER_LOGO_CAPABILITY,
   RED_OVERLAY_CAPABILITY,
@@ -34,15 +42,30 @@ function makePngBuffer(width: number, height: number, draw: (rgba: Uint8Array) =
   return PNG.sync.write(png);
 }
 
-function drawBadgePhoto(rgba: Uint8Array, width: number, height: number, withBadge: boolean): void {
-  // Neutral grey product in centre.
-  for (let y = 8; y < 22; y += 1) {
-    for (let x = 8; x < 22; x += 1) {
-      const p = (y * width + x) * 4;
-      rgba[p] = 140;
-      rgba[p + 1] = 140;
-      rgba[p + 2] = 140;
-      rgba[p + 3] = 255;
+/** Draws a distinct neutral-grey silhouette (`layout`) plus an optional blue bottom-right badge. */
+function drawDistinctBadgePhoto(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  layout: number,
+  withBadge: boolean,
+): void {
+  for (let y = 0; y < 24; y += 1) {
+    for (let x = 0; x < 24; x += 1) {
+      let inside = false;
+      if (layout === 0) inside = x >= 2 && x < 12 && y >= 2 && y < 22;
+      else if (layout === 1) inside = x >= 12 && x < 22 && y >= 2 && y < 22;
+      else if (layout === 2) inside = x >= 2 && x < 22 && y >= 2 && y < 11;
+      else if (layout === 3) inside = x >= 2 && x < 22 && y >= 13 && y < 22;
+      else if (layout === 4) inside = ((x + y) % 6) < 3 && x >= 2 && y >= 2;
+      else inside = ((x * 2 + y) % 8) < 4 && x >= 2 && y >= 2;
+      if (inside) {
+        const p = (y * width + x) * 4;
+        rgba[p] = 115;
+        rgba[p + 1] = 115;
+        rgba[p + 2] = 115;
+        rgba[p + 3] = 255;
+      }
     }
   }
   if (withBadge) {
@@ -77,22 +100,28 @@ function run(photo, std, summary) {
 }
 `.trim();
 
+const POSITIVE_CLI_EXPECTED = {
+  mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
+  mustStayClearBoxes: [{ x: 2, y: 2, width: 20, height: 20 }],
+};
+
 describe('capability-author CLI and Node sandbox integration', () => {
-  it('runs the CLI over a folder of PNGs with a scripted candidates file, prints one line per attempt and proof path, and writes a verifiable saved proof', async () => {
+  it('runs the CLI over a folder of PNGs with family splitting, prints one line per attempt and proof path, and writes a verifiable saved proof', async () => {
     const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-cli-'));
     try {
       const photosDir = join(work, 'photos');
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(photosDir, { recursive: true });
 
       const files = [
-        { name: '01-badge.png', badge: true },
-        { name: '02-clean.png', badge: false },
-        { name: '03-badge.png', badge: true },
-        { name: '04-clean.png', badge: false },
+        { name: '01-badge.png', layout: 0, badge: true },
+        { name: '02-clean.png', layout: 1, badge: false },
+        { name: '03-badge.png', layout: 2, badge: true },
+        { name: '04-clean.png', layout: 3, badge: false },
+        { name: '05-badge.png', layout: 4, badge: true },
+        { name: '06-clean.png', layout: 5, badge: false },
       ];
       for (const f of files) {
-        const buf = makePngBuffer(32, 32, (rgba) => drawBadgePhoto(rgba, 32, 32, f.badge));
+        const buf = makePngBuffer(32, 32, (rgba) => drawDistinctBadgePhoto(rgba, 32, 32, f.layout, f.badge));
         await writeFile(join(photosDir, f.name), buf);
       }
 
@@ -101,14 +130,17 @@ describe('capability-author CLI and Node sandbox integration', () => {
         candidatesPath,
         JSON.stringify({
           candidates: [
-            // Attempt 1: forbidden global `fetch` -> compile error.
             { source: 'function run(photo, std, summary) { fetch("http://localhost"); return std.u8(photo.width * photo.height); }' },
-            // Attempt 2: valid program passing samples and held-out.
             { source: GOOD_BADGE_SOURCE },
           ],
         }),
         'utf8',
       );
+
+      const expectedByFile: Record<string, typeof POSITIVE_CLI_EXPECTED | { expectEmpty: true }> = {};
+      for (const f of files) {
+        expectedByFile[f.name] = f.badge ? POSITIVE_CLI_EXPECTED : { expectEmpty: true };
+      }
 
       const taskPath = join(work, 'task.json');
       await writeFile(
@@ -119,20 +151,9 @@ describe('capability-author CLI and Node sandbox integration', () => {
           capabilityId: 'cap-cli-blue-badge',
           name: 'Ignore Blue Badge',
           regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
-          sampleCount: 2,
+          sampleCount: 3,
           maxAttempts: 4,
-          expectedByFile: {
-            '01-badge.png': {
-              mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
-              mustStayClearBoxes: [{ x: 8, y: 8, width: 14, height: 14 }],
-            },
-            '02-clean.png': { expectEmpty: true },
-            '03-badge.png': {
-              mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
-              mustStayClearBoxes: [{ x: 8, y: 8, width: 14, height: 14 }],
-            },
-            '04-clean.png': { expectEmpty: true },
-          },
+          expectedByFile,
         }),
         'utf8',
       );
@@ -152,8 +173,8 @@ describe('capability-author CLI and Node sandbox integration', () => {
       expect(stderrLines).toEqual([]);
       expect(res.exitCode).toBe(0);
       expect(res.authoring?.status).toBe('proven');
+      expect(res.authoring?.proof.distinctHeldOut).toBeGreaterThanOrEqual(CAPABILITY_MIN_HELD_OUT_PHOTOS);
       expect(res.proofPath).not.toBeNull();
-      // One line per attempt (2 attempts) + final proof path line.
       expect(stdoutLines).toHaveLength(3);
       expect(stdoutLines[0]).toMatch(/^attempt 1\/4: refused /);
       expect(stdoutLines[1]).toMatch(/^attempt 2\/4: proven /);
@@ -163,18 +184,28 @@ describe('capability-author CLI and Node sandbox integration', () => {
       const saved = parseSavedCapabilityJson(rawProof);
       expect(saved).not.toBeNull();
 
-      // Re-verify the written proof file against the photos on disk with the real Node sandbox.
-      const loadedPhotos: CapabilityNamedPhoto[] = [];
+      // Reconstruct the exact split entries with expected answers for verification.
+      const byId = new Map<string, CapabilityAuthoringSample>();
       for (const f of files) {
         const raw = await readFile(join(photosDir, f.name));
         const dec = decodeSource(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
         expect(dec.ok).toBe(true);
         if (!dec.ok) throw new Error(dec.reason);
-        loadedPhotos.push({ id: f.name, width: dec.source.width, height: dec.source.height, rgba: dec.source.rgba });
+        byId.set(f.name, {
+          photo: { id: f.name, width: dec.source.width, height: dec.source.height, rgba: dec.source.rgba },
+          expected: f.badge
+            ? { kind: 'mask', ...POSITIVE_CLI_EXPECTED }
+            : { kind: 'mask', expectEmpty: true },
+        });
       }
-      const verified = await verifyCapabilityProof(saved!, loadedPhotos, {
-        openSandbox: (def) => openNodeCapabilitySandbox(def),
-      });
+      const samples = saved!.proof.samples.map((r) => byId.get(r.photoId)!);
+      const heldOut = saved!.proof.heldOut.map((r) => byId.get(r.photoId)!);
+
+      const verified = await verifyCapabilityProof(
+        saved!,
+        { samples, heldOut },
+        { openSandbox: (def) => openNodeCapabilitySandbox(def) },
+      );
       expect(verified.status).toBe('valid');
       expect(verified.valid).toBe(true);
     } finally {
@@ -183,36 +214,22 @@ describe('capability-author CLI and Node sandbox integration', () => {
   });
 
   it('refuses fuel-exhausting and wall-clock-exceeding attempts in the real Node child sandbox and proves a later attempt', async () => {
-    const makePhoto = (id: string, badge: boolean): CapabilityNamedPhoto => {
+    const makePhoto = (id: string, layout: number, badge: boolean): CapabilityNamedPhoto => {
       const rgba = new Uint8Array(32 * 32 * 4).fill(255);
-      drawBadgePhoto(rgba, 32, 32, badge);
+      drawDistinctBadgePhoto(rgba, 32, 32, layout, badge);
       return { id, width: 32, height: 32, rgba };
     };
 
     const samples: CapabilityAuthoringSample[] = [
-      {
-        photo: makePhoto('s1', true),
-        expected: {
-          kind: 'mask',
-          mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
-          mustStayClearBoxes: [{ x: 8, y: 8, width: 14, height: 14 }],
-        },
-      },
-      { photo: makePhoto('s2', false), expected: { kind: 'mask', expectEmpty: true } },
+      { photo: makePhoto('s1', 0, true), expected: { kind: 'mask', ...POSITIVE_CLI_EXPECTED } },
+      { photo: makePhoto('s2', 1, false), expected: { kind: 'mask', expectEmpty: true } },
     ];
     const heldOut: CapabilityAuthoringSample[] = [
-      {
-        photo: makePhoto('h1', true),
-        expected: {
-          kind: 'mask',
-          mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
-          mustStayClearBoxes: [{ x: 8, y: 8, width: 14, height: 14 }],
-        },
-      },
-      { photo: makePhoto('h2', false), expected: { kind: 'mask', expectEmpty: true } },
+      { photo: makePhoto('h1', 2, true), expected: { kind: 'mask', ...POSITIVE_CLI_EXPECTED } },
+      { photo: makePhoto('h2', 3, false), expected: { kind: 'mask', expectEmpty: true } },
+      { photo: makePhoto('h3', 4, true), expected: { kind: 'mask', ...POSITIVE_CLI_EXPECTED } },
     ];
 
-    // Attempt 1 burns through maxFuel immediately via an infinite loop.
     const fuelExhaustSource = `
 function run(photo, std, summary) {
   let k = 0;
@@ -223,7 +240,6 @@ function run(photo, std, summary) {
 }
 `.trim();
 
-    // Attempt 2 allocates zero memory inside the loop and stays within maxFuel while exceeding maxMilliseconds.
     const slowTimeoutSource = `
 function run(photo, std, summary) {
   let acc = 1;
@@ -254,12 +270,8 @@ function run(photo, std, summary) {
       openSandbox: (def) => openNodeCapabilitySandbox(def),
       author: async (req) => {
         seenCodes.push(req.previousAttempt?.runtimeError?.code);
-        if (req.attempt === 1) {
-          return { source: fuelExhaustSource };
-        }
-        if (req.attempt === 2) {
-          return { source: slowTimeoutSource };
-        }
+        if (req.attempt === 1) return { source: fuelExhaustSource };
+        if (req.attempt === 2) return { source: slowTimeoutSource };
         return { source: GOOD_BADGE_SOURCE };
       },
     });
@@ -275,10 +287,12 @@ function run(photo, std, summary) {
     const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-heldout-'));
     try {
       const photosDir = join(work, 'photos');
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(photosDir, { recursive: true });
-      await writeFile(join(photosDir, '01-badge.png'), makePngBuffer(32, 32, (r) => drawBadgePhoto(r, 32, 32, true)));
-      await writeFile(join(photosDir, '02-clean.png'), makePngBuffer(32, 32, (r) => drawBadgePhoto(r, 32, 32, false)));
+      // 1 positive sample + 3 held-out (2 positives + 1 negative): blind filler passes positive sample, fails negative held-out.
+      await writeFile(join(photosDir, '01-badge.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 0, true)));
+      await writeFile(join(photosDir, '02-badge.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 2, true)));
+      await writeFile(join(photosDir, '03-clean.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 3, false)));
+      await writeFile(join(photosDir, '04-badge.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 4, true)));
 
       const blindFiller = `
 function run(photo, std, summary) {
@@ -305,11 +319,10 @@ function run(photo, std, summary) {
           sampleCount: 1,
           maxAttempts: 3,
           expectedByFile: {
-            '01-badge.png': {
-              mustCoverBoxes: [{ x: 25, y: 27, width: 6, height: 4 }],
-              mustStayClearBoxes: [{ x: 8, y: 8, width: 14, height: 14 }],
-            },
-            '02-clean.png': { expectEmpty: true },
+            '01-badge.png': POSITIVE_CLI_EXPECTED,
+            '02-badge.png': POSITIVE_CLI_EXPECTED,
+            '03-clean.png': { expectEmpty: true },
+            '04-badge.png': POSITIVE_CLI_EXPECTED,
           },
         }),
         'utf8',
@@ -332,24 +345,142 @@ function run(photo, std, summary) {
     }
   });
 
-  it('refuses CLI execution when --out lies inside --photos', async () => {
-    const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-badout-'));
+  it('enforces CLI file read/write boundaries: refuses --out inside --photos, refuses referenceMaskPng outside input folder (or symlink escape), and refuses existing files or symlinks at --out', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-boundary-'));
     try {
       const photosDir = join(work, 'photos');
-      const { mkdir } = await import('node:fs/promises');
+      const outDir = join(work, 'out');
       await mkdir(photosDir, { recursive: true });
-      const stderr: string[] = [];
-      const res = await runCapabilityAuthorCli(
-        [
-          '--photos', photosDir,
-          '--candidates', join(work, 'c.json'),
-          '--task', join(work, 't.json'),
-          '--out', join(photosDir, 'proof.json'),
-        ],
-        { stdout: () => {}, stderr: (l) => stderr.push(l) },
+      await mkdir(outDir, { recursive: true });
+
+      const pngBuf = makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 0, true));
+      const p1 = join(photosDir, '01-a.png');
+      await writeFile(p1, pngBuf);
+      await writeFile(join(photosDir, '02-b.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 1, false)));
+      await writeFile(join(photosDir, '03-c.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 2, true)));
+      await writeFile(join(photosDir, '04-d.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 3, false)));
+      await writeFile(join(photosDir, '05-e.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 4, true)));
+
+      const candidatesPath = join(work, 'candidates.json');
+      await writeFile(candidatesPath, JSON.stringify([GOOD_BADGE_SOURCE]), 'utf8');
+
+      const validTask = {
+        kind: 'mask',
+        sentence: 'Mask blue badge.',
+        regionBound: { scope: 'corners', maxChangedFraction: 0.06 },
+        sampleCount: 2,
+        expectedByFile: {
+          '01-a.png': POSITIVE_CLI_EXPECTED,
+          '02-b.png': { expectEmpty: true },
+          '03-c.png': POSITIVE_CLI_EXPECTED,
+          '04-d.png': { expectEmpty: true },
+          '05-e.png': POSITIVE_CLI_EXPECTED,
+        },
+      };
+      const taskOk = join(work, 'task-ok.json');
+      await writeFile(taskOk, JSON.stringify(validTask), 'utf8');
+
+      // 1. --out inside --photos is refused.
+      const stderrInside: string[] = [];
+      const resInside = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', join(photosDir, 'proof.json')],
+        { stdout: () => {}, stderr: (l) => stderrInside.push(l) },
       );
-      expect(res.exitCode).toBe(1);
-      expect(stderr.join('\n')).toContain('outside the input photos directory');
+      expect(resInside.exitCode).toBe(1);
+      expect(stderrInside.join('\n')).toContain('outside the input photos directory');
+
+      // 2. Absolute referenceMaskPng outside photosDir is refused.
+      const outsideMask = join(work, 'outside-mask.png');
+      await writeFile(outsideMask, makePngBuffer(32, 32, () => {}));
+      const taskOutsideAbs = join(work, 'task-outside-abs.json');
+      await writeFile(
+        taskOutsideAbs,
+        JSON.stringify({
+          ...validTask,
+          expectedByFile: {
+            ...validTask.expectedByFile,
+            '01-a.png': { referenceMaskPng: outsideMask },
+          },
+        }),
+        'utf8',
+      );
+      const resOutsideAbs = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOutsideAbs, '--out', join(outDir, 'p-abs.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resOutsideAbs.exitCode).toBe(1);
+
+      // 3. Relative parent-traversal referenceMaskPng escaping photosDir is refused.
+      const taskOutsideRel = join(work, 'task-outside-rel.json');
+      await writeFile(
+        taskOutsideRel,
+        JSON.stringify({
+          ...validTask,
+          expectedByFile: {
+            ...validTask.expectedByFile,
+            '01-a.png': { referenceMaskPng: '../outside-mask.png' },
+          },
+        }),
+        'utf8',
+      );
+      const resOutsideRel = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOutsideRel, '--out', join(outDir, 'p-rel.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resOutsideRel.exitCode).toBe(1);
+
+      // 3b. Symlink inside photosDir pointing outside photosDir as referenceMaskPng is ALSO refused.
+      const escapedLink = join(photosDir, 'mask-escape-link.png');
+      await symlink(outsideMask, escapedLink);
+      const taskOutsideLink = join(work, 'task-outside-link.json');
+      await writeFile(
+        taskOutsideLink,
+        JSON.stringify({
+          ...validTask,
+          expectedByFile: {
+            ...validTask.expectedByFile,
+            '01-a.png': { referenceMaskPng: 'mask-escape-link.png' },
+          },
+        }),
+        'utf8',
+      );
+      const resOutsideLink = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOutsideLink, '--out', join(outDir, 'p-link.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resOutsideLink.exitCode).toBe(1);
+      await rm(escapedLink);
+
+      // 4. Symlink at --out pointing to an input PNG is refused and NEVER overwrites the PNG.
+      const outLink = join(outDir, 'symlink-proof.json');
+      await symlink(p1, outLink);
+      const resLink = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', outLink],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resLink.exitCode).toBe(1);
+      expect((await readFile(p1)).equals(pngBuf)).toBe(true);
+
+      // 5. Dangling symlink at --out is also refused (exclusive create fails on links even if target does not exist).
+      const danglingTarget = join(outDir, 'nonexistent-target.json');
+      const danglingLink = join(outDir, 'dangling-proof.json');
+      await symlink(danglingTarget, danglingLink);
+      const resDangling = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', danglingLink],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resDangling.exitCode).toBe(1);
+      expect(existsSync(danglingTarget)).toBe(false);
+
+      // 6. Existing regular file at --out is refused (exclusive create never overwrites).
+      const existingOut = join(outDir, 'existing.json');
+      await writeFile(existingOut, '{"keep":true}\n', 'utf8');
+      const resExisting = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', existingOut],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resExisting.exitCode).toBe(1);
+      expect(await readFile(existingOut, 'utf8')).toBe('{"keep":true}\n');
     } finally {
       await rm(work, { recursive: true, force: true });
     }
@@ -357,8 +488,10 @@ function run(photo, std, summary) {
 });
 
 /**
- * Real-photo authoring tests on the owner's SMB shop catalogue. Skips cleanly when the local
- * fixture folder does not exist (e.g. CI without private photo fixtures).
+ * Real-photo authoring tests on the owner's SMB shop catalogue under the strict standard:
+ * - Deterministic whole-family split (96 x 96 grayscale correlation >= 0.90 and exact digests kept together)
+ * - Tight clear regions over the mailbox doors and full required coverage (so sloppy expanded masks fail)
+ * - Disjoint splits, >= 3 distinct held-out photos, >= 1 distinct held-out positive and >= 1 negative.
  */
 describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos', () => {
   async function loadSortedMailboxPhotos(): Promise<readonly CapabilityNamedPhoto[]> {
@@ -381,71 +514,79 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
   }
 
   /**
-   * Independent pixel-level ground-truth helper for the `MAILBOXES` bottom-right corner mark:
-   * finds dark non-white ink pixels in the bottom-right corner band (`x >= 68%`, `y >= 88%`) and
-   * extracts tight bounding boxes over non-white corner ink, protecting the entire product frame
-   * (`y < 82%` and `x < 64%`) as must-stay-clear.
+   * Strict ground-truth helper for the `MAILBOXES` bottom-right corner mark:
+   * builds an independent pixel-level reference mask over the isolated bottom-right dark corner
+   * ink (so `minIoU >= 0.70`, `minCoverRequired >= 0.85`, `minClearRequired >= 0.98` all apply)
+   * AND explicit clear boxes covering the mailbox doors above and to the left of the corner mark.
    */
-  function buildCornerMarkExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
+  function buildStrictCornerMarkExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
-    // Known mailbox photos without an isolated repeated MAILBOXES™ corner mark (per selfcap report §7.4):
-    // 04 and 39 have adjacent grey baseline text ("All Aluminum Construction") touching the corner patch;
-    // 11 has no corner mark; 40 carries SALSBURY (unique inside mailboxes/).
     const noRepeatedCornerMark = id.startsWith('04-')
       || id.startsWith('11-')
       || id.startsWith('39-')
       || id.startsWith('40-');
     if (noRepeatedCornerMark) {
-      return {
-        photo,
-        expected: { kind: 'mask', expectEmpty: true },
-      };
+      return { photo, expected: { kind: 'mask', expectEmpty: true } };
     }
 
-    // Locate dense dark-ink tiles inside the bottom-right MAILBOXES trademark band (x >= 72%, y >= 94%)
-    // so cover-required measures real logo coverage without accidentally sampling the product above it.
+    // Extract tight bounding box of dark corner ink inside bottom-right trademark band (x >= 72%, y >= 93.5%)
+    // so the pedestal base in photo 43 (which extends to x=700, y=920) is protected as clear product, not cover.
     const xStart = Math.floor(width * 0.72);
-    const yStart = Math.floor(height * 0.94);
-    const tile = 8;
-    const coverBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
-    for (let ty = yStart; ty + tile <= height; ty += tile) {
-      for (let tx = xStart; tx + tile <= width; tx += tile) {
-        let darkPx = 0;
-        for (let y = ty; y < ty + tile; y += 1) {
-          for (let x = tx; x < tx + tile; x += 1) {
-            const p = (y * width + x) * 4;
-            if (rgba[p]! < 180 || rgba[p + 1]! < 180 || rgba[p + 2]! < 180) {
-              darkPx += 1;
-            }
-          }
-        }
-        if (darkPx >= tile * tile * 0.65 && coverBoxes.length < 24) {
-          coverBoxes.push({ x: tx, y: ty, width: tile, height: tile });
+    const yStart = Math.floor(height * 0.935);
+    let minX = width;
+    let maxX = -1;
+    let minY = height;
+    let maxY = -1;
+    let inkPx = 0;
+    for (let y = yStart; y < height; y += 1) {
+      for (let x = xStart; x < width; x += 1) {
+        const p = (y * width + x) * 4;
+        if (rgba[p]! < 200 || rgba[p + 1]! < 200 || rgba[p + 2]! < 200) {
+          inkPx += 1;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
         }
       }
     }
-    if (coverBoxes.length === 0) {
+    if (inkPx < 100 || maxX < minX || maxY < minY) {
       return { photo, expected: { kind: 'mask', expectEmpty: true } };
     }
+
+    const coverBox: CapabilityMaskBox = {
+      x: minX,
+      y: minY,
+      width: maxX - minX + 1,
+      height: maxY - minY + 1,
+    };
+
+    // Tight clear regions over the mailbox doors and the rest of the frame outside the corner logo.
+    const clearTopY = Math.max(1, minY - 16);
+    const clearLeftX = Math.max(1, minX - 16);
+    const clearBoxes: CapabilityMaskBox[] = [
+      { x: 0, y: 0, width, height: clearTopY },
+      { x: 0, y: clearTopY, width: clearLeftX, height: height - clearTopY },
+    ];
+
     return {
       photo,
       expected: {
         kind: 'mask',
-        mustCoverBoxes: coverBoxes,
-        mustStayClearBoxes: [
-          { x: 0, y: 0, width, height: Math.floor(height * 0.80) },
-          { x: 0, y: Math.floor(height * 0.80), width: Math.floor(width * 0.64), height: height - Math.floor(height * 0.80) },
-        ],
+        mustCoverBoxes: [coverBox],
+        mustStayClearBoxes: clearBoxes,
       },
     };
   }
 
   /**
-   * Independent ground-truth helper for the red promotional overlay text (`02`, `03`, `04`, `38`, `39`):
-   * extracts high-chroma coral-red text pixels (`r >= 175, r - g >= 55, r - b >= 55`) for positive photos
-   * and expects an empty mask on all other 38 mailboxes.
+   * Strict ground-truth helper for the red promotional overlay text (`02`, `03`, `04`, `38`, `39`):
+   * extracts horizontally merged 4x4 coral-red stroke runs (`mustCoverBoxes`, keeping every box
+   * strictly inside solid coral-red text strokes while covering the full stroke area so the
+   * `extraPixels <= coverArea` cap applies faithfully) PLUS tight 24x24 clear boxes directly over
+   * clean non-white mailbox-door surfaces and studio corners.
    */
-  function buildRedOverlayExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
+  function buildStrictRedOverlayExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
     const isRedOverlay = id.startsWith('02-')
       || id.startsWith('03-')
@@ -456,50 +597,154 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       return { photo, expected: { kind: 'mask', expectEmpty: true } };
     }
 
-    // Find tight stroke boxes inside the bright coral-red overlay letters, plus clean corners/borders as clear boxes.
-    const coverBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
-    const tile = 16;
-    for (let ty = 0; ty + tile <= height; ty += tile) {
-      for (let tx = 0; tx + tile <= width; tx += tile) {
-        let strongRed = 0;
-        for (let y = ty; y < ty + tile; y += 1) {
-          for (let x = tx; x < tx + tile; x += 1) {
+    const isCoralRed = (r: number, g: number, b: number): boolean =>
+      r >= 165 && r - g >= 45 && r - b >= 45 && Math.abs(g - b) <= 24;
+
+    // 1. Mark 4x4 grid cells solidly inside coral-red text strokes, drop isolated 1-cell specks,
+    // and merge adjacent cells per row into compact horizontal boxes.
+    const cell = 4;
+    const cols = Math.floor(width / cell);
+    const rows = Math.floor(height / cell);
+    const grid = new Uint8Array(cols * rows);
+    for (let gy = 0; gy < rows; gy += 1) {
+      for (let gx = 0; gx < cols; gx += 1) {
+        let redPx = 0;
+        for (let dy = 0; dy < cell; dy += 1) {
+          const rowOff = (gy * cell + dy) * width + gx * cell;
+          for (let dx = 0; dx < cell; dx += 1) {
+            const p = (rowOff + dx) * 4;
+            if (isCoralRed(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!)) {
+              redPx += 1;
+            }
+          }
+        }
+        if (redPx >= 10) {
+          grid[gy * cols + gx] = 1;
+        }
+      }
+    }
+
+    // Keep only connected stroke components of >= 32 cells (>= 512 px) so stray specks/hyphens are ignored.
+    const visited = new Uint8Array(cols * rows);
+    const keep = new Uint8Array(cols * rows);
+    const queue = new Int32Array(cols * rows);
+    for (let start = 0; start < cols * rows; start += 1) {
+      if (grid[start] === 0 || visited[start] !== 0) continue;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = start;
+      visited[start] = 1;
+      while (head < tail) {
+        const cur = queue[head++]!;
+        const cx = cur % cols;
+        const cy = (cur - cx) / cols;
+        if (cx > 0 && grid[cur - 1] === 1 && visited[cur - 1] === 0) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+        if (cx + 1 < cols && grid[cur + 1] === 1 && visited[cur + 1] === 0) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+        if (cy > 0 && grid[cur - cols] === 1 && visited[cur - cols] === 0) { visited[cur - cols] = 1; queue[tail++] = cur - cols; }
+        if (cy + 1 < rows && grid[cur + cols] === 1 && visited[cur + cols] === 0) { visited[cur + cols] = 1; queue[tail++] = cur + cols; }
+      }
+      if (tail >= 32) {
+        for (let i = 0; i < tail; i += 1) {
+          keep[queue[i]!] = 1;
+        }
+      }
+    }
+
+    const coverBoxes: CapabilityMaskBox[] = [];
+    for (let gy = 0; gy < rows; gy += 1) {
+      let runStart = -1;
+      for (let gx = 0; gx <= cols; gx += 1) {
+        const on = gx < cols && keep[gy * cols + gx] === 1;
+        if (on && runStart < 0) {
+          runStart = gx;
+        } else if (!on && runStart >= 0) {
+          coverBoxes.push({
+            x: runStart * cell,
+            y: gy * cell,
+            width: (gx - runStart) * cell,
+            height: cell,
+          });
+          runStart = -1;
+        }
+      }
+    }
+
+    // 2. Collect tight 24x24 clear boxes directly over clean mailbox-door surfaces (non-white product
+    // pixels with zero red ink within a 6 px safety halo) plus clean studio corners.
+    const clearBoxes: CapabilityMaskBox[] = [
+      { x: 0, y: 0, width: Math.floor(width * 0.12), height: Math.floor(height * 0.12) },
+    ];
+    const clearTile = 24;
+    const halo = 6;
+    for (let ty = Math.floor(height * 0.06); ty + clearTile <= Math.floor(height * 0.88); ty += clearTile) {
+      for (let tx = Math.floor(width * 0.04); tx + clearTile <= Math.floor(width * 0.96); tx += clearTile) {
+        let doorPx = 0;
+        let hasNearbyRed = false;
+        const y0 = Math.max(0, ty - halo);
+        const y1 = Math.min(height, ty + clearTile + halo);
+        const x0 = Math.max(0, tx - halo);
+        const x1 = Math.min(width, tx + clearTile + halo);
+        for (let y = y0; y < y1 && !hasNearbyRed; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
             const p = (y * width + x) * 4;
             const r = rgba[p]!;
             const g = rgba[p + 1]!;
             const b = rgba[p + 2]!;
-            if (r >= 175 && r - g >= 55 && r - b >= 55 && Math.abs(g - b) <= 18) {
-              strongRed += 1;
+            if (r >= 150 && r - g >= 28 && r - b >= 28) {
+              hasNearbyRed = true;
+              break;
+            }
+            if (y >= ty && y < ty + clearTile && x >= tx && x < tx + clearTile && (r < 235 || g < 235 || b < 235)) {
+              doorPx += 1;
             }
           }
         }
-        // Only tiles densely inside a red stroke (keeps box expectation faithful to the diagonal strokes).
-        if (strongRed >= tile * tile * 0.85 && coverBoxes.length < 16) {
-          coverBoxes.push({ x: tx, y: ty, width: tile, height: tile });
+        if (!hasNearbyRed && doorPx >= clearTile * clearTile * 0.75) {
+          clearBoxes.push({ x: tx, y: ty, width: clearTile, height: clearTile });
         }
       }
     }
+
     return {
       photo,
       expected: {
         kind: 'mask',
         mustCoverBoxes: coverBoxes,
-        mustStayClearBoxes: [
-          // Top-left white studio corner must stay completely unmasked.
-          { x: 0, y: 0, width: Math.floor(width * 0.12), height: Math.floor(height * 0.12) },
-        ],
+        mustStayClearBoxes: clearBoxes,
       },
     };
   }
 
-  it('authors and proves the corner-logo spike capability on real SMB mailbox photos (sorted sample/held-out split)', async () => {
+  it('authors and proves the corner-logo capability on real SMB mailbox photos using family splitting and strict door clear regions', async () => {
     const photos = await loadSortedMailboxPhotos();
     expect(photos.length).toBeGreaterThanOrEqual(10);
 
-    const all = photos.map(buildCornerMarkExpectation);
-    const splitIndex = Math.floor(all.length / 2);
-    const samples = all.slice(0, splitIndex);
-    const heldOut = all.slice(splitIndex);
+    const all = photos.map((photo) => ({
+      ...buildStrictCornerMarkExpectation(photo),
+      photoDigest: computeCapabilityPhotoDigest(photo),
+    }));
+    const split = splitItemsByFamily(all, {
+      minHeldOut: CAPABILITY_MIN_HELD_OUT_PHOTOS,
+      classifyPolarity: (item) => classifyExpectedPolarity(item.expected),
+    });
+    const samples: CapabilityAuthoringSample[] = split.samples.map((e) => ({ photo: e.photo, expected: e.expected }));
+    const heldOut: CapabilityAuthoringSample[] = split.heldOut.map((e) => ({ photo: e.photo, expected: e.expected }));
+
+    // Confirm a sloppy expanded mask (covering 45k extra pixels in the bottom-right corner) FAILS our strict expectation.
+    const firstPos = heldOut.find((h) => classifyExpectedPolarity(h.expected) === 'positive')!;
+    const sloppyMask = new Uint8Array(firstPos.photo.width * firstPos.photo.height);
+    for (let y = Math.floor(firstPos.photo.height * 0.75); y < firstPos.photo.height; y += 1) {
+      for (let x = Math.floor(firstPos.photo.width * 0.60); x < firstPos.photo.width; x += 1) {
+        sloppyMask[y * firstPos.photo.width + x] = 255;
+      }
+    }
+    const sloppyScore = scoreMaskAgainstExpected(
+      sloppyMask,
+      firstPos.photo.width,
+      firstPos.photo.height,
+      firstPos.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>,
+    );
+    expect(sloppyScore.passed).toBe(false);
 
     const authored = await authorCapability({
       task: {
@@ -522,7 +767,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       openSandbox: (def) => openNodeCapabilitySandbox(def),
       author: async (req) => {
         if (req.attempt === 1) {
-          // Attempt 1 under-detects (empty mask), forcing feedback and retry.
           return {
             source: 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }',
             setReducerSource: 'function reduceSet(rasters, std) { return std.u8(4); }',
@@ -538,10 +782,8 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(authored.status).toBe('proven');
     expect(authored.proof.attemptsUsed).toBe(2);
     expect(authored.saved).not.toBeNull();
-    expect(authored.proof.samples).toHaveLength(samples.length);
-    expect(authored.proof.heldOut).toHaveLength(heldOut.length);
-    expect(authored.proof.samples.every((r) => r.passed)).toBe(true);
-    expect(authored.proof.heldOut.every((r) => r.passed)).toBe(true);
+    expect(authored.proof.distinctHeldOut).toBe(heldOut.length);
+    expect(authored.proof.heldOut.every((r) => r.passed && r.lookAlike === false)).toBe(true);
 
     const verified = await verifyCapabilityProof(
       authored.saved!,
@@ -552,12 +794,42 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(verified.valid).toBe(true);
   }, 60_000);
 
-  it('authors and proves the red-overlay-text spike capability on real SMB mailbox photos (sorted sample/held-out split)', async () => {
+  it('authors and proves the red-overlay-text capability on real SMB mailbox photos with tight mailbox-door clear regions and distinct held-out positive layouts', async () => {
     const photos = await loadSortedMailboxPhotos();
-    const all = photos.map(buildRedOverlayExpectation);
-    const splitIndex = Math.floor(all.length / 2);
-    const samples = all.slice(0, splitIndex);
-    const heldOut = all.slice(splitIndex);
+    const all = photos.map((photo) => ({
+      ...buildStrictRedOverlayExpectation(photo),
+      photoDigest: computeCapabilityPhotoDigest(photo),
+    }));
+    const split = splitItemsByFamily(all, {
+      minHeldOut: CAPABILITY_MIN_HELD_OUT_PHOTOS,
+      classifyPolarity: (item) => classifyExpectedPolarity(item.expected),
+    });
+    const samples: CapabilityAuthoringSample[] = split.samples.map((e) => ({ photo: e.photo, expected: e.expected }));
+    const heldOut: CapabilityAuthoringSample[] = split.heldOut.map((e) => ({ photo: e.photo, expected: e.expected }));
+
+    // Every positive photo (including 02 and 38) MUST carry non-empty cover boxes and mailbox-door clear boxes,
+    // and an expanded mask covering the mailbox doors MUST fail!
+    const heldOutPositives = heldOut.filter((h) => classifyExpectedPolarity(h.expected) === 'positive');
+    expect(heldOutPositives.length).toBeGreaterThanOrEqual(2);
+    for (const pos of heldOutPositives) {
+      const exp = pos.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
+      expect(exp.mustCoverBoxes!.length).toBeGreaterThan(20);
+      expect(exp.mustStayClearBoxes!.length).toBeGreaterThan(50);
+
+      // An all-zero mask MUST fail.
+      const zeroScore = scoreMaskAgainstExpected(new Uint8Array(pos.photo.width * pos.photo.height), pos.photo.width, pos.photo.height, exp);
+      expect(zeroScore.passed).toBe(false);
+
+      // A sloppy mask covering the mailbox door region MUST fail.
+      const sloppy = new Uint8Array(pos.photo.width * pos.photo.height);
+      for (let y = Math.floor(pos.photo.height * 0.15); y < Math.floor(pos.photo.height * 0.80); y += 1) {
+        for (let x = Math.floor(pos.photo.width * 0.15); x < Math.floor(pos.photo.width * 0.85); x += 1) {
+          sloppy[y * pos.photo.width + x] = 255;
+        }
+      }
+      const sloppyScore = scoreMaskAgainstExpected(sloppy, pos.photo.width, pos.photo.height, exp);
+      expect(sloppyScore.passed).toBe(false);
+    }
 
     const authored = await authorCapability({
       task: {
@@ -580,7 +852,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       openSandbox: (def) => openNodeCapabilitySandbox(def),
       author: async (req) => {
         if (req.attempt === 1) {
-          // Attempt 1 has a compile error (string literal), exercising compiler feedback -> retry.
           return { source: 'function run(photo, std, summary) { const bad = "red"; return std.u8(photo.width * photo.height); }' };
         }
         return { source: RED_OVERLAY_CAPABILITY.source };
@@ -590,10 +861,8 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(authored.status).toBe('proven');
     expect(authored.proof.attemptsUsed).toBe(2);
     expect(authored.saved).not.toBeNull();
-    expect(authored.proof.samples).toHaveLength(samples.length);
-    expect(authored.proof.heldOut).toHaveLength(heldOut.length);
-    expect(authored.proof.samples.every((r) => r.passed)).toBe(true);
-    expect(authored.proof.heldOut.every((r) => r.passed)).toBe(true);
+    expect(authored.proof.distinctHeldOut).toBe(heldOut.length);
+    expect(authored.proof.heldOut.every((r) => r.passed && r.lookAlike === false)).toBe(true);
 
     const verified = await verifyCapabilityProof(
       authored.saved!,
