@@ -483,7 +483,7 @@ class RecolorToTarget(unittest.TestCase):
         for key in ("protectEdgeSourceHuePixels", "protectEdgeFlecks", "outerEdgeUnmixed", "outerEdgeSourceHuePixels", "outerEdgeFlecks"):
             self.assertIsInstance(v7[key], int, key)
         self.assertEqual((v7["protectEdgeSourceHuePixels"], v7["protectEdgeFlecks"]), (0, 0))
-        self.assertEqual(len(v7), 17)
+        self.assertEqual(len(v7), 18)
         # A target of the surface's own hue, and a neutral surface, have no source hue to count.
         self.assertEqual(recolor(image, mask, (235, 120, 60), unmix_edges=False, **args)["measurements"]["outerEdgeSourceHuePixels"], 0)
         grey = image.copy()
@@ -644,6 +644,85 @@ class RecolorToTarget(unittest.TestCase):
         result = recolor(image, mask, (30, 70, 160))
         self.assertEqual(result["measurements"]["detailPixelsKept"], 0)
         self.assertFalse((result["pixels"][41, 51] == image[41, 51]).all())
+
+    def test_excludes_studio_white_holes_inside_perforated_neutral_product_and_grows_4px_without_flecks(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        panel = np.zeros((H, W), bool)
+        panel[20:100, 30:120] = True
+        image[panel, :3] = (176, 174, 171)
+        holes = np.zeros((H, W), bool)
+        for y0 in (35, 55, 75):
+            for x0 in (85, 100):
+                holes[y0:y0 + 6, x0:x0 + 6] = True
+        image[holes, :3] = (255, 255, 255)
+        # Nearby dark corner badge across a 2 px white gap must never be reached by guarded growth.
+        badge = np.zeros((H, W), bool)
+        badge[90:105, 122:145] = True
+        image[badge, :3] = (30, 50, 80)
+        # SAM mask stops 4 px short on top and right, and erroneously includes the white perforation holes.
+        sam = np.zeros((H, W), bool)
+        sam[24:100, 30:116] = True
+        result = recolor(image, sam, (29, 51, 86))
+        out, m = result["pixels"], result["measurements"]
+        self.assertTrue((out[holes] == image[holes]).all(), "studio-white perforation holes must stay untouched")
+        self.assertGreaterEqual(m["whiteHolesExcluded"], int(holes.sum()))
+        metal = panel & ~holes
+        blue = out[..., 2].astype(int) > out[..., 0].astype(int) + 20
+        self.assertTrue(blue[metal].all(), "the 4 px missed neutral steel rim must be recoloured")
+        self.assertGreater(m["grownPixels"], 0)
+        self.assertEqual(m["outerEdgeFlecks"], 0)
+        self.assertTrue((out[~panel & ~badge] == image[~panel & ~badge]).all(), "white background must stay untouched")
+        self.assertTrue((out[badge] == image[badge]).all(), "separate dark badge across white gap must stay untouched")
+        self.assertLess(m["deltaE2000After"], 2.0)
+        # Passing a mask that already punched out the white holes must also leave every hole untouched (idempotent with mask cleanup).
+        punched = recolor(image, sam & ~holes, (29, 51, 86))
+        self.assertTrue((punched["pixels"][holes] == image[holes]).all(), "already-punched studio-white holes must stay untouched")
+        self.assertEqual(punched["measurements"]["outerEdgeFlecks"], 0)
+
+    def test_dilates_chromatic_edge_up_to_4px_even_through_notched_mask_with_zero_source_hue_left(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        panel = np.zeros((H, W), bool)
+        panel[20:100, 30:120] = True
+        image[panel, :3] = (218, 186, 150)
+        holes = np.zeros((H, W), bool)
+        holes[40:48, 85:95] = True
+        image[holes, :3] = (255, 255, 255)
+        # SAM mask stops 4 px short on top/right and has a 2 px notch near the left edge.
+        sam = np.zeros((H, W), bool)
+        sam[24:100, 30:116] = True
+        sam[50:70, 32:34] = False
+        result = recolor(image, sam, (25, 49, 91))
+        out, m = result["pixels"], result["measurements"]
+        self.assertEqual(m["outerEdgeSourceHuePixels"], 0)
+        self.assertEqual(m["outerEdgeFlecks"], 0)
+        metal = panel & ~holes
+        blue = out[..., 2].astype(int) > out[..., 0].astype(int) + 20
+        self.assertTrue(blue[metal].all(), "entire tan panel including 4 px rim and notched stile must turn dark blue")
+        self.assertTrue((out[holes] == image[holes]).all(), "white hole must stay untouched")
+        self.assertTrue((out[~panel] == image[~panel]).all(), "white background must stay untouched")
+        self.assertLess(m["deltaE2000After"], 2.0)
+
+    def test_does_not_exclude_a_white_product_on_a_white_background(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        product = np.zeros((H, W), bool)
+        product[25:95, 35:125] = True
+        image[product, :3] = (245, 245, 245)
+        result = recolor(image, product, (29, 51, 86))
+        self.assertEqual(result["measurements"]["whiteHolesExcluded"], 0)
+        self.assertLess(result["measurements"]["deltaE2000After"], 2.0)
+
+    def test_exclude_white_holes_false_recolours_holes_and_bad_input_refused(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        panel = np.zeros((H, W), bool)
+        panel[20:100, 30:120] = True
+        image[panel, :3] = (176, 174, 171)
+        hole = np.zeros((H, W), bool)
+        hole[45:55, 65:75] = True
+        image[hole, :3] = (255, 255, 255)
+        result = recolor(image, panel, (29, 51, 86), exclude_white_holes=False)
+        self.assertEqual(result["measurements"]["whiteHolesExcluded"], 0)
+        self.assertFalse((result["pixels"][hole] == image[hole]).all())
+        self.assertRaises(ValueError, lambda: recolor(image, panel, (29, 51, 86), exclude_white_holes=1))
 
     def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
         image, mask = surface()

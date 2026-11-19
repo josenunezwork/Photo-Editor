@@ -43,6 +43,7 @@ function imageVariantsPlanning(request: GeneralImageModelRequest) {
   const source = sources[0];
   if (request.role !== 'planner' || !request.shareEvidence || !request.imageServicesAllowed || !request.imageService || request.planRequired || request.criteriaRevision
     || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence || upscaleExceedsSourceDimensions(request) !== null
+    || isRecolorPerimeterFleckRepair(request)
     || request.assets.some(asset => asset.role === 'reference') || request.requirements.some(requirement => requirement.proof && requirement.proof.kind !== 'visual')
     || !capacity || sources.length !== 1 || source?.id !== 'source' || capacity.imageCeilingMicros !== request.imageService.maxCostMicrosPerCall
     || capacity.imageCeilingMicros > request.maxImageCostMicros) return null;
@@ -80,7 +81,7 @@ const helperFirstContract = generalImageHelperFirstContract;
 const SHADOW_TARGET_GUIDANCE = ' Before routing a defect to contact or cast shadow, confirm that no visible matte remnant or white rim remains at that location; a remnant there is an edge defect.';
 const IMAGE_EDIT_BEST_OF_GUIDANCE = ' This image service renders each image-edit several independent ways and returns only the best-ranked rendering as the one candidate for review, so one image-edit costs one review, not one per rendering. Prefer image-edit over image-edit-variants.';
 function imageEditPreference(request: GeneralImageModelRequest): '' | 'prefer' | 'best-of' {
-  if (request.role !== 'planner' || !request.imageServicesAllowed || !request.imageService || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || upscaleExceedsSourceDimensions(request) !== null) return '';
+  if (request.role !== 'planner' || !request.imageServicesAllowed || !request.imageService || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request)) return '';
   return /-best-of-\d/.test(request.imageService.executionRevision) ? 'best-of' : 'prefer';
 }
 
@@ -100,6 +101,7 @@ function dataUrl(value: string): string | null {
 function repairInputContext(request: GeneralImageModelRequest): GeneralImageRepairInputPlanningContext | null {
   if (request.role !== 'planner' || !request.shareEvidence || !request.imageServicesAllowed || !request.imageService
     || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || request.loadedMethod || request.collectionBinding
+    || isRecolorPerimeterFleckRepair(request)
     || request.assets.some(asset => asset.role === 'reference')) return null;
   const context = parseGeneralImageRepairInputPlanningContext(request.repairInput);
   const source = request.assets.find(asset => asset.role === 'source');
@@ -464,6 +466,29 @@ export function upscaleExceedsSourceDimensions(request: GeneralImageModelRequest
   return { sourceWidth: source.width, sourceHeight: source.height, requestedWidth: null, requestedHeight: null };
 }
 
+/** Feedback terms indicating perimeter flecks, missed edges, or white-hole bleed that belong to on-device mask/recolor repair. */
+const RECOLOR_PERIMETER_FLECK_RE = /\b(fleck|flecks|fringe|fringes|halo|halos|rim|rims|perimeter|edge\s+strip|edge\s+strips|thin\s+strip|thin\s+strips|patchy\s+(?:gray|grey|tan|beige|white|brown|edges?)|irregular\s+patches?|missed\s+(?:edge|rim|frame|rail|upright|stile|leg|foot|corner)|top\s+rail|outer\s+upright|outer\s+left|outer\s+right|outer\s+edge|stile|recessed\s+foot|support\s+edge|toe|toes|vent|vents|perforation|perforations|white\s+hole|white\s+holes|background\s+bleed|outerEdgeSourceHuePixels|outerEdgeFlecks)\b/i;
+/** Feedback terms indicating a delivery-gate failure or material/finish synthesis problem where a paid image-edit remains justified. */
+const RECOLOR_NEEDS_IMAGE_EDIT_RE = /\b(product-hue|identity\s+check|delivery\s+gate|gate\s+failed|multi-?colou?r|multi-?hue|pattern|material\s+(?:change|synthesis)|fabric\s+weave|finish\s+(?:change|synthesis)|relight|reflection|geometry\s+(?:warped|damaged|lost)|cushion\s+shaping)\b/i;
+
+/**
+ * True when a recolour repair turn with the Python toolkit and remaining local experiments only cites
+ * perimeter flecks, missed edge strips, or white-hole bleed — repairs that stay on device via mask
+ * refinement/dilation and recolor_to_target instead of spending a paid image-edit.
+ */
+export function isRecolorPerimeterFleckRepair(
+  request: GeneralImageModelRequest,
+  pythonTools: GeneralImageQualifiedPythonTools | null = getGeneralImagePythonToolContext(request),
+): boolean {
+  if (request.role !== 'planner' || request.remainingExperiments === 0) return false;
+  if (pythonTools?.toolkitRevision !== GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION) return false;
+  if (classifyGeneralImageTaskIntent(request.goal, request.userDirections) !== 'recolor') return false;
+  if (request.routing.route !== 'repair' && request.step <= 1) return false;
+  const feedback = request.feedback.trim();
+  if (!feedback) return false;
+  return RECOLOR_PERIMETER_FLECK_RE.test(feedback) && !RECOLOR_NEEDS_IMAGE_EDIT_RE.test(feedback);
+}
+
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): string {
   if (request.role !== 'planner') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
@@ -481,7 +506,7 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         : ' Intent: composite room grounding. Authorize realistic floor contact/ambient shadows, room colour-temperature/contrast matching, and clean edge integration inside the approved area instead of preserving the pasted-on cutout look; keep "do not change anything outside the area" brief.';
     case 'recolor':
       return hasToolkit
-        ? ' Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (with unpainted chrome/silver handles, locks, and number plates protected via keep_details=True or protect_mask) before calling the image service; call the image service only if the deterministic pass fails the gate or leaves unrecoloured patches or seams. For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.'
+        ? ` Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (with unpainted chrome/silver handles, locks, and number plates protected via keep_details=True or protect_mask; recolor_to_target already excludes studio-white holes and applies background-guarded 4 px edge dilation) before calling the image service. Keep perimeter-fleck, thin edge-strip, missed-rim, and white-hole repairs on device: if review cites residual source-colour strips, perimeter flecks, missed rail/upright/foot edges, or white-vent tinting after recolor_to_target, do NOT call image-edit — refine or extend the SAM mask (or raise grow_px up to 6 / pass protect_mask for hardware) and re-run recolor_to_target from source; call the image service only if the deterministic pass fails the gate or requires material/finish synthesis that pixel recolouring cannot express.${isRecolorPerimeterFleckRepair(request, pythonTools) ? ' Open review findings on this recolour are perimeter flecks, thin edge strips, or white-hole bleed: keep this repair strictly on device (do not call image-edit) by refining/extending the SAM region mask or raising grow_px (up to 6) and re-running recolor_to_target from source.' : ''} For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.`
         : ' Intent: product recolour. Recolour only the painted surface while keeping metal handles, locks, number plates, seams, and perforation geometry crisp and untouched; keep "do not change anything outside the area" brief.';
     case 'upscale-detail': {
       const exceeds = upscaleExceedsSourceDimensions(request);
@@ -1101,12 +1126,16 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     if (imageUrl === null) throw new Error('A shared preview was invalid.');
     return { metadata: JSON.stringify({ assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, crop: preview.crop ?? null, ...(previewAtFullResolution(request, preview) ? { fullResolution: true } : {}), ...diagnosticRasterPreviewMetadata(request, preview), ...diagnosticCandidatePreviewMetadata(request, preview) }), dataUrl: imageUrl };
   });
+  const hasRecolorToolkit = request.role === 'planner'
+    && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+    && request.remainingExperiments !== 0
+    && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'recolor';
   // Every conditional sentence, in its former instructions order; static role text stays in instructions so it caches.
   const guidance = [
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
     plannerIntentGuidance(request, pythonTools),
     criticIntentGuidance(request),
-    (imageEditPreference(request) ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
+    (imageEditPreference(request) && !hasRecolorToolkit ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
     (imageVariantsPlanning(request) ? IMAGE_VARIANTS_GUIDANCE : ''),
     (request.criteriaRevision ? CRITERIA_REVISION_GUIDANCE : ''),
@@ -1137,7 +1166,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   ];
   const metadata = requestMetadata(request, pythonTools);
   const upscaleBlocked = request.role === 'planner' && upscaleExceedsSourceDimensions(request) !== null;
-  const allowImageService = request.imageServicesAllowed && !upscaleBlocked;
+  const perimeterFleckLocalOnly = isRecolorPerimeterFleckRepair(request, pythonTools);
+  const allowImageService = request.imageServicesAllowed && !upscaleBlocked && !perimeterFleckLocalOnly;
   return {
     instructions: request.role === 'critic' ? CRITIC_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + (helperFirstContract() ? CRITIC_LOSS_PATTERN_GUIDANCE : '') : PLANNER_INSTRUCTIONS + CRITERIA_INTENT_GUIDANCE + SOURCE_GROUNDED_VISUAL_GUIDANCE + WORKING_IMAGE_PRESERVATION_GUIDANCE,
     metadata: metadata.stable, previews, turnMetadata: metadata.turn, turnGuidance: turnGuidanceText(guidance),
@@ -1167,7 +1197,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   if (!originalReferenceProposalAllowed(request, proposal, workingInputAllowed(request), repairInputContext(request) !== null)) throw notAllowed(proposal);
   const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
   if (chainProposal && !generalImageRegionChainProposalAllowed(request, chainProposal)) throw notAllowed(proposal);
-  if (request.role === 'planner' && upscaleExceedsSourceDimensions(request) !== null
+  if (request.role === 'planner' && (upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request))
     && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants' || chainProposal?.edit != null)) {
     throw notAllowed(proposal);
   }

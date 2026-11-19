@@ -737,7 +737,7 @@ export function formatGeneralImageTargetCropEvidence(evidence: GeneralImageTarge
   for (const crop of evidence.crops) {
     const r = crop.rect;
     lines.push(
-      `Target crop [${r.x},${r.y},${r.width}x${r.height}]: targetPixels=${crop.targetPixels}, meanAbsDelta=${crop.meanAbsoluteDelta.toFixed(2)}/255, changed=${pct(crop.changedPixels, crop.targetPixels)}, changedGt5=${pct(crop.changedPixelsGt5, crop.targetPixels)}, meanLumaDelta=${fmtLuma(crop.meanLumaDelta)}.`,
+      `Target crop [x=${r.x},y=${r.y},w=${r.width},h=${r.height}]: targetPixels=${crop.targetPixels}, meanAbsDelta=${crop.meanAbsoluteDelta.toFixed(2)}/255, changed=${pct(crop.changedPixels, crop.targetPixels)}, changedGt5=${pct(crop.changedPixelsGt5, crop.targetPixels)}, meanLumaDelta=${fmtLuma(crop.meanLumaDelta)}.`,
     );
   }
   const reportedPanels = evidence.flatPanelUniformity.filter(panel => panel.uneven);
