@@ -103,7 +103,7 @@ import {
   isGeneralImageModelCallCap,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
-import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   copyGeneralImagePreviewMemo,
@@ -153,6 +153,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
+  /** Consecutive revise rounds with no measurable progress before stopping early (default 3; null disables). */
+  readonly maxStalledReviseRounds?: number | null;
   /**
    * 'atlas+rim' gives expert reviews of generative candidates a change atlas and a subject-rim sweep, forwards host collateral
    * facts and withholds one accept per task while a strong collateral box has no finding; absent or 'off' leaves reviews as before.
@@ -387,6 +389,8 @@ export function createGeneralImageTaskController(
   const makePreview = options.createPreview ?? createGeneralImagePreview;
   if (options.maxModelCalls !== undefined && !isGeneralImageModelCallCap(options.maxModelCalls)) throw new RangeError('General Image maxModelCalls must be a safe integer from 8 to 48.');
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
+  const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 3 : options.maxStalledReviseRounds;
+  let reviseStall: { taskId: string | null; revision: number; bestMet: number; bestSevere: number; bestOpen: number; lastPixels: GeneralImagePixels; stalled: number } | null = null;
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage feedback per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
@@ -1910,11 +1914,56 @@ export function createGeneralImageTaskController(
     }
     if (verdict.verdict !== 'accept') {
       warmGate(view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned);
+      if (verdict.verdict === 'revise' && maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
+        const openFindings = (revisioned.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
+        const hasQuality = revisioned.qualityEvidence !== undefined;
+        const severeCount = hasQuality ? openFindings.filter(finding => finding.severity === 'critical' || finding.severity === 'major').length : Number.POSITIVE_INFINITY;
+        const openCount = hasQuality ? openFindings.length : Number.POSITIVE_INFINITY;
+        if (reviseStall === null || reviseStall.taskId !== view.taskId || reviseStall.revision !== revision) {
+          reviseStall = { taskId: view.taskId, revision, bestMet: met.length, bestSevere: severeCount, bestOpen: openCount, lastPixels: revisioned.pixels, stalled: 0 };
+        } else {
+          const improvedCriteria = met.length > reviseStall.bestMet
+            || (hasQuality && (severeCount < reviseStall.bestSevere || (severeCount === reviseStall.bestSevere && openCount < reviseStall.bestOpen)));
+          const totalPixels = Math.max(1, revisioned.pixels.width * revisioned.pixels.height);
+          const frameChangedFraction = revisioned.measurement.changedPixels / totalPixels;
+          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, []);
+          const substantialVisualMove = frameChangedFraction >= 0.05 && stepChange !== null && stepChange.changedShare >= 0.05 && stepChange.meanDeltaE >= 2.0;
+          if (improvedCriteria || substantialVisualMove) {
+            reviseStall = {
+              taskId: view.taskId,
+              revision,
+              bestMet: Math.max(reviseStall.bestMet, met.length),
+              bestSevere: Math.min(reviseStall.bestSevere, severeCount),
+              bestOpen: severeCount < reviseStall.bestSevere ? openCount : Math.min(reviseStall.bestOpen, openCount),
+              lastPixels: revisioned.pixels,
+              stalled: 0,
+            };
+          } else {
+            reviseStall = { ...reviseStall, lastPixels: revisioned.pixels, stalled: reviseStall.stalled + 1 };
+          }
+          if (reviseStall.stalled >= maxStalledReviseRounds) {
+            const unresolved = verdict.issues.filter(Boolean).slice(0, 2).join(' ') || verdict.summary;
+            const explanation = `Stopped after ${reviseStall.stalled} rounds with no measurable progress. Could not resolve: ${unresolved}`;
+            const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
+            running = false;
+            restoreIncumbent();
+            const effort = currentIncumbent() === null ? bestEffortNow() : null;
+            const fields = effort ? bestEffortFields(effort.pick, 'stalled-no-progress', 'stalled-no-progress') : {};
+            if (effort?.pick && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: effort.pick.candidate.id };
+            set({ phase: 'partial', terminalReason: 'stalled-no-progress', ...fields, summary: explanation, unmet: unmetList, question: null });
+            journal('review', explanation, revisioned.id, revisioned.measurement);
+            recordTask('partial');
+            if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
+            return 'ready';
+          }
+        }
+      }
       routingReason = 'candidate-revision';
       // Model concerns do not retire a browser-valid editable draft; the person can still keep it.
       restoreIncumbent();
       return 'repair';
     }
+    reviseStall = null;
     const incumbent = currentIncumbent();
     const coverage = (item: GeneralImageCandidate) => candidateRequirements(item.metRequirementIds, item.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
     const nextCoverage = coverage(revisioned); const priorCoverage = incumbent === null ? [] : coverage(incumbent);

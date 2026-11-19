@@ -76,7 +76,7 @@ export type GeneralImageActiveRequest = Readonly<{ kind: 'worker-status' | 'reti
 export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'plan' | 'inspect' | 'region' | 'compose' | 'experiment-started' | 'candidate' | 'observation' | 'refused' | 'image-edit-reserved' | 'image-edit-skipped' | 'verdict' | 'question' | 'answer' | 'correction' | 'direction-queued' | 'direction-replaced' | 'direction-delivered' | 'hold' | 'resume' | 'finish' | 'failure' | 'stop' | 'expired' | 'late-result-ignored' | 'publish' | 'continue' | 'refusal' | 'no-change' | 'repeat' | 'incumbent' | 'proceed';
 export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry { readonly at: number; readonly event: GeneralImageActivityEvent; readonly taskId: string; readonly step: number; readonly requirementIds?: readonly string[] }
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
-export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'relaxed-accepted' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
+export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'stalled-no-progress' | 'relaxed-accepted' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
 /** One line per terminal reason; the Record keeps the table exhaustive when the union grows. */
 export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = /*#__PURE__*/ Object.freeze({
   accepted: 'An accepted result ended the task.',
@@ -86,6 +86,7 @@ export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTa
   'deadline-none': 'Near the deadline no reviewed result was ready; the best checked result, if any, is delivered as best effort.',
   expired: 'The task time limit was reached with nothing reviewed to deliver.',
   'uncertain-stopped': 'The critic could not reach a verdict and the task stopped.',
+  'stalled-no-progress': 'Consecutive revise rounds made no measurable progress and the task stopped early.',
   'relaxed-accepted': 'Under the opt-in relaxed accept, a revise verdict with no critical or major finding that changed the cited area ended the task.',
   'provider-unavailable': 'The paired worker, model provider or a required worker capability was unavailable.',
   'model-allowance': 'The model cost allowance could not cover the next required call or review.',
