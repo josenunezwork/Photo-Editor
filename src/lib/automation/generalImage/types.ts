@@ -506,6 +506,7 @@ export interface GeneralImageStopSettlement {
   readonly sentCount?: number;
   readonly requestedCount?: number;
   readonly estimated?: boolean;
+  readonly stoppedCallEstimated?: boolean;
   readonly heldMicros: number;
   readonly unconfirmedMicros: number;
   readonly overage?: Readonly<{ reportedMicros: number; heldMicros: number }>;

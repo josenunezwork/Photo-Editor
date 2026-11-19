@@ -39,7 +39,11 @@ export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettl
   const subject = stoppedSubject(count);
   const total = formatGeneralImageMoney(settlement.totalSpentMicros);
   const stopped = formatGeneralImageMoney(settlement.stoppedCallMicros);
-  const spentWord = settlement.estimated ? 'estimated' : 'spent';
+  const totalEstimated = Boolean(settlement.estimated || settlement.status === 'settled-estimated');
+  const stoppedEstimated = settlement.stoppedCallEstimated !== undefined
+    ? settlement.stoppedCallEstimated
+    : (settlement.status === 'settled-estimated' || Boolean(settlement.estimated));
+  const spentWord = totalEstimated ? 'estimated' : 'spent';
   const openClause = openBalanceClause(settlement.heldMicros, settlement.unconfirmedMicros, count);
   const overageSuffix = settlement.overage
     ? ` ${generalImageOverageCopy(settlement.overage.reportedMicros, settlement.overage.heldMicros)}`
@@ -58,25 +62,19 @@ export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettl
         ? `${total} ${spentWord} on this request so far; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`
         : `Nothing spent yet; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`;
     }
-    case 'settled': {
-      if (settlement.estimated) {
-        const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
-        const body = earlier
-          ? `${total} estimated on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
-          : `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`;
-        return `${body}${sentSuffix}${overageSuffix}`;
-      }
-      const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
-      const body = earlier
-        ? `${total} spent on this request (${stopped} for ${subject}); ${openClause}.`
-        : `${total} spent on this request for ${subject}; ${openClause}.`;
-      return `${body}${sentSuffix}${overageSuffix}`;
-    }
+    case 'settled':
     case 'settled-estimated': {
       const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
-      const body = earlier
-        ? `${total} estimated on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
-        : `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`;
+      if (earlier) {
+        const stoppedPart = stoppedEstimated
+          ? `${stopped} estimated for ${subject}, as the service did not report usage`
+          : `${stopped} for ${subject}`;
+        return `${total} ${spentWord} on this request (${stoppedPart}); ${openClause}.${sentSuffix}${overageSuffix}`;
+      }
+      const singleEstimated = stoppedEstimated || totalEstimated;
+      const body = singleEstimated
+        ? `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`
+        : `${total} spent on this request for ${subject}; ${openClause}.`;
       return `${body}${sentSuffix}${overageSuffix}`;
     }
     case 'unconfirmed': {
