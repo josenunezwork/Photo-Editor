@@ -119,7 +119,7 @@ import {
   copyGeneralImagePreviewMemo,
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
-  decodeGeneralImageBytes, decodeGeneralImagePixels,
+  decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels,
   formatGeneralImageVerifiedFactsFeedback,
   generalImageByteLength,
   isValidGeneralImagePixels,
@@ -299,6 +299,32 @@ function hasEditableMaskPixels(mask: GeneralImageAsset): boolean {
   if (pixels === null) return false;
   for (let index = 3; index < pixels.length; index += 4) if (pixels[index] !== 0) return true;
   return false;
+}
+
+function unionGeneralImageMaskAssets(masks: readonly GeneralImageAsset[]): GeneralImageAsset | null {
+  const first = masks[0];
+  if (!first) return null;
+  if (masks.length === 1) return first;
+  if (!Number.isSafeInteger(first.width) || !Number.isSafeInteger(first.height) || first.width <= 0 || first.height <= 0 || first.width * first.height > GENERAL_IMAGE_LIMITS.maxPixels) return null;
+  const union = new Uint8Array(first.width * first.height * 4);
+  try {
+    for (const item of masks) {
+      if (item.width !== first.width || item.height !== first.height) return null;
+      const bytes = decodeGeneralImagePixels(item);
+      if (!bytes) return null;
+      try {
+        for (let index = 3; index < union.length; index += 4) {
+          if (bytes[index]! > union[index]!) union[index] = bytes[index]!;
+        }
+      } finally {
+        bytes.fill(0);
+      }
+    }
+    const pixels = encodeGeneralImagePixels(first.width, first.height, union);
+    return pixels ? Object.freeze({ id: 'delivery-target-union', name: 'Delivery target union', role: 'mask', ...pixels }) : null;
+  } finally {
+    union.fill(0);
+  }
 }
 
 function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegionResource): GeneralImagePixels | null {
@@ -1121,7 +1147,7 @@ export function createGeneralImageTaskController(
   const personRegionIds = new Set<string>();
   const candidateRegions = new Map<string, GeneralImageRegionResource>();
   const candidateEffectiveMasks = new Map<string, GeneralImageAsset | null>();
-  // Delivery-gate target union for Python experiments that read region masks via maskRegionIds without a hard-check targetRegionId.
+  // Delivery-gate target union for maskRegionIds Python experiments and repair/continuation lineages whose gate checks compare against source.
   const candidateDeliveryTargets = new Map<string, GeneralImageAsset>();
   // Source-pixel boxes an image edit was sent to change; its first review attaches native crops of them.
   const candidateTargetRects = new Map<string, readonly GeneralImageInspectionRect[]>();
@@ -3968,7 +3994,17 @@ export function createGeneralImageTaskController(
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, step: staged.step, ...(resolvedNativeKey !== null ? { canonicalRegionKey: resolvedNativeKey } : {}) });
           const nativePersonRegion = heldRegions.find(region => personRegionIds.has(region.id));
           if (nativePersonRegion !== undefined) candidateRegions.set(candidate.id, nativePersonRegion);
-          candidateEffectiveMasks.set(candidate.id, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
+          const nativeEffectiveMask = proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask;
+          candidateEffectiveMasks.set(candidate.id, nativeEffectiveMask);
+          if (proposal.base === 'CURRENT' && parent) {
+            const parentDeliveryTarget = candidateDeliveryTargets.get(parent.id) ?? candidateEffectiveMask(parent, mask);
+            const parts: GeneralImageAsset[] = [];
+            for (const part of [parentDeliveryTarget, nativeEffectiveMask]) {
+              if (part !== null && !parts.includes(part)) parts.push(part);
+            }
+            const combinedNativeTarget = unionGeneralImageMaskAssets(parts);
+            if (combinedNativeTarget !== null) candidateDeliveryTargets.set(candidate.id, combinedNativeTarget);
+          }
           candidatePrograms.set(candidate.id, null); candidateLedgerShapes.set(candidate.id, requirementShape()); lastCandidate = candidate;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(proposal.explanation, 'result', requestRevision);
           if (measurement.changedPixels === 0) { if (rejectLocalCandidate(candidate, requestRevision, true)) return; feedback = NATIVE_COPY.noChange; continue; }
@@ -4637,13 +4673,33 @@ export function createGeneralImageTaskController(
       if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
       if (targetRegion !== null) candidateRegions.set(candidate.id, targetRegion);
       candidateEffectiveMasks.set(candidate.id, candidateMask);
-      if (proposal.kind === 'experiment' && proposal.maskRegionIds && proposal.maskRegionIds.length > 0 && !localSelection && !regionSelection && !pendingMethod) {
-        const maskRegions = proposal.maskRegionIds.flatMap(id => {
-          const found = candidateRegions.get(id) ?? regionState.resources.get(id);
-          return found ? [found] : [];
-        });
-        const deliveryRegions = targetRegion !== null ? [targetRegion, ...maskRegions] : maskRegions;
-        const deliveryTargetMask = deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
+      const ownDeliveryTarget = proposal.kind === 'experiment' && proposal.maskRegionIds && proposal.maskRegionIds.length > 0 && !localSelection && !regionSelection && !pendingMethod
+        ? (() => {
+            const maskRegions = proposal.maskRegionIds.flatMap(id => {
+              const found = candidateRegions.get(id) ?? regionState.resources.get(id);
+              return found ? [found] : [];
+            });
+            const deliveryRegions = targetRegion !== null ? [targetRegion, ...maskRegions] : maskRegions;
+            return deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
+          })()
+        : null;
+      const lineageCandidates = [
+        parentForCandidate,
+        continuationParent && 'id' in continuationParent.candidate
+          ? view.candidates.find(entry => entry.id === continuationParent!.candidate.id) ?? null
+          : null,
+      ];
+      const lineageDeliveryTargets = lineageCandidates.flatMap(entry => {
+        if (!entry) return [];
+        const target = candidateDeliveryTargets.get(entry.id) ?? candidateEffectiveMask(entry, mask);
+        return target ? [target] : [];
+      });
+      if (ownDeliveryTarget !== null || lineageDeliveryTargets.length > 0) {
+        const parts: GeneralImageAsset[] = [];
+        for (const part of [...lineageDeliveryTargets, ownDeliveryTarget ?? candidateMask]) {
+          if (part !== null && !parts.includes(part)) parts.push(part);
+        }
+        const deliveryTargetMask = unionGeneralImageMaskAssets(parts);
         if (deliveryTargetMask !== null) candidateDeliveryTargets.set(candidate.id, deliveryTargetMask);
       }
       if (editTargetRects) candidateTargetRects.set(candidate.id, editTargetRects);

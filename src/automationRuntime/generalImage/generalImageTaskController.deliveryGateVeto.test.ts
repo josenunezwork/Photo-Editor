@@ -7,6 +7,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationRequest } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
@@ -448,5 +449,164 @@ describe('opt-in host identity veto across delivery paths', () => {
     const targetBytes = decodeGeneralImagePixels(contexts[0]!.target!)!;
     expect([targetBytes[3], targetBytes[7], targetBytes[11], targetBytes[15]]).toEqual([255, 255, 0, 0]);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { candidateId: 'candidate-1', basis: 'accepted', gate: PASS } });
+  });
+
+  it.each(['maskRegionIds', 'targetRegionId'] as const)('forwards the parent target region mask to deliveryGate on finding-scoped REPAIR image edits (%s parent)', async parentMode => {
+    const width = 64;
+    const makeRow = (paint: (x: number) => readonly [number, number, number, number]) => {
+      const bytes = new Uint8Array(width * 4);
+      for (let x = 0; x < width; x += 1) bytes.set(paint(x), x * 4);
+      return encodeGeneralImagePixels(width, 1, bytes)!;
+    };
+    const wideSource: GeneralImageAsset = {
+      id: 'source', name: 'locker.png', role: 'source',
+      ...makeRow(x => x < 50 ? [150, 150, 150, 255] : [255, 255, 255, 255]),
+    };
+    // Candidate 1 recolors pixels 0..49 dark blue (locker body).
+    const firstRecolor = makeRow(x => x < 50 ? [26, 52, 89, 255] : [255, 255, 255, 255]);
+    // Candidate 2 (REPAIR image-edit) restores silver handles at x=25..28 inside the narrowed finding box while keeping pixels 0..49 dark blue.
+    const repairedHandles = makeRow(x => x >= 25 && x <= 28 ? [160, 160, 160, 255] : x < 50 ? [26, 52, 89, 255] : [255, 255, 255, 255]);
+    const alpha = new Uint8Array(width);
+    alpha.fill(255, 0, 50);
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(wideSource)!);
+    const service = { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(service);
+    const region = {
+      id: 'region-locker', taskId: 'task-repair-gate', intentEpoch: 0, sourceAssetId: 'source', sourceSha256,
+      maskSha256: await sha256Bytes(alpha), width, height: 1, provenance: 'model' as const,
+      bounds: { x: 0, y: 0, width: 50, height: 1 }, coverage: 50 / width, version: 1, parentIds: [] as string[],
+      overlayPreviewId: null, modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64),
+      score: 0.95, scoreKind: 'detector-confidence' as const, alpha8Base64: Buffer.from(alpha).toString('base64'),
+    };
+    const regionEffectiveMaskRgba = new Uint8Array(width * 4);
+    for (let x = 0; x < 50; x += 1) regionEffectiveMaskRgba[x * 4 + 3] = 255;
+    const regionEffectiveMaskSha256 = await sha256Bytes(regionEffectiveMaskRgba);
+    const outputs = new Map<string, GeneralImageWorkingOutputProof>();
+    const contexts: GeneralImageDeliveryGateContext[] = [];
+    let plannerTurn = 0;
+    let criticTurn = 0;
+    let lastPlanner!: GeneralImageModelRequest;
+    const makeProof = async (outputId: string, kind: 'python' | 'image-service', pixels: GeneralImagePixels, effectiveMaskSha256: string | null) => {
+      const scopeDigest = await digestGeneralImageWorkingScope({
+        taskId: lastPlanner.taskId, intentEpoch: lastPlanner.intentEpoch, width, height: 1, sourceSha256,
+        protectionMaskSha256: null, serviceContextDigest, goal: lastPlanner.goal, userDirections: lastPlanner.userDirections,
+        requirements: lastPlanner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })),
+      });
+      const proof: GeneralImageWorkingOutputProof = {
+        version: 'general-image-working-input-v1', taskId: lastPlanner.taskId, intentEpoch: lastPlanner.intentEpoch,
+        outputId, kind, sourceSha256, protectionMaskSha256: null, scopeDigest, serviceContextDigest, width, height: 1,
+        candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(pixels)!), candidatePngDigest: 'b'.repeat(64),
+        effectiveMaskSha256,
+      };
+      outputs.set(outputId, proof);
+      return proof;
+    };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
+        provider: 'openai', model: 'planner', providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 4 },
+        imageService: service,
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          lastPlanner = request;
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'locker', exemplarBox: null } }, explanation: 'Locate locker.' });
+          }
+          if (plannerTurn === 2) {
+            return generalImageTestTurn(
+              request,
+              parentMode === 'maskRegionIds'
+                ? { kind: 'experiment', program: 'def edit(images, context): return images', maskRegionIds: ['region-locker'], explanation: 'Recolor locker.' }
+                : { kind: 'experiment', program: 'def edit(images, context): return images', targetRegionId: 'region-locker', explanation: 'Recolor locker.' },
+            );
+          }
+          if (plannerTurn === 3) {
+            return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Restore silver handles', sourceAssetId: 'REPAIR', maskAssetId: null, explanation: 'Repair tinted handles.' });
+          }
+          return generalImageTestTurn(request, finish);
+        }
+        criticTurn += 1;
+        if (criticTurn === 1) {
+          const proof = outputs.get(request.workingReview!.outputId)!;
+          const views = request.qualityEvidence!.views.filter(v => v.kind === 'individual-full').map(v => v.viewId).slice(0, 2);
+          const turn = generalImageTestTurn(request, {
+            kind: 'critique', verdict: 'revise', summary: 'Recolored locker but tinted handles.', issues: ['Silver handles tinted navy.'],
+            qualityEvidence: {
+              version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest,
+              findings: [{
+                requirementId: 'req-1', viewIds: views, bbox: { x: 25 / width, y: 0, width: 4 / width, height: 1 },
+                category: 'lighting', sourceObservation: 'Silver handles.', candidateObservation: 'Navy handles.',
+                origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
+              }],
+            },
+          });
+          return {
+            ...turn,
+            workingRepairReview: {
+              version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair' as const, verdict: 'revise' as const,
+              taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, reviseReviewId: 'rev-1', reviewSequence: 1,
+              scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, candidatePngDigest: proof.candidatePngDigest,
+              effectiveMaskSha256: proof.effectiveMaskSha256, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId,
+              route: turn.receipt.route === 'expert-critic' ? 'expert-critic' as const : 'critic' as const, model: turn.receipt.model,
+              summary: 'Recolored locker but tinted handles.', issues: ['Silver handles tinted navy.'], metRequirementIds: [], unmetRequirementIds: [],
+            },
+          };
+        }
+        return generalImageTestTurn(request, review(request, 'accept'));
+      }),
+      region: vi.fn(async () => ({ regions: [region], outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false } })),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const, pixels: firstRecolor,
+        workingOutput: await makeProof('output-1', 'python', firstRecolor, parentMode === 'targetRegionId' ? regionEffectiveMaskSha256 : null),
+        report: { summary: 'Recolored locker.', measurements: {} },
+      })),
+      activateRepairInput: vi.fn(async (request: GeneralImageRepairActivationRequest) => ({
+        ...request, activationId: 'repair-act-1',
+        candidatePixelDigest: outputs.get(request.outputId)!.candidatePixelDigest,
+        candidatePngDigest: outputs.get(request.outputId)!.candidatePngDigest,
+        expiresAt: Date.now() + 60_000,
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: repairedHandles, summary: 'Restored handles.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(
+      worker,
+      { capture: vi.fn(), publish: vi.fn() },
+      {
+        now: () => 0,
+        createTaskId: () => 'task-repair-gate',
+        deliveryPolicy: {
+          gate: (_candidate, context) => {
+            if (context) contexts.push(context);
+            if (!context?.target) return FAIL;
+            const bytes = decodeGeneralImagePixels(context.target)!;
+            // Delivery gate must receive the full locker region mask (x=0..49) so product-hue subtracts the recolored locker.
+            const coversLocker = bytes[0 * 4 + 3] === 255 && bytes[26 * 4 + 3] === 255 && bytes[49 * 4 + 3] === 255;
+            const preservesOutside = bytes[55 * 4 + 3] === 0 && bytes[63 * 4 + 3] === 0;
+            return coversLocker && preservesOutside ? PASS : FAIL;
+          },
+          gateVetoesAccept: true,
+        },
+      },
+    );
+    controllers.push(controller);
+    await controller.start({ goal: 'Make this locker dark blue.', assets: [wideSource], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(contexts).toHaveLength(2);
+    const repairGateTarget = decodeGeneralImagePixels(contexts[1]!.target!)!;
+    expect(repairGateTarget[0 * 4 + 3]).toBe(255);
+    expect(repairGateTarget[26 * 4 + 3]).toBe(255);
+    expect(repairGateTarget[49 * 4 + 3]).toBe(255);
+    expect(repairGateTarget[55 * 4 + 3]).toBe(0);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { candidateId: 'candidate-2', basis: 'accepted', gate: PASS } });
   });
 });
