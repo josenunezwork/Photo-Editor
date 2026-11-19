@@ -1170,11 +1170,14 @@ export function createGeneralImageTaskController(
     const region = candidateRegions.get(candidate.id);
     return candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : region ? effectiveRegionMaskAsset(region, mask) : mask;
   };
+  // Target union for evidence crops, partial-application checks and delivery-gate checks without widening hard pixel-lock permissions.
+  const candidateTargetMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null =>
+    candidateDeliveryTargets.get(candidate.id) ?? candidateEffectiveMask(candidate, mask);
   const partialApplicationFor = async (candidate: GeneralImageCandidate): Promise<PartialApplicationDiagnostics | null> => {
     const source = input ? sourceAsset(input.assets) : null;
     if (!source) return null;
     const mask = maskAsset(input!.assets);
-    const effectiveMask = candidateEffectiveMask(candidate, mask);
+    const effectiveMask = candidateTargetMask(candidate, mask);
     const cached = candidatePartialApplications.get(candidate.pixels);
     if (cached && cached.source === source && cached.mask === mask && cached.effectiveMask === effectiveMask) return cached.ready;
     const options = { source, candidate: candidate.pixels, effectiveMask, protectionMask: mask };
@@ -2191,7 +2194,7 @@ export function createGeneralImageTaskController(
           const { width, height } = candidate.pixels;
           const coverageSlots = parent ? CRITIC_COVERAGE_CONTINUATION_RECTS : CRITIC_COVERAGE_FRESH_RECTS;
           const coverage = criticCoverageOn && requiresGenerative && expert !== 'none';
-          const effectiveMaskForRects = candidateEffectiveMask(candidate, maskAsset(input.assets));
+          const effectiveMaskForRects = candidateTargetMask(candidate, maskAsset(input.assets));
           const targets = generalImageCoveringRects(candidateTargetRects.get(candidate.id) ?? [], width, height, maxAutoRects);
           // Full-frame previews downsample only above 512 px; attach 100% target crops (even on continuation/repair reviews) whenever downsampled.
           const targetCropEvidence = Math.max(width, height) > 512
@@ -2592,7 +2595,7 @@ export function createGeneralImageTaskController(
     try {
       const source = input ? sourceAsset(input.assets) : null;
       if (!input || !view.taskId || !source) return generalImageDeliveryGateError('no task');
-      const deliveryTarget = candidateDeliveryTargets.get(candidate.id) ?? candidateEffectiveMask(candidate, maskAsset(input.assets));
+      const deliveryTarget = candidateTargetMask(candidate, maskAsset(input.assets));
       const result: unknown = deliveryGate(candidate, { taskId: view.taskId, intentEpoch: view.intentRevision, source, target: deliveryTarget, signal: gateAbort.signal });
       value = typeof (result as { then?: unknown } | null)?.then === 'function' ? Promise.resolve(result).then(checkedGate, generalImageDeliveryGateError) : checkedGate(result);
     } catch (error) { value = generalImageDeliveryGateError(error); }
@@ -4020,7 +4023,7 @@ export function createGeneralImageTaskController(
           const nativeEffectiveMask = proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask;
           candidateEffectiveMasks.set(candidate.id, nativeEffectiveMask);
           if (proposal.base === 'CURRENT' && parent) {
-            const parentDeliveryTarget = candidateDeliveryTargets.get(parent.id) ?? candidateEffectiveMask(parent, mask);
+            const parentDeliveryTarget = candidateTargetMask(parent, mask);
             const parts: GeneralImageAsset[] = [];
             for (const part of [parentDeliveryTarget, nativeEffectiveMask]) {
               if (part !== null && !parts.includes(part)) parts.push(part);
@@ -4714,7 +4717,7 @@ export function createGeneralImageTaskController(
       ];
       const lineageDeliveryTargets = lineageCandidates.flatMap(entry => {
         if (!entry) return [];
-        const target = candidateDeliveryTargets.get(entry.id) ?? candidateEffectiveMask(entry, mask);
+        const target = candidateTargetMask(entry, mask);
         return target ? [target] : [];
       });
       if (ownDeliveryTarget !== null || lineageDeliveryTargets.length > 0) {

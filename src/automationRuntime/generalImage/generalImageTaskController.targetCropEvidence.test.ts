@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationReq
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
@@ -289,6 +289,198 @@ describe('live critic target crop evidence', () => {
     expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
     expect(repairCritic.feedback).toContain('Target change measurement:');
     expect(repairCritic.feedback).toContain('Target crop [');
+    expect(controller.getSnapshot().inspections).toBe(0);
+  });
+
+  it('uses the union of maskRegionIds as the effective evidence mask on a Python experiment while keeping ADR 0163 local-program Keep intact', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'warehouse.png', role: 'source', ...makeFrame() };
+    const lockerBox: GeneralImageInspectionRect = { x: 20, y: 12, width: 60, height: 40 };
+    const floorBox: GeneralImageInspectionRect = { x: 1120, y: 12, width: 60, height: 40 };
+    // Edit only the locker and leave the floor completely untouched; only the union mask can catch the untouched floor component.
+    const candidatePixels = makeFrame(bytes => {
+      paintRect(bytes, lockerBox, 50);
+    });
+    const { region: lockerRegion } = await makeRegion(source, 'region-locker', 'task-mask-union', [lockerBox]);
+    const { region: floorRegion } = await makeRegion(source, 'region-floor', 'task-mask-union', [floorBox]);
+    const criticRequests: GeneralImageModelRequest[] = [];
+    const publishCalls: Parameters<GeneralImageCanvasPort['publish']>[0][] = [];
+    let plannerTurn = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
+        provider: 'openai', model: 'planner', providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'locker and floor', exemplarBox: null } }, explanation: 'Segment locker and floor.' });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: 'def edit(images, context): return images',
+            maskRegionIds: ['region-locker', 'region-floor'],
+            explanation: 'Harmonize locker and ground on floor.',
+          });
+        }
+        criticRequests.push(request);
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked locker and floor.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+      }),
+      region: vi.fn(async () => ({ regions: [lockerRegion, floorRegion], outcome: { kind: 'instances' as const, matchedCount: 2, returnedCount: 2, hasMore: false } })),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: candidatePixels, report: { summary: 'Adjusted locker.', measurements: {} } })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(),
+      publish: vi.fn(async request => {
+        publishCalls.push(request);
+        return { status: 'published' as const, historyEntryId: 'h1', layerId: 'l1', form: 'replacement' as const, binding: request.binding, sourceKey: null };
+      }),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => 'task-mask-union' });
+    controllers.push(controller);
+    await controller.start({ goal: 'Ground the lockers on the warehouse floor.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10_000_000 });
+
+    expect(criticRequests).toHaveLength(1);
+    const pairs = pairedCropRects(criticRequests[0]!, 'candidate-1');
+    expect(pairs).toHaveLength(2);
+    expect(pairs.some(rect => coversPoint(rect, 50, 32))).toBe(true);
+    expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
+    expect(criticRequests[0]!.feedback).toContain('Target change measurement: targetPixels=4800');
+    expect(controller.getSnapshot().inspections).toBe(0);
+
+    // Unmasked maskRegionIds Python experiment still keeps via local-program Keep without tripping areaEdit pixel lock.
+    const keepResult = await controller.keep('human');
+    expect(keepResult).toMatchObject({ status: 'published' });
+    expect(publishCalls).toHaveLength(1);
+    expect(publishCalls[0]!.areaEdit).toBeUndefined();
+    expect(publishCalls[0]!.wholePhotoScope).toMatchObject({ grantedBy: 'keep-local-program' });
+  });
+
+  it('inherits a maskRegionIds parent union mask for critic target crops on a REPAIR candidate with targetRegionId null', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'warehouse-repair.png', role: 'source', ...makeFrame() };
+    const lockerBox: GeneralImageInspectionRect = { x: 20, y: 12, width: 60, height: 40 };
+    const floorBox: GeneralImageInspectionRect = { x: 1120, y: 12, width: 60, height: 40 };
+    const firstPixels = makeFrame(bytes => {
+      paintRect(bytes, lockerBox, 45);
+    });
+    const repairPixels = makeFrame(bytes => {
+      paintRect(bytes, lockerBox, 55);
+      // Floor stays untouched (delta=0) to prove REPAIR critic still inspects the full inherited union mask.
+    });
+    const service = { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(service);
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!);
+    const { region: lockerRegion } = await makeRegion(source, 'region-locker', 'task-repair-mask-union', [lockerBox]);
+    const { region: floorRegion } = await makeRegion(source, 'region-floor', 'task-repair-mask-union', [floorBox]);
+    const outputs = new Map<string, GeneralImageWorkingOutputProof>();
+    const criticRequests: GeneralImageModelRequest[] = [];
+    let plannerTurn = 0;
+    let criticTurn = 0;
+    let lastPlanner!: GeneralImageModelRequest;
+
+    const makeProof = async (outputId: string, kind: 'python' | 'image-service', pixels: GeneralImagePixels) => {
+      const scopeDigest = await digestGeneralImageWorkingScope({
+        taskId: lastPlanner.taskId, intentEpoch: lastPlanner.intentEpoch, width: W, height: H, sourceSha256,
+        protectionMaskSha256: null, serviceContextDigest, goal: lastPlanner.goal, userDirections: lastPlanner.userDirections,
+        requirements: lastPlanner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })),
+      });
+      const proof: GeneralImageWorkingOutputProof = {
+        version: 'general-image-working-input-v1', taskId: lastPlanner.taskId, intentEpoch: lastPlanner.intentEpoch,
+        outputId, kind, sourceSha256, protectionMaskSha256: null, scopeDigest, serviceContextDigest, width: W, height: H,
+        candidatePixelDigest: await sha256Bytes(decodeGeneralImagePixels(pixels)!), candidatePngDigest: 'b'.repeat(64),
+        effectiveMaskSha256: null,
+      };
+      outputs.set(outputId, proof);
+      return proof;
+    };
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
+        provider: 'openai', model: 'planner', providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 4 },
+        imageService: service,
+        continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true },
+        workingInput: { version: 'general-image-working-input-v1' as const, ready: true },
+        repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          lastPlanner = request;
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'locker and floor', exemplarBox: null } }, explanation: 'Segment locker and floor.' });
+          }
+          if (plannerTurn === 2) {
+            return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images', maskRegionIds: ['region-locker', 'region-floor'], explanation: 'First composite pass.' });
+          }
+          return generalImageTestTurn(request, { kind: 'image-edit', sourceAssetId: 'REPAIR', maskAssetId: null, prompt: 'Ground locker shadow onto floor.', explanation: 'Repair grounding.' });
+        }
+        criticRequests.push(request);
+        criticTurn += 1;
+        if (criticTurn === 1) {
+          const proof = outputs.get(request.workingReview!.outputId)!;
+          const turn = generalImageTestTurn(request, {
+            kind: 'critique', verdict: 'revise', summary: 'Floor shadow missing.', issues: ['Floor still untouched.'],
+            qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+          });
+          return {
+            ...turn,
+            workingRepairReview: {
+              version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair' as const, verdict: 'revise' as const,
+              taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, reviseReviewId: 'rev-1', reviewSequence: 1,
+              scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, candidatePngDigest: proof.candidatePngDigest,
+              effectiveMaskSha256: null, reviewInputDigest: 'c'.repeat(64), routingPolicyId: request.routingPolicyId,
+              route: 'critic' as const, model: turn.receipt.model, summary: 'Floor shadow missing.', issues: ['Floor still untouched.'], metRequirementIds: [], unmetRequirementIds: [],
+            },
+          };
+        }
+        return generalImageTestTurn(request, {
+          kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [],
+          qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        });
+      }),
+      region: vi.fn(async () => ({ regions: [lockerRegion, floorRegion], outcome: { kind: 'instances' as const, matchedCount: 2, returnedCount: 2, hasMore: false } })),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const, pixels: firstPixels,
+        workingOutput: await makeProof('output-1', 'python', firstPixels),
+        report: { summary: 'Draft.', measurements: {} },
+      })),
+      activateRepairInput: vi.fn(async (request: GeneralImageRepairActivationRequest) => ({
+        ...request, activationId: 'repair-act-1',
+        candidatePixelDigest: outputs.get(request.outputId)!.candidatePixelDigest,
+        candidatePngDigest: outputs.get(request.outputId)!.candidatePngDigest,
+        expiresAt: Date.now() + 60_000,
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: repairPixels,
+        workingOutput: await makeProof('output-2', 'image-service', repairPixels),
+        summary: 'Repair.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task-repair-mask-union' }));
+    controllers.push(controller);
+    await controller.start({ goal: 'Ground the lockers on the warehouse floor.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+
+    expect(criticRequests).toHaveLength(2);
+    const repairCritic = criticRequests[1]!;
+    expect(repairCritic.continuationReview?.parentOutputId).toBe('output-1');
+    const pairs = pairedCropRects(repairCritic, 'candidate-2');
+    expect(pairs).toHaveLength(2);
+    expect(pairs.some(rect => coversPoint(rect, 50, 32))).toBe(true);
+    expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
+    expect(repairCritic.feedback).toContain('Target change measurement: targetPixels=4800');
     expect(controller.getSnapshot().inspections).toBe(0);
   });
 });
