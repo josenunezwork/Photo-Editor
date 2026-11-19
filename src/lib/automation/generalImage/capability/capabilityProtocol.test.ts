@@ -301,6 +301,88 @@ describe('input-proportional memory bound and output / envelope validators', () 
     expect(parsedV1?.sourceDigest).not.toBe(v2Digest);
   });
 
+  it('allows subject-mask maxChangedFraction up to 0.80 while keeping exclusion-mask strictly capped at 0.25', () => {
+    const src = 'function run(photo, std) { return std.u8(photo.width * photo.height); }';
+    const baseTest = [{
+      name: 'empty',
+      width: 2,
+      height: 2,
+      rgba: new Array<number>(16).fill(255),
+      expectNonZeroMin: 0,
+      expectNonZeroMax: 0,
+    }];
+
+    // subject-mask with maxChangedFraction 0.65 parses and validates a 28.5% product matte.
+    const subjDef = buildCapabilityDefinition({
+      schema: PROJECT_CAPABILITY_SCHEMA,
+      capabilityId: 'cap-subject-set-matte',
+      version: 1,
+      name: 'Subject Set Matte',
+      description: 'Keeps multi-piece products covering up to 65% of the frame.',
+      runtime: CAPABILITY_RUNTIME_ID,
+      stdRevision: CAPABILITY_STD_REVISION,
+      stage: 'post-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'subject-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.65 },
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+      source: src,
+      selfTests: baseTest,
+    });
+    expect(parseCapabilityDefinition(subjDef)?.regionBound?.maxChangedFraction).toBe(0.65);
+
+    const benchMask = new Uint8Array(100 * 100);
+    benchMask.fill(255, 0, 2850); // 28.5% coverage (matching 28-ADA_locker_benches1)
+    const subjOut = validateCapabilityOutput(subjDef, benchMask.buffer, 100, 100);
+    expect(subjOut.ok).toBe(true);
+    if (subjOut.ok && subjOut.value.kind === 'subject-mask') {
+      expect(subjOut.value.changedFraction).toBeCloseTo(0.285, 6);
+    }
+
+    // subject-mask above 0.80 is still rejected.
+    expect(() =>
+      buildCapabilityDefinition({
+        schema: PROJECT_CAPABILITY_SCHEMA,
+        capabilityId: 'cap-subject-too-broad',
+        version: 1,
+        name: 'Too Broad Subject',
+        description: 'Exceeds subject ceiling.',
+        runtime: CAPABILITY_RUNTIME_ID,
+        stdRevision: CAPABILITY_STD_REVISION,
+        stage: 'post-subject',
+        inputKind: 'photo-rgba8',
+        outputKind: 'subject-mask',
+        regionBound: { scope: 'full-frame', maxChangedFraction: 0.81 },
+        limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+        source: src,
+        selfTests: baseTest,
+      }),
+    ).toThrow();
+
+    // Guard: exclusion-mask with maxChangedFraction 0.30 (> 0.25) MUST remain rejected.
+    expect(() =>
+      buildCapabilityDefinition({
+        schema: PROJECT_CAPABILITY_SCHEMA,
+        capabilityId: 'cap-exclusion-too-broad',
+        version: 1,
+        name: 'Too Broad Exclusion',
+        description: 'Attempts to breach exclusion changed-fraction cap.',
+        runtime: CAPABILITY_RUNTIME_ID,
+        stdRevision: CAPABILITY_STD_REVISION,
+        stage: 'pre-subject',
+        inputKind: 'photo-rgba8',
+        outputKind: 'exclusion-mask',
+        regionBound: { scope: 'full-frame', maxChangedFraction: 0.30 },
+        limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+        source: src,
+        selfTests: baseTest,
+      }),
+    ).toThrow();
+    expect(
+      validateMaskOutput(benchMask, 100, 100, { scope: 'full-frame', maxChangedFraction: 0.30 }, true).ok,
+    ).toBe(false);
+  });
+
   it('validates mask, measurement, and verdict outputs for exact type, length, range, and region', () => {
     // Binary exclusion-mask rejects intermediate alpha values such as 128
     const nonBinary = new Uint8Array(10 * 10);

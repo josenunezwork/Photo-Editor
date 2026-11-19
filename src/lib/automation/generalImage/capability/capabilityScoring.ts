@@ -23,6 +23,7 @@ import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoal
 import {
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_VERDICT_REASONS,
+  maxChangedFractionForOutputKind,
   type CapabilityMeasurementSpec,
   type CapabilityRegionBound,
   type CapabilityValidatedResult,
@@ -349,14 +350,18 @@ export function projectMaskBox(box: unknown): CapabilityMaskBox | null {
 }
 
 /** Projects a region bound onto its declared primitive fields only. */
-export function projectRegionBound(bound: unknown): CapabilityRegionBound | null {
+export function projectRegionBound(
+  bound: unknown,
+  outputKind: 'exclusion-mask' | 'subject-mask' = 'exclusion-mask',
+): CapabilityRegionBound | null {
   const scope = readOwnString(bound, 'scope');
   const maxChangedFraction = readOwnNumber(bound, 'maxChangedFraction');
+  const ceiling = maxChangedFractionForOutputKind(outputKind);
   if (
     (scope !== 'corners' && scope !== 'border-band' && scope !== 'exterior-only' && scope !== 'full-frame')
     || maxChangedFraction === null
     || maxChangedFraction < CAPABILITY_HARD_CEILINGS.minChangedFraction
-    || maxChangedFraction > CAPABILITY_HARD_CEILINGS.maxChangedFraction
+    || maxChangedFraction > ceiling
   ) {
     return null;
   }

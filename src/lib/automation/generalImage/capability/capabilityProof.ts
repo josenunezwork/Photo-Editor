@@ -50,6 +50,7 @@ import {
   classifyCapabilityRuntimeError,
   computeCapabilitySourceDigest,
   isSupportedCapabilityStdRevision,
+  maxChangedFractionForOutputKind,
   PROJECT_CAPABILITY_SCHEMA,
   sha256BytesSync,
   sha256Utf8Sync,
@@ -701,7 +702,12 @@ export function computeCapabilityTaskDigest(input: {
   readonly samples: readonly CapabilityTaskDigestEntry[];
   readonly heldOut: readonly CapabilityTaskDigestEntry[];
 }): string {
-  const regionBound = input.regionBound !== undefined ? projectRegionBound(input.regionBound) : undefined;
+  const regionBound = input.regionBound !== undefined
+    ? projectRegionBound(
+        input.regionBound,
+        input.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+      )
+    : undefined;
   const measurementSpec = input.measurementSpec !== undefined ? projectMeasurementSpec(input.measurementSpec) : undefined;
   const maskThresholds = input.maskThresholds !== undefined ? projectMaskThresholds(input.maskThresholds) : undefined;
 
@@ -1299,7 +1305,10 @@ function parseSavedCapabilityStructure(
   if (proofRec.taskKind === 'mask') {
     const rb = readExactDataRecord(proofRec.regionBound, { required: ['scope', 'maxChangedFraction'] });
     if (!rb) return null;
-    const projectedRb = projectRegionBound(rb);
+    const projectedRb = projectRegionBound(
+      rb,
+      proofRec.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+    );
     if (!projectedRb) return null;
     regionBound = projectedRb;
 
@@ -1869,10 +1878,10 @@ export function freezeCapabilityTask(
     }
     const stage: CapabilityStage = outputKind === 'exclusion-mask' ? 'pre-subject' : 'post-subject';
     const regionBound = regionBoundProp.present && regionBoundProp.value !== undefined
-      ? projectRegionBound(regionBoundProp.value)
+      ? projectRegionBound(regionBoundProp.value, outputKind)
       : Object.freeze({
           scope: 'full-frame' as const,
-          maxChangedFraction: CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+          maxChangedFraction: maxChangedFractionForOutputKind(outputKind),
         });
     if (!regionBound) {
       return { ok: false, reason: 'invalid-region-bound', staleReason: 'invalid-task' };

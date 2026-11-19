@@ -148,8 +148,18 @@ export const CAPABILITY_HARD_CEILINGS = Object.freeze({
   maxMeasurementMagnitude: 1_000_000_000,
   minChangedFraction: 0.001,
   maxChangedFraction: 0.25,
+  maxExclusionChangedFraction: 0.25,
+  maxSubjectChangedFraction: 0.80,
   maxUntrustedJsonBytes: 1_048_576,
 });
+
+export function maxChangedFractionForOutputKind(
+  outputKind: 'exclusion-mask' | 'subject-mask',
+): number {
+  return outputKind === 'subject-mask'
+    ? CAPABILITY_HARD_CEILINGS.maxSubjectChangedFraction
+    : CAPABILITY_HARD_CEILINGS.maxExclusionChangedFraction;
+}
 
 export const CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 10,
@@ -620,11 +630,14 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
     ) {
       return null;
     }
+    const maxAllowedFraction = maxChangedFractionForOutputKind(
+      rec.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+    );
     if (
       !isFiniteInRange(
         rb.maxChangedFraction,
         CAPABILITY_HARD_CEILINGS.minChangedFraction,
-        CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+        maxAllowedFraction,
       )
     ) {
       return null;
@@ -834,6 +847,21 @@ export function validateMaskOutput(
     }
   }
 
+  const hardFractionCeiling = binaryOnly
+    ? CAPABILITY_HARD_CEILINGS.maxExclusionChangedFraction
+    : CAPABILITY_HARD_CEILINGS.maxSubjectChangedFraction;
+  if (
+    !isFiniteInRange(
+      regionBound.maxChangedFraction,
+      CAPABILITY_HARD_CEILINGS.minChangedFraction,
+      hardFractionCeiling,
+    )
+  ) {
+    return {
+      ok: false,
+      reason: `exceeded-max-changed-fraction: declared ${regionBound.maxChangedFraction} > ${hardFractionCeiling}`,
+    };
+  }
   const changedFraction = n > 0 ? nonZero / n : 0;
   if (changedFraction > regionBound.maxChangedFraction) {
     return {
