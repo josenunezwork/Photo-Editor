@@ -111,6 +111,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',
+  'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
 });
 export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;
 export function isGeneralImageServiceFailureReason(value: unknown): value is GeneralImageServiceFailureReason {

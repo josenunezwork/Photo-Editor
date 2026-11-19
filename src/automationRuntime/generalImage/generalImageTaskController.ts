@@ -123,8 +123,8 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
-import { clampServiceCandidateOutsideMask } from '@/lib/automation/generalImage/areaEdit';
 import { classifyGeneralImageRequestScope } from '@/lib/automation/generalImage/localRequestScope';
+import { enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -3021,7 +3021,17 @@ export function createGeneralImageTaskController(
             if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: detail }); pendingMethod = null; syncMethods(); }
             recordAttempt(attemptKind, 'invalid', claimed, null, detail); journal('failure', detail); feedback = detail; continue;
           }
-          const servicePixels = !workingBase && !service.workingOutput && serviceMask !== null && proposal.maskAssetId === serviceMask.id ? clampServiceCandidateOutsideMask(serviceSource, service.pixels, serviceMask) : service.pixels;
+          const lockTargetRegion = proposal.targetRegionId === undefined ? null : candidateRegions.get(proposal.targetRegionId) ?? regionState.resources.get(proposal.targetRegionId) ?? null;
+          const lockMask = repairSelection ? repairSelection.footprint : lockTargetRegion !== null ? effectiveRegionMaskAsset(lockTargetRegion, serviceMask) : serviceMask !== null && proposal.maskAssetId === serviceMask.id ? serviceMask : null;
+          let servicePixels = service.pixels;
+          if (lockMask !== null) {
+            const locked = enforceServiceCandidatePixelLock(workingBase ?? serviceSource, service.pixels, lockMask, { mutate: !workingBase && !service.workingOutput });
+            if (!locked.ok) {
+              if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: locked.message }); pendingMethod = null; syncMethods(); }
+              recordAttempt(attemptKind, 'invalid', claimed, null, locked.message); journal('failure', locked.message); feedback = locked.message; continue;
+            }
+            servicePixels = locked.pixels;
+          }
           result = { kind: 'candidate', pixels: servicePixels, ...(service.workingOutput ? { workingOutput: service.workingOutput } : {}), report: { summary: service.summary, measurements: service.measurements } };
         } catch (error) {
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;

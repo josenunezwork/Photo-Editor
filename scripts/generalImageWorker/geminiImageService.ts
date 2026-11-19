@@ -3,7 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
+import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
+import { detectBoundarySpillDiscontinuity, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
@@ -196,14 +197,6 @@ function carrierWindow(candidate: Uint8Array, width: number, height: number, can
   for (let row = 0; row < height; row++) output.set(candidate.subarray(((row + y) * canvas.width + x) * 4, ((row + y) * canvas.width + x + width) * 4), row * width * 4);
   return output;
 }
-function crop(frame: Uint8Array, source: Uint8Array, mask: Uint8Array | null): Uint8Array {
-  const output = new Uint8Array(source);
-  for (let offset = 0; offset < output.length; offset += 4) {
-    if (mask && mask[offset + 3] === 0) continue;
-    output[offset] = frame[offset]!; output[offset + 1] = frame[offset + 1]!; output[offset + 2] = frame[offset + 2]!;
-  }
-  return output;
-}
 /** The full-frame instruction; a focus window says it is a magnified crop so the model keeps, never invents, framing. */
 export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: number, focused: boolean, prompt: string): string {
   return focused
@@ -276,8 +269,16 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   try {
     // Measurement only: applying the outside-mask fit under the mask raised interior error on saved carriers.
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
-    // A focus window copies its crop unfeathered here; the one feathered paste happens back on the native frame.
-    restored = restoreGenerativeDetail(target.source, fullFrame ? pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : undefined) : crop(drift.pixels, source, mask), target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
+    if (target.mask !== null) {
+      const spill = detectBoundarySpillDiscontinuity(target.source, drift.pixels, target.mask, target.width, target.height);
+      if (spill.rejected) {
+        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
+      }
+    }
+    // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
+    // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
+    const pasted = pasteGeminiFullFrame(drift.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
+    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
   } finally { frame.fill(0); drift?.pixels.fill(0); }
   // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
   const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
@@ -286,6 +287,9 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   if (focus) {
     output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
     guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
+  }
+  if (mask !== null) {
+    verifyCandidatePixelLock(source, output, inwardFeatherWeights(mask, width, height, GEMINI_PASTE_FEATHER_PIXELS));
   }
   // The gate never uses the paste mask as its allowed region: the paste already restored everything outside it, so change
   // outside it is zero by construction. Allowed = the cited (or prompt) boxes padded, joined with the task regions' edge
@@ -498,8 +502,16 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
       const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
       const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-      const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
-        checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
+      let composed: ReturnType<typeof composeGeminiCarrierResult>;
+      try {
+        composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
+          checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
+      } catch (error) {
+        if (error instanceof ImageServiceFailure && receipt && !error.receipt) {
+          throw new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, receipt);
+        }
+        throw error;
+      }
       const output = composed.pixels;
       const pixels = encodeGeneralImagePixels(width, height, output);
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt);

@@ -1,0 +1,415 @@
+/**
+ * Device-enforced pixel lock for masked generative edits.
+ *
+ * Composites model outputs strictly inside the editable region with a 2 px inward-only Euclidean
+ * feather (weight 0 everywhere outside the mask), rejects candidates whose inside edit depends on
+ * continuous spill across the region boundary (leaving a newly introduced visible cut when locked),
+ * and enforces bit-exact identity (`outsideFeatherMaxDelta === 0`) before any result is offered.
+ */
+import { measureOutsideFeatherMaxDelta } from './areaEdit';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { PIXEL_LOCK_COPY } from './pixelLockCopy';
+import type { GeneralImagePixels } from './types';
+
+export const PIXEL_LOCK_INWARD_FEATHER_PX = 2;
+export const BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD = 28;
+export const BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD = 32;
+export const BOUNDARY_SPILL_MIN_RUN_PX = 12;
+export const BOUNDARY_SPILL_MIN_PERIMETER_FRACTION = 0.15;
+
+export class GeneralImagePixelLockViolationError extends Error {
+  constructor(
+    readonly outsideMaxDelta: number,
+    message: string = PIXEL_LOCK_COPY.outsideViolation,
+  ) {
+    super(message);
+    this.name = 'GeneralImagePixelLockViolationError';
+  }
+}
+
+export interface BoundarySpillReport {
+  readonly rejected: boolean;
+  readonly reason: 'boundary-spill-rejected' | null;
+  readonly message: string | null;
+  readonly boundaryPixels: number;
+  readonly bridgedBoundaryPixels: number;
+  readonly maxConnectedRunPx: number;
+}
+
+export interface PixelLockCompositeResult {
+  readonly pixels: Uint8Array;
+  readonly featherWeights: Float32Array;
+  readonly inwardFeatherPx: number;
+  readonly rawOutsideChangedPixels: number;
+  readonly rawOutsideMaxDelta: number;
+  readonly outsideFeatherMaxDelta: number;
+  readonly outsideAreaChangedPixels: number;
+  readonly insideAreaChangedPixels: number;
+  readonly editableAreaPixels: number;
+}
+
+function maskAlphaAt(mask: Uint8Array, pixelIndex: number, isRgba: boolean): number {
+  return isRgba ? mask[pixelIndex * 4 + 3]! : mask[pixelIndex]!;
+}
+
+/**
+ * Inward-only Euclidean distance feather weights: strictly 0 wherever mask alpha is 0,
+ * ramping linearly as min(1, d / (featherPx + 1)) inside the region so no weight ever leaks outside.
+ */
+export function inwardFeatherWeights(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  featherPx: number = PIXEL_LOCK_INWARD_FEATHER_PX,
+): Float32Array {
+  const count = width * height;
+  const isRgba = mask.length === count * 4;
+  if (
+    !Number.isSafeInteger(width)
+    || !Number.isSafeInteger(height)
+    || width <= 0
+    || height <= 0
+    || (!isRgba && mask.length !== count)
+    || !Number.isSafeInteger(featherPx)
+    || featherPx < 0
+  ) {
+    throw new RangeError('Pixel-lock feather inputs do not match their declared dimensions.');
+  }
+  const weights = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    if (maskAlphaAt(mask, i, isRgba) > 0) weights[i] = 1;
+  }
+  if (featherPx === 0) return weights;
+  const reach = featherPx + 1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (weights[row + x]! > 0) continue;
+      let touchesInside = false;
+      for (let dy = -1; dy <= 1 && !touchesInside; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        const nRow = ny * width;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && maskAlphaAt(mask, nRow + nx, isRgba) > 0) {
+            touchesInside = true;
+            break;
+          }
+        }
+      }
+      if (!touchesInside) continue;
+      for (let dy = -featherPx; dy <= featherPx; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        const nRow = ny * width;
+        for (let dx = -featherPx; dx <= featherPx; dx += 1) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= width) continue;
+          const dist = Math.hypot(dx, dy);
+          if (dist >= reach) continue;
+          const weight = dist / reach;
+          const idx = nRow + nx;
+          if (weights[idx]! > weight) weights[idx] = weight;
+        }
+      }
+    }
+  }
+  return weights;
+}
+
+/**
+ * Hard pre-offer guard: verifies every pixel where `featherWeights[i] <= 0` is bit-identical to `sourceRgba`.
+ * Throws `GeneralImagePixelLockViolationError` on any non-zero byte difference outside the locked area.
+ */
+export function verifyCandidatePixelLock(
+  sourceRgba: Uint8Array,
+  candidateRgba: Uint8Array,
+  featherWeights: Float32Array,
+): number {
+  const maxDelta = measureOutsideFeatherMaxDelta(sourceRgba, candidateRgba, featherWeights);
+  if (maxDelta > 0) {
+    throw new GeneralImagePixelLockViolationError(maxDelta);
+  }
+  return 0;
+}
+
+function maxRgbDelta(a: Uint8Array, aOff: number, b: Uint8Array, bOff: number): number {
+  const dr = Math.abs(a[aOff]! - b[bOff]!);
+  const dg = Math.abs(a[aOff + 1]! - b[bOff + 1]!);
+  const db = Math.abs(a[aOff + 2]! - b[bOff + 2]!);
+  return dr >= dg ? (dr >= db ? dr : db) : (dg >= db ? dg : db);
+}
+
+/**
+ * Detects whether a raw uncomposited model output painted a continuous structure across the region
+ * boundary so that restoring the outside from source introduces a visible artificial cut along the edge.
+ */
+export function detectBoundarySpillDiscontinuity(
+  sourceRgba: Uint8Array,
+  rawCandidateRgba: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): BoundarySpillReport {
+  const count = width * height;
+  const isRgba = mask.length === count * 4;
+  if (
+    sourceRgba.length !== count * 4
+    || rawCandidateRgba.length !== count * 4
+    || (!isRgba && mask.length !== count)
+  ) {
+    throw new RangeError('Boundary-spill inputs do not match their declared dimensions.');
+  }
+
+  const bridged = new Uint8Array(count);
+  let boundaryPixels = 0;
+  let bridgedBoundaryPixels = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      if (maskAlphaAt(mask, idx, isRgba) === 0) continue;
+      const inOff = idx * 4;
+      if (sourceRgba[inOff + 3] === 0) continue;
+
+      let isBoundary = false;
+      let isBridged = false;
+      const neighbors: readonly (readonly [number, number])[] = [
+        [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1],
+      ];
+      for (const [nx, ny] of neighbors) {
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const nIdx = ny * width + nx;
+        if (maskAlphaAt(mask, nIdx, isRgba) !== 0) continue;
+        isBoundary = true;
+        const outOff = nIdx * 4;
+        if (sourceRgba[outOff + 3] === 0) continue;
+
+        const rawOutDelta = maxRgbDelta(rawCandidateRgba, outOff, sourceRgba, outOff);
+        if (rawOutDelta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
+        const rawInDelta = maxRgbDelta(rawCandidateRgba, inOff, sourceRgba, inOff);
+        if (rawInDelta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
+
+        const rawSeam = maxRgbDelta(rawCandidateRgba, inOff, rawCandidateRgba, outOff);
+        const srcSeam = maxRgbDelta(sourceRgba, inOff, sourceRgba, outOff);
+        const cutSeam = maxRgbDelta(rawCandidateRgba, inOff, sourceRgba, outOff);
+        if (cutSeam - Math.max(rawSeam, srcSeam) >= BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD) {
+          isBridged = true;
+          break;
+        }
+      }
+      if (isBoundary) {
+        boundaryPixels += 1;
+        if (isBridged) {
+          bridged[idx] = 1;
+          bridgedBoundaryPixels += 1;
+        }
+      }
+    }
+  }
+
+  // Measure the longest 8-connected bridged boundary run so scattered noise never causes a false reject.
+  let maxConnectedRunPx = 0;
+  if (bridgedBoundaryPixels >= BOUNDARY_SPILL_MIN_RUN_PX) {
+    const visited = new Uint8Array(count);
+    const stack = new Int32Array(bridgedBoundaryPixels);
+    for (let i = 0; i < count; i += 1) {
+      if (!bridged[i] || visited[i]) continue;
+      let top = 0;
+      let run = 0;
+      visited[i] = 1;
+      stack[top++] = i;
+      while (top > 0) {
+        const cur = stack[--top]!;
+        run += 1;
+        const cx = cur % width;
+        const cy = (cur - cx) / width;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= height) continue;
+          const nRow = ny * width;
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = cx + dx;
+            if (nx < 0 || nx >= width) continue;
+            const next = nRow + nx;
+            if (bridged[next] && !visited[next]) {
+              visited[next] = 1;
+              stack[top++] = next;
+            }
+          }
+        }
+      }
+      if (run > maxConnectedRunPx) maxConnectedRunPx = run;
+    }
+  }
+
+  const requiredBridged = Math.max(
+    BOUNDARY_SPILL_MIN_RUN_PX,
+    Math.ceil(boundaryPixels * BOUNDARY_SPILL_MIN_PERIMETER_FRACTION),
+  );
+  const rejected = boundaryPixels > 0
+    && maxConnectedRunPx >= BOUNDARY_SPILL_MIN_RUN_PX
+    && bridgedBoundaryPixels >= requiredBridged;
+
+  return Object.freeze({
+    rejected,
+    reason: rejected ? 'boundary-spill-rejected' : null,
+    message: rejected ? PIXEL_LOCK_COPY.boundarySpillRejected : null,
+    boundaryPixels,
+    bridgedBoundaryPixels,
+    maxConnectedRunPx,
+  });
+}
+
+/**
+ * Composites `rawCandidateRgba` onto `sourceRgba` strictly inside `mask` with an inward-only feather,
+ * restoring every outside-mask pixel bit-identically to `sourceRgba` and asserting `outsideFeatherMaxDelta === 0`.
+ */
+export function compositeWithInwardMaskLock(
+  sourceRgba: Uint8Array,
+  rawCandidateRgba: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  inwardFeatherPx: number = PIXEL_LOCK_INWARD_FEATHER_PX,
+): PixelLockCompositeResult {
+  const count = width * height;
+  const isRgba = mask.length === count * 4;
+  if (
+    sourceRgba.length !== count * 4
+    || rawCandidateRgba.length !== count * 4
+    || (!isRgba && mask.length !== count)
+  ) {
+    throw new RangeError('Pixel-lock composite inputs do not match their declared dimensions.');
+  }
+
+  const featherWeights = inwardFeatherWeights(mask, width, height, inwardFeatherPx);
+  const pixels = new Uint8Array(sourceRgba);
+
+  let rawOutsideChangedPixels = 0;
+  let rawOutsideMaxDelta = 0;
+  let editableAreaPixels = 0;
+  let insideAreaChangedPixels = 0;
+
+  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
+    const w = featherWeights[i]!;
+    if (w <= 0) {
+      const dr = Math.abs(rawCandidateRgba[off]! - sourceRgba[off]!);
+      const dg = Math.abs(rawCandidateRgba[off + 1]! - sourceRgba[off + 1]!);
+      const db = Math.abs(rawCandidateRgba[off + 2]! - sourceRgba[off + 2]!);
+      const da = Math.abs(rawCandidateRgba[off + 3]! - sourceRgba[off + 3]!);
+      const d = Math.max(dr, dg, db, da);
+      if (d > 0) {
+        rawOutsideChangedPixels += 1;
+        if (d > rawOutsideMaxDelta) rawOutsideMaxDelta = d;
+      }
+      continue;
+    }
+    editableAreaPixels += 1;
+    if (sourceRgba[off + 3] === 0) continue;
+    let changed = false;
+    for (let c = 0; c < 3; c += 1) {
+      const src = sourceRgba[off + c]!;
+      const cand = rawCandidateRgba[off + c]!;
+      const next = w >= 1 ? cand : Math.round(src + w * (cand - src));
+      pixels[off + c] = next;
+      if (next !== src) changed = true;
+    }
+    if (changed) insideAreaChangedPixels += 1;
+  }
+
+  const outsideFeatherMaxDelta = verifyCandidatePixelLock(sourceRgba, pixels, featherWeights);
+  return {
+    pixels,
+    featherWeights,
+    inwardFeatherPx,
+    rawOutsideChangedPixels,
+    rawOutsideMaxDelta,
+    outsideFeatherMaxDelta,
+    outsideAreaChangedPixels: 0,
+    insideAreaChangedPixels,
+    editableAreaPixels,
+  };
+}
+
+export type ServiceCandidatePixelLockOutcome =
+  | Readonly<{ ok: true; pixels: GeneralImagePixels; composite: PixelLockCompositeResult }>
+  | Readonly<{ ok: false; reason: 'boundary-spill-rejected' | 'outside-violation' | 'invalid-pixels'; message: string }>;
+
+/**
+ * Enforces boundary-spill rejection, 2 px inward feathered compositing, and bit-exact outside-mask
+ * verification on an image-service candidate before it can be offered. When `mutate` is false (e.g.
+ * a digest-bound worker output), verifies `outsideFeatherMaxDelta === 0` without re-encoding.
+ */
+export function enforceServiceCandidatePixelLock(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  mask: GeneralImagePixels,
+  options: Readonly<{ mutate?: boolean; inwardFeatherPx?: number }> = {},
+): ServiceCandidatePixelLockOutcome {
+  if (
+    source.width !== candidate.width
+    || source.height !== candidate.height
+    || mask.width !== source.width
+    || mask.height !== source.height
+  ) {
+    return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
+  }
+  const sourceBytes = decodeGeneralImagePixels(source);
+  const candidateBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = decodeGeneralImagePixels(mask);
+  if (!sourceBytes || !candidateBytes || !maskBytes) {
+    return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
+  }
+  const featherPx = options.inwardFeatherPx ?? PIXEL_LOCK_INWARD_FEATHER_PX;
+  const spill = detectBoundarySpillDiscontinuity(sourceBytes, candidateBytes, maskBytes, source.width, source.height);
+  if (spill.rejected) {
+    return { ok: false, reason: 'boundary-spill-rejected', message: spill.message ?? PIXEL_LOCK_COPY.boundarySpillRejected };
+  }
+  if (options.mutate === false) {
+    const weights = inwardFeatherWeights(maskBytes, source.width, source.height, featherPx);
+    try {
+      verifyCandidatePixelLock(sourceBytes, candidateBytes, weights);
+    } catch {
+      return { ok: false, reason: 'outside-violation', message: PIXEL_LOCK_COPY.outsideViolation };
+    }
+    let editableAreaPixels = 0;
+    let insideAreaChangedPixels = 0;
+    for (let i = 0, off = 0; i < weights.length; i += 1, off += 4) {
+      if (weights[i]! <= 0) continue;
+      editableAreaPixels += 1;
+      if (
+        candidateBytes[off] !== sourceBytes[off]
+        || candidateBytes[off + 1] !== sourceBytes[off + 1]
+        || candidateBytes[off + 2] !== sourceBytes[off + 2]
+        || candidateBytes[off + 3] !== sourceBytes[off + 3]
+      ) {
+        insideAreaChangedPixels += 1;
+      }
+    }
+    return {
+      ok: true,
+      pixels: candidate,
+      composite: {
+        pixels: candidateBytes,
+        featherWeights: weights,
+        inwardFeatherPx: featherPx,
+        rawOutsideChangedPixels: 0,
+        rawOutsideMaxDelta: 0,
+        outsideFeatherMaxDelta: 0,
+        outsideAreaChangedPixels: 0,
+        insideAreaChangedPixels,
+        editableAreaPixels,
+      },
+    };
+  }
+  const composite = compositeWithInwardMaskLock(sourceBytes, candidateBytes, maskBytes, source.width, source.height, featherPx);
+  const encoded = encodeGeneralImagePixels(source.width, source.height, composite.pixels);
+  if (!encoded) {
+    return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
+  }
+  return { ok: true, pixels: encoded, composite };
+}

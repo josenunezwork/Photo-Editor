@@ -60,7 +60,8 @@ describe('Gemini image service', () => {
     expect(second).toEqual(first);
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
+    // Editable pixels sit at distance 1 from mask-zero, so the 2 px inward feather blends 1/3 toward 200 while protected pixels and alpha stay exact.
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 100, 107, 113, 255, 0, 0, 0, 0, 67, 68, 69, 4]));
     expect(result).toMatchObject({
       chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap,
       usage: { textInputTokens: 41, imageInputTokens: 1120, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
@@ -188,8 +189,9 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   const result = await adapter.imageEdit({ ...request, source: largeSource, mask: largeMask }, signal());
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
   const actual = decodeGeneralImagePixels(result.pixels)!;
-  expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 180, 180, 180, 33, 33, 33, 33, 33]);
-  const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
+  // Single-pixel mask sits at distance 1 from mask-zero, so the 2 px inward feather blends 1/3 toward 180: round(33 + (180 - 33) / 3) = 82.
+  expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 82, 82, 82, 33, 33, 33, 33, 33]);
+  const expected = Uint8Array.from(rgba); expected.set([82, 82, 82, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
   expect(result).toMatchObject({ chargedMicros: 812_256, costStatus: 'upper-bound' });
   expect(result).not.toHaveProperty('usage');
@@ -273,7 +275,8 @@ it.each([
   const adapter = service(fetcher);
   const result = await adapter.imageEdit({ ...request, source: logicalSource, mask: logicalMask }, signal());
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
-  const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 99], 4);
+  // Single-pixel mask sits at distance 1 from mask-zero: round(33 + (180 - 33) / 3) = 82.
+  const expected = Uint8Array.from(rgba); expected.set([82, 82, 82, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(result).toMatchObject({ chargedMicros: 795_456, costStatus: 'upper-bound' });
@@ -353,10 +356,10 @@ describe('Gemini drift correction on the paste-back', () => {
     const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
     const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
     const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
-    // The pre-drift pipeline: masked paste of the decoded carrier (binary on the padded carrier, feathered on the full frame), detail restoration, detail guard.
+    // The pre-drift pipeline: inward 2 px feathered paste of the decoded carrier, detail restoration, detail guard.
     const decoded = await jpegDecode.decodeGeminiJpeg(reply, canvasWidth, canvasHeight, signal(), '1K');
     const mapped = carrier === 'padded' ? Uint8Array.from({ length: size * size * 4 }, (_, index) => decoded[((Math.floor(index / 4 / size) + 392) * canvasWidth + Math.floor(index / 4) % size + 392) * 4 + index % 4]!) : mapGeminiFullFrame(decoded, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
-    const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes, size, size, carrier === 'padded' ? 0 : undefined), maskBytes, size, size).pixels, size, size).pixels;
+    const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes, size, size), maskBytes, size, size).pixels, size, size).pixels;
     return { result, pixels: decodeGeneralImagePixels(result.pixels)!, unmodified };
   }
   it.each(['padded', 'full-frame'] as const)('measures drift on the %s carrier by default without changing the paste-back, within the measurement budget', async (carrier) => {
