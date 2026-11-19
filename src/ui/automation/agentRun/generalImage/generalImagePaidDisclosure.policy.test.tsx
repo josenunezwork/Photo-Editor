@@ -19,6 +19,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import {
   GENERAL_IMAGE_PAID_CONTROLLER_METHODS,
   GENERAL_IMAGE_PAID_ENTRY_POINTS,
+  describePendingPaidAction,
   generalImagePaidHoldSummary,
 } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_COPY as COPY, generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure } from './generalImageCopy';
@@ -323,6 +324,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
             assignmentId: 'asg-blind',
             source: sourceAsset,
             humanCandidates: count === 3,
+            pendingPaidTurn: { remainingImages: count, pausedProposalImages: null },
           });
         }),
         answer: vi.fn(async () => undefined),
@@ -368,11 +370,131 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
+        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
-        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
+        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       cleanup();
     }
     setGeneralImageCandidateCount(1);
+  });
+
+  it('derives whole-photo confirmation (3 images / $4.50 after Three Options) and Answer from describePendingPaidAction', async () => {
+    const perImageMicros = 1_500_000;
+    const wholePhotoThreeView: GeneralImageTaskView = {
+      ...makeQuestionView(),
+      taskId: 'task-wp-3',
+      assignmentId: 'asg-wp-3',
+      humanCandidates: true,
+      pendingPaidTurn: { remainingImages: 3, pausedProposalImages: 3 },
+      question: {
+        text: 'Show the area to edit',
+        detail: 'Pick an area or let the engine edit the whole photo.',
+        options: [],
+        needsArea: true,
+        canAuthorizeWholePhoto: true,
+      },
+    };
+    expect(describePendingPaidAction({
+      entry: 'whole-photo-confirm',
+      allowImageServices: true,
+      perImageMicros,
+      view: wholePhotoThreeView,
+    })).toEqual({ images: 3, heldMicros: 4_500_000 });
+    expect(describePendingPaidAction({
+      entry: 'answer',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), pendingPaidTurn: { remainingImages: 2, pausedProposalImages: null } },
+    })).toEqual({ images: 2, heldMicros: 3_000_000 });
+    expect(describePendingPaidAction({
+      entry: 'answer',
+      allowImageServices: true,
+      perImageMicros,
+      view: { ...makeQuestionView(), pendingPaidTurn: { remainingImages: 0, pausedProposalImages: null } },
+    })).toEqual({ images: 0, heldMicros: 0 });
+
+    const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
+    const sourceAsset: GeneralImageAsset = { id: 'src-1', name: 'photo.png', role: 'source', ...sourcePixels };
+    const captureFixture: GeneralImageCapture = {
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    };
+    const worker: GeneralImageWorkerStatus = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      workerId: 'worker-gemini',
+      runtime: 'ready',
+      provider: 'codex-cli',
+      model: 'gpt-6.2-sol',
+      providerReady: true,
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: {
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        maxCostMicrosPerCall: perImageMicros,
+        executionRevision: 'gemini-image-jpeg-v4',
+      },
+    };
+    setGeneralImageCandidateCount(3);
+    let view: GeneralImageTaskView = {
+      ...makeQuestionView(),
+      taskId: null,
+      assignmentId: null,
+      phase: 'idle',
+      question: null,
+    };
+    const listeners = new Set<() => void>();
+    const setView = (next: GeneralImageTaskView) => {
+      view = next;
+      for (const l of listeners) l();
+    };
+    const controller: GeneralImageTaskController = {
+      getSnapshot: () => view,
+      subscribe: l => { listeners.add(l); return () => { listeners.delete(l); }; },
+      start: vi.fn(async () => { setView({ ...wholePhotoThreeView, source: sourceAsset }); }),
+      authorizeWholePhoto: vi.fn(async () => undefined),
+      answer: vi.fn(async () => undefined),
+      correct: vi.fn(async () => undefined),
+      steer: vi.fn(() => 'queued' as const),
+      withdrawDirection: vi.fn(),
+      hold: vi.fn(() => true),
+      resume: vi.fn(async () => undefined),
+      setPace: vi.fn(),
+      selectCandidate: vi.fn(),
+      keep: vi.fn(async () => ({ status: 'invalid' as const })),
+      proceed: vi.fn(async () => undefined),
+      continueAssignment: vi.fn(async () => undefined),
+      continueWithThreeOptions: vi.fn(async () => undefined),
+      clearUnconfirmedHold: vi.fn(async () => true),
+      setAssignmentAllowance: vi.fn(async () => true),
+      resetUnreadableSpendLedger: vi.fn(async () => true),
+      refreshSpendLedger: vi.fn(async () => true),
+      stop: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const { container } = render(
+      <GeneralImageTaskPanel
+        initialGoal="Replace the sky"
+        onClose={vi.fn()}
+        pairWorker={vi.fn(async () => ({ controller, status: worker }))}
+        readAsset={vi.fn(async () => null)}
+        captureCurrentPhoto={vi.fn(async () => captureFixture)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.maximumCost), { target: { value: '6.00' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    });
+    await waitFor(() => expect(container.querySelector('[data-general-image-whole-photo-control="true"]')).toBeTruthy());
+    expect(container.querySelector('[data-general-image-paid-hold="whole-photo-confirm"]')?.textContent)
+      .toBe('3 images · up to $4.50 held');
+    expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
+      .toBe('3 images · up to $4.50 held');
   });
 });

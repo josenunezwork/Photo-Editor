@@ -110,9 +110,18 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   decodeFailed: 'This image could not be decoded.',
 });
 
-export function generalImagePaidHoldSummary(count: 1 | 3, perImageMicros: number): string {
-  const hold = generalImageMoney(Math.max(0, count * perImageMicros));
-  return count === 3 ? `3 images · up to ${hold} held` : `1 image · up to ${hold} held`;
+export function generalImagePaidHoldSummary(count: number, perImageMicros: number): string {
+  const images = Math.max(1, Math.floor(count));
+  const hold = generalImageMoney(Math.max(0, images * perImageMicros));
+  return images === 1 ? `1 image · up to ${hold} held` : `${String(images)} images · up to ${hold} held`;
+}
+
+export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number }>): string | null {
+  if (description.images <= 0 || description.heldMicros <= 0) return null;
+  const hold = generalImageMoney(description.heldMicros);
+  return description.images === 1
+    ? `1 image · up to ${hold} held`
+    : `${String(description.images)} images · up to ${hold} held`;
 }
 
 export function generalImageServiceHoldCopy(

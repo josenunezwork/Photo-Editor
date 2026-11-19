@@ -149,7 +149,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
 
     {continuationBlocked && phase !== 'stopped' ? <p data-general-image-continuation-blocked="true" className="text-[11px] leading-4 text-secondary">{props.continuationDisabledReason}</p> : null}
     {continuation && view?.canContinue && !continuationBlocked ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
-    {result && !freshTaskRequired && view?.canProceed ? <GeneralImagePaidHoldDisclosure entry="proceed" summary={props.proceedHoldSummary ?? props.continueHoldSummary} /> : null}
+    {result && !freshTaskRequired && view?.canProceed ? <GeneralImagePaidHoldDisclosure entry="proceed" summary={props.proceedHoldSummary !== undefined ? props.proceedHoldSummary : props.continueHoldSummary} /> : null}
 
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
@@ -167,8 +167,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
     </div> : null}
 
-    {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary ?? props.sendHoldSummary ?? props.continueHoldSummary} /> : null}
-    {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) ? <GeneralImagePaidHoldDisclosure entry="send" summary={props.sendHoldSummary ?? props.continueHoldSummary} /> : null}
+    {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary !== undefined ? props.answerHoldSummary : (props.sendHoldSummary ?? props.continueHoldSummary)} /> : null}
+    {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) ? <GeneralImagePaidHoldDisclosure entry="send" summary={props.sendHoldSummary !== undefined ? props.sendHoldSummary : props.continueHoldSummary} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }

@@ -6,6 +6,11 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, type GeneralImageImageVariantsResult } from '@/lib/automation/generalImage/imageVariantTypes';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
+import {
+  GENERAL_IMAGE_PAID_ENTRY_POINTS,
+  describePendingPaidAction,
+  type GeneralImagePaidEntryPointId,
+} from '@/lib/automation/generalImage/paidActionDisclosure';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import {
@@ -17,7 +22,7 @@ import {
   type GeneralImageServiceResult,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
-import { createGeneralImageFollowupController } from './generalImageFollowupController';
+import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const sourcePixels = encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))!;
@@ -1713,5 +1718,461 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('controller-level registry proof: every paid entry point dispatches the exact images and hold returned by describePendingPaidAction just before the click', async () => {
+    const perImage = geminiService.maxCostMicrosPerCall; // 1_500_000
+    const covered = new Set<GeneralImagePaidEntryPointId>();
+
+    type DispatchRecord = Readonly<{ images: number; heldMicros: number }>;
+    function makeRegistryFixture(options?: Readonly<{
+      askQuestionFirst?: boolean;
+      twoRequirements?: boolean;
+      failSecondOptionOnce?: boolean;
+      noMask?: boolean;
+      omitQualityEvidence?: boolean;
+    }>) {
+      const dispatches: DispatchRecord[] = [];
+      let editCounter = 0;
+      let questionAsked = false;
+      let failedOnce = false;
+      let plannerStep = 0;
+
+      let lastPlannerRequest: GeneralImageModelRequest | null = null;
+
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          ...candidateFixtureStatus,
+          ...(options?.twoRequirements || options?.omitQualityEvidence ? { qualityEvidence: undefined } : {}),
+          workerId: 'worker-registry',
+          provider: 'openai',
+          model: 'planner',
+          modelRouting: GENERAL_IMAGE_TEST_POLICY,
+          imageService: geminiService,
+        })),
+        propose: vi.fn(async (request: GeneralImageModelRequest) => {
+          if (request.role === 'planner') {
+            lastPlannerRequest = request;
+            plannerStep += 1;
+            if (request.criteriaRevision) {
+              return generalImageTestTurn(request, {
+                kind: 'reconcile-requirements',
+                intentEpoch: request.criteriaRevision.intentEpoch,
+                baseCriteriaDigest: request.criteriaRevision.baseCriteriaDigest,
+                directionDigest: request.criteriaRevision.directionDigest,
+                updates: [],
+                summary: 'Reconciled criteria.',
+              });
+            }
+            if (options?.twoRequirements && plannerStep === 1) {
+              return generalImageTestTurn(request, {
+                kind: 'plan',
+                requirements: ['Fix glass.', 'Refine edge.'],
+                summary: 'Two requirements.',
+              });
+            }
+            if (options?.askQuestionFirst && !questionAsked) {
+              questionAsked = true;
+              return generalImageTestTurn(request, {
+                kind: 'question',
+                question: 'Warm or cool lighting?',
+                options: ['Warm', 'Cool'],
+              });
+            }
+            if (request.imageVariants && request.imageVariants.maxVariantsNow >= 3) {
+              return generalImageTestTurn(request, {
+                kind: 'image-edit-variants',
+                sourceAssetId: 'source',
+                maskAssetId: options?.noMask ? null : 'mask',
+                explanation: 'Three options.',
+                variants: [
+                  { prompt: 'Option 1', explanation: 'Opt 1' },
+                  { prompt: 'Option 2', explanation: 'Opt 2' },
+                  { prompt: 'Option 3', explanation: 'Opt 3' },
+                ],
+              });
+            }
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              sourceAssetId: 'source',
+              maskAssetId: options?.noMask ? null : 'mask',
+              prompt: 'Edit photo.',
+              explanation: 'One image.',
+              ...(options?.twoRequirements && request.requirements[0] ? { requirementIds: [request.requirements[0].id] } : {}),
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'critique',
+            verdict: 'accept',
+            summary: 'Looks good.',
+            issues: [],
+            metRequirementIds: options?.twoRequirements
+              ? request.requirements.slice(0, 1).map(r => r.id)
+              : request.requirements.map(r => r.id),
+            unmetRequirementIds: options?.twoRequirements
+              ? request.requirements.slice(1).map(r => r.id)
+              : [],
+          });
+        }),
+        experiment: vi.fn(),
+        imageEdit: vi.fn(async request => {
+          dispatches.push({ images: 1, heldMicros: request.maxCostMicros });
+          editCounter += 1;
+          return {
+            pixels: editedPixels(20 * editCounter),
+            summary: `Single edit ${String(editCounter)}`,
+            measurements: {},
+            chargedMicros: 47_000,
+            costStatus: 'actual' as const,
+            reservedMicros: perImage,
+          };
+        }),
+        imageVariants: vi.fn<NonNullable<GeneralImageWorkerPort['imageVariants']>>(async request => {
+          dispatches.push({
+            images: request.variants.length,
+            heldMicros: request.variants.length * request.maxCostMicrosPerCall,
+          });
+          const failSecond = Boolean(options?.failSecondOptionOnce && !failedOnce && request.variants.length === 3);
+          if (failSecond) failedOnce = true;
+          const raw = await streamCandidateFixtureOutcomes(request, lastPlannerRequest!);
+          const outcomes = await Promise.all(raw.map(async (outcome, ordinal) => {
+            if (failSecond && ordinal === 1) {
+              const { actual: _omitActual, ...baseReceipt } = outcome.receipt;
+              return {
+                kind: 'failed' as const,
+                receipt: {
+                  ...baseReceipt,
+                  dispatchedAt: null,
+                  retainedMicros: 0,
+                  dispatch: 'notSent' as const,
+                },
+                failure: { code: 'image-service-failed' as const, kind: 'unknown' as const, dispatch: 'notSent' as const },
+              };
+            }
+            if (outcome.kind !== 'candidate') return outcome;
+            const pixels = editedPixels((++editCounter) * 20);
+            const candidatePixelDigest = (await digestGeneralImagePixels(pixels))!;
+            return {
+              ...outcome,
+              result: {
+                ...outcome.result,
+                pixels,
+                workingOutput: { ...outcome.result.workingOutput!, candidatePixelDigest },
+              },
+            };
+          }));
+          return candidateFixtureResult(request, outcomes);
+        }),
+        selectImageVariants: vi.fn(async request => ({
+          version: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION,
+          taskId: request.taskId,
+          intentEpoch: request.intentEpoch,
+          requestId: request.requestId,
+          selected: request.selected,
+        })),
+        finishImageVariants: vi.fn(async request => ({ ...request, finished: true as const })),
+        revokeImageVariants: vi.fn(async request => ({
+          version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA,
+          taskId: request.taskId,
+          intentEpoch: request.intentEpoch,
+          requestId: request.requestId,
+          revoked: true as const,
+          drained: true as const,
+          generationAdmitted: true,
+          imageReceipts: [],
+          drainedAt: Date.now(),
+        })),
+        authorizeWholePhoto: vi.fn(async request => ({
+          version: GENERAL_IMAGE_PROTOCOL,
+          taskId: request.taskId,
+          turnId: request.turnId,
+          grantedBy: 'user-click' as const,
+        })),
+        cancel: vi.fn(async () => undefined),
+      };
+      const canvas: GeneralImageCanvasPort = {
+        capture: vi.fn(async () => ({
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          asset: sourceAsset,
+        })),
+        publish: vi.fn(async () => ({
+          status: 'published' as const,
+          historyEntryId: 'h-reg',
+          layerId: 'l-reg',
+          form: 'overlay' as const,
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+        })),
+      };
+      let seq = 0;
+      const controller = createGeneralImageTaskController(worker, canvas, {
+        createTaskId: () => `task-reg-${++seq}`,
+        createPreview: async (pixels, assetId, role) => ({
+          assetId,
+          role,
+          width: pixels.width,
+          height: pixels.height,
+          dataUrl: 'data:image/png;base64,AA==',
+        }),
+      });
+      const sumDispatches = (): DispatchRecord => dispatches.reduce(
+        (acc, item) => ({ images: acc.images + item.images, heldMicros: acc.heldMicros + item.heldMicros }),
+        { images: 0, heldMicros: 0 },
+      );
+      const baseStart = (candidateCount: 1 | 3 = 1) => ({
+        goal: 'Make the photo look real.',
+        assets: options?.noMask ? [sourceAsset] : [sourceAsset, personMask],
+        ...(options?.noMask ? {} : { areaEdit: true, areaOrigin: 'person' as const }),
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 15_000_000,
+        maxModelCostMicros: 5_000_000,
+        candidateCount,
+      });
+      return { controller, worker, dispatches, sumDispatches, baseStart };
+    }
+
+    // 1. Selected-count start entry points (start, send-card, retry, failure-retry, let-it-see) at both 1 and 3 options.
+    for (const entryId of ['start', 'send-card', 'retry', 'failure-retry', 'let-it-see'] as const) {
+      for (const count of [1, 3] as const) {
+        const f = makeRegistryFixture();
+        try {
+          const expected = describePendingPaidAction({
+            entry: entryId,
+            allowImageServices: true,
+            perImageMicros: perImage,
+            selectedCandidateCount: count,
+            view: f.controller.getSnapshot(),
+          });
+          f.dispatches.length = 0;
+          await f.controller.start(f.baseStart(count));
+          expect(f.sumDispatches()).toEqual(expected);
+          covered.add(entryId);
+        } finally {
+          f.controller.dispose();
+        }
+      }
+    }
+
+    // 2. whole-photo-confirm (Three Options with previews & no mask -> 3 images / $4.50; and 1-image -> 1 image / $1.50).
+    for (const count of [1, 3] as const) {
+      const f = makeRegistryFixture({ noMask: true });
+      try {
+        await f.controller.start(f.baseStart(count));
+        expect(f.controller.getSnapshot().phase).toBe('needs-input');
+        expect(f.controller.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
+        expect(f.dispatches).toHaveLength(0);
+
+        const expected = describePendingPaidAction({
+          entry: 'whole-photo-confirm',
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: count,
+          view: f.controller.getSnapshot(),
+        });
+        expect(expected).toEqual({ images: count, heldMicros: count * perImage });
+        f.dispatches.length = 0;
+        await f.controller.authorizeWholePhoto!();
+        expect(f.sumDispatches()).toEqual(expected);
+        covered.add('whole-photo-confirm');
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 3. answer & question-answer (derived from turn's remaining paid calls: 1 image vs 3 images).
+    for (const entryId of ['answer', 'question-answer'] as const) {
+      for (const count of [1, 3] as const) {
+        const f = makeRegistryFixture({ askQuestionFirst: true });
+        try {
+          await f.controller.start(f.baseStart(count));
+          expect(f.controller.getSnapshot().phase).toBe('needs-input');
+          expect(f.dispatches).toHaveLength(0);
+
+          const expected = describePendingPaidAction({
+            entry: entryId,
+            allowImageServices: true,
+            perImageMicros: perImage,
+            selectedCandidateCount: count,
+            view: f.controller.getSnapshot(),
+          });
+          expect(expected).toEqual({ images: count, heldMicros: count * perImage });
+          f.dispatches.length = 0;
+          await f.controller.answer('Warm');
+          expect(f.sumDispatches()).toEqual(expected);
+          covered.add(entryId);
+        } finally {
+          f.controller.dispose();
+        }
+      }
+    }
+
+    // 4. start-again, continue, make-three (from stopped state after a 3-option run).
+    for (const entryId of ['start-again', 'continue', 'make-three'] as const) {
+      const f = makeRegistryFixture();
+      try {
+        await f.controller.start(f.baseStart(3));
+        f.controller.stop();
+        expect(f.controller.getSnapshot().phase).toBe('stopped');
+        expect(f.controller.getSnapshot().canContinue).toBe(true);
+
+        const expected = describePendingPaidAction({
+          entry: entryId,
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 3,
+          view: f.controller.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        if (entryId === 'make-three') {
+          await f.controller.continueWithThreeOptions!();
+        } else {
+          await f.controller.continueAssignment(null);
+        }
+        expect(f.sumDispatches()).toEqual(expected);
+        covered.add(entryId);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 5. try-more and retry-option (from a 3-option run where option 2 failed).
+    {
+      const f = makeRegistryFixture({ failSecondOptionOnce: true });
+      try {
+        await f.controller.start(f.baseStart(3));
+        expect(f.controller.getSnapshot().humanCandidateBatch?.failures).toHaveLength(1);
+
+        const expectedRetry = describePendingPaidAction({
+          entry: 'retry-option',
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 3,
+          view: f.controller.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        await f.controller.retryFailedOption!(2);
+        expect(f.sumDispatches()).toEqual(expectedRetry);
+        covered.add('retry-option');
+
+        const expectedTryMore = describePendingPaidAction({
+          entry: 'try-more',
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 3,
+          view: f.controller.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        await f.controller.tryThreeMore!();
+        expect(f.sumDispatches()).toEqual(expectedTryMore);
+        covered.add('try-more');
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 6. proceed (two requirements, one met -> Keep Going dispatches 1 image).
+    {
+      const f = makeRegistryFixture({ twoRequirements: true });
+      try {
+        await f.controller.start(f.baseStart(1));
+        expect(f.controller.getSnapshot().canProceed).toBe(true);
+        const expected = describePendingPaidAction({
+          entry: 'proceed',
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 1,
+          view: f.controller.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        await f.controller.proceed();
+        expect(f.sumDispatches()).toEqual(expected);
+        covered.add('proceed');
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 7. send & canvas-correction (correct() on a ready result dispatches 1 image, even after a 3-option run).
+    for (const entryId of ['send', 'canvas-correction'] as const) {
+      const f = makeRegistryFixture();
+      try {
+        await f.controller.start(f.baseStart(3));
+        expect(f.controller.getSnapshot().phase).toBe('ready');
+        const expected = describePendingPaidAction({
+          entry: entryId,
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 3,
+          view: f.controller.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        await f.controller.correct('Make the shadows softer.');
+        expect(f.sumDispatches()).toEqual(expected);
+        covered.add(entryId);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 8. followup-chips (followups.send dispatches 1 image).
+    {
+      const f = makeRegistryFixture({ omitQualityEvidence: true });
+      let fuSeq = 0;
+      const fuCanvas: GeneralImageCanvasPort = {
+        capture: vi.fn(async () => ({
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          asset: sourceAsset,
+        })),
+        publish: vi.fn(async () => ({
+          status: 'published' as const,
+          historyEntryId: 'h-fu',
+          layerId: 'l-fu',
+          form: 'overlay' as const,
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+        })),
+      };
+      const followup = createGeneralImageFollowupController(
+        () => createGeneralImageTaskController(f.worker, fuCanvas, {
+          createTaskId: () => `task-fu-${++fuSeq}`,
+          createPreview: async (pixels, assetId, role) => ({
+            assetId,
+            role,
+            width: pixels.width,
+            height: pixels.height,
+            dataUrl: 'data:image/png;base64,AA==',
+          }),
+        }),
+        fuCanvas,
+      );
+      try {
+        await followup.start(f.baseStart(1));
+        expect(followup.getSnapshot().phase).toBe('ready');
+        const session = generalImageFollowups(followup);
+        expect(session).not.toBeNull();
+        const expected = describePendingPaidAction({
+          entry: 'followup-chips',
+          allowImageServices: true,
+          perImageMicros: perImage,
+          selectedCandidateCount: 1,
+          view: followup.getSnapshot(),
+        });
+        f.dispatches.length = 0;
+        await session!.send('Try softer lighting');
+        expect(f.sumDispatches()).toEqual(expected);
+        covered.add('followup-chips');
+      } finally {
+        followup.dispose();
+        f.controller.dispose();
+      }
+    }
+
+    // Every single entry point declared in GENERAL_IMAGE_PAID_ENTRY_POINTS MUST be covered!
+    const allIds = GENERAL_IMAGE_PAID_ENTRY_POINTS.map(entry => entry.id);
+    expect([...covered].sort()).toEqual([...allIds].sort());
   });
 });

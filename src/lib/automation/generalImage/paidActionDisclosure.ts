@@ -1,0 +1,125 @@
+import type { GeneralImageTaskView } from './types';
+
+/**
+ * Single source-of-truth table declaring every UI entry point that can dispatch paid image work.
+ * Both UI components (via `GeneralImagePaidHoldDisclosure`) and the disclosure policy / controller tests read this table.
+ */
+export const GENERAL_IMAGE_PAID_ENTRY_POINTS = Object.freeze([
+  { id: 'start', controllerMethods: ['start'], component: 'GeneralImageActionBar.tsx', countMode: 'selected' },
+  { id: 'send-card', controllerMethods: ['start'], component: 'GeneralImageSendCard.tsx', countMode: 'selected' },
+  { id: 'retry', controllerMethods: ['start'], component: 'GeneralImageActionBar.tsx', countMode: 'selected' },
+  { id: 'failure-retry', controllerMethods: ['start'], component: 'GeneralImageTaskPanel.tsx', countMode: 'selected' },
+  { id: 'let-it-see', controllerMethods: ['start'], component: 'GeneralImageTaskPanel.tsx', countMode: 'selected' },
+  { id: 'start-again', controllerMethods: ['continueAssignment', 'start'], component: 'GeneralImageTaskPanel.tsx', countMode: 'single' },
+  { id: 'make-three', controllerMethods: ['continueWithThreeOptions'], component: 'GeneralImageTaskPanel.tsx', countMode: 'three' },
+  { id: 'try-more', controllerMethods: ['tryThreeMore'], component: 'GeneralImageCandidateFilmstrip.tsx', countMode: 'three' },
+  { id: 'retry-option', controllerMethods: ['retryFailedOption'], component: 'GeneralImageFailedOptions.tsx', countMode: 'single' },
+  { id: 'continue', controllerMethods: ['continueAssignment'], component: 'GeneralImageActionBar.tsx', countMode: 'single' },
+  { id: 'proceed', controllerMethods: ['proceed'], component: 'GeneralImageActionBar.tsx', countMode: 'single' },
+  { id: 'send', controllerMethods: ['correct', 'steer', 'resume', 'send'], component: 'GeneralImageActionBar.tsx', countMode: 'pending-send' },
+  { id: 'answer', controllerMethods: ['answer'], component: 'GeneralImageActionBar.tsx', countMode: 'pending-turn' },
+  { id: 'whole-photo-confirm', controllerMethods: ['authorizeWholePhoto'], component: 'GeneralImageTaskPanel.tsx', countMode: 'paused-proposal' },
+  { id: 'question-answer', controllerMethods: ['answer'], component: 'GeneralImageTaskPanel.tsx', countMode: 'pending-turn' },
+  { id: 'followup-chips', controllerMethods: ['send'], component: 'GeneralImageFollowups.tsx', countMode: 'single' },
+  { id: 'canvas-correction', controllerMethods: ['correct', 'steer'], component: 'GeneralImageRetry.tsx', countMode: 'single' },
+] as const);
+
+export type GeneralImagePaidEntryPointId = typeof GENERAL_IMAGE_PAID_ENTRY_POINTS[number]['id'];
+
+/** Every controller / followup method that can initiate a paid image dispatch. */
+export const GENERAL_IMAGE_PAID_CONTROLLER_METHODS = Object.freeze([
+  'start',
+  'answer',
+  'authorizeWholePhoto',
+  'correct',
+  'steer',
+  'resume',
+  'proceed',
+  'continueAssignment',
+  'continueWithThreeOptions',
+  'tryThreeMore',
+  'retryFailedOption',
+  'send',
+] as const);
+
+export interface PendingPaidActionDescription {
+  readonly images: number;
+  readonly heldMicros: number;
+}
+
+export interface PendingPaidActionState {
+  readonly entry: GeneralImagePaidEntryPointId;
+  readonly allowImageServices: boolean;
+  readonly perImageMicros: number | null | undefined;
+  readonly selectedCandidateCount?: 1 | 3;
+  readonly view?: GeneralImageTaskView | null;
+}
+
+const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
+  images: 0,
+  heldMicros: 0,
+});
+
+/**
+ * Computes the exact paid image count and combined hold that a paid control will send.
+ * Reads directly from the paused scope-replay proposal or the active turn's remaining paid calls
+ * rather than falling back to a hardcoded single-image default.
+ */
+export function describePendingPaidAction(state: PendingPaidActionState): PendingPaidActionDescription {
+  const perImage = state.perImageMicros ?? 0;
+  if (!state.allowImageServices || !Number.isSafeInteger(perImage) || perImage <= 0) {
+    return ZERO_PENDING_PAID_ACTION;
+  }
+  const view = state.view ?? null;
+  const pendingTurn = view?.pendingPaidTurn ?? null;
+  let images = 0;
+
+  switch (state.entry) {
+    case 'start':
+    case 'send-card':
+    case 'retry':
+    case 'failure-retry':
+    case 'let-it-see':
+      images = state.selectedCandidateCount === 3 ? 3 : 1;
+      break;
+    case 'make-three':
+    case 'try-more':
+      images = 3;
+      break;
+    case 'start-again':
+    case 'continue':
+    case 'proceed':
+    case 'retry-option':
+    case 'followup-chips':
+    case 'canvas-correction':
+      images = 1;
+      break;
+    case 'send':
+      // Resuming a held turn continues under that turn's remaining paid calls; corrections start a 1-image turn.
+      images = view?.phase === 'held'
+        ? (pendingTurn ? Math.max(0, pendingTurn.remainingImages) : (view.humanCandidates ? 3 : 1))
+        : 1;
+      break;
+    case 'whole-photo-confirm':
+      if (pendingTurn && pendingTurn.pausedProposalImages !== null) {
+        images = Math.max(0, pendingTurn.pausedProposalImages);
+      } else if (pendingTurn) {
+        images = Math.max(0, pendingTurn.remainingImages);
+      } else {
+        images = view?.humanCandidates ? 3 : 1;
+      }
+      break;
+    case 'answer':
+    case 'question-answer':
+      images = pendingTurn
+        ? Math.max(0, pendingTurn.remainingImages)
+        : (view?.humanCandidates ? 3 : 1);
+      break;
+  }
+
+  const normalizedImages = Math.max(0, Math.floor(images));
+  return Object.freeze({
+    images: normalizedImages,
+    heldMicros: normalizedImages * perImage,
+  });
+}

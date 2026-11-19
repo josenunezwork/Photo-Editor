@@ -1174,6 +1174,20 @@ export function createGeneralImageTaskController(
     syncCandidateDiagnostics(); return read;
   };
   const syncDiagnostics = () => { const snapshot = diagnostics.snapshot(); set({ diagnosticRasters: snapshot.records, diagnosticRasterPreviews: snapshot.previews }); };
+  const currentPendingPaidTurn = (): NonNullable<GeneralImageTaskView['pendingPaidTurn']> => {
+    const remainingImages = Math.max(0, turnPaidImageCallLimit - turnPaidImageCalls);
+    let pausedProposalImages: number | null = null;
+    if (pausedScopeReplay && pausedScopeReplay.taskId === view.taskId && pausedScopeReplay.intentRevision === view.intentRevision) {
+      if (pausedScopeReplay.proposal.kind === 'image-edit-variants') {
+        pausedProposalImages = pausedScopeReplay.proposal.variants.length;
+      } else if (pausedScopeReplay.proposal.kind === 'image-edit') {
+        pausedProposalImages = 1;
+      } else {
+        pausedProposalImages = 0;
+      }
+    }
+    return Object.freeze({ remainingImages, pausedProposalImages });
+  };
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (variantBatch.active && next.phase !== undefined && ['ready', 'partial', 'failed', 'unsupported'].includes(next.phase)) next = { ...next, phase: 'reviewing' };
     // A terminal reason describes only the latest stop; resumed work clears it.
@@ -1194,7 +1208,12 @@ export function createGeneralImageTaskController(
     if ((next.intentRevision !== undefined && next.intentRevision !== view.intentRevision) || (next.phase !== undefined && ['stopped', 'expired', 'failed', 'published'].includes(next.phase))) { workingInputs.reset(); plannerEvidence.reset(); }
     if (!stopTeardown && taskRetired() && ['ready', 'partial', 'unsupported', 'needs-input'].includes(next.phase ?? view.phase) && !transition) next = { ...next, notice: retiredTaskNotice(), question: null };
     view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
-    view = { ...view, canContinue: continuationAvailable(), canProceed: canProceed() };
+    view = {
+      ...view,
+      canContinue: continuationAvailable(),
+      canProceed: canProceed(),
+      pendingPaidTurn: view.taskId !== null ? currentPendingPaidTurn() : null,
+    };
     emit();
   };
   const live = (run: number): boolean => !disposed && run === epoch && abort !== null && !abort.signal.aborted && now() < deadline;
@@ -4625,7 +4644,7 @@ export function createGeneralImageTaskController(
       assignmentAllowance = chosenAllowance; assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); spendSnapshot = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; clearedReservationIds.clear(); clearOpenImageCalls(true); imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       const nextTaskId = makeTaskId();
       const nextAssignmentId = input.assignmentId ?? makeTaskId();
-      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot: null, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, modelAllowanceMicros: modelAllowance }; emit();
+      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot: null, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelAllowanceMicros: modelAllowance }; emit();
       if (worker.spendLedger) {
         try {
           const startKey = ledgerKeyFor(nextAssignmentId);
@@ -4801,15 +4820,16 @@ export function createGeneralImageTaskController(
       if (view.imageVariantsPending || disposed || modelReceiptInvalid || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       if (view.modelCalls >= modelCallCap) return;
+      // Corrections always default to one paid image; reset before arming criteria reconciliation
+      // so the armed criteria snapshot binds to the same input object reference.
+      if (input.candidateCount === 3) {
+        input = Object.freeze({ ...input, candidateCount: 1 });
+      }
       const current = captureCriteria();
       if (!current) return;
       criteriaReconciliation.arm(current, correction.trim());
       const intentEpoch = epoch;
       if (advanceIntent() === null) return;
-      // Corrections always default to one paid image; never silently inherit a prior three-option count.
-      if (input.candidateCount === 3) {
-        input = Object.freeze({ ...input, candidateCount: 1 });
-      }
       turnPaidImageCalls = 0; turnPaidImageCallLimit = 1;
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`);
