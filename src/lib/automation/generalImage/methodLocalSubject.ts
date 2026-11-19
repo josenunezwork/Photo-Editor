@@ -187,6 +187,9 @@ export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: n
 /**
  * Keeps the largest piece of a binary matte, or both significant pieces of a verified pair, and fills pinholes.
  * Returns how many pieces were large enough to count, so a split subject is still refused.
+ *
+ * On-device limit: two touching or overlapping items share one connected silhouette and read as one product here;
+ * the review step is the check for touching multi-item shots, and an engine-written capability is the planned route.
  */
 export function consolidateSubjectMatte(mask: Uint8Array, width: number, height: number, pair = false): { mask: Uint8Array; pieces: number } {
   const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));

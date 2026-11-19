@@ -84,9 +84,14 @@ export interface PhotoBrandMarkAnalysis {
 const CORNERS: readonly BrandMarkCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 /**
- * Runs set-level brand-mark matching, set-level repeated-overlay verification, and single-photo overlay-text
- * detection on one decoded photo. Single-photo promo text in arbitrary colours or angles is not detected on the
- * device; the review step is the check, and an engine-written capability is the planned route.
+ * Runs set-level brand-mark matching, frame-relative repeated-overlay verification, and single-photo overlay-text
+ * detection on one decoded photo.
+ *
+ * On-device scope and limits: the finder handles shared corner logos learned from the set, repeated overlays across
+ * different product silhouettes, crimson horizontal overlay text, clipped captions at the frame edge, and detached
+ * fragments in the result. It does not detect one-off promo text in arbitrary colours or angles, or grey captions
+ * that touch the product or its shadow, and two touching items read as one product. The review step is the check
+ * for those, and an engine-written capability is the planned route.
  */
 export function analyzePhotoForBrandMarks(image: BrandMarkRaster, markSet: BrandMarkSet): PhotoBrandMarkAnalysis {
   const mark = findBrandMark(image, markSet);

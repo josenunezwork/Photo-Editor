@@ -13,6 +13,13 @@ import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackground
  *
  * Overlay text (a stamp or caption laid over a product) is reported separately and is advice only: the caller
  * decides what a finding means. Nothing here edits pixels.
+ *
+ * On-device scope and limits: the finder handles shared corner logos learned from the input set, repeated
+ * frame-relative overlays across at least three different product silhouettes, crimson horizontal overlay text,
+ * clipped captions at the frame edge, and detached fragments in the rendered result. It does not detect one-off
+ * promo text in arbitrary colours or angles, or grey captions that touch the product or its shadow; two touching
+ * items also read as one product in `consolidateSubjectMatte`. The review step is the check for those, and an
+ * engine-written capability is the planned route.
  */
 
 export type BrandMarkCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -1852,11 +1859,13 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
  * are `high`; crimson strokes wholly inside the product are `low`, because printed red lettering on a product (a bottle
  * label) looks the same.
  *
- * Stated on-device limit: single-photo promo text in arbitrary colours or angles is not detected on the device —
- * locker louvres, keypads and number plates are also rows of similar shapes and are the product. Overlays that repeat
- * at the same frame- or product-bbox-relative position across at least three different products are caught via
- * `findRepeatedOverlay`; for one-off arbitrary overlays, the review step is the check and an engine-written capability
- * is the planned route.
+ * On-device scope and limits: on the device, this finder covers shared corner logos learned from the set,
+ * frame-relative repeated overlays across different product silhouettes (`findRepeatedOverlay`), crimson horizontal
+ * overlay text, clipped captions at the frame edge (`detectEdgeTextOrMarks`), and detached fragments in the
+ * rendered result (`findRenderedDetachedIslands`). It does not detect one-off promo text in arbitrary colours or
+ * angles, or grey captions that touch the product or its shadow (locker louvres, keypads, vents, and number plates
+ * are also rows of similar shapes and are the product). The review step is the check for those, and an
+ * engine-written capability is the planned route.
  */
 export function detectOverlayText(image: BrandMarkRaster, markInk?: { readonly box: BrandMarkBox; readonly ink: Uint8Array } | null): OverlayTextFinding | null {
   if (image.rgba.length !== image.width * image.height * 4 || image.width < 16 || image.height < 16) return null;

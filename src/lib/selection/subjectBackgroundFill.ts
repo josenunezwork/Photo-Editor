@@ -317,6 +317,9 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
  *     the product silhouette and outside grounded refractive glass regions, reporting via `shadowStrokeDetected`,
  * (c) below or beside the product, never above `productTop`,
  * (d) never modifies any pixel inside the product silhouette (`alpha > 0`) or its glass/refractive trimap.
+ *
+ * On-device limit: grey captions that touch the product silhouette or survive through the foreground matte are not
+ * detected here; the review step is the check for those, and an engine-written capability is the planned route.
  */
 function filterKeptStudioShadowField(input: {
   readonly darkening: Float32Array;
