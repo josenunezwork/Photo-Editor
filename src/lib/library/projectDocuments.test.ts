@@ -1462,8 +1462,8 @@ describe('preallocated fresh project snapshots', () => {
     expect(unscaled.height).toBe(80);
   });
 
-  it('downsamples non-integer scales with area weighting so fine strokes stay centered and transparent pixels never darken edges', () => {
-    // A 1-px dark vertical stripe on white at x=5 in a 10×4 image scaled to 7×3 splits across destination bins smoothly.
+  it('downsamples non-integer scales with box-filter coverage matching brand-mark learning while preserving transparent edges', () => {
+    // A 1-px dark vertical stripe on white at x=5 in a 10×4 image scaled to 7×3 covers bin 3 ({4,5}) and bin 4 ({5,6,7}).
     const w = 10;
     const h = 4;
     const src = new Uint8Array(w * h * 4);
@@ -1478,9 +1478,9 @@ describe('preallocated fresh project snapshots', () => {
     const down = downsamplePixelBuffer({ width: w, height: h, data: src }, 7);
     expect(down.width).toBe(7);
     expect(down.height).toBe(3);
-    // Source x=5 covers destination interval [3.5, 4.2): 0.5 overlap with bin 3 and 0.2 overlap with bin 4.
+    // Bin 3 averages {4, 5} => 128; bin 4 averages {5, 6, 7} => 170; bin 2 averages {2, 3, 4} => 255.
     expect(down.data[3 * 4]).toBe(128);
-    expect(down.data[4 * 4]).toBe(204);
+    expect(down.data[4 * 4]).toBe(170);
     expect(down.data[2 * 4]).toBe(255);
 
     // Transparent black beside opaque white must keep RGB white rather than darkening edges.

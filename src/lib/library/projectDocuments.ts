@@ -1153,37 +1153,30 @@ function fittedDimensionsForEdge(width: number, height: number, maxEdge: number)
   };
 }
 
-interface AreaAxisMap {
+interface BoxAxisMap {
   readonly dst0: Uint16Array;
-  readonly w0: Float32Array;
-  readonly w1: Float32Array;
+  readonly hasSecond: Uint8Array;
 }
 
 /**
- * Precomputes exact fractional overlap weights mapping each source coordinate `[s, s+1)` into at most two
- * destination bins in `[0, dst)` when downsampling (`dst <= src`). Avoids 1-px/2-px push-binning beat aliasing
- * on fine strokes such as small corner logos while staying single-pass and streaming-friendly for tile scans.
+ * Maps each source coordinate `s` to the 1 or 2 destination bins whose box interval
+ * `[Math.floor(d * src / dst), Math.ceil((d + 1) * src / dst))` contains `s`.
+ * Matches `downscaleForBrandMarkLearning` in `brandMarks.ts` bit-for-bit on opaque rasters
+ * while staying single-pass and streaming-friendly for tile scans.
  */
-function buildAreaAxisMap(src: number, dst: number): AreaAxisMap {
+function buildBoxAxisMap(src: number, dst: number): BoxAxisMap {
   const dst0 = new Uint16Array(src);
-  const w0 = new Float32Array(src);
-  const w1 = new Float32Array(src);
-  const scale = dst / src;
-  for (let s = 0; s < src; s += 1) {
-    const u0 = s * scale;
-    const u1 = (s + 1) * scale;
-    const bin = Math.min(dst - 1, Math.floor(u0));
-    dst0[s] = bin;
-    const edge = bin + 1;
-    if (u1 <= edge || bin + 1 >= dst) {
-      w0[s] = u1 - u0;
-      w1[s] = 0;
-    } else {
-      w0[s] = edge - u0;
-      w1[s] = u1 - edge;
+  const hasSecond = new Uint8Array(src);
+  dst0.fill(0xffff);
+  for (let d = 0; d < dst; d += 1) {
+    const s0 = Math.floor((d * src) / dst);
+    const s1 = Math.min(src, Math.max(s0 + 1, Math.ceil(((d + 1) * src) / dst)));
+    for (let s = s0; s < s1; s += 1) {
+      if (dst0[s] === 0xffff) dst0[s] = d;
+      else hasSecond[s] = 1;
     }
   }
-  return { dst0, w0, w1 };
+  return { dst0, hasSecond };
 }
 
 interface AreaDownsampleAccumulator {
@@ -1198,48 +1191,44 @@ function createAreaDownsampleAccumulator(
   dstH: number,
 ): AreaDownsampleAccumulator {
   const dstCount = dstW * dstH;
-  const accR = new Float32Array(dstCount);
-  const accG = new Float32Array(dstCount);
-  const accB = new Float32Array(dstCount);
-  const accA = new Float32Array(dstCount);
-  const accW = new Float32Array(dstCount);
-  const xMap = buildAreaAxisMap(srcW, dstW);
-  const yMap = buildAreaAxisMap(srcH, dstH);
-  const inv255 = 1 / 255;
+  const accR = new Uint32Array(dstCount);
+  const accG = new Uint32Array(dstCount);
+  const accB = new Uint32Array(dstCount);
+  const accA = new Uint32Array(dstCount);
+  const accSamples = new Uint32Array(dstCount);
+  const xMap = buildBoxAxisMap(srcW, dstW);
+  const yMap = buildBoxAxisMap(srcH, dstH);
 
-  const deposit = (idx: number, w: number, r: number, g: number, b: number, aNorm: number) => {
-    accW[idx] = accW[idx]! + w;
-    if (aNorm > 0) {
-      const wa = w * aNorm;
-      accR[idx] = accR[idx]! + r * wa;
-      accG[idx] = accG[idx]! + g * wa;
-      accB[idx] = accB[idx]! + b * wa;
-      accA[idx] = accA[idx]! + wa;
+  const deposit = (idx: number, r: number, g: number, b: number, a: number) => {
+    if (a > 0) {
+      accR[idx] = accR[idx]! + r * a;
+      accG[idx] = accG[idx]! + g * a;
+      accB[idx] = accB[idx]! + b * a;
+      accA[idx] = accA[idx]! + a;
     }
+    accSamples[idx] = accSamples[idx]! + 1;
   };
 
   return {
     addRow(srcData, startOffset, originX, sy, copyWidth) {
       const dy0 = yMap.dst0[sy]!;
-      const wy0 = yMap.w0[sy]!;
-      const wy1 = yMap.w1[sy]!;
+      const hasY1 = yMap.hasSecond[sy] === 1;
       const row0 = dy0 * dstW;
-      const row1 = wy1 > 0 ? (dy0 + 1) * dstW : -1;
+      const row1 = hasY1 ? (dy0 + 1) * dstW : -1;
       let srcOffset = startOffset;
       for (let col = 0; col < copyWidth; col += 1) {
         const sx = originX + col;
         const dx0 = xMap.dst0[sx]!;
-        const wx0 = xMap.w0[sx]!;
-        const wx1 = xMap.w1[sx]!;
+        const hasX1 = xMap.hasSecond[sx] === 1;
         const r = srcData[srcOffset]!;
         const g = srcData[srcOffset + 1]!;
         const b = srcData[srcOffset + 2]!;
-        const aNorm = srcData[srcOffset + 3]! * inv255;
-        deposit(row0 + dx0, wx0 * wy0, r, g, b, aNorm);
-        if (wx1 > 0) deposit(row0 + dx0 + 1, wx1 * wy0, r, g, b, aNorm);
+        const a = srcData[srcOffset + 3]!;
+        deposit(row0 + dx0, r, g, b, a);
+        if (hasX1) deposit(row0 + dx0 + 1, r, g, b, a);
         if (row1 >= 0) {
-          deposit(row1 + dx0, wx0 * wy1, r, g, b, aNorm);
-          if (wx1 > 0) deposit(row1 + dx0 + 1, wx1 * wy1, r, g, b, aNorm);
+          deposit(row1 + dx0, r, g, b, a);
+          if (hasX1) deposit(row1 + dx0 + 1, r, g, b, a);
         }
         srcOffset += 4;
       }
@@ -1248,13 +1237,13 @@ function createAreaDownsampleAccumulator(
       const out = new Uint8Array(dstCount * 4);
       for (let index = 0; index < dstCount; index += 1) {
         const totalA = accA[index]!;
-        const totalW = accW[index]!;
-        if (totalA <= 0 || totalW <= 0) continue;
+        const samples = accSamples[index]!;
+        if (totalA === 0 || samples === 0) continue;
         const outOffset = index * 4;
-        out[outOffset] = Math.min(255, Math.max(0, Math.round(accR[index]! / totalA)));
-        out[outOffset + 1] = Math.min(255, Math.max(0, Math.round(accG[index]! / totalA)));
-        out[outOffset + 2] = Math.min(255, Math.max(0, Math.round(accB[index]! / totalA)));
-        out[outOffset + 3] = Math.min(255, Math.max(0, Math.round((totalA / totalW) * 255)));
+        out[outOffset] = Math.round(accR[index]! / totalA);
+        out[outOffset + 1] = Math.round(accG[index]! / totalA);
+        out[outOffset + 2] = Math.round(accB[index]! / totalA);
+        out[outOffset + 3] = Math.round(totalA / samples);
       }
       return { width: dstW, height: dstH, data: out };
     },
