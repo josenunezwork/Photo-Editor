@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { buildCollateralRegions } from './collateralGate';
-import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
+import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_REASONS, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
 
 // 128 px synthetic scene written by __fixtures__/identityGate/make-golden.py: a textured blue product with a lettering plate
 // (rows 8..72, cols 8..80), a skin-tone person (cols 88..122) and a background; golden.json is identity_score.py's output.
@@ -141,9 +141,9 @@ describe('identity gate', () => {
         gentle[i + 1] = Math.round(gentle[i + 1]! * 0.75 + 182 * 0.25);
         gentle[i + 2] = Math.round(gentle[i + 2]! * 0.75 + 188 * 0.25);
       } else if (y >= 65) {
-        gentle[i] = Math.round(gentle[i]! * 0.92);
+        gentle[i] = Math.round(gentle[i]! * 0.93);
         gentle[i + 1] = Math.round(gentle[i + 1]! * 0.94);
-        gentle[i + 2] = Math.round(Math.min(255, gentle[i + 2]! * 1.02));
+        gentle[i + 2] = Math.round(gentle[i + 2]! * 0.97);
       } else {
         gentle[i] = Math.round(gentle[i]! * 0.93);
         gentle[i + 1] = Math.round(gentle[i + 1]! * 0.93);
@@ -167,9 +167,9 @@ describe('identity gate', () => {
     const greyResult = evaluateIdentityGate({ source: base, candidate: greySkin, width: pw, height: ph, instances: inst });
     expect(greyResult.pass).toBe(false);
     expect(greyResult.failures).toContain('person-identity');
-    expect(greyResult.reasons).toEqual(expect.arrayContaining(['skin tone shifted', 'skin lost colour and turned grey']));
+    expect(greyResult.reasons).toEqual(expect.arrayContaining([IDENTITY_GATE_REASONS.personToneShifted, IDENTITY_GATE_REASONS.personGreyed]));
 
-    // 3. Pure hue shift on skin (greenish cast, same luminance) -> MUST FAIL with 'skin tone shifted'
+    // 3. Pure hue shift on head (greenish cast, same luminance) -> MUST FAIL with personToneShifted
     const hueShift = clone();
     for (let y = 30; y < 65; y++) for (let x = 50; x < 110; x++) {
       const i = (y * pw + x) * 4;
@@ -178,7 +178,7 @@ describe('identity gate', () => {
     const hueResult = evaluateIdentityGate({ source: base, candidate: hueShift, width: pw, height: ph, instances: inst });
     expect(hueResult.pass).toBe(false);
     expect(hueResult.failures).toContain('person-identity');
-    expect(hueResult.reasons).toContain('skin tone shifted');
+    expect(hueResult.reasons).toContain(IDENTITY_GATE_REASONS.personToneShifted);
 
     // 4. Edge-band smear (defringe reaching 6px into hair/clothes/skin) -> MUST FAIL with 'edges smeared into the subject'
     const smeared = clone();
@@ -209,5 +209,96 @@ describe('identity gate', () => {
     expect(geomResult.pass).toBe(false);
     expect(geomResult.failures).toContain('person-identity');
     expect(geomResult.reasons).toContain('facial features shifted');
+  });
+
+  it('gives the exact same verdict across six complexions (very dark to very pale), grayscale, and blue-tinted sources without classifying skin by colour', () => {
+    const pw = 120, ph = 180, pn = pw * ph;
+    const cases: readonly (readonly [string, readonly [number, number, number]])[] = [
+      ['very-dark', [58, 33, 24]],
+      ['dark', [105, 65, 48]],
+      ['medium-dark', [153, 99, 73]],
+      ['medium', [196, 146, 114]],
+      ['light', [228, 188, 162]],
+      ['very-pale', [254, 242, 228]],
+      ['grayscale', [150, 150, 150]],
+      ['blue-tinted', [115, 138, 178]],
+    ];
+
+    for (const [label, faceRgb] of cases) {
+      const base = new Uint8Array(pn * 4);
+      const mask = new Uint8Array(pn);
+      for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+        const i = y * pw + x;
+        let r = 170, g = 175, b = 180;
+        if (x >= 35 && x < 85 && y >= 20 && y < 160) {
+          mask[i] = 1;
+          if (y < 60) {
+            [r, g, b] = faceRgb;
+            // Subtle eyes so face structure exists without dominating the head area.
+            if (((x >= 46 && x <= 53) || (x >= 67 && x <= 74)) && y >= 36 && y <= 40) { r = 30; g = 28; b = 26; }
+          } else {
+            r = 85; g = 92; b = 104;
+          }
+        }
+        base.set([r, g, b, 255], i * 4);
+      }
+      const inst: IdentityInstance[] = [{ kind: 'person', mask, id: `person-${label}` }];
+
+      // Damaging cooling + greying applied inside the person region.
+      const damaged = new Uint8Array(base);
+      for (let y = 20; y < 160; y++) for (let x = 35; x < 85; x++) {
+        const p = (y * pw + x) * 4;
+        const r = damaged[p]!, g = damaged[p + 1]!, b = damaged[p + 2]!;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        damaged[p] = Math.max(0, Math.min(255, Math.round(r * 0.75 + lum * 0.25 - 14)));
+        damaged[p + 1] = Math.max(0, Math.min(255, Math.round(g * 0.75 + lum * 0.25 - 4)));
+        damaged[p + 2] = Math.max(0, Math.min(255, Math.round(b * 0.75 + lum * 0.25 + 12)));
+      }
+      const dmgResult = evaluateIdentityGate({ source: base, candidate: damaged, width: pw, height: ph, instances: inst });
+      expect(dmgResult.pass, `${label}: damaging transform must fail`).toBe(false);
+      expect(dmgResult.failures, `${label}: must fail person-identity`).toContain('person-identity');
+
+      // Gentle luminance harmonisation (-7% brightness, neutral WB) -> must pass for every complexion/tint.
+      const gentle = new Uint8Array(base);
+      for (let y = 20; y < 160; y++) for (let x = 35; x < 85; x++) {
+        const p = (y * pw + x) * 4;
+        gentle[p] = Math.round(gentle[p]! * 0.93);
+        gentle[p + 1] = Math.round(gentle[p + 1]! * 0.93);
+        gentle[p + 2] = Math.round(gentle[p + 2]! * 0.93);
+      }
+      const gentleResult = evaluateIdentityGate({ source: base, candidate: gentle, width: pw, height: ph, instances: inst });
+      expect(gentleResult.pass, `${label}: gentle luminance harmonisation must pass`).toBe(true);
+      expect(gentleResult.failures, `${label}: gentle must have no failures`).toEqual([]);
+    }
+
+    // Explicit faceBox overrides the default top-28% band (e.g., a person holding something overhead).
+    const fbBase = new Uint8Array(pn * 4);
+    const fbMask = new Uint8Array(pn);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 170, g = 175, b = 180;
+      if (x >= 35 && x < 85 && y >= 20 && y < 160) {
+        fbMask[i] = 1;
+        r = y >= 70 && y < 105 ? 196 : 85;
+        g = y >= 70 && y < 105 ? 146 : 92;
+        b = y >= 70 && y < 105 ? 114 : 104;
+      }
+      fbBase.set([r, g, b, 255], i * 4);
+    }
+    const fbShifted = new Uint8Array(fbBase);
+    // Shift ONLY the face region at y=[70..105) by ~4.0 Lab ab (strict head fails >= 3.0, body average would dilute/pass).
+    for (let y = 70; y < 105; y++) for (let x = 35; x < 85; x++) {
+      const p = (y * pw + x) * 4;
+      fbShifted[p] = 188; fbShifted[p + 1] = 148; fbShifted[p + 2] = 124;
+    }
+    const withFaceBox = evaluateIdentityGate({
+      source: fbBase,
+      candidate: fbShifted,
+      width: pw,
+      height: ph,
+      instances: [{ kind: 'person', mask: fbMask, id: 'person-fb', faceBox: { x0: 35, y0: 70, x1: 85, y1: 105 } }],
+    });
+    expect(withFaceBox.pass).toBe(false);
+    expect(withFaceBox.failures).toContain('person-identity');
   });
 });

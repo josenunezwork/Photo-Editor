@@ -43,22 +43,24 @@
 import { blurredLab, ciede2000, dilate, erode, evaluateCollateralGate, lightnessPlane, toBinary, type CollateralGateReport, type CollateralMetric, type CollateralRegions } from './collateralGate';
 import { squaredDistanceTransform } from './targetBoxes';
 
-export const IDENTITY_GATE_VERSION = 1;
+export const IDENTITY_GATE_VERSION = 2;
 /**
  * Thresholds for product identity and person safety.
- * Person safety thresholds are calibrated on the warehouse composite Attempt B failure (left man face skin_ab_mean ~9.3,
- * chroma_loss ~44.6%, edge_band_severe_frac ~3.7%; right man edge_band_excess_de_p95 ~6.0, severe_frac ~4.8%) vs gentle
- * luminance/skin-protected harmonisations with 2 px outer defringe (skin_ab_mean <=2.2, chroma_loss <=9.6%,
- * edge_band_severe_frac 0.0, face_ssim >=0.994, face_edge_f1 >=0.996).
+ * Person safety measures the person region itself (every interior pixel, regardless of colour or complexion), with a
+ * stricter band for the head/face than for the body. Calibrated against Attempt B (left head ab ~6.4, chroma loss
+ * ~41%; right head ab ~4.4, chroma loss ~24.5%) vs gentle luminance harmonisations (head ab <=1.9, chroma loss <=7%).
  */
 export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   productHueDeP95: 5,
   productLetteringEdgeF1: 0.9945,
   personSsim: 0.6,
   personDeP95: 15,
-  personSkinAbMean: 4.5,
-  personSkinHueDeg: 8.0,
-  personSkinChromaLoss: 0.18,
+  personHeadAbMean: 3.0,
+  personHeadHueDeg: 5.5,
+  personHeadChromaLoss: 0.12,
+  personBodyAbMean: 5.5,
+  personBodyHueDeg: 10.0,
+  personBodyChromaLoss: 0.24,
   personEdgeBandNominalPx: 2,
   personEdgeBandMaxPx: 8,
   personEdgeBandSevereFrac: 0.02,
@@ -71,8 +73,8 @@ export type IdentityGateThresholds = { readonly [K in keyof typeof IDENTITY_GATE
 export const IDENTITY_GATE_REASONS = Object.freeze({
   productHue: 'product colour shifted',
   productLettering: 'product lettering degraded',
-  skinToneShifted: 'skin tone shifted',
-  skinGreyed: 'skin lost colour and turned grey',
+  personToneShifted: 'person colour tone shifted',
+  personGreyed: 'person lost colour and turned grey',
   edgesSmeared: 'edges smeared into the subject',
   facialFeaturesShifted: 'facial features shifted',
   personChanged: 'person appearance changed',
@@ -85,6 +87,12 @@ export const IDENTITY_GATE_COLLATERAL_STRONG: readonly CollateralMetric[] = Obje
 
 export type IdentityInstanceKind = 'product' | 'person';
 export type IdentityInstanceRole = 'protected' | 'target';
+export interface IdentityFaceBox {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
 export interface IdentityInstance {
   readonly kind: IdentityInstanceKind;
   /** W*H values (nonzero = inside) or W*H*4 RGBA (alpha > 0 = inside), on the source frame. */
@@ -92,6 +100,8 @@ export interface IdentityInstance {
   readonly id?: string;
   /** Default 'protected'. */
   readonly role?: IdentityInstanceRole;
+  /** Optional detector face box in pixel coordinates; when absent, the top portion of the person mask defines the head band. */
+  readonly faceBox?: IdentityFaceBox;
 }
 export type IdentityGateFailure = 'product-hue' | 'product-lettering' | 'person-identity' | 'collateral-strong' | 'dimensions';
 export type IdentityGateCheck = 'product-hue' | 'product-lettering' | 'person-identity' | 'collateral-strong';
@@ -107,10 +117,14 @@ export interface IdentityRegionMetrics extends IdentityTextProxy {
   readonly ssim: number;
 }
 export interface IdentityPersonSafetyMetrics {
-  readonly skin_px: number;
-  readonly skin_ab_mean: number;
-  readonly skin_hue_deg: number;
-  readonly skin_chroma_loss: number;
+  readonly head_px: number;
+  readonly body_px: number;
+  readonly head_ab_mean: number;
+  readonly head_hue_deg: number;
+  readonly head_chroma_loss: number;
+  readonly body_ab_mean: number;
+  readonly body_hue_deg: number;
+  readonly body_chroma_loss: number;
   readonly edge_band_de_p95: number;
   readonly edge_band_excess_de_p95: number;
   readonly edge_band_severe_frac: number;
@@ -331,19 +345,6 @@ function unionMask(masks: readonly Uint8Array[], pixels: number): Uint8Array | n
 }
 const isRGBA = (buffer: unknown, pixels: number) => buffer instanceof Uint8Array && buffer.length === pixels * 4;
 
-function isSkinPixel(source: Uint8Array, labS: Float32Array, index: number): boolean {
-  const rgba = index * 4, r = source[rgba]!, g = source[rgba + 1]!, b = source[rgba + 2]!;
-  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-  if (cb < 77 || cb > 127 || cr < 133 || cr > 173) return false;
-  const L = labS[index * 3]!, a = labS[index * 3 + 1]!, bl = labS[index * 3 + 2]!;
-  if (L < 20 || L > 92 || a < 3 || a > 35 || bl < 4 || bl > 45) return false;
-  const chroma = Math.hypot(a, bl);
-  if (chroma < 7 || chroma > 52) return false;
-  const hue = Math.atan2(bl, a) * (180 / Math.PI);
-  return hue >= 18 && hue <= 76;
-}
-
 function wrapAngle180(deg: number): number {
   let d = ((deg + 180) % 360 + 360) % 360 - 180;
   if (d < -180) d += 360;
@@ -351,27 +352,28 @@ function wrapAngle180(deg: number): number {
 }
 
 /**
- * Evaluates per-person safety beyond eroded whole-body averages: skin chromatic/hue shift, chroma loss (greying),
- * edge-band smear past the nominal defringe width, and facial-feature structural preservation.
+ * Evaluates per-person safety on the person region itself (every interior pixel, regardless of complexion, greyscale or
+ * scene tint): stricter thresholds for the head band (derived from faceBox when supplied, else the top 28% of the
+ * person mask) and body checks for the rest of the person, plus edge-band smear and facial-feature geometry.
  */
 function evaluatePersonSafety(
-  source: Uint8Array,
   frame: Frame,
-  personMasks: readonly Uint8Array[],
+  personInstances: readonly IdentityInstance[],
   thresholds: IdentityGateThresholds,
 ): IdentityPersonSafetyMetrics {
   const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
   const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
   const maxBandSq = thresholds.personEdgeBandMaxPx * thresholds.personEdgeBandMaxPx;
   const headEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
-  let totalSkinPx = 0;
-  let worstSkinAbMean = 0, worstSkinHueDeg = 0, worstSkinChromaLoss = 0;
+  let totalHeadPx = 0, totalBodyPx = 0;
+  let worstHeadAb = 0, worstHeadHue = 0, worstHeadChromaLoss = 0;
+  let worstBodyAb = 0, worstBodyHue = 0, worstBodyChromaLoss = 0;
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
   let worstFaceSsim: number | null = null, worstFaceEdgeF1: number | null = null;
   let edgesSDilated: Uint8Array | null = null, edgesCDilated: Uint8Array | null = null;
 
-  for (const rawMask of personMasks) {
-    const mask = toBinary(rawMask, N);
+  for (const instance of personInstances) {
+    const mask = toBinary(instance.mask, N);
     let minY = h, maxY = -1, count = 0;
     for (let y = 0; y < h; y++) {
       const row = y * w;
@@ -388,35 +390,54 @@ function evaluatePersonSafety(
     const distSq = squaredDistanceTransform(outside, w, h);
     const bboxH = maxY - minY + 1;
     const headCutoffY = minY + Math.floor(0.28 * bboxH);
-    const minSkinCount = bboxH < 128 ? 32 : 64;
+    const fb = instance.faceBox;
+    let useFaceBox = false;
+    if (fb && Number.isFinite(fb.x0) && Number.isFinite(fb.y0) && Number.isFinite(fb.x1) && Number.isFinite(fb.y1) && fb.x1 > fb.x0 && fb.y1 > fb.y0) {
+      const fx0 = Math.max(0, Math.floor(fb.x0)), fy0 = Math.max(0, Math.floor(fb.y0));
+      const fx1 = Math.min(w, Math.ceil(fb.x1)), fy1 = Math.min(h, Math.ceil(fb.y1));
+      let fbInterior = 0;
+      for (let y = fy0; y < fy1 && fbInterior < 16; y++) {
+        for (let x = fx0; x < fx1 && fbInterior < 16; x++) {
+          const i = y * w + x;
+          if (mask[i] && distSq[i]! > nominalSq) fbInterior++;
+        }
+      }
+      useFaceBox = fbInterior >= 16;
+    }
 
-    let faceSkinN = 0, faceAbSum = 0, faceHueSum = 0, faceHueN = 0, faceCsSum = 0, faceCcSum = 0;
-    let allSkinN = 0, allAbSum = 0, allHueSum = 0, allHueN = 0, allCsSum = 0, allCcSum = 0;
+    let headN = 0, headAbSum = 0, headHueSum = 0, headHueN = 0, headCsSum = 0, headCcSum = 0;
+    let bodyN = 0, bodyAbSum = 0, bodyHueSum = 0, bodyHueN = 0, bodyCsSum = 0, bodyCcSum = 0;
     const ringVals: number[] = [], coreVals: number[] = [];
     let headInnerN = 0, headSsimSum = 0;
     let headNS = 0, headNC = 0, headTpC = 0, headTpS = 0;
 
     for (let y = minY; y <= maxY; y++) {
-      const row = y * w, inHead = y <= headCutoffY;
+      const row = y * w;
       for (let x = 0; x < w; x++) {
         const i = row + x;
         if (!mask[i]) continue;
         const d2 = distSq[i]!;
+        const inHead = useFaceBox
+          ? x >= fb!.x0 && x < fb!.x1 && y >= fb!.y0 && y < fb!.y1
+          : y <= headCutoffY;
         const ls = labS[i * 3]!, as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
         const lc = labC[i * 3]!, ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
         const de76 = Math.hypot(lc - ls, ac - as, bc - bs);
         if (d2 > nominalSq && d2 <= maxBandSq) ringVals.push(de76);
         else if (d2 > maxBandSq) coreVals.push(de76);
 
-        if (d2 > nominalSq && isSkinPixel(source, labS, i)) {
+        if (d2 > nominalSq) {
           const dab = Math.hypot(ac - as, bc - bs);
           const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
-          const dh = cs >= 8 ? wrapAngle180((Math.atan2(bc, ac) - Math.atan2(bs, as)) * (180 / Math.PI)) : -1;
-          allSkinN++; allAbSum += dab; allCsSum += cs; allCcSum += cc;
-          if (dh >= 0) { allHueSum += dh; allHueN++; }
+          const dh = cs >= 8 && cc >= 4 ? wrapAngle180((Math.atan2(bc, ac) - Math.atan2(bs, as)) * (180 / Math.PI)) : -1;
           if (inHead) {
-            faceSkinN++; faceAbSum += dab; faceCsSum += cs; faceCcSum += cc;
-            if (dh >= 0) { faceHueSum += dh; faceHueN++; }
+            headN++; headAbSum += dab;
+            if (cs >= 8) { headCsSum += cs; headCcSum += cc; }
+            if (dh >= 0) { headHueSum += dh; headHueN++; }
+          } else {
+            bodyN++; bodyAbSum += dab;
+            if (cs >= 8) { bodyCsSum += cs; bodyCcSum += cc; }
+            if (dh >= 0) { bodyHueSum += dh; bodyHueN++; }
           }
         }
         if (inHead && d2 > headEdgeErodeSq) {
@@ -431,18 +452,23 @@ function evaluatePersonSafety(
       }
     }
 
-    totalSkinPx += allSkinN;
-    for (const [n, abSum, hueSum, hueN, csSum, ccSum] of [
-      [faceSkinN, faceAbSum, faceHueSum, faceHueN, faceCsSum, faceCcSum],
-      [allSkinN, allAbSum, allHueSum, allHueN, allCsSum, allCcSum],
-    ] as const) {
-      if (n < minSkinCount) continue;
-      const abMean = abSum / n;
-      const hueMean = hueN > 0 ? hueSum / hueN : 0;
-      const chromaLoss = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
-      if (abMean > worstSkinAbMean) worstSkinAbMean = abMean;
-      if (hueMean > worstSkinHueDeg) worstSkinHueDeg = hueMean;
-      if (chromaLoss > worstSkinChromaLoss) worstSkinChromaLoss = chromaLoss;
+    totalHeadPx += headN;
+    totalBodyPx += bodyN;
+    if (headN > 0) {
+      const abMean = headAbSum / headN;
+      const hueMean = headHueN > 0 ? headHueSum / headHueN : 0;
+      const chromaLoss = headCsSum > 1e-6 ? Math.max(0, (headCsSum - headCcSum) / headCsSum) : 0;
+      if (abMean > worstHeadAb) worstHeadAb = abMean;
+      if (hueMean > worstHeadHue) worstHeadHue = hueMean;
+      if (chromaLoss > worstHeadChromaLoss) worstHeadChromaLoss = chromaLoss;
+    }
+    if (bodyN > 0) {
+      const abMean = bodyAbSum / bodyN;
+      const hueMean = bodyHueN > 0 ? bodyHueSum / bodyHueN : 0;
+      const chromaLoss = bodyCsSum > 1e-6 ? Math.max(0, (bodyCsSum - bodyCcSum) / bodyCsSum) : 0;
+      if (abMean > worstBodyAb) worstBodyAb = abMean;
+      if (hueMean > worstBodyHue) worstBodyHue = hueMean;
+      if (chromaLoss > worstBodyChromaLoss) worstBodyChromaLoss = chromaLoss;
     }
 
     if (ringVals.length >= 32) {
@@ -476,11 +502,14 @@ function evaluatePersonSafety(
   }
 
   const reasons: string[] = [];
-  if (worstSkinAbMean >= thresholds.personSkinAbMean || worstSkinHueDeg >= thresholds.personSkinHueDeg) {
-    reasons.push(IDENTITY_GATE_REASONS.skinToneShifted);
+  if (
+    worstHeadAb >= thresholds.personHeadAbMean || worstHeadHue >= thresholds.personHeadHueDeg ||
+    worstBodyAb >= thresholds.personBodyAbMean || worstBodyHue >= thresholds.personBodyHueDeg
+  ) {
+    reasons.push(IDENTITY_GATE_REASONS.personToneShifted);
   }
-  if (worstSkinChromaLoss >= thresholds.personSkinChromaLoss) {
-    reasons.push(IDENTITY_GATE_REASONS.skinGreyed);
+  if (worstHeadChromaLoss >= thresholds.personHeadChromaLoss || worstBodyChromaLoss >= thresholds.personBodyChromaLoss) {
+    reasons.push(IDENTITY_GATE_REASONS.personGreyed);
   }
   if (
     worstEdgeSevereFrac >= thresholds.personEdgeBandSevereFrac ||
@@ -496,10 +525,14 @@ function evaluatePersonSafety(
   }
 
   return {
-    skin_px: totalSkinPx,
-    skin_ab_mean: round(worstSkinAbMean, 3),
-    skin_hue_deg: round(worstSkinHueDeg, 3),
-    skin_chroma_loss: round(worstSkinChromaLoss, 4),
+    head_px: totalHeadPx,
+    body_px: totalBodyPx,
+    head_ab_mean: round(worstHeadAb, 3),
+    head_hue_deg: round(worstHeadHue, 3),
+    head_chroma_loss: round(worstHeadChromaLoss, 4),
+    body_ab_mean: round(worstBodyAb, 3),
+    body_hue_deg: round(worstBodyHue, 3),
+    body_chroma_loss: round(worstBodyChromaLoss, 4),
     edge_band_de_p95: round(worstEdgeDeP95, 3),
     edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
     edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
@@ -527,7 +560,8 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const e = identityErodeRadius(W, H), unmeasured: Partial<Record<IdentityGateCheck, string>> = {};
   const isTarget = (instance: IdentityInstance) => instance.role === 'target';
   const productsAll = instances.filter(instance => instance.kind === 'product');
-  const protectedPeopleMasks = instances.filter(instance => instance.kind === 'person' && !isTarget(instance)).map(instance => instance.mask);
+  const protectedPeopleInstances = instances.filter(instance => instance.kind === 'person' && !isTarget(instance));
+  const protectedPeopleMasks = protectedPeopleInstances.map(instance => instance.mask);
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
   const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
   const letteringRegion = productsAll.some(isTarget) ? regionOf(productsAll.map(instance => instance.mask)) : hueRegion;
@@ -548,7 +582,7 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
     if (peopleRegion) {
       people = regionMetrics(frame, peopleRegion);
-      if (people) personSafety = evaluatePersonSafety(source, frame, protectedPeopleMasks, thresholds);
+      if (people) personSafety = evaluatePersonSafety(frame, protectedPeopleInstances, thresholds);
     }
   }
 
