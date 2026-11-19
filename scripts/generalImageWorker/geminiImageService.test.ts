@@ -397,7 +397,7 @@ it('drains an already-sent Gemini call after Stop to read usage, settles receipt
     return new Promise<Response>(resolve => { resolveFetch = resolve; });
   });
   try {
-    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, receiptSettleGraceMs: 2_000 });
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
     await started;
     abort.abort();
@@ -407,6 +407,7 @@ it('drains an already-sent Gemini call after Stop to read usage, settles receipt
       name: 'ImageServiceFailure',
       dispatch: 'sent',
       receipt: {
+        chargedMicros: 41_942,
         costStatus: 'actual',
         reservedMicros: cap,
       },
@@ -417,7 +418,66 @@ it('drains an already-sent Gemini call after Stop to read usage, settles receipt
   }
 });
 
-it('aborts upstream fetch and reports cancel-timeout when Gemini never replies within the stop grace window', async () => {
+it('settles usage carried on a Gemini HTTP 500 error reply both normally and after Stop', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({ model, error: { code: 500, message: 'internal error' }, usage: capturedUsage }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+  await expect(adapter.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'unknown',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: 41_942,
+      costStatus: 'actual',
+      reservedMicros: cap,
+    },
+  });
+});
+
+it('does not abort an already-sent Gemini fetch on Stop, letting a 25s or 2m late reply settle; only the provider request timeout ends it as unknown', async () => {
+  vi.useFakeTimers();
+  try {
+    let fetchStarted!: () => void;
+    const started = new Promise<void>(resolve => { fetchStarted = resolve; });
+    let resolveFetch!: (response: Response) => void;
+    let upstreamAborted = false;
+    const abort = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      fetchStarted();
+      return new Promise<Response>((resolve, reject) => {
+        resolveFetch = resolve;
+        init.signal?.addEventListener('abort', () => {
+          upstreamAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        }, { once: true });
+      });
+    });
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, requestTimeoutMs: 180_000 });
+    const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
+    const settled = pending.catch((error: unknown) => error);
+    await started;
+    abort.abort();
+    // 25 seconds after Stop: upstream fetch is STILL alive (never killed by a 20s timer).
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(upstreamAborted).toBe(false);
+    // 2 minutes after Stop: upstream reply arrives and settles at actual usage.
+    await vi.advanceTimersByTimeAsync(95_000);
+    expect(upstreamAborted).toBe(false);
+    resolveFetch(output(Buffer.from('ignored').toString('base64'), { usage: capturedUsage }));
+    expect(await settled).toMatchObject({
+      name: 'ImageServiceFailure',
+      dispatch: 'sent',
+      receipt: { chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reports dispatch unknown (unconfirmed) without cancel-timeout release when the provider request timeout fires with no reply', async () => {
   let fetchStarted!: () => void;
   const started = new Promise<void>(resolve => { fetchStarted = resolve; });
   let upstreamAborted = false;
@@ -432,14 +492,15 @@ it('aborts upstream fetch and reports cancel-timeout when Gemini never replies w
       }, { once: true });
     });
   });
-  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, receiptSettleGraceMs: 40 });
+  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, requestTimeoutMs: 40 });
   const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
   await started;
   abort.abort();
-  await expect(pending).rejects.toMatchObject({
+  const err = await pending.catch((error: unknown) => error);
+  expect(err).toMatchObject({
     name: 'ImageServiceFailure',
     dispatch: 'unknown',
-    reason: 'cancel-timeout',
   });
+  expect(err).not.toMatchObject({ reason: 'cancel-timeout' });
   expect(upstreamAborted).toBe(true);
 });

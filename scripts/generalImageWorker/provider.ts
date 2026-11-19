@@ -401,10 +401,6 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    let response: Response;
-    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
-    catch { throw new ImageServiceFailure('unknown', 'unknown'); }
-    if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
     let receipts: readonly GeneralImageImageReceipt[] = Array.from({ length: count }, () => ({ chargedMicros: reservedMicros, costStatus: 'upper-bound', reservedMicros }));
@@ -414,6 +410,24 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
       receipts = Array.from({ length: count }, (_, ordinal) => ({ chargedMicros: actual === null ? reservedMicros : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0), costStatus: actual === null ? 'upper-bound' : 'actual', reservedMicros, ...(actual !== null && usage ? { usage } : {}) }));
     };
+    const upstreamAbort = new AbortController();
+    const upstreamTimer = setTimeout(() => upstreamAbort.abort(), 300_000);
+    upstreamTimer.unref?.();
+    let response: Response;
+    try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }
+    catch { clearTimeout(upstreamTimer); throw new ImageServiceFailure('unknown', 'unknown'); }
+    if (!response.ok) {
+      let errPayload: unknown = null;
+      try { errPayload = await boundedJson(response, 2 * 1024 * 1024); } catch { errPayload = null; }
+      finally { clearTimeout(upstreamTimer); }
+      const rawErrUsage = isRecord(errPayload) ? (errPayload.usage ?? (isRecord(errPayload.error) ? errPayload.error.usage : undefined)) : undefined;
+      if (rawErrUsage !== undefined) receiveUsage(rawErrUsage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
+      const baseFailure = imageFailureForStatus(response.status);
+      if (actual !== null) {
+        throw new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, receipts[0], receipts);
+      }
+      throw baseFailure;
+    }
     try {
       let rawImages: readonly (Uint8Array | null)[];
       const isEventStream = streamPartials && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
@@ -491,6 +505,9 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
           : null);
       }
+      if (signal.aborted) {
+        throw new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipts[0], receipts);
+      }
       return await Promise.all(rawImages.map(async (imageBytes, ordinal): Promise<GeneralImageServiceResult> => {
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
@@ -509,6 +526,8 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     } catch (error) {
       const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
       throw new ImageServiceFailure(failure.kind, failure.dispatch, failure.message, failure.diagnostic, failure.reason, receipts[0], receipts);
+    } finally {
+      clearTimeout(upstreamTimer);
     }
   }
   return {
