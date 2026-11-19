@@ -875,12 +875,11 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const alpha = new Uint8Array(w * h);
     // Main product: 100x260 rectangle
     for (let y = 20; y < 280; y++) for (let x = 110; x < 210; x++) alpha[y * w + x] = 255;
-    // Soft bridge connecting the main product into mark.box: must NEVER be cleared!
-    for (let x = 210; x <= 236; x++) alpha[295 * w + x] = 12;
-    alpha[295 * w + 237] = 180;
-    // Detached badge pixels strictly inside mark.box (236..316, 288..316): cleared.
+    // Detached badge pixels strictly inside mark.box on verified ink: cleared.
     alpha[300 * w + 280] = 250;
     alpha[300 * w + 281] = 250;
+    // Detached 1-px antialias pixel within 2 px of verified ink inside mark.box: cleared.
+    alpha[295 * w + 280] = 90;
     // Pixel outside mark.box (even 2 px away): must NEVER be cleared!
     alpha[286 * w + 318] = 250;
     alpha[317 * w + 240] = 240;
@@ -897,14 +896,13 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       fillRgb: [255, 255, 255],
       cleanedRgba: null,
     };
-    clearMarkFromAlpha(alpha, w, mark);
+    expect(clearMarkFromAlpha(alpha, w, mark)).toEqual({ ok: true });
     expect(alpha[300 * w + 280]).toBe(0);
     expect(alpha[300 * w + 281]).toBe(0);
+    expect(alpha[295 * w + 280]).toBe(0);
     // Pixels outside mark.box are untouched.
     expect(alpha[286 * w + 318]).toBe(250);
     expect(alpha[317 * w + 240]).toBe(240);
-    // Connected pixels (even through alpha=12) stay intact.
-    expect(alpha[295 * w + 237]).toBe(180);
   });
 
   it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
@@ -1327,6 +1325,126 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Bridge endpoint connected across verified ink survives untouched (never severed or deleted).
     expect(alpha[302 * mw + 255]).toBe(255);
   });
+
+  it('sends product matte inside the mark box or crossing mark ink to needs-check (mark-overlap) without zeroing it', async () => {
+    const w = 320, h = 320;
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 48 + i * 16, y: 36 + i * 10, w: 120, h: 200, rgb: [56 + i * 28, 84, 122 - i * 18] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    const logoRgba = new Uint8Array(64 * 16 * 4);
+    for (let i = 0; i < 64 * 16; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 64, height: 16, rgba: logoRgba, corner: 'bottom-right', size: 0.2, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const replaceMethod = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: w, height: h },
+        helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+        logos: { policy: 'replace' as const, mark: replacementMark },
+        maxEnlargement: 1.25,
+      },
+    };
+
+    // Case A: an admitted matte holds an unexplained 4x4 product patch inside mark.box away from the verified ink.
+    const markInk = new Uint8Array(48 * 16);
+    for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 20; lx++) markInk[ly * 48 + lx] = 255;
+    const unitAlpha = new Uint8Array(w * h);
+    for (let y = 40; y < 240; y++) for (let x = 60; x < 180; x++) unitAlpha[y * w + x] = 255;
+    // Detached 4x4 patch inside mark.box at lx=36..40 (16 px from mark.ink): unexplained by verified ink!
+    for (let y = 300; y < 304; y++) for (let x = 300; x < 304; x++) unitAlpha[y * w + x] = 240;
+    const unitMark: ValidatedLocalMethodMark = {
+      template: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      box: { x: 264, y: 298, width: 48, height: 16 },
+      ink: markInk,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb: [255, 255, 255],
+      cleanedRgba: null,
+    };
+    const unexplainedRes = clearMarkFromAlpha(unitAlpha, w, unitMark, true);
+    expect(unexplainedRes).toEqual({ ok: false, reason: 'mark-overlap' });
+    // Nothing zeroed when refusing.
+    expect(unitAlpha[301 * w + 301]).toBe(240);
+
+    // Case B: product matte reaches into mark.box via an alpha-12 bridge crossing the verified ink -> mark-overlap, nothing zeroed.
+    const photo = studioProductWithCornerMark({
+      width: w, height: h,
+      productBox: { x: 60, y: 40, w: 120, h: 200, rgb: [72, 88, 108] },
+      withMark: true,
+    });
+    const digest = await sha256Bytes(photo.rgba);
+    const markEvidence = await buildLocalMethodMarkEvidence(photo, markSet, digest);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+    const mb = markEvidence!.mark!.box;
+    const bridgeAlpha = new Uint8Array(w * h);
+    for (let y = 40; y < 240; y++) for (let x = 60; x < 180; x++) bridgeAlpha[y * w + x] = 255;
+    // Soft alpha-12 bridge running from main product down and across the corner mark's ink box.
+    for (let y = 240; y <= mb.y + 6; y++) bridgeAlpha[y * w + 175] = 12;
+    for (let x = 175; x <= mb.x + mb.width - 4; x++) bridgeAlpha[(mb.y + 6) * w + x] = 12;
+    const beforeSnapshot = bridgeAlpha.slice();
+    const bridgeRun = await runLocalMethod(replaceMethod, {
+      ...photo,
+      evidence: { width: w, height: h, pixelDigest: digest, alpha: bridgeAlpha, confidence: 0.99, route: 'admitted-matte' },
+      markEvidence,
+    });
+    expect(bridgeRun.status).toBe('needs-check');
+    expect(bridgeRun.receipt.failures).toEqual(['mark-overlap']);
+    expect(bridgeAlpha).toEqual(beforeSnapshot);
+
+    // Case C: real owner reference photo with a 4x8 light-gray accessory at (745, 951) outside mark.box in the admitted matte
+    // must never return Ready with the accessory erased.
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    if (refDir) {
+      const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const refMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      const refMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark: refMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      const cleanRun = await runLocalMethod(refMethod, {
+        width: refPng.width, height: refPng.height, rgba: refPng.data,
+        identity: 'ref-clean', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(cleanRun.status).toBe('checks-passed');
+      if (cleanRun.status === 'checks-passed') {
+        const modRgba = refPng.data.slice();
+        const modAlpha = cleanRun.candidate.mask.slice();
+        for (let y = 951; y < 959; y++) for (let x = 745; x < 749; x++) {
+          modRgba.set([200, 200, 200, 255], (y * 1000 + x) * 4);
+          modAlpha[y * 1000 + x] = 240;
+        }
+        const modDigest = await sha256Bytes(modRgba);
+        const modRun = await runLocalMethod(refMethod, {
+          width: 1000, height: 1000, rgba: modRgba,
+          identity: 'ref-accessory', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+          evidence: { width: 1000, height: 1000, pixelDigest: modDigest, alpha: modAlpha, confidence: 0.99, route: 'admitted-matte' },
+        });
+        // Accessory at (745, 951) is never silently zeroed to return Ready.
+        expect(modRun.status).toBe('needs-check');
+      }
+    }
+  }, 30_000);
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.

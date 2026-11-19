@@ -472,7 +472,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
       const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
-      if (admittedAlpha && verifiedPlainMark) clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
+      if (admittedAlpha && verifiedPlainMark) {
+        const cleared = clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
+        if (!cleared.ok) return refuse(cleared.reason);
+      }
       admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     }
     const requiresSubject = methodRequiresSubject(artifact);
@@ -487,7 +490,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
-    if (subject?.alpha && verifiedPlainMark) clearMarkFromAlpha(mask, source.width, verifiedPlainMark, markCleared);
+    if (subject?.alpha && verifiedPlainMark) {
+      const cleared = clearMarkFromAlpha(mask, source.width, verifiedPlainMark, markCleared);
+      if (!cleared.ok) return refuse(cleared.reason);
+    }
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;

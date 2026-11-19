@@ -150,7 +150,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     let alpha = result.alpha;
     if (alpha && validatedMark.mark?.onPlainBackground) {
       alpha = alpha.slice();
-      clearMarkFromAlpha(alpha, source.width, validatedMark.mark, markCleared);
+      const cleared = clearMarkFromAlpha(alpha, source.width, validatedMark.mark, markCleared);
+      if (!cleared.ok) {
+        return {
+          evidence: { ...bound, refusalReason: cleared.reason, route: 'mark-evidence' },
+          record: { route: 'mark-evidence', classicalReason, attempts },
+        };
+      }
     }
     return {
       evidence: { ...bound, ...result, ...(alpha ? { alpha } : {}), route },
