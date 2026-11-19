@@ -2249,4 +2249,93 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(tooTiny.receipt.failures).toEqual(['source-enlargement-required']);
     expect(tooTiny.receipt.keepSizeEligible).toBe(false);
   });
+
+  it('R6 never enlarges under keep-size in any framing band including logo-clearance bands, and holds when 1.0 does not clear the logo', async () => {
+    // 600x600 replacement-logo look where fullBand needs >1.25x (held for source-enlargement-required),
+    // native 1.0 overlaps the bottom-right logo zone, and an alternate clearance band has idealScale between 1.0 and 1.25.
+    const logoRgba = new Uint8Array(60 * 60 * 4);
+    for (let i = 0; i < 60 * 60; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 60, height: 60, rgba: logoRgba, corner: 'bottom-right', size: 0.10, insetX: 0.04, insetY: 0.12,
+    });
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 300, height: 300,
+      productBox: { x: 60 + i * 12, y: 20 + i * 8, w: 120, h: 170, rgb: [58 + i * 28, 86, 118 - i * 18] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+
+    const mkSource = (pw: number, ph: number, id: string): LocalMethodSource => {
+      const w = 600, h = 600;
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      const x0 = Math.floor((w - pw) / 2), y0 = Math.floor((h - ph) / 2);
+      for (let y = y0; y < y0 + ph; y++) {
+        for (let x = x0; x < x0 + pw; x++) {
+          rgba.set([68, 78, 94, 255], (y * w + x) * 4);
+        }
+      }
+      return { width: w, height: h, rgba, identity: id, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+    };
+
+    const base = await whiteMethod();
+    const baseReplace = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 600, height: 600, background: '#ffffff' },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        logos: { policy: 'replace' as const, mark: replacementMark },
+        maxEnlargement: 1.25,
+        whenTooSmall: 'needs-check' as const,
+      },
+    };
+    const keepSizeReplace = {
+      ...baseReplace,
+      artifact: { ...baseReplace.artifact, whenTooSmall: 'keep-size' as const },
+    };
+
+    // Product 420x350: fullBand needs 540/420=1.2857x (>1.25). Under needs-check, hBand gives 1.140476x (<1.25),
+    // while with maxEnlargement 1.20 + insetY 0.12 (vBand=431 -> 431/350=1.2314 > 1.20), original look holds for enlargement!
+    const baseReplace120 = {
+      ...baseReplace,
+      artifact: { ...baseReplace.artifact, maxEnlargement: 1.20 },
+    };
+    const keepSizeReplace120 = {
+      ...keepSizeReplace,
+      artifact: { ...keepSizeReplace.artifact, maxEnlargement: 1.20 },
+    };
+    const s420 = mkSource(420, 350, 'r6-420x350');
+    const ev420 = await buildLocalMethodMarkEvidence(s420, markSet);
+    const heldOrig = await runLocalMethod(baseReplace120, { ...s420, markEvidence: ev420 });
+    expect(heldOrig.status).toBe('needs-check');
+    expect(heldOrig.receipt.failures).toEqual(['source-enlargement-required']);
+
+    const kept = await runLocalMethod(keepSizeReplace120, { ...s420, markEvidence: ev420 });
+    expect(kept.status).toBe('checks-passed');
+    if (kept.status === 'checks-passed') {
+      expect(kept.candidate.transform.scale).toBe(1);
+      expect(kept.receipt.derived?.enlargement).toBe(1);
+      expect(kept.receipt.derived?.marginAdjusted).toBe(true);
+    }
+
+    // When 1.0 does not fit in any logo-clearance band (150x150 logo leaves only 400 px < 420 px),
+    // the clearance band never enlarges above 1.0 (scales down to <= 1.0 instead, which storage refuses for keep-size override).
+    const bigLogoRgba = new Uint8Array(150 * 150 * 4);
+    for (let i = 0; i < 150 * 150; i++) bigLogoRgba.set([24, 48, 96, 255], i * 4);
+    const bigMark = await encodeReplacementMarkPng({
+      width: 150, height: 150, rgba: bigLogoRgba, corner: 'bottom-right', size: 0.25, insetX: 0.04, insetY: 0.04,
+    });
+    const keepSizeBigLogo = {
+      ...keepSizeReplace,
+      artifact: { ...keepSizeReplace.artifact, logos: { policy: 'replace' as const, mark: bigMark } },
+    };
+    const s420Sq = mkSource(420, 420, 'r6-420x420');
+    const ev420Sq = await buildLocalMethodMarkEvidence(s420Sq, markSet);
+    const tightRes = await runLocalMethod(keepSizeBigLogo, { ...s420Sq, markEvidence: ev420Sq });
+    if (tightRes.status === 'checks-passed') {
+      expect(tightRes.candidate.transform.scale).toBeLessThan(1);
+    } else {
+      expect(tightRes.status).toBe('needs-check');
+    }
+  });
 });

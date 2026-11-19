@@ -21,6 +21,7 @@ export function deriveReviewedMethodDefinition(
     ? { ...definition.artifact, marginText: 'leave-out' as const }
     : {
         ...definition.artifact,
+        maxEnlargement: 1,
         whenTooSmall: 'keep-size' as const,
         keepSizeMinFill: definition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
       };
@@ -85,7 +86,9 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
       || (r.derived.effectiveMargin !== undefined && (typeof r.derived.effectiveMargin !== 'number' || !Number.isFinite(r.derived.effectiveMargin)))
       || (r.derived.marginTextLeftOut !== undefined && r.derived.marginTextLeftOut !== true)
       || !['kept', 'removed', 'replaced', 'not-checked', 'none'].includes(r.derived.markAction)
-      || (r.derived.markNotCheckedReason !== undefined && r.derived.markNotCheckedReason !== 'too-few-photos')) return false;
+      || (r.derived.markNotCheckedReason !== undefined && r.derived.markNotCheckedReason !== 'too-few-photos')
+      || (record.reviewOverride === 'keep-size'
+        && (c.transform.scale !== 1 || r.derived.transform.scale !== 1 || r.derived.enlargement !== 1))) return false;
     const planDigest = await sha256Text(methodJobJson(localMethodPlanPayload({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
       maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects, derived: r.derived,
       ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) })));

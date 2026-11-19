@@ -105,6 +105,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
               && candidate.receipt.derived?.marginTextLeftOut === true
             : candidate.reviewOverride === 'keep-size'
               ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
+                && candidate.candidate.transform.scale === 1
+                && candidate.receipt.derived?.transform.scale === 1
+                && candidate.receipt.derived?.enlargement === 1
               : candidate.receipt.subject?.route === 'product-click'
                 && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
           if (!allowedReviewPromotion) return { status: 'invalid-transition' };
