@@ -744,6 +744,7 @@ describe('capabilityScoring', () => {
         kind: 'mask',
         mustCoverBoxes: [{ x: 60, y: 10, width: 20, height: 20 }], // pure white, 0 ink px
         mustStayClearBoxes: [{ x: 10, y: 10, width: 40, height: 40 }],
+        protectedMask,
       },
       undefined,
       true,
@@ -754,5 +755,142 @@ describe('capabilityScoring', () => {
     );
     expect(blankBoxRes.passed).toBe(false);
     expect(blankBoxRes.failureReason).toContain('cover-box-insufficient-ink');
+  });
+
+  it('requires protectedMask or referenceMask on every positive row in non-background-ink mode and limits slack strictly to the 2 px ink halo', () => {
+    const width = 80;
+    const height = 80;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    // 8 ink pixels at (10..17, 10) inside rough box (6..22, 6..22).
+    const coverBox = { x: 6, y: 6, width: 16, height: 16 };
+    const inkMask = new Uint8Array(width * height);
+    for (let x = 10; x < 18; x += 1) {
+      const idx = 10 * width + x;
+      const p = idx * 4;
+      rgba[p] = 20;
+      rgba[p + 1] = 20;
+      rgba[p + 2] = 20;
+      inkMask[idx] = 255;
+    }
+    // Unprotected product block adjacent to the text box at (24..31, 10..17) = 64 px (still within 24 px near-cover).
+    for (let y = 10; y < 18; y += 1) {
+      for (let x = 24; x < 32; x += 1) {
+        const p = (y * width + x) * 4;
+        rgba[p] = 110;
+        rgba[p + 1] = 110;
+        rgba[p + 2] = 110;
+      }
+    }
+    // Separate protected pixel block at bottom-right so protectedMask is non-empty when supplied.
+    const protectedMask = new Uint8Array(width * height);
+    for (let y = 60; y < 70; y += 1) {
+      for (let x = 60; x < 70; x += 1) {
+        protectedMask[y * width + x] = 255;
+      }
+    }
+    const clearBoxes = [{ x: 60, y: 60, width: 10, height: 10 }];
+
+    // 1) Positive row WITHOUT protectedMask or referenceMask MUST fail even for exact ink mask.
+    const noProtectionFail = scoreMaskAgainstExpected(
+      inkMask,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], mustStayClearBoxes: clearBoxes },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(noProtectionFail.passed).toBe(false);
+    expect(noProtectionFail.failureReason).toContain('non-background-ink-requires-protected-or-reference-mask');
+
+    // All-zero protectedMask also fails closed.
+    const emptyProtectionFail = scoreMaskAgainstExpected(
+      inkMask,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], mustStayClearBoxes: clearBoxes, protectedMask: new Uint8Array(width * height) },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(emptyProtectionFail.passed).toBe(false);
+    expect(emptyProtectionFail.failureReason).toContain('non-background-ink-requires-protected-or-reference-mask');
+
+    // 2) Exact ink + 2 px halo passes when protectedMask is supplied.
+    const haloMask = inkMask.slice();
+    haloMask[12 * width + 10] = 255; // dy = +2 from ink at y=10 (within 2 px halo)
+    const haloPass = scoreMaskAgainstExpected(
+      haloMask,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], mustStayClearBoxes: clearBoxes, protectedMask },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(haloPass.passed).toBe(true);
+
+    // 3) 8 ink pixels + 64 adjacent product pixels (or even 1 px beyond the 2 px halo) MUST fail: no flat 64-px allowance!
+    const inkPlus64 = inkMask.slice();
+    for (let y = 10; y < 18; y += 1) {
+      for (let x = 24; x < 32; x += 1) {
+        inkPlus64[y * width + x] = 255;
+      }
+    }
+    const sixtyFourFail = scoreMaskAgainstExpected(
+      inkPlus64,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], mustStayClearBoxes: clearBoxes, protectedMask },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(sixtyFourFail.passed).toBe(false);
+    expect(sixtyFourFail.failureReason).toContain('extra-mask-area-outside-ink-halo');
+
+    const onePxBeyondHalo = inkMask.slice();
+    onePxBeyondHalo[13 * width + 10] = 255; // dy = +3 from ink at y=10 (1 px outside 2 px halo)
+    const onePxFail = scoreMaskAgainstExpected(
+      onePxBeyondHalo,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], mustStayClearBoxes: clearBoxes, protectedMask },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(onePxFail.passed).toBe(false);
+    expect(onePxFail.failureReason).toContain('extra-mask-area-outside-ink-halo');
+
+    // 4) Non-empty referenceMask also satisfies the protection requirement on positive rows.
+    const refMaskPass = scoreMaskAgainstExpected(
+      inkMask,
+      width,
+      height,
+      { kind: 'mask', mustCoverBoxes: [coverBox], referenceMask: inkMask },
+      undefined,
+      true,
+      true,
+      true,
+      'non-background-ink',
+      rgba,
+    );
+    expect(refMaskPass.passed).toBe(true);
   });
 });

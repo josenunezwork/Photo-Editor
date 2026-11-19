@@ -2302,6 +2302,26 @@ export function freezeCapabilityPhotoSplit(
     }
   }
 
+  // Ink-mode mask tasks require an independently supplied non-empty protectedMask or referenceMask
+  // on every positive row across both samples and held-out so rough boxes cannot swallow product pixels.
+  if (frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink') {
+    const allRows = [...samples, ...heldOut];
+    for (let i = 0; i < allRows.length; i += 1) {
+      const exp = allRows[i]!.expected;
+      if (exp.kind !== 'mask' || classifyExpectedPolarity(exp) !== 'positive') continue;
+      const hasProtectedMask = exp.protectedMask !== undefined && exp.protectedMask.some((v) => v > 0);
+      const hasReferenceMask = exp.referenceMask !== undefined && exp.referenceMask.some((v) => v > 0);
+      if (!hasProtectedMask && !hasReferenceMask) {
+        return {
+          ok: false,
+          reason: 'non-background-ink-requires-protected-or-reference-mask',
+          staleReason: 'invalid-task',
+          statusForAuthoring: 'refused',
+        };
+      }
+    }
+  }
+
   // Cluster held-out photos into similarity families (96 x 96 grayscale correlation >= 0.90)
   // and exclude any held-out family that overlaps a sample photo.
   const sampleThumbs96 = samples.map((s) => computePhotoGrayscaleThumbnail96(s.photo));

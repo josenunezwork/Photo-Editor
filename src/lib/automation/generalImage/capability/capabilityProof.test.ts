@@ -1311,7 +1311,7 @@ describe('capabilityProof', () => {
     }
   });
 
-  it('binds boxTargetMode: non-background-ink into taskDigest and rejects verifying against full-box', async () => {
+  it('binds boxTargetMode: non-background-ink into taskDigest, requires protectedMask or referenceMask on every positive row, and rejects verifying against full-box', async () => {
     const { authored: fullAuth, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
     expect(fullAuth.status).toBe('proven');
 
@@ -1319,10 +1319,56 @@ describe('capabilityProof', () => {
       ...task,
       boxTargetMode: 'non-background-ink' as const,
     };
-    const inkAuth = await authorCapability({
+
+    // Without protectedMask or referenceMask on positive rows, authoring MUST refuse before attempt 1.
+    let unguardedAuthorCalls = 0;
+    const unguardedRefused = await authorCapability({
       task: inkTask,
       samples,
       heldOut,
+      author: async () => {
+        unguardedAuthorCalls += 1;
+        return { source: VALID_BLUE_CORNER_SOURCE };
+      },
+      openSandbox,
+    });
+    expect(unguardedRefused.status).toBe('refused');
+    expect(unguardedRefused.refusalReason).toBe('non-background-ink-requires-protected-or-reference-mask');
+    expect(unguardedAuthorCalls).toBe(0);
+
+    // Attach a non-empty protectedMask on every positive row (protecting the clear product box 2..22).
+    const addProtectedToPositives = (rows: typeof samples) => rows.map((row) => {
+      if (row.expected.kind !== 'mask' || row.expected.expectEmpty) return row;
+      const prot = new Uint8Array(row.photo.width * row.photo.height);
+      for (let y = 2; y < 22; y += 1) {
+        for (let x = 2; x < 22; x += 1) {
+          prot[y * row.photo.width + x] = 255;
+        }
+      }
+      return {
+        photo: row.photo,
+        expected: { ...row.expected, protectedMask: prot },
+      };
+    });
+    const guardedSamples = addProtectedToPositives(samples);
+    const guardedHeldOut = addProtectedToPositives(heldOut);
+
+    // Missing protectedMask on even ONE positive held-out row MUST still refuse.
+    const oneMissingHeldOut = guardedHeldOut.map((row, idx) => (idx === 0 ? heldOut[0]! : row));
+    const oneMissingRefused = await authorCapability({
+      task: inkTask,
+      samples: guardedSamples,
+      heldOut: oneMissingHeldOut,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+      openSandbox,
+    });
+    expect(oneMissingRefused.status).toBe('refused');
+    expect(oneMissingRefused.refusalReason).toBe('non-background-ink-requires-protected-or-reference-mask');
+
+    const inkAuth = await authorCapability({
+      task: inkTask,
+      samples: guardedSamples,
+      heldOut: guardedHeldOut,
       author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
       openSandbox,
     });
@@ -1330,11 +1376,21 @@ describe('capabilityProof', () => {
     expect(inkAuth.proof.boxTargetMode).toBe('non-background-ink');
     expect(inkAuth.proof.taskDigest).not.toBe(fullAuth.proof.taskDigest);
 
-    const verifiedSame = await verifyCapabilityProof(inkAuth.saved!, { samples, heldOut }, inkTask, { openSandbox });
+    const verifiedSame = await verifyCapabilityProof(
+      inkAuth.saved!,
+      { samples: guardedSamples, heldOut: guardedHeldOut },
+      inkTask,
+      { openSandbox },
+    );
     expect(verifiedSame.valid).toBe(true);
 
     // Verifying a non-background-ink proof against a default full-box task MUST fail with task-digest-mismatch.
-    const verifiedMismatch = await verifyCapabilityProof(inkAuth.saved!, { samples, heldOut }, task, { openSandbox });
+    const verifiedMismatch = await verifyCapabilityProof(
+      inkAuth.saved!,
+      { samples: guardedSamples, heldOut: guardedHeldOut },
+      task,
+      { openSandbox },
+    );
     expect(verifiedMismatch.status).toBe('stale');
     expect(verifiedMismatch.valid).toBe(false);
     expect(verifiedMismatch.reasons).toContain('task-digest-mismatch');

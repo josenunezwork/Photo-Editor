@@ -76,9 +76,6 @@ export const CAPABILITY_BOX_INK_MIN_PIXELS = 8;
 /** Morphological dilation slack (px) granted around cover-box ink in `'non-background-ink'` mode. */
 export const CAPABILITY_BOX_INK_SLACK_DILATE_PX = 2;
 
-/** Minimum extra-pixel allowance floor around cover-box ink in `'non-background-ink'` mode. */
-export const CAPABILITY_BOX_INK_MIN_EXTRA_ALLOWANCE_PX = 64;
-
 export type CapabilityMaskBoxTargetMode = 'full-box' | 'non-background-ink';
 
 /** Minimum number of held-out photos (and minimum distinct non-look-alike held-out photos) required for a proof. */
@@ -1409,6 +1406,13 @@ export function scoreMaskAgainstExpected(
   if (expected.mustCoverBoxes && expected.mustCoverBoxes.length > 0) {
     isPositiveRow = true;
     if (boxTargetMode === 'non-background-ink') {
+      const hasProtectedMask = expected.protectedMask !== undefined
+        && expected.protectedMask.some((v) => v > 0);
+      const hasReferenceMask = expected.referenceMask !== undefined
+        && expected.referenceMask.some((v) => v > 0);
+      if (!hasProtectedMask && !hasReferenceMask) {
+        return fail('non-background-ink-requires-protected-or-reference-mask', maskedPixels);
+      }
       if (!(photoRgba instanceof Uint8Array) || photoRgba.length !== totalPixels * 4) {
         return fail('missing-photo-rgba-for-non-background-ink-mode', maskedPixels);
       }
@@ -1479,11 +1483,9 @@ export function scoreMaskAgainstExpected(
             extraOutsideSlack += 1;
           }
         }
-        const allowanceBase = Math.max(CAPABILITY_BOX_INK_MIN_EXTRA_ALLOWANCE_PX, unionInkPixels);
-        const maxAllowedExtra = Math.floor(allowanceBase * thresholds.maxExtraOutsideCoverRatio);
-        if (extraOutsideSlack > maxAllowedExtra) {
+        if (extraOutsideSlack > 0) {
           reasons.push(
-            `extra-mask-area-outside-cover: ${extraOutsideSlack} > ${maxAllowedExtra} (coverInk=${unionInkPixels})`,
+            `extra-mask-area-outside-ink-halo: ${extraOutsideSlack} px outside ${CAPABILITY_BOX_INK_SLACK_DILATE_PX}px ink halo (coverInk=${unionInkPixels})`,
           );
         }
       }
