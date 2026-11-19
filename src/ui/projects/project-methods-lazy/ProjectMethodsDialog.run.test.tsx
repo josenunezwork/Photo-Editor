@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodCoverage, type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { createProjectMethodSubmission } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -751,4 +752,133 @@ it('feeds replacement and target-head coverage into Apply… and the N new photo
     browserOnly: true,
     targets: [ids[1]!, ids[3]!, ids[4]!].map(documentRefId => ({ documentRefId })),
   });
+});
+
+it('disables Review Results until ledger selection resolves, then opens the newest run with unkept Ready results while keeping live-run priority', async () => {
+  const { ids, project, version, proof, sources } = await catalogue();
+  const makeTarget = async (id: string) => ({
+    documentRefId: id,
+    source: (await methodSampleWitness(id, sources.find(s => s.identity === id)!))!,
+  });
+  const olderSub = await createProjectMethodSubmission({
+    id: 'older-ready-run',
+    dedupeKey: 'older-ready-run',
+    project,
+    version,
+    proof,
+    targets: [await makeTarget(ids[0]!)],
+  });
+  const newerKeptSub = await createProjectMethodSubmission({
+    id: 'newer-kept-run',
+    dedupeKey: 'newer-kept-run',
+    project,
+    version,
+    proof,
+    targets: [await makeTarget(ids[1]!)],
+  });
+  const olderJob = {
+    id: 'older-ready-run',
+    status: 'succeeded',
+    createdAt: 100,
+    updatedAt: 100,
+    lease: null,
+    plan: olderSub.plan,
+    steps: [],
+    artifacts: [],
+  } as unknown as AutomationJobRecord;
+  const newerKeptJob = {
+    id: 'newer-kept-run',
+    status: 'succeeded',
+    createdAt: 200,
+    updatedAt: 200,
+    lease: null,
+    plan: newerKeptSub.plan,
+    steps: [],
+    artifacts: [],
+  } as unknown as AutomationJobRecord;
+
+  let releaseLedgers!: () => void;
+  const ledgerGate = new Promise<void>(resolve => { releaseLedgers = resolve; });
+  const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async jobId => {
+    await ledgerGate;
+    if (jobId === 'newer-kept-run') {
+      return {
+        corruptCount: 0,
+        items: [{
+          jobId,
+          ordinal: 0,
+          attachmentId: 'm:0',
+          documentRefId: ids[1]!,
+          status: 'succeeded',
+          startedAt: 1,
+          endedAt: 2,
+          exportCount: 0,
+          skipReason: null,
+          methodResult: { candidateId: 'c1', payloadDigest: 'a'.repeat(64), storageBytes: 16, executionJson: '{}' },
+          methodKeep: {
+            operationId: 'op-1',
+            state: 'kept',
+            publication: {
+              operationId: 'op-1',
+              commandId: 'cmd-1',
+              versionId: 'v-1',
+              headTileDocumentId: ids[1]!,
+              priorHeadTileDocumentId: ids[1]!,
+              documentRevision: 0,
+            },
+          },
+        } as unknown as AutomationJobItem],
+      };
+    }
+    return {
+      corruptCount: 0,
+      items: [{
+        jobId,
+        ordinal: 0,
+        attachmentId: 'm:0',
+        documentRefId: ids[0]!,
+        status: 'succeeded',
+        startedAt: 1,
+        endedAt: 2,
+        exportCount: 0,
+        skipReason: null,
+        methodResult: { candidateId: 'c0', payloadDigest: 'b'.repeat(64), storageBytes: 16, executionJson: '{}' },
+      } as unknown as AutomationJobItem],
+    };
+  });
+
+  try {
+    useAutomationJobsStore.setState({ jobs: [newerKeptJob, olderJob] });
+    mount({ project, selectedIds: [] });
+
+    // Before ledger lookup resolves, Review Results MUST be disabled (cannot open the wrong newer kept run).
+    const reviewBtn = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.reviewTitle });
+    expect(reviewBtn.disabled).toBe(true);
+    fireEvent.click(reviewBtn);
+    expect(document.querySelector('[data-review-job]')).toBeNull();
+
+    // Once ledger lookup resolves, Review Results enables and opens the older run with unkept Ready work.
+    await act(async () => { releaseLedgers(); });
+    await waitFor(() => expect(reviewBtn.disabled).toBe(false));
+    fireEvent.click(reviewBtn);
+    expect(await screen.findByText((_, el) => el?.getAttribute('data-review-job') === 'older-ready-run')).toBeTruthy();
+
+    // A newer live (running) run keeps priority over older Ready work.
+    cleanup();
+    const liveJob = {
+      ...newerKeptJob,
+      id: 'newest-live-run',
+      status: 'running',
+      createdAt: 300,
+      updatedAt: 300,
+    } as unknown as AutomationJobRecord;
+    useAutomationJobsStore.setState({ jobs: [liveJob, olderJob] });
+    mount({ project, selectedIds: [] });
+    const liveReviewBtn = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.reviewTitle });
+    await waitFor(() => expect(liveReviewBtn.disabled).toBe(false));
+    fireEvent.click(liveReviewBtn);
+    expect(await screen.findByText((_, el) => el?.getAttribute('data-review-job') === 'newest-live-run')).toBeTruthy();
+  } finally {
+    listItemsSpy.mockRestore();
+  }
 });

@@ -354,11 +354,13 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const allJobs = useAutomationJobsStore(state => state.jobs);
   const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
   const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
+  const projectHeadsKey = useMemo(() => project.documents.map(ref => `${ref.id}:${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'h'}:${ref.revisionAtAdd ?? ''}:${ref.versions?.length ?? 0}`).join('|'), [project.documents]);
+  const reviewSelectionKey = `${methodJobsKey}#${projectHeadsKey}`;
   const fallbackReviewId = projectWaitingMethod(methodJobs)?.id;
-  const [resolvedReviewId, setResolvedReviewId] = useState<string | undefined>(fallbackReviewId);
+  const [resolvedReview, setResolvedReview] = useState<{ readonly key: string; readonly jobId: string | undefined } | null>(null);
   useEffect(() => {
     if (!methodJobs.length) {
-      setResolvedReviewId(undefined);
+      setResolvedReview(null);
       return;
     }
     let current = true;
@@ -368,14 +370,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       undefined,
       project,
     ).then(resolved => {
-      if (current) setResolvedReviewId(resolved.job?.id ?? fallbackReviewId);
+      if (current) setResolvedReview({ key: reviewSelectionKey, jobId: resolved.job?.id ?? fallbackReviewId });
     }).catch(() => {
-      if (current) setResolvedReviewId(fallbackReviewId);
+      if (current) setResolvedReview({ key: reviewSelectionKey, jobId: fallbackReviewId });
     });
     return () => { current = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by methodJobsKey so equivalent job lists do not re-trigger reads.
-  }, [fallbackReviewId, methodJobsKey, project]);
-  const recentReviewId = resolvedReviewId ?? fallbackReviewId;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by reviewSelectionKey so equivalent job/head lists do not re-trigger reads.
+  }, [fallbackReviewId, reviewSelectionKey]);
+  const reviewSelectionReady = resolvedReview?.key === reviewSelectionKey;
+  const recentReviewId = reviewSelectionReady ? resolvedReview.jobId : undefined;
   const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
   const scoped = newPhotos || fixedScope || scopedRunIds || (view === 'review' && reviewedPlan?.projectMethod?.browserOnly);
   const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);
@@ -1221,7 +1224,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[13px] font-semibold text-primary" id="project-methods-saved">{COPY.savedTitle}</h3>
           {!newPhotoLimit ? <div className="flex flex-wrap gap-2">
-            {recentReviewId && !fixedScope ? <button className={BUTTON} onClick={() => {
+            {methodJobs.length > 0 && !fixedScope ? <button className={BUTTON} disabled={!reviewSelectionReady || !recentReviewId} onClick={() => {
+              if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
             <button className={BUTTON} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
