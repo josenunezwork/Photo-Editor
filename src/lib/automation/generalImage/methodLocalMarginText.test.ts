@@ -268,6 +268,7 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
       marginText: 'leave-out',
     });
     const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
+    expect(designerTargets).toHaveLength(13);
     for (const item of designerTargets) {
       const base: LocalMethodSource = {
         width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
@@ -278,4 +279,50 @@ describe.skipIf(!SMB_ROOT)('R3 real-catalogue parity when marginText is absent o
       expect(res.status, `${item.name} with fitted learner + leave-out`).toBe('checks-passed');
     }
   }, 240_000);
+
+  it('R1 keeps all 13 real designer lockers Ready and the three diagrams held under leave-out', async () => {
+    const root = SMB_ROOT!;
+    const upgraded = existsSync(join(root, 'lockers-1000'))
+      ? await readDirRasters(join(root, 'lockers'), join(root, 'lockers-1000'))
+      : await readDirRasters(join(root, 'lockers'));
+    const replacementMark = await loadReplacementMark();
+    const fitLearner = createBrandMarkLearner();
+    for (const item of upgraded) {
+      const fit = downsamplePixelBuffer({ width: item.raster.width, height: item.raster.height, data: item.raster.rgba }, BRAND_MARK_LEARN_MAX_EDGE);
+      fitLearner.add({ width: fit.width, height: fit.height, rgba: fit.data });
+    }
+    const fitSet = fitLearner.finish();
+    const replaceLeaveOut = await buildLook({
+      width: 1000, height: 1000, margin: 0.05, maxEnlargement: 1.25,
+      logos: { policy: 'replace', mark: replacementMark },
+      marginText: 'leave-out',
+    });
+
+    const designerTargets = upgraded.filter(x => /^(64|8[0-9]|9[01])-/.test(x.name));
+    expect(designerTargets).toHaveLength(13);
+    for (const item of designerTargets) {
+      const base: LocalMethodSource = {
+        width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
+        identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+      const markEvidence = await buildLocalMethodMarkEvidence(base, fitSet);
+      const res = await runLocalMethod(replaceLeaveOut, { ...base, markEvidence });
+      expect(res.status, `${item.name} must remain Ready under leave-out (got ${res.receipt.failures.join(',')})`).toBe('checks-passed');
+      if (res.status === 'checks-passed') {
+        expect(res.receipt.derived?.marginTextLeftOut).toBe(true);
+      }
+    }
+
+    const diagramTargets = upgraded.filter(x => /^(48-Surface|49-Recess|50-FreeStanding)\./.test(x.name));
+    expect(diagramTargets).toHaveLength(3);
+    for (const item of diagramTargets) {
+      const base: LocalMethodSource = {
+        width: item.raster.width, height: item.raster.height, rgba: item.raster.rgba,
+        identity: item.name, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      };
+      const markEvidence = await buildLocalMethodMarkEvidence(base, fitSet);
+      const res = await runLocalMethod(replaceLeaveOut, { ...base, markEvidence });
+      expect(res.status, `${item.name} diagram must stay held`).toBe('needs-check');
+    }
+  }, 120_000);
 });

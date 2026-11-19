@@ -1,6 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from './color';
 import { cutoutBorderStatistics } from './cutoutDetails';
-import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
+import { dilate, erode, labelComponents, squaredDistanceTransform, type MaskComponent } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackgroundCutout';
 
 /**
@@ -3580,8 +3580,12 @@ export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
   maxWorkingEdge: 1400,
   plainBorderMinChannel: 210,
   plainBorderMaxSigma: 10,
+  uniformBorderMaxSigma: 6,
   inkThreshold: 22,
   softShadowThreshold: 10,
+  softObjectThreshold: 8,
+  softObjectMaxAreaMultiple: 2.8,
+  softObjectMaxOverhangPx: 6,
   minAlpha: 200,
   minMainProductShare: 0.025,
   mainComponentRelativeShare: 0.25,
@@ -3594,43 +3598,65 @@ export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
   minGlyphHeightFraction: 0.010,
   maxGlyphHeightFraction: 0.065,
   maxGlyphWidthFraction: 0.09,
+  maxGlyphAspectRatio: 2.6,
   rowCenterYMinPx: 3,
   rowCenterYHeightFactor: 0.5,
-  rowHeightRatioMax: 2.1,
+  rowHeightRatioMax: 1.65,
+  baselineAboveMinPx: 3,
+  baselineAboveHeightFactor: 0.20,
+  baselineDescenderMinPx: 4,
+  baselineDescenderHeightFactor: 0.38,
   chainGapMinPx: 9,
   chainGapHeightFactor: 2.5,
-  anchorMinGlyphs: 5,
+  anchorMinGlyphs: 6,
   anchorMinSpanFraction: 0.10,
+  glyphShapeGridSize: 12,
+  glyphShapeDistinctMaxIou: 0.78,
+  glyphShapeDistinctAspectRatio: 1.65,
+  lineMinDistinctShapes: 3,
   siblingMinGlyphs: 2,
+  siblingMinDistinctShapes: 2,
+  siblingLongMinGlyphs: 4,
+  siblingLongMinDistinctShapes: 3,
   siblingMinSpanFraction: 0.035,
   siblingXSlackFraction: 0.02,
   siblingCenterSlackFraction: 0.045,
   siblingMaxVGapFactor: 3.8,
   siblingMaxHeightRatio: 1.85,
   punctuationMaxPixelsMin: 12,
-  punctuationMaxAreaShare: 0.0005,
-  punctuationMaxHeightFactor: 1.2,
-  punctuationMaxWidthFactor: 1.8,
-  punctuationPadXMin: 4,
-  punctuationPadXFactor: 0.8,
+  punctuationMaxMedHSqShare: 0.18,
+  punctuationMaxHeightFactor: 0.45,
+  punctuationMaxWidthFactor: 0.65,
+  punctuationPadXMin: 3,
+  punctuationPadXFactor: 0.55,
   punctuationPadYMin: 3,
-  punctuationPadYFactor: 0.65,
+  punctuationPadYFactor: 0.50,
   blockMergeXSlackFraction: 0.03,
   blockMergeMaxVGapFactor: 4.2,
-  blockPadMinPx: 3,
+  blockPadMinPx: 4,
   blockPadHeightFactor: 0.5,
+  lineClearPadXMinPx: 14,
+  lineClearPadXHeightFactor: 1.5,
   unexplainedComponentMinPixels: 4,
   openRadiusMinPx: 3,
   openRadiusHeightFactor: 0.25,
-  maxOpenedFraction: 0.18,
+  maxOpenedFraction: 0,
+  lineStrokeRadiusFloorPx: 2.2,
+  lineStrokeRadiusMaxRatio: 1.9,
   maxStrokeRadiusMinPx: 4.0,
   maxStrokeRadiusHeightFactor: 0.29,
   maxStrokeRadiusAbsoluteMinPx: 5.6,
   maxStrokeRadiusEdgeFraction: 0.012,
   surroundInnerDilatePx: 2,
   surroundOuterDilatePx: 6,
-  surroundPlainMaxDelta: 16,
-  minSurroundPlainShare: 0.88,
+  surroundPlainMaxDelta: 9,
+  surroundMaxMeanDelta: 4.0,
+  minSurroundPlainShare: 0.92,
+  minComponentSurroundPlainShare: 0.88,
+  maxTotalRemovedInkShare: 0.04,
+  maxTotalRemovedMaskShare: 0.05,
+  maxTotalRemovedComponents: 140,
+  maxRemovedLines: 10,
 });
 
 export interface DetachedMarginTextResult {
@@ -3647,10 +3673,98 @@ export interface DetachedMarginTextResult {
   readonly cleanedRgba?: Uint8Array;
 }
 
+function normalizedGlyphGrid(
+  labels: Int32Array,
+  width: number,
+  comp: MaskComponent,
+  gridSize: number,
+): Uint8Array {
+  const grid = new Uint8Array(gridSize * gridSize);
+  const { x: bx, y: by, width: bw, height: bh } = comp.box;
+  for (let gy = 0; gy < gridSize; gy++) {
+    const y0 = by + Math.floor((gy * bh) / gridSize);
+    const y1 = Math.max(y0 + 1, by + Math.ceil(((gy + 1) * bh) / gridSize));
+    for (let gx = 0; gx < gridSize; gx++) {
+      const x0 = bx + Math.floor((gx * bw) / gridSize);
+      const x1 = Math.max(x0 + 1, bx + Math.ceil(((gx + 1) * bw) / gridSize));
+      let hit = 0;
+      for (let sy = y0; sy < y1 && !hit; sy++) {
+        const row = sy * width;
+        for (let sx = x0; sx < x1; sx++) {
+          if (labels[row + sx] === comp.id) {
+            hit = 1;
+            break;
+          }
+        }
+      }
+      grid[gy * gridSize + gx] = hit;
+    }
+  }
+  return grid;
+}
+
+function glyphShapeOverlapIou(a: Uint8Array, b: Uint8Array): number {
+  let inter = 0;
+  let union = 0;
+  for (let i = 0; i < a.length; i++) {
+    const av = a[i]!;
+    const bv = b[i]!;
+    if (av && bv) inter++;
+    if (av || bv) union++;
+  }
+  return union > 0 ? inter / union : 1;
+}
+
+function countDistinctGlyphShapes(
+  glyphs: readonly MaskComponent[],
+  labels: Int32Array,
+  width: number,
+  gridSize: number,
+  maxIou: number,
+  minAspectRatioDiff: number,
+): number {
+  const reps: { readonly grid: Uint8Array; readonly aspect: number }[] = [];
+  for (const g of glyphs) {
+    const grid = normalizedGlyphGrid(labels, width, g, gridSize);
+    const aspect = g.box.width / Math.max(1, g.box.height);
+    const matchesExisting = reps.some(rep => {
+      const arRatio = Math.max(aspect, rep.aspect) / Math.max(1e-6, Math.min(aspect, rep.aspect));
+      return arRatio < minAspectRatioDiff && glyphShapeOverlapIou(grid, rep.grid) >= maxIou;
+    });
+    if (!matchesExisting) reps.push({ grid, aspect });
+  }
+  return reps.length;
+}
+
+function componentMaxStrokeRadius(
+  labels: Int32Array,
+  width: number,
+  comp: MaskComponent,
+): number {
+  const { x: bx, y: by, width: bw, height: bh } = comp.box;
+  const lw = bw + 2;
+  const lh = bh + 2;
+  const bg = new Uint8Array(lw * lh).fill(1);
+  for (let ly = 0; ly < bh; ly++) {
+    const srcRow = (by + ly) * width + bx;
+    const dstRow = (ly + 1) * lw + 1;
+    for (let lx = 0; lx < bw; lx++) {
+      if (labels[srcRow + lx] === comp.id) bg[dstRow + lx] = 0;
+    }
+  }
+  const dSq = squaredDistanceTransform(bg, lw, lh);
+  let maxSq = 0;
+  for (let i = 0; i < bg.length; i++) {
+    if (!bg[i] && dSq[i]! > maxSq) maxSq = dSq[i]!;
+  }
+  return Math.sqrt(maxSq);
+}
+
 /**
  * Finds and replaces detached thin-stroke caption text sitting on a plain studio margin, well clear of the product
  * and its continuous floor shadow. Rejects any block containing thick-bodied solid shapes, shadow-casting hardware,
- * unexplained pixels, or text touching/near the product so accessories and product labels are never touched.
+ * repeated identical hardware shapes, pale detached objects carrying lettering, unexplained pixels, or text
+ * touching/near the product so accessories and product labels are never touched.
  */
 export function findAndCleanDetachedMarginText(image: BrandMarkRaster): DetachedMarginTextResult {
   const R = DETACHED_MARGIN_TEXT_RULES;
@@ -3700,10 +3814,13 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
 
   const working = { width: w, height: h, data: rgba };
   const sweep = estimateStudioSweepField(working);
-  const border = sweep ? null : cutoutBorderStatistics(working);
+  const border = cutoutBorderStatistics(working);
   const plainBackdrop = sweep !== null
     || (border !== null && Math.min(...border.mean) >= R.plainBorderMinChannel && border.sigma <= R.plainBorderMaxSigma);
   if (!plainBackdrop) return rejected('non-plain-backdrop');
+  const uniformBorderRgb: readonly [number, number, number] | null = border !== null && border.sigma <= R.uniformBorderMaxSigma
+    ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)]
+    : null;
 
   const bPix = new Float64Array(3);
   const bgAtWorking = (x: number, y: number): [number, number, number] => {
@@ -3718,15 +3835,21 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
 
   const ink = new Uint8Array(n);
   const soft = new Uint8Array(n);
+  const softSurface = new Uint8Array(n);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
       const p = i * 4;
       if (rgba[p + 3]! < R.minAlpha) continue;
       const [br, bg, bb] = bgAtWorking(x, y);
-      const d = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
-      if (d > R.inkThreshold) ink[i] = 1;
-      if (d > R.softShadowThreshold) soft[i] = 1;
+      const dSweep = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
+      const dUniform = uniformBorderRgb
+        ? Math.max(Math.abs(rgba[p]! - uniformBorderRgb[0]), Math.abs(rgba[p + 1]! - uniformBorderRgb[1]), Math.abs(rgba[p + 2]! - uniformBorderRgb[2]))
+        : 0;
+      const d = Math.max(dSweep, dUniform);
+      if (dSweep > R.inkThreshold) ink[i] = 1;
+      if (dSweep > R.softShadowThreshold) soft[i] = 1;
+      if (d > R.softObjectThreshold) softSurface[i] = 1;
     }
   }
 
@@ -3792,13 +3915,33 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
   const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
   const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
 
+  const compStrokeRadius = new Map<number, number>();
+  const strokeRadiusOf = (c: MaskComponent): number => {
+    let r = compStrokeRadius.get(c.id);
+    if (r === undefined) {
+      r = componentMaxStrokeRadius(labels, w, c);
+      compStrokeRadius.set(c.id, r);
+    }
+    return r;
+  };
+
   const coreGlyphs = detached.filter(c =>
     c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
     && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
-    && c.box.width <= maxGlyphW);
+    && c.box.width <= maxGlyphW
+    && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio);
   if (coreGlyphs.length < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
 
-  type TextLine = { glyphs: typeof coreGlyphs; minX: number; maxX: number; minY: number; maxY: number; medH: number };
+  type TextLine = {
+    glyphs: MaskComponent[];
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    medH: number;
+    medStrokeR: number;
+    distinctShapes: number;
+  };
   const usedGlyphs = new Set<number>();
   const sortedSeeds = [...coreGlyphs].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
   const candidateLines: TextLine[] = [];
@@ -3813,16 +3956,41 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     ).sort((a, b) => a.box.x - b.box.x);
     if (row.length < R.siblingMinGlyphs) continue;
 
-    let chain = [row[0]!];
-    const commitChain = (items: typeof coreGlyphs) => {
-      if (items.length < R.siblingMinGlyphs) return;
-      const hs = items.map(g => g.box.height).sort((a, b) => a - b);
+    let chain: MaskComponent[] = [row[0]!];
+    const commitChain = (rawItems: MaskComponent[]) => {
+      if (rawItems.length < R.siblingMinGlyphs) return;
+      const hs = rawItems.map(g => g.box.height).sort((a, b) => a - b);
       const medH = hs[hs.length >> 1]!;
+      const bottoms = rawItems.map(g => g.box.y + g.box.height).sort((a, b) => a - b);
+      const baselineY = bottoms[Math.floor(bottoms.length * 0.4)]!;
+      const rs = rawItems.map(strokeRadiusOf).sort((a, b) => a - b);
+      const medStrokeR = rs[rs.length >> 1]!;
+      const maxLineStrokeR = Math.max(R.lineStrokeRadiusFloorPx, medStrokeR * R.lineStrokeRadiusMaxRatio);
+      const maxAbove = Math.max(R.baselineAboveMinPx, medH * R.baselineAboveHeightFactor);
+      const maxBelow = Math.max(R.baselineDescenderMinPx, medH * R.baselineDescenderHeightFactor);
+
+      const items = rawItems.filter(g => {
+        const bottom = g.box.y + g.box.height;
+        const hRatio = Math.max(g.box.height, medH) / Math.max(1, Math.min(g.box.height, medH));
+        return hRatio <= R.rowHeightRatioMax
+          && bottom >= baselineY - maxAbove
+          && bottom <= baselineY + maxBelow
+          && strokeRadiusOf(g) <= maxLineStrokeR;
+      });
+      if (items.length < R.siblingMinGlyphs) return;
+      const distinctShapes = countDistinctGlyphShapes(
+        items,
+        labels,
+        w,
+        R.glyphShapeGridSize,
+        R.glyphShapeDistinctMaxIou,
+        R.glyphShapeDistinctAspectRatio,
+      );
       const minX = Math.min(...items.map(g => g.box.x));
       const maxX = Math.max(...items.map(g => g.box.x + g.box.width));
       const minY = Math.min(...items.map(g => g.box.y));
       const maxY = Math.max(...items.map(g => g.box.y + g.box.height));
-      candidateLines.push({ glyphs: items, minX, maxX, minY, maxY, medH });
+      candidateLines.push({ glyphs: items, minX, maxX, minY, maxY, medH, medStrokeR, distinctShapes });
       for (const item of items) usedGlyphs.add(item.id);
     };
 
@@ -3842,7 +4010,11 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
   const anchorIndices = new Set<number>();
   for (let i = 0; i < candidateLines.length; i++) {
     const ln = candidateLines[i]!;
-    if (ln.glyphs.length >= R.anchorMinGlyphs && (ln.maxX - ln.minX) >= w * R.anchorMinSpanFraction) {
+    if (
+      ln.glyphs.length >= R.anchorMinGlyphs
+      && ln.distinctShapes >= R.lineMinDistinctShapes
+      && (ln.maxX - ln.minX) >= w * R.anchorMinSpanFraction
+    ) {
       anchorIndices.add(i);
     }
   }
@@ -3855,7 +4027,16 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     for (let i = 0; i < candidateLines.length; i++) {
       if (admittedLines.has(i)) continue;
       const cand = candidateLines[i]!;
-      if (cand.glyphs.length < R.siblingMinGlyphs || (cand.maxX - cand.minX) < w * R.siblingMinSpanFraction) continue;
+      const minShapes = cand.glyphs.length >= R.siblingLongMinGlyphs
+        ? R.siblingLongMinDistinctShapes
+        : R.siblingMinDistinctShapes;
+      if (
+        cand.glyphs.length < R.siblingMinGlyphs
+        || cand.distinctShapes < minShapes
+        || (cand.maxX - cand.minX) < w * R.siblingMinSpanFraction
+      ) {
+        continue;
+      }
       for (const ai of admittedLines) {
         const ref = candidateLines[ai]!;
         const refCenter = (ref.minX + ref.maxX) / 2;
@@ -3876,19 +4057,95 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
 
   const admittedGlyphIds = new Set<number>();
   const linesList = [...admittedLines].map(idx => candidateLines[idx]!);
+  if (linesList.length > R.maxRemovedLines) {
+    return rejected('removed-count-cap', { lineCount: linesList.length });
+  }
   for (const ln of linesList) {
     for (const g of ln.glyphs) admittedGlyphIds.add(g.id);
     const padX = Math.max(R.punctuationPadXMin, Math.round(ln.medH * R.punctuationPadXFactor));
     const padY = Math.max(R.punctuationPadYMin, Math.round(ln.medH * R.punctuationPadYFactor));
+    const maxPunctPixels = Math.max(R.punctuationMaxPixelsMin, Math.round(ln.medH * ln.medH * R.punctuationMaxMedHSqShare));
+    const maxPunctStrokeR = Math.max(R.lineStrokeRadiusFloorPx, ln.medStrokeR * R.lineStrokeRadiusMaxRatio);
     for (const d of detached) {
       if (admittedGlyphIds.has(d.id)) continue;
-      if (d.pixels <= Math.max(R.punctuationMaxPixelsMin, n * R.punctuationMaxAreaShare)
+      if (
+        d.pixels <= maxPunctPixels
         && d.box.height <= ln.medH * R.punctuationMaxHeightFactor
-        && d.box.width <= ln.medH * R.punctuationMaxWidthFactor) {
-        if (d.box.x >= ln.minX - padX && d.box.x + d.box.width <= ln.maxX + padX
-          && d.box.y >= ln.minY - padY && d.box.y + d.box.height <= ln.maxY + padY) {
-          admittedGlyphIds.add(d.id);
+        && d.box.width <= ln.medH * R.punctuationMaxWidthFactor
+        && strokeRadiusOf(d) <= maxPunctStrokeR
+        && d.box.x >= ln.minX - padX && d.box.x + d.box.width <= ln.maxX + padX
+        && d.box.y >= ln.minY - padY && d.box.y + d.box.height <= ln.maxY + padY
+      ) {
+        admittedGlyphIds.add(d.id);
+      }
+    }
+  }
+
+  if (admittedGlyphIds.size > R.maxTotalRemovedComponents) {
+    return rejected('removed-count-cap', {
+      lineCount: linesList.length,
+      glyphCount: admittedGlyphIds.size,
+    });
+  }
+
+  // Reject when any admitted component sits inside a larger pale detached object (lid, shelf, panel, card).
+  const softParts = labelComponents(softSurface, w, h, 8);
+  const softStats = new Map<number, { inkPixels: number; minX: number; minY: number; maxX: number; maxY: number }>();
+  for (const c of detached) {
+    if (!admittedGlyphIds.has(c.id)) continue;
+    for (let y = c.box.y; y < c.box.y + c.box.height; y++) {
+      const row = y * w;
+      for (let x = c.box.x; x < c.box.x + c.box.width; x++) {
+        if (labels[row + x] !== c.id) continue;
+        const sid = softParts.labels[row + x]!;
+        if (sid <= 0) continue;
+        const cur = softStats.get(sid);
+        if (!cur) {
+          softStats.set(sid, { inkPixels: 1, minX: x, minY: y, maxX: x + 1, maxY: y + 1 });
+        } else {
+          cur.inkPixels++;
+          if (x < cur.minX) cur.minX = x;
+          if (y < cur.minY) cur.minY = y;
+          if (x + 1 > cur.maxX) cur.maxX = x + 1;
+          if (y + 1 > cur.maxY) cur.maxY = y + 1;
         }
+      }
+    }
+  }
+  const softById = new Map(softParts.components.map(sc => [sc.id, sc] as const));
+  for (const [sid, st] of softStats) {
+    const sc = softById.get(sid);
+    if (!sc) continue;
+    const overhang =
+      st.minX - sc.box.x >= R.softObjectMaxOverhangPx
+      || (sc.box.x + sc.box.width) - st.maxX >= R.softObjectMaxOverhangPx
+      || st.minY - sc.box.y >= R.softObjectMaxOverhangPx
+      || (sc.box.y + sc.box.height) - st.maxY >= R.softObjectMaxOverhangPx;
+    if (overhang || sc.pixels > Math.max(st.inkPixels * R.softObjectMaxAreaMultiple, st.inkPixels + 60)) {
+      return rejected('on-other-object', {
+        lineCount: linesList.length,
+        glyphCount: admittedGlyphIds.size,
+      });
+    }
+  }
+
+  // Reject if any non-text component lies inside any admitted line's padded box (handles, arrowheads, leader dots).
+  for (const ln of linesList) {
+    const padX = Math.max(R.lineClearPadXMinPx, Math.round(ln.medH * R.lineClearPadXHeightFactor));
+    const padY = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
+    const lx0 = Math.max(0, ln.minX - padX);
+    const ly0 = Math.max(0, ln.minY - padY);
+    const lx1 = Math.min(w, ln.maxX + padX);
+    const ly1 = Math.min(h, ln.maxY + padY);
+    for (const c of components) {
+      if (mainIds.has(c.id) || admittedGlyphIds.has(c.id)) continue;
+      const ox = Math.min(lx1, c.box.x + c.box.width) - Math.max(lx0, c.box.x);
+      const oy = Math.min(ly1, c.box.y + c.box.height) - Math.max(ly0, c.box.y);
+      if (ox > 0 && oy > 0 && c.pixels >= R.unexplainedComponentMinPixels) {
+        return rejected('unexplained-component-in-text-box', {
+          lineCount: linesList.length,
+          glyphCount: admittedGlyphIds.size,
+        });
       }
     }
   }
@@ -3980,10 +4237,12 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
   const workingHalo = dilate(workingAdmitted, w, h, Math.max(2, Math.ceil(1 / scale) + 1));
 
   let totalInkNative = 0;
+  let totalMaskNative = 0;
   let totalOpenedNative = 0;
   let maxRadiusNative = 0;
   let surroundClean = 0;
   let surroundTotal = 0;
+  let surroundDeltaSum = 0;
   const cleanedRgba = srcRgba.slice();
   const maxMedHNative = Math.max(...linesList.map(l => l.medH / scale));
   const openRadius = Math.max(R.openRadiusMinPx, Math.round(maxMedHNative * R.openRadiusHeightFactor));
@@ -3991,6 +4250,7 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
     Math.max(R.maxStrokeRadiusMinPx, maxMedHNative * R.maxStrokeRadiusHeightFactor),
     Math.max(R.maxStrokeRadiusAbsoluteMinPx, minEdgeNative * R.maxStrokeRadiusEdgeFraction),
   );
+  const nativeArea = sw * sh;
 
   for (const nb of nativeBlocks) {
     const bw = nb.width;
@@ -4039,6 +4299,8 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
 
     const dilInner = dilate(localInk, bw, bh, R.surroundInnerDilatePx);
     const dilOuter = dilate(localInk, bw, bh, R.surroundOuterDilatePx);
+    const ringDist = new Uint16Array(bn);
+    const inRing = new Uint8Array(bn);
     for (let ly = 0; ly < bh; ly++) {
       const sy = nb.y + ly;
       for (let lx = 0; lx < bw; lx++) {
@@ -4048,13 +4310,58 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
           const sx = nb.x + lx;
           const [br, bg, bb] = bgAtNative(sx, sy);
           const p = (sy * sw + sx) * 4;
-          const dist = Math.max(
+          const distSweep = Math.max(
             Math.abs(srcRgba[p]! - br),
             Math.abs(srcRgba[p + 1]! - bg),
             Math.abs(srcRgba[p + 2]! - bb),
           );
+          const distUniform = uniformBorderRgb
+            ? Math.max(
+                Math.abs(srcRgba[p]! - uniformBorderRgb[0]),
+                Math.abs(srcRgba[p + 1]! - uniformBorderRgb[1]),
+                Math.abs(srcRgba[p + 2]! - uniformBorderRgb[2]),
+              )
+            : 0;
+          const dist = Math.max(distSweep, distUniform);
+          inRing[idx] = 1;
+          ringDist[idx] = dist;
+          surroundDeltaSum += dist;
           if (dist <= R.surroundPlainMaxDelta) surroundClean++;
         }
+      }
+    }
+
+    // Verify per-component ring plainness so one component sitting on a pale edge/object cannot hide behind clean neighbours.
+    const nativeComps = labelComponents(localInk, bw, bh, 8).components;
+    for (const nc of nativeComps) {
+      const rx0 = Math.max(0, nc.box.x - R.surroundOuterDilatePx);
+      const ry0 = Math.max(0, nc.box.y - R.surroundOuterDilatePx);
+      const rx1 = Math.min(bw, nc.box.x + nc.box.width + R.surroundOuterDilatePx);
+      const ry1 = Math.min(bh, nc.box.y + nc.box.height + R.surroundOuterDilatePx);
+      let cTotal = 0;
+      let cClean = 0;
+      let cDeltaSum = 0;
+      for (let ly = ry0; ly < ry1; ly++) {
+        const row = ly * bw;
+        for (let lx = rx0; lx < rx1; lx++) {
+          const idx = row + lx;
+          if (!inRing[idx]) continue;
+          cTotal++;
+          const dist = ringDist[idx]!;
+          cDeltaSum += dist;
+          if (dist <= R.surroundPlainMaxDelta) cClean++;
+        }
+      }
+      if (cTotal > 0 && (cClean / cTotal < R.minComponentSurroundPlainShare || cDeltaSum / cTotal > R.surroundMaxMeanDelta)) {
+        return rejected('non-plain-surround', {
+          blockBoxes: nativeBlocks,
+          lineCount: linesList.length,
+          glyphCount: admittedGlyphIds.size,
+          inkPixelsNative: totalInkNative,
+          maxStrokeRadiusPx: maxRadiusNative,
+          minGapToProductPx: minGapNative,
+          surroundPlainShare: cClean / cTotal,
+        });
       }
     }
 
@@ -4063,6 +4370,7 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
       const sy = nb.y + ly;
       for (let lx = 0; lx < bw; lx++) {
         if (!cleanMask[ly * bw + lx]) continue;
+        totalMaskNative++;
         const sx = nb.x + lx;
         const [br, bg, bb] = bgAtNative(sx, sy);
         const p = (sy * sw + sx) * 4;
@@ -4076,8 +4384,21 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
 
   const openedFraction = totalInkNative > 0 ? totalOpenedNative / totalInkNative : 1;
   const surroundPlainShare = surroundTotal > 0 ? surroundClean / surroundTotal : 0;
+  const surroundMeanDelta = surroundTotal > 0 ? surroundDeltaSum / surroundTotal : 255;
 
-  if (maxRadiusNative > maxAllowedStrokeRadius || openedFraction > R.maxOpenedFraction) {
+  if (totalInkNative > nativeArea * R.maxTotalRemovedInkShare || totalMaskNative > nativeArea * R.maxTotalRemovedMaskShare) {
+    return rejected('removed-area-cap', {
+      blockBoxes: nativeBlocks,
+      lineCount: linesList.length,
+      glyphCount: admittedGlyphIds.size,
+      inkPixelsNative: totalInkNative,
+      maxStrokeRadiusPx: maxRadiusNative,
+      openedFraction,
+      minGapToProductPx: minGapNative,
+      surroundPlainShare,
+    });
+  }
+  if (maxRadiusNative > maxAllowedStrokeRadius || totalOpenedNative > 0 || openedFraction > R.maxOpenedFraction) {
     return rejected('thick-body', {
       blockBoxes: nativeBlocks,
       lineCount: linesList.length,
@@ -4089,7 +4410,7 @@ export function findAndCleanDetachedMarginText(image: BrandMarkRaster): Detached
       surroundPlainShare,
     });
   }
-  if (surroundPlainShare < R.minSurroundPlainShare) {
+  if (surroundPlainShare < R.minSurroundPlainShare || surroundMeanDelta > R.surroundMaxMeanDelta) {
     return rejected('non-plain-surround', {
       blockBoxes: nativeBlocks,
       lineCount: linesList.length,

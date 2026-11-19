@@ -2089,9 +2089,19 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       for (let i = 0; i < count; i++) {
         const gx = x0 + i * 15;
         paintRect(rgba, w, gx, y0, 2, 18, rgb);
-        paintRect(rgba, w, gx, y0, 10, 2, rgb);
-        paintRect(rgba, w, gx, y0 + 8, 8, 2, rgb);
-        paintRect(rgba, w, gx, y0 + 16, 10, 2, rgb);
+        if (i % 3 === 0) {
+          // E-shape
+          paintRect(rgba, w, gx, y0, 10, 2, rgb);
+          paintRect(rgba, w, gx, y0 + 8, 8, 2, rgb);
+          paintRect(rgba, w, gx, y0 + 16, 10, 2, rgb);
+        } else if (i % 3 === 1) {
+          // H-shape
+          paintRect(rgba, w, gx + 8, y0, 2, 18, rgb);
+          paintRect(rgba, w, gx, y0 + 8, 10, 2, rgb);
+        } else {
+          // L-shape
+          paintRect(rgba, w, gx, y0 + 16, 10, 2, rgb);
+        }
       }
     };
 
@@ -2161,6 +2171,46 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const overRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: overRgba, identity: 'over-product' });
     expect(overRes.status).toBe('needs-check');
     expect(overRes.receipt.failures).toContain('overlay-text');
+
+    // 6. Five wire hooks, row of identical pegs, handle next to caption, pale detached lid with lettering, and dimension line all stay held under leave-out.
+    const hooksRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(hooksRgba, 600, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 5; i++) {
+      const hx = 36 + i * 24;
+      paintRect(hooksRgba, 600, hx + 6, 220, 2, 22, [70, 74, 82]);
+      paintRect(hooksRgba, 600, hx, 240, 8, 2, [70, 74, 82]);
+      paintRect(hooksRgba, 600, hx, 234, 2, 8, [70, 74, 82]);
+    }
+    const hooksRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: hooksRgba, identity: 'five-hooks' });
+    expect(hooksRes.status).toBe('needs-check');
+    expect(hooksRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
+
+    const handleRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(handleRgba, 600, 340, 70, 200, 460, [68, 76, 88]);
+    paintThinLine(handleRgba, 600, 36, 220, 8, [85, 85, 85]);
+    paintRect(handleRgba, 600, 168, 224, 6, 11, [70, 74, 82]);
+    const handleRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: handleRgba, identity: 'caption-plus-handle' });
+    expect(handleRes.status).toBe('needs-check');
+    expect(handleRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
+
+    const lidRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(lidRgba, 600, 340, 70, 200, 460, [68, 76, 88]);
+    paintRect(lidRgba, 600, 24, 190, 210, 84, [240, 240, 240]);
+    paintThinLine(lidRgba, 600, 44, 220, 8, [70, 70, 70]);
+    const lidRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: lidRgba, identity: 'pale-lid-lettering' });
+    expect(lidRes.status).toBe('needs-check');
+    expect(lidRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
+
+    const dimRgba = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(dimRgba, 600, 360, 70, 200, 460, [68, 76, 88]);
+    for (let k = 0; k < 6; k++) paintRect(dimRgba, 600, 24 + k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    paintRect(dimRgba, 600, 30, 228, 34, 2, [70, 70, 70]);
+    paintThinLine(dimRgba, 600, 70, 220, 6, [70, 70, 70]);
+    paintRect(dimRgba, 600, 166, 228, 34, 2, [70, 70, 70]);
+    for (let k = 0; k < 6; k++) paintRect(dimRgba, 600, 200 - k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    const dimRes = await runLocalMethod(mk('leave-out'), { ...detachedSource, rgba: dimRgba, identity: 'dimension-line' });
+    expect(dimRes.status).toBe('needs-check');
+    expect(dimRes.receipt.derived?.marginTextLeftOut).toBeUndefined();
   });
 
   it('records keepSizeEligible on source-enlargement-required refusals (true at >=50% fill, false below)', async () => {

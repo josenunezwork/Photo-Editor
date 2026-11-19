@@ -1549,4 +1549,94 @@ describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
     paintThinGlyphLine(busy, 36, 180, 8, 10, 18, 15, [30, 30, 30]);
     expect(findAndCleanDetachedMarginText(busy).found).toBe(false);
   });
+
+  it('rejects repeated hardware shapes (five wire hooks, row of identical pegs) that lack text shape diversity', () => {
+    // 1. Five detached wire hooks (thin J-strokes, 208 px from product — exact review Finding #1 construction).
+    const hooks = canvas(600, 600, [255, 255, 255]);
+    paintRect(hooks, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 5; i++) {
+      const hx = 36 + i * 24;
+      paintRect(hooks, hx + 6, 220, 2, 22, [70, 74, 82]);
+      paintRect(hooks, hx, 240, 8, 2, [70, 74, 82]);
+      paintRect(hooks, hx, 234, 2, 8, [70, 74, 82]);
+    }
+    expect(findAndCleanDetachedMarginText(hooks).found).toBe(false);
+
+    // 2. Row of 8 identical thin-stroke pegs / vents (>= 6 glyphs, thin stroke, plain surround, only 1 shape).
+    const pegs = canvas(600, 600, [255, 255, 255]);
+    paintRect(pegs, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 8; i++) {
+      const px = 30 + i * 20;
+      paintRect(pegs, px, 220, 2, 20, [75, 78, 84]);
+      paintRect(pegs, px, 220, 10, 2, [75, 78, 84]);
+      paintRect(pegs, px + 8, 220, 2, 20, [75, 78, 84]);
+    }
+    expect(findAndCleanDetachedMarginText(pegs).found).toBe(false);
+  });
+
+  it('rejects a handle next to a real caption without erasing the handle or caption', () => {
+    const withHandle = canvas(600, 600, [255, 255, 255]);
+    paintRect(withHandle, 340, 70, 200, 460, [68, 76, 88]);
+    paintThinGlyphLine(withHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
+    // 66-pixel solid handle (6x11) immediately beside the genuine caption inside its padded box.
+    paintRect(withHandle, 168, 224, 6, 11, [70, 74, 82]);
+    expect(findAndCleanDetachedMarginText(withHandle).found).toBe(false);
+
+    // Also test a thicker-stroke solid pull-tab handle (11x6 = 66 px) sitting right below/beside a caption.
+    const withWideHandle = canvas(600, 600, [255, 255, 255]);
+    paintRect(withWideHandle, 340, 70, 200, 460, [68, 76, 88]);
+    paintThinGlyphLine(withWideHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
+    paintRect(withWideHandle, 172, 226, 11, 6, [70, 74, 82]);
+    expect(findAndCleanDetachedMarginText(withWideHandle).found).toBe(false);
+  });
+
+  it('never erases lettering sitting on a pale detached lid, shelf, or panel', () => {
+    const paleLid = canvas(600, 600, [255, 255, 255]);
+    paintRect(paleLid, 340, 70, 200, 460, [68, 76, 88]);
+    // Pale detached lid (RGB 240,240,240 — below inkThreshold=22 on white backdrop) with genuine thin lettering on top.
+    paintRect(paleLid, 24, 190, 210, 84, [240, 240, 240]);
+    paintThinGlyphLine(paleLid, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
+    expect(findAndCleanDetachedMarginText(paleLid).found).toBe(false);
+
+    // Even paler detached panel (RGB 245,245,245 — delta 10 from white) with lettering on top.
+    const palerPanel = canvas(600, 600, [255, 255, 255]);
+    paintRect(palerPanel, 340, 70, 200, 460, [68, 76, 88]);
+    paintRect(palerPanel, 24, 190, 210, 84, [245, 245, 245]);
+    paintThinGlyphLine(palerPanel, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
+    expect(findAndCleanDetachedMarginText(palerPanel).found).toBe(false);
+  });
+
+  it('rejects a dotted leader line and a dimension line with arrowheads and numbers', () => {
+    // 1. Standalone dotted leader line
+    const dots = canvas(600, 600, [255, 255, 255]);
+    paintRect(dots, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 12; i++) {
+      paintRect(dots, 36 + i * 16, 228, 4, 4, [90, 90, 90]);
+    }
+    expect(findAndCleanDetachedMarginText(dots).found).toBe(false);
+
+    // 2. Dimension line with arrowheads and numbers:  <----- 36" x 18" ----->
+    const dimLine = canvas(600, 600, [255, 255, 255]);
+    paintRect(dimLine, 360, 70, 200, 460, [68, 76, 88]);
+    // Left arrowhead + left shaft
+    for (let k = 0; k < 6; k++) paintRect(dimLine, 24 + k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    paintRect(dimLine, 30, 228, 34, 2, [70, 70, 70]);
+    // 6-glyph varied label in the middle
+    paintThinGlyphLine(dimLine, 70, 220, 6, 10, 18, 15, [70, 70, 70]);
+    // Right shaft + right arrowhead
+    paintRect(dimLine, 166, 228, 34, 2, [70, 70, 70]);
+    for (let k = 0; k < 6; k++) paintRect(dimLine, 200 - k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    expect(findAndCleanDetachedMarginText(dimLine).found).toBe(false);
+  });
+
+  it('rejects detached captions exceeding total removed area or component-count caps', () => {
+    // Dense block of many genuine thin-stroke varied lines exceeding the count/area cap.
+    const hugeCaption = canvas(600, 600, [255, 255, 255]);
+    paintRect(hugeCaption, 420, 50, 150, 500, [68, 76, 88]);
+    for (let row = 0; row < 14; row++) {
+      paintThinGlyphLine(hugeCaption, 24, 40 + row * 34, 16, 10, 18, 18, [85, 85, 85]);
+    }
+    const res = findAndCleanDetachedMarginText(hugeCaption);
+    expect(res.found).toBe(false);
+  });
 });
