@@ -158,4 +158,12 @@ describe('worker delivery identity gate', () => {
     expect(ev.pass).toBe(false);
     expect(ev.failures).toContain('person-identity');
   });
+  it('never exempts a product mask as target when it overlaps a detected person mask', async () => {
+    const f = fixture(text => text === 'mailbox' || text === 'person' ? [mask(square())] : []);
+    const p = await f.cache.prepare(request(), signal);
+    const fullTarget = Buffer.from(square()).toString('base64');
+    const ev = measured(f.evaluate(p, pixels([20, 180, 40], square()), fullTarget));
+    expect(ev.pass).toBe(false);
+    expect(ev.targetInstanceIds).toEqual([]);
+  });
 });

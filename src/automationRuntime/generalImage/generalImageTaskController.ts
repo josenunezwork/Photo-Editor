@@ -5,7 +5,7 @@ import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automatio
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
-import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, generalImageExpectsPeople, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
 import { parseGeneralImageImageVariantsCapability } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -1839,14 +1839,27 @@ export function createGeneralImageTaskController(
     return false;
   };
 
+  const taskExpectsPeople = (candidate: GeneralImageCandidate): boolean => generalImageExpectsPeople([
+    view.goal,
+    candidate.summary,
+    ...view.requirements.map(requirement => requirement.text),
+    ...userDirections.map(direction => direction.text),
+    ...view.journal.filter(entry => entry.event === 'plan' || entry.event === 'region').map(entry => entry.summary),
+    ...(view.regions ?? []).map(region => region.id),
+  ]);
+
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview): 'ready' | 'continue' | 'repair' => {
     const gate = gateVetoesAccept ? settledGate(candidate) : null;
     const gateFailed = gate !== null && gate.pass !== true;
+    const peopleUncheckedOnAccept = !gateFailed && gate !== null && gate.pass === true && !gate.measured.includes('person-identity') && verdict.verdict === 'accept' && taskExpectsPeople(candidate);
     if (gateFailed) {
       const gateIssue = `Host identity check: ${gate.failures.join(', ')}.`;
       verdict = verdict.verdict === 'accept'
         ? { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(gate), issues: [...verdict.issues, gateIssue], metRequirementIds: [] }
         : { ...verdict, issues: verdict.issues.includes(gateIssue) ? verdict.issues : [...verdict.issues, gateIssue] };
+    } else if (peopleUncheckedOnAccept) {
+      const uncheckedIssue = 'Host identity check: people could not be checked.';
+      verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, issues: [...verdict.issues, uncheckedIssue], metRequirementIds: [] };
     }
     if (verdict.verdict === 'accept') { retireDiagnostics(); syncDiagnostics(); }
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
@@ -1903,6 +1916,24 @@ export function createGeneralImageTaskController(
     const family = candidateFamilies.get(candidate.id);
     const visualUnmet = view.requirements.filter(item => unmet.includes(item.id) && (!item.proof || item.proof.kind === 'visual')).map(({ id, text }) => ({ id, text }));
     if (family) progress.record(view.goal, userDirections, family, visualUnmet);
+    if (peopleUncheckedOnAccept) {
+      // Source person detection is fixed for the task; retrying cannot manufacture masks, so hold for human review
+      // with Keep available beside the warning instead of silently accepting or burning retries.
+      running = false;
+      if (view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: revisioned.id };
+      set({
+        phase: 'partial',
+        terminalReason: 'people-unchecked',
+        selectedCandidateId: revisioned.id,
+        summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
+        unmet: Object.freeze([...new Set([...view.unmet, 'People could not be checked.'])]),
+        question: null,
+        delivery: null,
+      });
+      journal('review', GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, revisioned.id, revisioned.measurement);
+      recordTask('partial');
+      return 'ready';
+    }
     if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
@@ -3446,7 +3477,7 @@ export function createGeneralImageTaskController(
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
       const stoppedResult = view.phase === 'stopped' && view.terminalReason === 'stopped' && !running;
-      const delivered = stoppedResult || deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
+      const delivered = stoppedResult || deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.terminalReason === 'people-unchecked' || view.delivery?.candidateId === deadlineDelivery.candidateId);
       if (stopTeardown || publicationUncertain || view.steps.some(step => step.taskId === view.taskId && step.candidateId === view.selectedCandidateId) || (variantBatch.active || view.imageVariantsPending) && !view.humanCandidates || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || input === null || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting', 'stopped'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;

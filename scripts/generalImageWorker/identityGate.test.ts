@@ -513,4 +513,12 @@ describe('identity gate', () => {
     expect(warmRes.pass).toBe(true);
     expect(warmRes.notes?.some(n => /small person/i.test(n))).toBe(true);
   });
+
+  it('reports people could not be checked when expectPeople is true and detection returned no person mask', async () => {
+    const s = await scene();
+    const res = evaluateIdentityGate({ source: s.source, candidate: await s.cand('identical'), width: W, height: H, instances: [], expectPeople: true });
+    expect(res.measured).not.toContain('person-identity');
+    expect(res.metrics.unmeasured['person-identity']).toBe('people could not be checked');
+    expect(res.notes).toContain('people could not be checked');
+  });
 });

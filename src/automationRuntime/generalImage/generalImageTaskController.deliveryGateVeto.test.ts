@@ -25,7 +25,7 @@ const review = (request: GeneralImageModelRequest, verdict: 'accept' | 'revise' 
 const controllers: ReturnType<typeof createGeneralImageTaskController>[] = [];
 afterEach(() => controllers.splice(0).forEach(controller => controller.dispose()));
 type Gate = NonNullable<NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate']>;
-function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
+function fixture(script: { goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = [], contexts: GeneralImageDeliveryGateContext[] = [];
   let notifyCriticStarted!: () => void, notifyGateStarted!: () => void;
   const criticStarted = new Promise<void>(resolve => { notifyCriticStarted = resolve; });
@@ -69,14 +69,14 @@ function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?:
     worker.finishImageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['finishImageVariants']>>(async request => ({ ...request, finished: true }));
     worker.revokeImageVariants = vi.fn();
   }
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } });
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } });
   controllers.push(controller);
   controller.subscribe(() => {
     const view = controller.getSnapshot();
     if (view.delivery) deliveries.push({ candidate: view.candidates.find(c => c.id === view.delivery!.candidateId)!, gate: view.delivery.gate });
   });
   const invariant = () => { for (const { candidate, gate } of deliveries) { expect(passed.has(candidate.pixels)).toBe(true); expect(gate.pass).toBe(true); } };
-  const start = controller.start({ goal: 'Improve appearance', assets: script.mask ? [source, mask] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
+  const start = controller.start({ goal: script.goal ?? 'Improve appearance', assets: script.mask ? [source, mask] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
   return { controller, worker, start, planners, critics, contexts, invariant, criticStarted, gateStarted };
 }
 
@@ -182,5 +182,25 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(f.planners[1]!.feedback).toContain('edges smeared into the subject');
     expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS });
     f.invariant();
+  });
+  it('holds the candidate for human attention when people are expected but detection returned none, keeping human Keep available', async () => {
+    const EMPTY_DETECTION: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: [] };
+    const f = fixture({
+      goal: 'Match the two workers to the warehouse lighting',
+      gate: () => EMPTY_DETECTION,
+      critic: request => review(request, 'accept'),
+    });
+    await f.start;
+    const view = f.controller.getSnapshot();
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('people-unchecked');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.delivery).toBeNull();
+    expect(view.summary.toLowerCase()).toContain('people could not be checked');
+    expect(view.candidates[0]).toMatchObject({ review: 'revise', hardChecks: 'passed' });
+    expect(f.planners).toHaveLength(1);
+    // Explicit human Keep stays available with the warning.
+    const pub = await f.controller.keep('human');
+    expect(pub.status).toBe('published');
   });
 });

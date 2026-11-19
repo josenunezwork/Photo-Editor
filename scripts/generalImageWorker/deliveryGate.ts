@@ -118,11 +118,23 @@ export class GeneralImageDeliveryGateCache {
     const dimensionsMatch = request.candidate.width === entry.width && request.candidate.height === entry.height;
     const target = request.targetAlpha8Base64 === null ? null : decodeGeneralImageBytes(request.targetAlpha8Base64, request.candidate.width * request.candidate.height);
     if (request.targetAlpha8Base64 !== null && !target) throw new DeliveryGateUnavailableError();
+    const personInstances = entry.instances.filter(instance => instance.kind === 'person');
     const instances: IdentityInstance[] = entry.instances.map(instance => {
       let overlap = 0;
-      // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them.
-      if (instance.kind === 'product' && dimensionsMatch && target) for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
-      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
+      // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them,
+      // and a product mask overlapping a detected person (>= 30%) is never exempted as a target either.
+      let overlapsPerson = false;
+      if (instance.kind === 'product' && dimensionsMatch && target) {
+        for (const person of personInstances) {
+          let pOverlap = 0;
+          for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && person.mask[i]) pOverlap++;
+          if (pOverlap >= instance.area * 0.3) { overlapsPerson = true; break; }
+        }
+        if (!overlapsPerson) {
+          for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
+        }
+      }
+      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && !overlapsPerson && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
     const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances });

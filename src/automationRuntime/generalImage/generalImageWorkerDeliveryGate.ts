@@ -16,6 +16,12 @@ export const GENERAL_IMAGE_DELIVERY_GATE_TIMEOUT_MS = 60_000;
 export const GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY = 'The host identity check found the product or a person changed from the original, so this result was not accepted.';
 /** The check itself failed to run: the result is still not accepted, but nothing was measured, so the planner is not told a change was found. */
 export const GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY = 'The host identity check could not run, so this result was not accepted. Nothing was measured: do not repair an identity change on this account.';
+/** Held for human review when the request, plan or targeted regions mention people but person detection returned none. */
+export const GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY = 'People could not be checked automatically — review the people in the photo before keeping.';
+const PEOPLE_MENTION_RE = /\b(?:person|people|man|men|woman|women|worker|workers|face|faces|portrait|portraits|child|children|boy|boys|girl|girls|human|humans|model|models|employee|employees|staff|guy|guys|lady|ladies)\b/iu;
+export function generalImageExpectsPeople(texts: readonly (string | null | undefined)[]): boolean {
+  return texts.some(text => typeof text === 'string' && PEOPLE_MENTION_RE.test(text));
+}
 export const generalImageDeliveryGateVetoCopy = (result: GeneralImageDeliveryGateResult): string => result.failures.length > 0 && result.failures.every(failure => failure.startsWith('gate-error:') || failure === 'gate-pending') ? GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY : GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY;
 
 /** The opt-in veto admits only the existing persisted three-key result shape. */

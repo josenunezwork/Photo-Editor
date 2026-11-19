@@ -182,6 +182,8 @@ export interface IdentityGateInput {
   readonly instances?: readonly IdentityInstance[];
   /** collateralGate regions; when present the gate also fails on its strong a_task_comparea / c_halo_dL_max findings. */
   readonly collateralRegions?: CollateralRegions | null;
+  /** True when the request or plan indicates people are present; if no person mask is detected, reports 'people could not be checked'. */
+  readonly expectPeople?: boolean;
 }
 export interface IdentityGateOptions {
   readonly thresholds?: IdentityGateThresholds;
@@ -1057,7 +1059,9 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
       if (safetyReasons.length > 0) reasons.push(...safetyReasons);
       else reasons.push(IDENTITY_GATE_REASONS.personChanged);
     }
-  } else unmeasured['person-identity'] = peopleRegion ? 'protected person region is empty after erosion' : 'no protected person mask';
+  } else unmeasured['person-identity'] = input.expectPeople
+    ? 'people could not be checked'
+    : peopleRegion ? 'protected person region is empty after erosion' : 'no protected person mask';
 
   let collateral: IdentityGateMetrics['collateral'] = null;
   if (input.collateralRegions) {
@@ -1071,6 +1075,8 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     } else unmeasured['collateral-strong'] = 'collateral gate could not evaluate the regions';
   } else unmeasured['collateral-strong'] = 'no collateral regions';
 
-  const notes = personSafety && personSafety.notes.length > 0 ? [...personSafety.notes] : undefined;
+  const noteList: string[] = [...(personSafety?.notes ?? [])];
+  if (input.expectPeople && !people) noteList.push('people could not be checked');
+  const notes = noteList.length > 0 ? noteList : undefined;
   return { pass: failures.length === 0, failures, reasons, ...(notes ? { notes } : {}), measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, personSafety, collateral, unmeasured } };
 }
