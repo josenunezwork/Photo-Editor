@@ -1069,7 +1069,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
           }
           const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, activeRef.source.handle);
-          return opened.opened ? { opened: true } : { opened: false };
+          if (!opened.opened) {
+            return { opened: false };
+          }
+          return { opened: true };
         },
         onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
           rememberHubSnapshotOpenLink(requestedProject.id, confirmedRef, useEditorStore.getState().document?.id, undefined, projectCreatedAt);
