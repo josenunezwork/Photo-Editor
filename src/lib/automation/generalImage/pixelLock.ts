@@ -6,10 +6,24 @@
  * continuous spill across the region boundary (leaving a newly introduced visible cut when locked),
  * and enforces bit-exact identity (`outsideFeatherMaxDelta === 0`) before any result is offered.
  */
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { generalImageBase64Alphabet } from './base64Shape';
 import { measureOutsideFeatherMaxDelta } from './areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import type { GeneralImagePixels } from './types';
+
+export interface GeneralImagePixelLockSummary {
+  readonly changedAreaMaskAlpha8Base64: string;
+  readonly width: number;
+  readonly height: number;
+  readonly inwardFeatherPx: number;
+  readonly outsideAreaMaxDelta: number;
+  readonly outsideAreaChangedPixels: number;
+  readonly insideAreaChangedPixels: number;
+  readonly editableAreaPixels: number;
+  readonly summarySentence: string;
+}
 
 export const PIXEL_LOCK_INWARD_FEATHER_PX = 2;
 export const BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD = 28;
@@ -412,4 +426,128 @@ export function enforceServiceCandidatePixelLock(
     return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
   }
   return { ok: true, pixels: encoded, composite };
+}
+
+function encodeAlpha8Base64(alpha8: Uint8Array): string {
+  const chunk = 0x8000;
+  let binary = '';
+  for (let offset = 0; offset < alpha8.length; offset += chunk) {
+    binary += String.fromCharCode(...alpha8.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ByteLength(value: string): number | null {
+  if (!generalImageBase64Alphabet(value) || value.length % 4 !== 0) return null;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+/**
+ * Builds the task-result pixel-lock summary carrying the changed-area mask and verified
+ * "0 px changed outside the area." sentence. Returns null if any outside pixel differs.
+ */
+export function buildGeneralImagePixelLockSummary(
+  sourceRgba: Uint8Array,
+  candidateRgba: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  inwardFeatherPx: number = PIXEL_LOCK_INWARD_FEATHER_PX,
+): GeneralImagePixelLockSummary | null {
+  const count = width * height;
+  const isRgba = mask.length === count * 4;
+  if (
+    !Number.isSafeInteger(width)
+    || !Number.isSafeInteger(height)
+    || width <= 0
+    || height <= 0
+    || sourceRgba.length !== count * 4
+    || candidateRgba.length !== count * 4
+    || (!isRgba && mask.length !== count)
+  ) {
+    return null;
+  }
+
+  const alpha8 = new Uint8Array(count);
+  let editableAreaPixels = 0;
+  let insideAreaChangedPixels = 0;
+  let outsideAreaChangedPixels = 0;
+  let outsideAreaMaxDelta = 0;
+
+  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
+    const editable = maskAlphaAt(mask, i, isRgba) > 0;
+    const dr = Math.abs(candidateRgba[off]! - sourceRgba[off]!);
+    const dg = Math.abs(candidateRgba[off + 1]! - sourceRgba[off + 1]!);
+    const db = Math.abs(candidateRgba[off + 2]! - sourceRgba[off + 2]!);
+    const da = Math.abs(candidateRgba[off + 3]! - sourceRgba[off + 3]!);
+    const d = Math.max(dr, dg, db, da);
+    if (editable) {
+      alpha8[i] = 255;
+      editableAreaPixels += 1;
+      if (d > 0) insideAreaChangedPixels += 1;
+    } else if (d > 0) {
+      outsideAreaChangedPixels += 1;
+      if (d > outsideAreaMaxDelta) outsideAreaMaxDelta = d;
+    }
+  }
+
+  if (editableAreaPixels === 0 || outsideAreaMaxDelta > 0 || outsideAreaChangedPixels > 0) {
+    return null;
+  }
+
+  return Object.freeze({
+    changedAreaMaskAlpha8Base64: encodeAlpha8Base64(alpha8),
+    width,
+    height,
+    inwardFeatherPx,
+    outsideAreaMaxDelta: 0,
+    outsideAreaChangedPixels: 0,
+    insideAreaChangedPixels,
+    editableAreaPixels,
+    summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+  });
+}
+
+export function parseGeneralImagePixelLockSummary(value: unknown): GeneralImagePixelLockSummary | null {
+  const v = readExactDataRecord(value, {
+    required: [
+      'changedAreaMaskAlpha8Base64',
+      'width',
+      'height',
+      'inwardFeatherPx',
+      'outsideAreaMaxDelta',
+      'outsideAreaChangedPixels',
+      'insideAreaChangedPixels',
+      'editableAreaPixels',
+      'summarySentence',
+    ],
+  });
+  if (!v) return null;
+  if (
+    typeof v.changedAreaMaskAlpha8Base64 !== 'string'
+    || typeof v.width !== 'number' || !Number.isSafeInteger(v.width) || v.width < 1 || v.width > 8192
+    || typeof v.height !== 'number' || !Number.isSafeInteger(v.height) || v.height < 1 || v.height > 8192
+    || v.width * v.height > 4_194_304
+    || typeof v.inwardFeatherPx !== 'number' || !Number.isSafeInteger(v.inwardFeatherPx) || v.inwardFeatherPx < 0 || v.inwardFeatherPx > 16
+    || v.outsideAreaMaxDelta !== 0
+    || v.outsideAreaChangedPixels !== 0
+    || typeof v.insideAreaChangedPixels !== 'number' || !Number.isSafeInteger(v.insideAreaChangedPixels) || v.insideAreaChangedPixels < 0 || v.insideAreaChangedPixels > v.width * v.height
+    || typeof v.editableAreaPixels !== 'number' || !Number.isSafeInteger(v.editableAreaPixels) || v.editableAreaPixels < 1 || v.editableAreaPixels > v.width * v.height
+    || typeof v.summarySentence !== 'string' || v.summarySentence.trim().length === 0 || v.summarySentence.length > 200
+  ) {
+    return null;
+  }
+  if (base64ByteLength(v.changedAreaMaskAlpha8Base64) !== v.width * v.height) return null;
+  return Object.freeze({
+    changedAreaMaskAlpha8Base64: v.changedAreaMaskAlpha8Base64,
+    width: v.width,
+    height: v.height,
+    inwardFeatherPx: v.inwardFeatherPx,
+    outsideAreaMaxDelta: 0,
+    outsideAreaChangedPixels: 0,
+    insideAreaChangedPixels: v.insideAreaChangedPixels,
+    editableAreaPixels: v.editableAreaPixels,
+    summarySentence: v.summarySentence,
+  });
 }

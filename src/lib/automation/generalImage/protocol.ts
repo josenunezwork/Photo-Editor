@@ -1,5 +1,6 @@
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { parseGeneralImageLocalCriticCapability, parseGeneralImageLocalCriticReport } from './localCriticProtocol';
+import { parseGeneralImagePixelLockSummary } from './pixelLock';
 import { generalImagePngDataUrl } from './base64Shape';
 import { parseGeneralImageImageVariantsProposal, parseGeneralImageImageVariantsCapability, parseGeneralImageImageVariantsCapacity } from './imageVariantProtocol';
 import { parseGeneralImageOriginalReferenceSelection, parseGeneralImageOriginalReferenceCapability, parseGeneralImageOriginalReferenceAdmission } from './originalReferenceProtocol';
@@ -711,19 +712,22 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   return { version: VERSION, ...(reference ? { reference } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
-  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'localCritic'] });
+  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'localCritic', 'pixelLock'] });
   if (!v) return null;
   const localCritic = v.localCritic === undefined ? null : parseGeneralImageLocalCriticReport(v.localCritic);
   if (v.localCritic !== undefined && !localCritic) return null;
+  const pixelLock = v.pixelLock === undefined ? null : parseGeneralImagePixelLockSummary(v.pixelLock);
+  if (v.pixelLock !== undefined && !pixelLock) return null;
   const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }) });
   if (!receipt) return null;
   const result = parseGeneralImageExperimentResult({ pixels: v.pixels, summary: v.summary, measurements: v.measurements });
+  if (pixelLock && result && (pixelLock.width !== result.pixels.width || pixelLock.height !== result.pixels.height)) return null;
   const method = v.method === undefined ? null : readExactDataRecord(v.method, { required: ['contentDigest', 'invocationDigest', 'serviceContextDigest'] });
   const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   if (!result || (v.method !== undefined && (!method || !hash(method.contentDigest) || !hash(method.invocationDigest) || !hash(method.serviceContextDigest)))) return null;
   const workingOutput = v.workingOutput === undefined ? null : parseGeneralImageWorkingOutputProof(v.workingOutput);
   if (v.workingOutput !== undefined && (!workingOutput || method || workingOutput.kind !== 'image-service' || workingOutput.width !== result.pixels.width || workingOutput.height !== result.pixels.height)) return null;
-  return { ...result, ...receipt, ...(localCritic ? { localCritic } : {}), ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
+  return { ...result, ...receipt, ...(localCritic ? { localCritic } : {}), ...(pixelLock ? { pixelLock } : {}), ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
 }
 export type GeneralImageServiceStreamEvent =
   | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>

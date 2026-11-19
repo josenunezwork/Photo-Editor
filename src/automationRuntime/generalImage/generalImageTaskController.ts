@@ -124,7 +124,7 @@ import {
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import { classifyGeneralImageRequestScope } from '@/lib/automation/generalImage/localRequestScope';
-import { enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { buildGeneralImagePixelLockSummary, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -1616,10 +1616,20 @@ export function createGeneralImageTaskController(
     const measurement = native?.measurement ?? measured.measurement;
     if (measurement === null) return null;
     const verifiedFacts = measured.verifiedFacts;
+    const lockMask = comparison ? comparison.mask : mask;
+    let pixelLock = undefined;
+    if (lockMask !== null && measurement.maxOutsideMaskDelta === 0) {
+      const baseBytes = decodeGeneralImagePixels(comparison?.baseline ?? source);
+      const candBytes = decodeGeneralImagePixels(detached);
+      const lockMaskBytes = decodeGeneralImagePixels(lockMask);
+      if (baseBytes && candBytes && lockMaskBytes) {
+        pixelLock = buildGeneralImagePixelLockSummary(baseBytes, candBytes, lockMaskBytes, source.width, source.height) ?? undefined;
+      }
+    }
     routingReason = 'routine';
     placeholderRequirement = false;
     const candidate: GeneralImageCandidate = Object.freeze({
-      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}),
+      id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}), ...(pixelLock ? { pixelLock } : {}),
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       ...(localFallback || result.workingOutput?.kind === 'python' && view.attempts.filter(attempt => attempt.kind === 'image-edit').at(-1)?.outcome === 'failed' ? { localFallback: true } : {}),
