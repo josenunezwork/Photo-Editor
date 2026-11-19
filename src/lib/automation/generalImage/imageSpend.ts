@@ -1,36 +1,96 @@
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageStopSettlement } from './types';
 
-/** Receipts retain microdollars; rounding to cents would hide small real charges and overages. */
+/** Single money formatter shared across receipts, stop summaries, and allowance disclosures. */
 export function generalImageSpendMoney(micros: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);
+  return formatGeneralImageMoney(micros);
 }
 
-function formatStopSettlementTimeout(timeoutMs: number): string {
-  const clamped = Math.max(1, Math.round(timeoutMs));
-  if (clamped < 1_000) return `${clamped}ms`;
-  const seconds = clamped / 1_000;
-  return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
+export function generalImageOverageCopy(reportedMicros: number, heldMicros: number): string {
+  return `The service reported ${formatGeneralImageMoney(reportedMicros)} for a ${formatGeneralImageMoney(heldMicros)} hold.`;
 }
 
+export function generalImageUnconfirmedHoldCopy(unconfirmedMicros: number, count = 1): string {
+  const subject = count > 1 ? `${String(count)} images` : 'an image';
+  return `${formatGeneralImageMoney(unconfirmedMicros)} is counted for ${subject} the service has not confirmed.`;
+}
+
+function stoppedSubject(count = 1): string {
+  return count > 1 ? `the ${String(count)} stopped images` : 'the stopped image';
+}
+
+function openBalanceClause(heldMicros: number, unconfirmedMicros: number, unconfirmedCount = 1): string {
+  if (heldMicros > 0 && unconfirmedMicros > 0) {
+    return `${formatGeneralImageMoney(heldMicros)} is still held and ${formatGeneralImageMoney(unconfirmedMicros)} is counted for ${unconfirmedCount > 1 ? `${String(unconfirmedCount)} images` : 'an image'} the service has not confirmed`;
+  }
+  if (heldMicros > 0) return `${formatGeneralImageMoney(heldMicros)} is still held`;
+  if (unconfirmedMicros > 0) {
+    return `${formatGeneralImageMoney(unconfirmedMicros)} is counted for ${unconfirmedCount > 1 ? `${String(unconfirmedCount)} images` : 'an image'} the service has not confirmed`;
+  }
+  return 'nothing is held';
+}
+
+/**
+ * One sentence summarizing spend and open holds after Stop, without repeating the "Stopped" heading.
+ */
 export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettlement): string {
+  const count = settlement.stoppedCallCount ?? 1;
+  const subject = stoppedSubject(count);
+  const total = formatGeneralImageMoney(settlement.totalSpentMicros);
+  const stopped = formatGeneralImageMoney(settlement.stoppedCallMicros);
+  const openClause = openBalanceClause(settlement.heldMicros, settlement.unconfirmedMicros, count);
+  const overageSuffix = settlement.overage
+    ? ` ${generalImageOverageCopy(settlement.overage.reportedMicros, settlement.overage.heldMicros)}`
+    : '';
   switch (settlement.status) {
-    case 'settling':
-      return `Stopped. Checking the cost of the image that was in progress (${formatGeneralImageMoney(settlement.heldMicros)} held temporarily; released if no reply within ${formatStopSettlementTimeout(settlement.timeoutMs)})…`;
-    case 'settled':
-      return `Stopped. ${formatGeneralImageMoney(settlement.spentMicros)} spent on the image that was in progress; nothing else is held.`;
-    case 'settled-cap':
-      return `Stopped. ${formatGeneralImageMoney(settlement.spentMicros)} charged for the image that was in progress because the service did not report usage; nothing else is held.`;
+    case 'settling': {
+      const unconfirmedTail = settlement.unconfirmedMicros > 0
+        ? `; ${formatGeneralImageMoney(settlement.unconfirmedMicros)} is counted as unconfirmed`
+        : '';
+      return settlement.totalSpentMicros > 0
+        ? `${total} spent on this request so far; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`
+        : `Nothing spent yet; still confirming ${subject} (${formatGeneralImageMoney(settlement.heldMicros)} held${unconfirmedTail}).`;
+    }
+    case 'settled': {
+      const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
+      const body = earlier
+        ? `${total} spent on this request (${stopped} for ${subject}); ${openClause}.`
+        : `${total} spent on this request for ${subject}; ${openClause}.`;
+      return `${body}${overageSuffix}`;
+    }
+    case 'settled-estimated': {
+      const earlier = settlement.totalSpentMicros > settlement.stoppedCallMicros;
+      const body = earlier
+        ? `${total} spent on this request (${stopped} estimated for ${subject}, as the service did not report usage); ${openClause}.`
+        : `${total} estimated on this request for ${subject} (the service did not report usage); ${openClause}.`;
+      return `${body}${overageSuffix}`;
+    }
+    case 'unconfirmed': {
+      const unconfirmedSentence = generalImageUnconfirmedHoldCopy(settlement.unconfirmedMicros, count);
+      const heldTail = settlement.heldMicros > 0 ? ` ${formatGeneralImageMoney(settlement.heldMicros)} is still held.` : '';
+      return settlement.totalSpentMicros > 0
+        ? `${total} spent on this request; ${unconfirmedSentence}${heldTail}`
+        : `Nothing confirmed spent; ${unconfirmedSentence}${heldTail}`;
+    }
     case 'released-not-sent':
       return settlement.totalSpentMicros > 0
-        ? `Stopped. ${formatGeneralImageMoney(settlement.totalSpentMicros)} spent earlier; nothing else is held.`
-        : 'Stopped. Nothing was sent; nothing is held.';
-    case 'released-timeout':
-      return `Stopped. The image service did not reply within ${formatStopSettlementTimeout(settlement.timeoutMs)}; the ${formatGeneralImageMoney(settlement.releasedMicros)} hold was released and nothing else is held.`;
+        ? `${total} spent on this request; ${subject} was not sent and ${openClause}.`
+        : `Nothing was sent on this request; ${openClause}.`;
     case 'idle':
+      if (settlement.unconfirmedMicros > 0) {
+        const unconfirmedSentence = generalImageUnconfirmedHoldCopy(settlement.unconfirmedMicros, count);
+        return settlement.totalSpentMicros > 0
+          ? `${total} spent on this request; ${unconfirmedSentence}`
+          : unconfirmedSentence;
+      }
+      if (settlement.heldMicros > 0) {
+        return settlement.totalSpentMicros > 0
+          ? `${total} spent on this request; ${formatGeneralImageMoney(settlement.heldMicros)} is still held.`
+          : `${formatGeneralImageMoney(settlement.heldMicros)} is still held.`;
+      }
       return settlement.totalSpentMicros > 0
-        ? `Stopped. ${formatGeneralImageMoney(settlement.totalSpentMicros)} spent; nothing is held.`
-        : 'Stopped. Nothing was spent; nothing is held.';
+        ? `${total} spent on this request; nothing is held.`
+        : 'Nothing was spent on this request; nothing is held.';
   }
 }
 
@@ -39,10 +99,10 @@ export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string
   const cost = receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
     ? `${amount} spent.`
     : receipt.usageStatus === 'unavailable'
-      ? `${amount} reserved; this provider does not report usage for calculating the final charge.`
-      : `${amount} reserved; provider usage is missing or malformed, so the reservation is retained.`;
+      ? `${amount} estimated; this service does not report usage.`
+      : `${amount} estimated; the service did not report usage.`;
   const usage = receipt.usage;
   const counts = usage ? ` Provider request usage: ${usage.textInputTokens} text input, ${usage.imageInputTokens} image input, ${usage.cachedTextInputTokens} cached text, ${usage.cachedImageInputTokens} cached image, ${usage.imageOutputTokens} image output tokens.` : '';
   const over = receipt.reservedMicros !== undefined ? receipt.chargedMicros - receipt.reservedMicros : 0;
-  return `${cost}${counts}${over > 0 ? ` The provider charged ${generalImageSpendMoney(over)} more than your ${generalImageSpendMoney(receipt.reservedMicros!)} cap. Further paid images are stopped for this run.` : ''}`;
+  return `${cost}${counts}${over > 0 ? ` ${generalImageOverageCopy(receipt.chargedMicros, receipt.reservedMicros!)} That is more than your ${generalImageSpendMoney(receipt.reservedMicros!)} limit; further paid images are stopped for this request.` : ''}`;
 }

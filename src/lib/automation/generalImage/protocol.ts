@@ -427,8 +427,8 @@ export function parseGeneralImageImageServiceDescriptor(value: unknown): import(
   return v && text(v.provider, 100) && text(v.model, 100) && id(v.executionRevision) && count(v.maxCostMicrosPerCall, 100_000_000) && v.maxCostMicrosPerCall > 0 ? { provider: v.provider, model: v.model, maxCostMicrosPerCall: v.maxCostMicrosPerCall, executionRevision: v.executionRevision } : null;
 }
 export function parseGeneralImageModelRequest(value: unknown): GeneralImageModelRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'maxModelCostMicros', 'routingPolicyId', 'routing', 'requirements', 'step', 'planAllowed'], optional: ['imageVariants', 'originalReference', 'originalReferenceAdmission', 'originalReferenceEligible', 'diagnosticCandidate', 'diagnosticCandidateSelection', 'diagnosticCandidateTarget', 'diagnosticCandidates', 'criteriaRevision', 'diagnosticRaster', 'diagnosticRasters', 'continuationReview', 'browserMeasurement', 'browserRegionMeasurement', 'verifiedFacts', 'regions', 'regionCapabilities', 'methods', 'loadedMethod', 'methodLearning', 'methodRegionPreparation', 'methodPreparedReference', 'planRequired', 'browserCompositionEvidence', 'remainingRegionOperations', 'remainingMethodCreations', 'remainingTaskMs', 'cycleEstimateMs', 'imageService', 'remainingModelCalls', 'maxModelCalls', 'modelCallCapacity', 'collectionBinding', 'workingInput', 'workingReview', 'methodSupportSet', 'nativeAdjustmentStep', 'repairInput', 'localRepairInput', 'currentRegionInput', 'repairReviewVersion', 'qualityEvidence', 'priorOpenFindings'] });
-  if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || typeof v.planAllowed !== 'boolean' || (v.role === 'critic' && v.planAllowed) || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000) || !count(v.maxModelCostMicros, 100_000_000) || typeof v.routingPolicyId !== 'string' || !/^[a-f0-9]{64}$/.test(v.routingPolicyId)) return null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'maxModelCostMicros', 'routingPolicyId', 'routing', 'requirements', 'step', 'planAllowed'], optional: ['assignmentId', 'assignmentAllowanceMicros', 'imageVariants', 'originalReference', 'originalReferenceAdmission', 'originalReferenceEligible', 'diagnosticCandidate', 'diagnosticCandidateSelection', 'diagnosticCandidateTarget', 'diagnosticCandidates', 'criteriaRevision', 'diagnosticRaster', 'diagnosticRasters', 'continuationReview', 'browserMeasurement', 'browserRegionMeasurement', 'verifiedFacts', 'regions', 'regionCapabilities', 'methods', 'loadedMethod', 'methodLearning', 'methodRegionPreparation', 'methodPreparedReference', 'planRequired', 'browserCompositionEvidence', 'remainingRegionOperations', 'remainingMethodCreations', 'remainingTaskMs', 'cycleEstimateMs', 'imageService', 'remainingModelCalls', 'maxModelCalls', 'modelCallCapacity', 'collectionBinding', 'workingInput', 'workingReview', 'methodSupportSet', 'nativeAdjustmentStep', 'repairInput', 'localRepairInput', 'currentRegionInput', 'repairReviewVersion', 'qualityEvidence', 'priorOpenFindings'] });
+  if (!v || v.version !== VERSION || !id(v.taskId) || (v.assignmentId !== undefined && !id(v.assignmentId)) || (v.assignmentAllowanceMicros !== undefined && !count(v.assignmentAllowanceMicros, 100_000_000)) || !count(v.intentEpoch) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || typeof v.planAllowed !== 'boolean' || (v.role === 'critic' && v.planAllowed) || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000) || !count(v.maxModelCostMicros, 100_000_000) || typeof v.routingPolicyId !== 'string' || !/^[a-f0-9]{64}$/.test(v.routingPolicyId)) return null;
   const imageVariants = v.imageVariants === undefined ? null : parseGeneralImageImageVariantsCapacity(v.imageVariants);
   if (Object.hasOwn(v, 'imageVariants') && (!imageVariants || v.role !== 'planner' || !v.shareEvidence || !v.imageServicesAllowed || !v.imageService || v.collectionBinding !== undefined || v.loadedMethod != null)) return null;
   const originalReference = v.originalReference === undefined ? null : parseGeneralImageOriginalReferenceCapability(v.originalReference);
@@ -546,7 +546,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (browserRegionMeasurement && !regions.some(region => region?.id === browserRegionMeasurement.regionId && region.taskId === v.taskId && region.intentEpoch === v.intentEpoch && region.sourceSha256 === browserRegionMeasurement.sourceSha256 && region.maskSha256 === browserRegionMeasurement.maskSha256 && browserRegionMeasurement.insidePixels <= region.width * region.height && (browserRegionMeasurement.insidePixels < region.width * region.height || browserRegionMeasurement.maxOutsideRegionDelta === 0))) return null;
   if (previews.some(item => item?.role === 'region' && !regions.some(region => region?.id === item.assetId && region.overlayPreviewId === item.assetId))) return null;
   if (criteriaRevision && !userDirections.includes(criteriaRevision.direction)) return null;
-  const result: GeneralImageModelRequest = { version: VERSION, ...(imageVariants ? { imageVariants } : {}), ...(originalReference ? { originalReference } : {}), ...(originalReferenceAdmission ? { originalReferenceAdmission } : {}), ...(typeof v.originalReferenceEligible === 'boolean' ? { originalReferenceEligible: v.originalReferenceEligible } : {}), ...(diagnosticCandidate ? { diagnosticCandidate } : {}), ...(diagnosticCandidateSelection ? { diagnosticCandidateSelection } : {}), ...(diagnosticCandidateTarget ? { diagnosticCandidateTarget } : {}), ...(diagnosticCandidates.length ? { diagnosticCandidates: diagnosticCandidates as NonNullable<typeof diagnosticCandidates[number]>[] } : {}), ...(criteriaRevision ? { criteriaRevision } : {}), ...(diagnosticRaster ? { diagnosticRaster } : {}), ...(diagnosticRasters.length ? { diagnosticRasters: diagnosticRasters as NonNullable<typeof diagnosticRasters[number]>[] } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, role: v.role, ...(continuationReview ? { continuationReview } : {}), ...(qualityEvidence ? { qualityEvidence } : {}), ...(priorFindings ? { priorOpenFindings: priorFindings } : {}), ...(repairInput ? { repairInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(v.repairReviewVersion === GENERAL_IMAGE_REPAIR_INPUT_SCHEMA ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}), ...(nativeAdjustmentStep ? { nativeAdjustmentStep } : {}), ...(workingInput ? { workingInput } : {}), ...(workingReview ? { workingReview } : {}), routingPolicyId: v.routingPolicyId, routing, maxModelCostMicros: v.maxModelCostMicros, ...(typeof v.maxModelCalls === 'number' ? { maxModelCalls: v.maxModelCalls } : {}), planAllowed: v.planAllowed, ...(v.planRequired === undefined ? {} : { planRequired: v.planRequired }), goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, ...(typeof v.remainingRegionOperations === 'number' ? { remainingRegionOperations: v.remainingRegionOperations } : {}), ...(typeof v.remainingMethodCreations === 'number' ? { remainingMethodCreations: v.remainingMethodCreations } : {}), ...(typeof v.remainingTaskMs === 'number' ? { remainingTaskMs: v.remainingTaskMs } : {}), ...(typeof v.cycleEstimateMs === 'number' ? { cycleEstimateMs: v.cycleEstimateMs } : {}), ...(typeof v.remainingModelCalls === 'number' ? { remainingModelCalls: v.remainingModelCalls } : {}), ...(modelCallCapacity ? { modelCallCapacity } : {}), ...(collectionBinding && collectionRaw ? { collectionBinding: { ...collectionBinding, candidatePixelDigest: collectionRaw.candidatePixelDigest as string } } : {}), observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, ...(imageService ? { imageService } : {}), maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(browserRegionMeasurement ? { browserRegionMeasurement } : {}), ...(admittedVerifiedFacts ? { verifiedFacts: admittedVerifiedFacts } : {}), ...(browserCompositionEvidence ? { browserCompositionEvidence } : {}), ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}), ...(methods.length ? { methods: methods as NonNullable<typeof methods[number]>[] } : {}), ...(loadedMethod ? { loadedMethod } : {}), ...(methodLearning ? { methodLearning } : {}), ...(methodPreparedReference ? { methodPreparedReference } : {}), ...(methodSupportSet ? { methodSupportSet } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}) };
+  const result: GeneralImageModelRequest = { version: VERSION, ...(typeof v.assignmentId === 'string' ? { assignmentId: v.assignmentId } : {}), ...(typeof v.assignmentAllowanceMicros === 'number' ? { assignmentAllowanceMicros: v.assignmentAllowanceMicros } : {}), ...(imageVariants ? { imageVariants } : {}), ...(originalReference ? { originalReference } : {}), ...(originalReferenceAdmission ? { originalReferenceAdmission } : {}), ...(typeof v.originalReferenceEligible === 'boolean' ? { originalReferenceEligible: v.originalReferenceEligible } : {}), ...(diagnosticCandidate ? { diagnosticCandidate } : {}), ...(diagnosticCandidateSelection ? { diagnosticCandidateSelection } : {}), ...(diagnosticCandidateTarget ? { diagnosticCandidateTarget } : {}), ...(diagnosticCandidates.length ? { diagnosticCandidates: diagnosticCandidates as NonNullable<typeof diagnosticCandidates[number]>[] } : {}), ...(criteriaRevision ? { criteriaRevision } : {}), ...(diagnosticRaster ? { diagnosticRaster } : {}), ...(diagnosticRasters.length ? { diagnosticRasters: diagnosticRasters as NonNullable<typeof diagnosticRasters[number]>[] } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, role: v.role, ...(continuationReview ? { continuationReview } : {}), ...(qualityEvidence ? { qualityEvidence } : {}), ...(priorFindings ? { priorOpenFindings: priorFindings } : {}), ...(repairInput ? { repairInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(currentRegionInput ? { currentRegionInput } : {}), ...(v.repairReviewVersion === GENERAL_IMAGE_REPAIR_INPUT_SCHEMA ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}), ...(nativeAdjustmentStep ? { nativeAdjustmentStep } : {}), ...(workingInput ? { workingInput } : {}), ...(workingReview ? { workingReview } : {}), routingPolicyId: v.routingPolicyId, routing, maxModelCostMicros: v.maxModelCostMicros, ...(typeof v.maxModelCalls === 'number' ? { maxModelCalls: v.maxModelCalls } : {}), planAllowed: v.planAllowed, ...(v.planRequired === undefined ? {} : { planRequired: v.planRequired }), goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, ...(typeof v.remainingRegionOperations === 'number' ? { remainingRegionOperations: v.remainingRegionOperations } : {}), ...(typeof v.remainingMethodCreations === 'number' ? { remainingMethodCreations: v.remainingMethodCreations } : {}), ...(typeof v.remainingTaskMs === 'number' ? { remainingTaskMs: v.remainingTaskMs } : {}), ...(typeof v.cycleEstimateMs === 'number' ? { cycleEstimateMs: v.cycleEstimateMs } : {}), ...(typeof v.remainingModelCalls === 'number' ? { remainingModelCalls: v.remainingModelCalls } : {}), ...(modelCallCapacity ? { modelCallCapacity } : {}), ...(collectionBinding && collectionRaw ? { collectionBinding: { ...collectionBinding, candidatePixelDigest: collectionRaw.candidatePixelDigest as string } } : {}), observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, ...(imageService ? { imageService } : {}), maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(browserRegionMeasurement ? { browserRegionMeasurement } : {}), ...(admittedVerifiedFacts ? { verifiedFacts: admittedVerifiedFacts } : {}), ...(browserCompositionEvidence ? { browserCompositionEvidence } : {}), ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}), ...(methods.length ? { methods: methods as NonNullable<typeof methods[number]>[] } : {}), ...(loadedMethod ? { loadedMethod } : {}), ...(methodLearning ? { methodLearning } : {}), ...(methodPreparedReference ? { methodPreparedReference } : {}), ...(methodSupportSet ? { methodSupportSet } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}) };
   if ((continuationReview || diagnosticCandidateSelection) && new TextEncoder().encode(JSON.stringify(result)).byteLength > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
   return result;
 }
@@ -838,4 +838,94 @@ export function parseGeneralImageModelTurnResult(value: unknown, preparedReferen
 
 function validCollectionAssets(assets: readonly (GeneralImageAssetInfo | null)[], reference: boolean): boolean {
   return assets.length === (reference ? 2 : 1) && assets[0]?.id === 'source' && assets[0].role === 'source' && assets[0].name === 'Source' && (!reference || assets[1]?.id === 'collection-reference' && assets[1].role === 'reference' && assets[1].name === 'Reference' && assets[1].width * assets[1].height <= 2_000_000);
+}
+
+const SPEND_CALL_STATUSES: readonly import('./types').GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
+
+function parseSpendCallEntry(value: unknown): import('./types').GeneralImageSpendCallEntry | null {
+  const v = readExactDataRecord(value, {
+    required: ['reservationId', 'assignmentId', 'taskId', 'reservedMicros', 'heldAt', 'status'],
+    optional: ['chargedMicros', 'costStatus', 'estimated', 'usage', 'usageStatus', 'overageMicros', 'settledAt', 'clearedAt'],
+  });
+  if (
+    !v
+    || typeof v.reservationId !== 'string' || v.reservationId.length === 0 || v.reservationId.length > 128
+    || typeof v.assignmentId !== 'string' || v.assignmentId.length === 0 || v.assignmentId.length > 128
+    || typeof v.taskId !== 'string' || v.taskId.length === 0 || v.taskId.length > 128
+    || !count(v.reservedMicros) || v.reservedMicros <= 0
+    || !count(v.heldAt)
+    || typeof v.status !== 'string' || !(SPEND_CALL_STATUSES as readonly string[]).includes(v.status)
+  ) return null;
+  if (v.chargedMicros !== undefined && !count(v.chargedMicros)) return null;
+  if (v.costStatus !== undefined && v.costStatus !== 'actual' && v.costStatus !== 'reported' && v.costStatus !== 'upper-bound') return null;
+  if (v.estimated !== undefined && typeof v.estimated !== 'boolean') return null;
+  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
+  if (v.overageMicros !== undefined && (!count(v.overageMicros) || v.overageMicros <= 0)) return null;
+  if (v.settledAt !== undefined && !count(v.settledAt)) return null;
+  if (v.clearedAt !== undefined && !count(v.clearedAt)) return null;
+  let usage: import('./types').GeneralImageImageUsage | undefined;
+  if (v.usage !== undefined) {
+    const parsedReceipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros ?? 0, costStatus: 'actual', usage: v.usage });
+    if (!parsedReceipt?.usage) return null;
+    usage = parsedReceipt.usage;
+  }
+  return Object.freeze({
+    reservationId: v.reservationId,
+    assignmentId: v.assignmentId,
+    taskId: v.taskId,
+    reservedMicros: v.reservedMicros,
+    heldAt: v.heldAt,
+    status: v.status as import('./types').GeneralImageSpendCallStatus,
+    ...(typeof v.chargedMicros === 'number' ? { chargedMicros: v.chargedMicros } : {}),
+    ...(v.costStatus ? { costStatus: v.costStatus } : {}),
+    ...(typeof v.estimated === 'boolean' ? { estimated: v.estimated } : {}),
+    ...(usage ? { usage } : {}),
+    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(typeof v.overageMicros === 'number' ? { overageMicros: v.overageMicros } : {}),
+    ...(typeof v.settledAt === 'number' ? { settledAt: v.settledAt } : {}),
+    ...(typeof v.clearedAt === 'number' ? { clearedAt: v.clearedAt } : {}),
+  });
+}
+
+function parseSpendLedgerSnapshot(value: unknown): import('./types').GeneralImageSpendLedgerSnapshot | null {
+  const v = readExactDataRecord(value, { required: ['assignmentId', 'allowanceMicros', 'settledMicros', 'heldMicros', 'unconfirmedMicros', 'remainingMicros', 'calls'] });
+  if (!v || typeof v.assignmentId !== 'string' || v.assignmentId.length === 0 || v.assignmentId.length > 128
+    || !count(v.allowanceMicros) || !count(v.settledMicros) || !count(v.heldMicros) || !count(v.unconfirmedMicros) || !count(v.remainingMicros)) return null;
+  const rawCalls = readDenseDataArray(v.calls, 256);
+  if (!rawCalls) return null;
+  const calls = rawCalls.map(parseSpendCallEntry);
+  if (calls.some(item => item === null)) return null;
+  return Object.freeze({
+    assignmentId: v.assignmentId,
+    allowanceMicros: v.allowanceMicros,
+    settledMicros: v.settledMicros,
+    heldMicros: v.heldMicros,
+    unconfirmedMicros: v.unconfirmedMicros,
+    remainingMicros: v.remainingMicros,
+    calls: Object.freeze(calls as import('./types').GeneralImageSpendCallEntry[]),
+  });
+}
+
+export function parseGeneralImageWorkerSpendLedgerResponse(value: unknown): import('./types').GeneralImageWorkerSpendLedgerResponse | null {
+  const v = readExactDataRecord(value, { required: ['version', 'assignment', 'unconfirmed'] });
+  if (!v || v.version !== VERSION) return null;
+  const assignment = v.assignment === null ? null : parseSpendLedgerSnapshot(v.assignment);
+  if (v.assignment !== null && !assignment) return null;
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 256);
+  if (!rawUnconfirmed) return null;
+  const unconfirmed = rawUnconfirmed.map(parseSpendCallEntry);
+  if (unconfirmed.some(item => item === null)) return null;
+  return Object.freeze({ version: VERSION, assignment, unconfirmed: Object.freeze(unconfirmed as import('./types').GeneralImageSpendCallEntry[]) });
+}
+
+export function parseGeneralImageClearUnconfirmedHoldResponse(value: unknown): import('./types').GeneralImageClearUnconfirmedHoldResponse | null {
+  const v = readExactDataRecord(value, { required: ['version', 'cleared', 'reservationId', 'assignment', 'unconfirmed'] });
+  if (!v || v.version !== VERSION || v.cleared !== true || typeof v.reservationId !== 'string' || v.reservationId.length === 0 || v.reservationId.length > 128) return null;
+  const assignment = v.assignment === null ? null : parseSpendLedgerSnapshot(v.assignment);
+  if (v.assignment !== null && !assignment) return null;
+  const rawUnconfirmed = readDenseDataArray(v.unconfirmed, 256);
+  if (!rawUnconfirmed) return null;
+  const unconfirmed = rawUnconfirmed.map(parseSpendCallEntry);
+  if (unconfirmed.some(item => item === null)) return null;
+  return Object.freeze({ version: VERSION, cleared: true as const, reservationId: v.reservationId, assignment, unconfirmed: Object.freeze(unconfirmed as import('./types').GeneralImageSpendCallEntry[]) });
 }

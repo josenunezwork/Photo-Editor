@@ -4,12 +4,12 @@ import { generalImageModelAllowanceCopy, generalImageAllowanceCopy } from './gen
 import { generalImageAssignmentCostDisclosure } from './generalImageCopy';
 
 describe('engine allowance money', () => {
-  it('rounds the connection request estimate up through the shared formatter', () => {
-    expect(ENGINE_CONNECTION_COPY.estimate(null, 10_001)).toContain('$0.02');
+  it('formats the connection request estimate through the shared formatter', () => {
+    expect(ENGINE_CONNECTION_COPY.estimate(null, 47_000)).toContain('$0.047');
   });
-  it('uses the same rounding for both allowances and image disclosures', () => {
-    expect(generalImageModelAllowanceCopy(1_000, 2_000_000)).toContain('$1.99 remaining');
-    expect(generalImageAllowanceCopy(1_000, 2_000_000)).toContain('$1.99 remaining');
-    expect(generalImageAssignmentCostDisclosure(1_000, 2_000_000, null)).toContain('$1.99 remains');
+  it('uses the same formatter for both allowances and image disclosures', () => {
+    expect(generalImageModelAllowanceCopy(1_000, 2_000_000)).toContain('$1.999 remaining');
+    expect(generalImageAllowanceCopy(1_000, 2_000_000)).toContain('$1.999 remaining');
+    expect(generalImageAssignmentCostDisclosure(1_000, 2_000_000, null)).toContain('$1.999 remains');
   });
 });

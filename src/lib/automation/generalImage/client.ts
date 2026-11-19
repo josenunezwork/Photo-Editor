@@ -38,7 +38,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent } from './protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -50,7 +50,7 @@ const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 
 function isShortControlPath(path: string, body: unknown): boolean {
-  return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.endsWith('/retire') || path.endsWith('/stop');
+  return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.startsWith('spend/') || path.endsWith('/retire') || path.endsWith('/stop');
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -564,6 +564,14 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return admitted(parseGeneralImageRegionChainResult(await request('region-chain', sent, signal)));
     },
     async region(input, signal) { if (input.currentRegionInput !== undefined || input.operation.kind === 'segment' && input.operation.sourceAssetId === 'CURRENT') sendable(parseGeneralImageRegionRequest(input)); return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
+    async spendLedger(assignmentId, signal) {
+      const path = assignmentId ? `spend/ledger?assignmentId=${encodeURIComponent(assignmentId)}` : 'spend/ledger';
+      return admitted(parseGeneralImageWorkerSpendLedgerResponse(await request(path, null, signal, SHORT_REQUEST_TIMEOUT_MS)));
+    },
+    async clearUnconfirmedHold(reservationId, assignmentId, signal) {
+      const body = { version: GENERAL_IMAGE_PROTOCOL, reservationId, ...(assignmentId ? { assignmentId } : {}) };
+      return admitted(parseGeneralImageClearUnconfirmedHoldResponse(await request('spend/clear-unconfirmed', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
+    },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };
 }
