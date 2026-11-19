@@ -8,7 +8,7 @@ import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
-export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
+export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
 }
@@ -76,7 +76,10 @@ export class GeneralImageDeliveryGateCache {
               const mask = Uint8Array.from(cleanSamMask(decoded, width, height).alpha);
               let area = 0;
               for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
-              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < DELIVERY_GATE_ADMISSION.minArea * mask.length || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;
+              const minRequiredArea = kind === 'person'
+                ? Math.min(DELIVERY_GATE_ADMISSION.minArea * mask.length, DELIVERY_GATE_ADMISSION.minPersonPx)
+                : DELIVERY_GATE_ADMISSION.minArea * mask.length;
+              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;
               admitted.push({ mask, area, score: m.score });
             }
           }

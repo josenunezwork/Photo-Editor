@@ -129,4 +129,33 @@ describe('worker delivery identity gate', () => {
     await expect(f.cache.prepare(request({ source: reshaped }), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
     expect(measured(f.evaluate(p, reshaped))).toMatchObject({ pass: false, failures: ['dimensions'] });
   });
+  it('admits a small 40 px-tall person below the product minArea fraction and catches local damage on it', async () => {
+    const w = 1000, h = 500, total = w * h;
+    const srcBytes = new Uint8Array(total * 4);
+    const personBytes = new Uint8Array(total);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let r = 170, g = 175, b = 180;
+      if (x >= 400 && x < 406 && y >= 200 && y < 240) {
+        personBytes[i] = 255; // 240 px (below 5e-4 * 500,000 = 250 px)
+        r = 215; g = 170; b = 140;
+      }
+      srcBytes.set([r, g, b, 255], i * 4);
+    }
+    const smallSrc = encodeGeneralImagePixels(w, h, srcBytes)!;
+    const candBytes = new Uint8Array(srcBytes);
+    for (let y = 200; y < 240; y++) for (let x = 400; x < 406; x++) {
+      const p = (y * w + x) * 4;
+      candBytes[p] = 195; candBytes[p + 1] = 166; candBytes[p + 2] = 156;
+    }
+    const smallCand = encodeGeneralImagePixels(w, h, candBytes)!;
+    const smallMask: Sam31Mask = { alpha8Base64: Buffer.from(personBytes).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' };
+    const f = fixture(text => text === 'person' ? [smallMask] : []);
+    const prepared = await f.cache.prepare({ version, taskId: 'task', source: smallSrc, productPrompts: [] }, signal);
+    expect(prepared.instances).toHaveLength(1);
+    expect(prepared.instances[0]!.kind).toBe('person');
+    const ev = measured(f.evaluate(prepared, smallCand));
+    expect(ev.pass).toBe(false);
+    expect(ev.failures).toContain('person-identity');
+  });
 });

@@ -141,6 +141,7 @@ export interface IdentityPersonSafetyMetrics {
   readonly face_ssim: number | null;
   readonly face_edge_f1: number | null;
   readonly global_transform_applied: boolean;
+  readonly notes: readonly string[];
   readonly reasons: readonly string[];
 }
 export interface IdentityGateMetrics {
@@ -167,6 +168,8 @@ export interface IdentityGateResult {
   readonly failures: readonly IdentityGateFailure[];
   /** Plain, actionable reasons when pass is false; empty when pass is true. */
   readonly reasons: readonly string[];
+  /** Plain informational notes (e.g., when a small person region was evaluated without erosion or people could not be checked). */
+  readonly notes?: readonly string[];
   /** Checks that were actually measured (an unmeasured check never fails). */
   readonly measured: readonly IdentityGateCheck[];
   readonly metrics: IdentityGateMetrics;
@@ -632,6 +635,7 @@ function evaluatePersonSafety(
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
   let worstFaceSsim: number | null = null, worstFaceEdgeF1: number | null = null;
   let edgesSDilated: Uint8Array | null = null, edgesCDilated: Uint8Array | null = null;
+  const notes: string[] = [];
 
   for (const instance of personInstances) {
     const mask = toBinary(instance.mask, N);
@@ -651,6 +655,7 @@ function evaluatePersonSafety(
     const outside = new Uint8Array(N);
     for (let i = 0; i < N; i++) outside[i] = mask[i] ? 0 : 1;
     const distSq = squaredDistanceTransform(outside, w, h);
+    const bboxW = maxX - minX + 1;
     const bboxH = maxY - minY + 1;
     const headCutoffY = minY + Math.floor(0.28 * bboxH);
     const fb = instance.faceBox;
@@ -666,6 +671,73 @@ function evaluatePersonSafety(
         }
       }
       useFaceBox = fbInterior >= 16;
+    }
+
+    let deepInteriorCount = 0;
+    for (let y = minY; y <= maxY && deepInteriorCount < 32; y++) {
+      const row = y * w;
+      for (let x = minX; x <= maxX && deepInteriorCount < 32; x++) {
+        if (mask[row + x] && distSq[row + x]! > interiorSq) deepInteriorCount++;
+      }
+    }
+    const isSmallPerson = bboxH < 48 || bboxW < 16 || deepInteriorCount < 32;
+    if (isSmallPerson) {
+      const smallNote = 'Small person region checked without erosion using overall relative colour shift.';
+      if (!notes.includes(smallNote)) notes.push(smallNote);
+      let sN = 0, sAbSum = 0, sCsSum = 0, sCcSum = 0, sAsSum = 0, sBsSum = 0, sAcSum = 0, sBcSum = 0;
+      let sHeadN = 0, sHeadAbSum = 0, sHeadCsSum = 0, sHeadCcSum = 0, sHeadAsSum = 0, sHeadBsSum = 0, sHeadAcSum = 0, sHeadBcSum = 0;
+      for (let y = minY; y <= maxY; y++) {
+        const row = y * w;
+        for (let x = minX; x <= maxX; x++) {
+          const i = row + x;
+          if (!mask[i]) continue;
+          const as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
+          const ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
+          const dab = Math.hypot(ac - as, bc - bs);
+          const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
+          sN++; sAbSum += dab; sAsSum += as; sBsSum += bs; sAcSum += ac; sBcSum += bc;
+          if (cs >= 8) { sCsSum += cs; sCcSum += cc; }
+          const inHead = useFaceBox
+            ? x >= fb!.x0 && x < fb!.x1 && y >= fb!.y0 && y < fb!.y1
+            : y <= headCutoffY;
+          if (inHead) {
+            sHeadN++; sHeadAbSum += dab; sHeadAsSum += as; sHeadBsSum += bs; sHeadAcSum += ac; sHeadBcSum += bc;
+            if (cs >= 8) { sHeadCsSum += cs; sHeadCcSum += cc; }
+          }
+        }
+      }
+      totalHeadPx += sHeadN;
+      totalBodyPx += sN - sHeadN;
+      const evalWholeSmall = (n: number, abSum: number, csSum: number, ccSum: number, asSum: number, bsSum: number, acSum: number, bcSum: number, tAb: number, tHue: number, tCloss: number, isHead: boolean) => {
+        if (n <= 0) return;
+        const ab = abSum / n;
+        const mAs = asSum / n, mBs = bsSum / n, mAc = acSum / n, mBc = bcSum / n;
+        const hue = Math.hypot(mAs, mBs) >= 8 && Math.hypot(mAc, mBc) >= 4
+          ? wrapAngle180((Math.atan2(mBc, mAc) - Math.atan2(mBs, mAs)) * (180 / Math.PI))
+          : 0;
+        const closs = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
+        const combined = Math.hypot(ab / tAb, hue / tHue, closs / tCloss);
+        if (isHead) {
+          if (ab > worstHeadAb) worstHeadAb = ab;
+          if (hue > worstHeadHue) worstHeadHue = hue;
+          if (closs > worstHeadChromaLoss) worstHeadChromaLoss = closs;
+          if (combined > worstHeadCombined) worstHeadCombined = combined;
+        } else {
+          if (ab > worstBodyAb) worstBodyAb = ab;
+          if (hue > worstBodyHue) worstBodyHue = hue;
+          if (closs > worstBodyChromaLoss) worstBodyChromaLoss = closs;
+          if (combined > worstBodyCombined) worstBodyCombined = combined;
+        }
+        if (ab >= tAb || hue >= tHue || (combined >= 1.0 && Math.max(ab / tAb, hue / tHue) >= 0.5)) toneTriggered = true;
+        if (closs >= tCloss || (combined >= 1.0 && closs / tCloss >= 0.5)) greyTriggered = true;
+      };
+      if (sHeadN >= 8) {
+        evalWholeSmall(sHeadN, sHeadAbSum, sHeadCsSum, sHeadCcSum, sHeadAsSum, sHeadBsSum, sHeadAcSum, sHeadBcSum,
+          thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss, true);
+      }
+      evalWholeSmall(sN, sAbSum, sCsSum, sCcSum, sAsSum, sBsSum, sAcSum, sBcSum,
+        thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss, sHeadN < 8);
+      continue;
     }
 
     const interiorBand = new Uint8Array(N); // 0 = outside/rim, 1 = head interior, 2 = body interior
@@ -891,6 +963,7 @@ function evaluatePersonSafety(
     face_ssim: worstFaceSsim === null ? null : round(worstFaceSsim, 4),
     face_edge_f1: worstFaceEdgeF1 === null ? null : round(worstFaceEdgeF1, 4),
     global_transform_applied: globalTransformApplied,
+    notes,
     reasons,
   };
 }
@@ -918,8 +991,11 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
   const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
   const letteringRegion = productsAll.some(isTarget) ? regionOf(productsAll.map(instance => instance.mask)) : hueRegion;
-  const peopleRegion = regionOf(protectedPeopleMasks);
+  const rawPeopleUnion = unionMask(protectedPeopleMasks, N);
+  const erodedPeopleRegion = rawPeopleUnion && rawPeopleUnion.some(Boolean) ? erode(rawPeopleUnion, W, H, e) : null;
   const nonEmpty = (region: Uint8Array | null) => !!region && region.some(Boolean);
+  // Never drop a detected person when erosion empties a small mask; fall back to the uneroded region.
+  const peopleRegion = nonEmpty(erodedPeopleRegion) ? erodedPeopleRegion : (nonEmpty(rawPeopleUnion) ? rawPeopleUnion : null);
 
   let products: IdentityRegionMetrics | null = null, lettering: IdentityTextProxy | null = null, people: IdentityRegionMetrics | null = null;
   let residualPeople: IdentityRegionMetrics | null = null;
@@ -995,5 +1071,6 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     } else unmeasured['collateral-strong'] = 'collateral gate could not evaluate the regions';
   } else unmeasured['collateral-strong'] = 'no collateral regions';
 
-  return { pass: failures.length === 0, failures, reasons, measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, personSafety, collateral, unmeasured } };
+  const notes = personSafety && personSafety.notes.length > 0 ? [...personSafety.notes] : undefined;
+  return { pass: failures.length === 0, failures, reasons, ...(notes ? { notes } : {}), measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, personSafety, collateral, unmeasured } };
 }

@@ -57,14 +57,18 @@ describe('identity gate', () => {
     expect(r.metrics.people!.ssim).toBeLessThan(IDENTITY_GATE_THRESHOLDS.personSsim);
     expect(r.metrics.people!.de_p95).toBeGreaterThanOrEqual(IDENTITY_GATE_THRESHOLDS.personDeP95);
   });
-  it('passes with nothing measured when there are no masks, and treats a mask emptied by erosion as unmeasured', async () => {
+  it('passes with nothing measured when there are no masks, treats an eroded-empty product mask as unmeasured, and still checks a thin person mask without erosion', async () => {
     const s = await scene(), candidate = await s.cand('person-swap');
     const none = evaluateIdentityGate({ source: s.source, candidate, width: W, height: H });
     expect(none).toMatchObject({ pass: true, failures: [], measured: [] });
     const sliver = new Uint8Array(N); for (let y = 20; y < 100; y++) for (let x = 100; x < 103; x++) sliver[y * W + x] = 1;
-    const thin = evaluateIdentityGate({ source: s.source, candidate, width: W, height: H, instances: [{ kind: 'person', mask: sliver }] });
-    expect(thin).toMatchObject({ pass: true, failures: [], measured: [] });
-    expect(thin.metrics.unmeasured['person-identity']).toBe('protected person region is empty after erosion');
+    const thinProduct = evaluateIdentityGate({ source: s.source, candidate, width: W, height: H, instances: [{ kind: 'product', mask: sliver }] });
+    expect(thinProduct).toMatchObject({ pass: true, failures: [], measured: [] });
+    expect(thinProduct.metrics.unmeasured['product-hue']).toBe('protected product region is empty after erosion');
+    const thinPerson = evaluateIdentityGate({ source: s.source, candidate, width: W, height: H, instances: [{ kind: 'person', mask: sliver }] });
+    expect(thinPerson.measured).toContain('person-identity');
+    expect(thinPerson.pass).toBe(false);
+    expect(thinPerson.notes?.some(n => /small person/i.test(n))).toBe(true);
   });
   it('fails a size mismatch as dimensions without throwing', async () => {
     const s = await scene();
@@ -460,5 +464,53 @@ describe('identity gate', () => {
     const bwSmearRes = evaluateIdentityGate({ source: base, candidate: bwSmeared, width: pw, height: ph, instances: inst });
     expect(bwSmearRes.pass).toBe(false);
     expect(bwSmearRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesSmeared);
+  });
+
+  it('never skips a small 40 px-tall person under erosion: checks the whole small region with relative shift and carries a plain note', () => {
+    // 1000x500 frame -> identityErodeRadius = 4 px, so a 40x6 (240 px) person vanishes completely under erosion.
+    const pw = 1000, ph = 500, pn = pw * ph;
+    const base = new Uint8Array(pn * 4);
+    const smallMask = new Uint8Array(pn);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 165, g = 172, b = 180;
+      if (y < 200 && x < 300) { r = 190; g = 92; b = 68; }
+      else if (y >= 250 && x >= 600) { r = 74; g = 122; b = 185; }
+      if (x >= 497 && x < 503 && y >= 220 && y < 260) {
+        smallMask[i] = 1; // 6 x 40 = 240 px person, vanishes under 4 px erosion
+        r = y < 232 ? 216 : 92;
+        g = y < 232 ? 172 : 104;
+        b = y < 232 ? 142 : 122;
+      }
+      base.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [{ kind: 'person', mask: smallMask, id: 'small-worker' }];
+
+    // 1. Local cooling/greying on the small person -> MUST FAIL (not skipped!), and carry a plain note.
+    const damaged = new Uint8Array(base);
+    for (let y = 220; y < 260; y++) for (let x = 497; x < 503; x++) {
+      const p = (y * pw + x) * 4;
+      damaged[p] = Math.max(0, damaged[p]! - 18);
+      damaged[p + 1] = Math.max(0, damaged[p + 1]! - 6);
+      damaged[p + 2] = Math.min(255, damaged[p + 2]! + 14);
+    }
+    const dmgRes = evaluateIdentityGate({ source: base, candidate: damaged, width: pw, height: ph, instances: inst });
+    expect(dmgRes.measured).toContain('person-identity');
+    expect(dmgRes.pass).toBe(false);
+    expect(dmgRes.failures).toContain('person-identity');
+    expect(dmgRes.notes?.some(n => /small person/i.test(n))).toBe(true);
+
+    // 2. Uniform global warm shift on the whole frame -> MUST PASS for the small person too, with the plain note.
+    const warm = new Uint8Array(base);
+    for (let i = 0; i < pn; i++) {
+      const p = i * 4;
+      warm[p] = Math.min(255, warm[p]! + 12);
+      warm[p + 1] = Math.min(255, warm[p + 1]! + 3);
+      warm[p + 2] = Math.max(0, warm[p + 2]! - 10);
+    }
+    const warmRes = evaluateIdentityGate({ source: base, candidate: warm, width: pw, height: ph, instances: inst });
+    expect(warmRes.measured).toContain('person-identity');
+    expect(warmRes.pass).toBe(true);
+    expect(warmRes.notes?.some(n => /small person/i.test(n))).toBe(true);
   });
 });
