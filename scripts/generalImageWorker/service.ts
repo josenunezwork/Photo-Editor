@@ -235,6 +235,36 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
+const COLOUR_ADJECTIVE_SOURCE: readonly (readonly [TextBadgeColour, string])[] = [
+  ['red', '(?:red|crimson|scarlet|salmon|coral)'],
+  ['green', '(?:green|emerald|lime)'],
+  ['blue', '(?:blue|navy|cyan|azure)'],
+  ['yellow', '(?:yellow|gold|golden|amber)'],
+  ['orange', '(?:orange)'],
+  ['purple', '(?:purple|violet|magenta|pink)'],
+];
+const TEXT_NOUN_SOURCE = '(?:text|lettering|promo\\w*|words?|letters?|watermark|overlay|label|stamp|caption)';
+const BADGE_NOUN_SOURCE = '(?:badge|sticker|seal|logo|emblem)';
+
+/** Infers a named text/badge colour from the person's request when the planner omits the colour adjective in a SAM prompt. */
+export function inferRequestedTextBadgeColour(
+  texts: readonly (string | null | undefined)[],
+  intent: Pick<ParsedTextBadgePrompt, 'isText' | 'isBadge'>,
+): TextBadgeColour | null {
+  const nounParts: string[] = [];
+  if (intent.isText) nounParts.push(TEXT_NOUN_SOURCE);
+  if (intent.isBadge) nounParts.push(BADGE_NOUN_SOURCE);
+  if (nounParts.length === 0) return null;
+  const nounPattern = `(?:${nounParts.join('|')})`;
+  for (const raw of texts) {
+    if (typeof raw !== 'string' || raw.trim().length === 0) continue;
+    for (const [colour, adj] of COLOUR_ADJECTIVE_SOURCE) {
+      const pattern = new RegExp(`\\b${adj}\\b(?:\\s+(?!on\\b|of\\b|from\\b|in\\b|over\\b)[\\w'-]+){0,3}\\s+\\b${nounPattern}\\b`, 'i');
+      if (pattern.test(raw)) return colour;
+    }
+  }
+  return null;
+}
 
 const SRGB_TO_LINEAR_LUT = (() => {
   const lut = new Float32Array(256);
@@ -1063,7 +1093,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
       let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
       if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
-        const textBadgeIntent = prompt.kind === 'text' && !strictCensus ? parseTextOrBadgePrompt(prompt.text) : null;
+        let textBadgeIntent = prompt.kind === 'text' && !strictCensus ? parseTextOrBadgePrompt(prompt.text) : null;
+        if (textBadgeIntent && textBadgeIntent.colour === null && grant.workingContext) {
+          const inferredColour = inferRequestedTextBadgeColour(
+            [grant.workingContext.goal, ...grant.workingContext.userDirections],
+            textBadgeIntent,
+          );
+          if (inferredColour !== null) {
+            textBadgeIntent = { ...textBadgeIntent, colour: inferredColour };
+          }
+        }
         const primarySamText = prompt.kind === 'text' ? (textBadgeIntent ? textBadgeIntent.plainNoun : prompt.text) : '';
         // Cleanup precedes every digest, bound and coverage the region carries (samMaskCleanup).
         let response = cleanSam31ResponseMasks(await options.sam31.segment(prompt.kind === 'geometric'
@@ -1132,27 +1171,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 ? extractChromaStrokeMask(sourceRgba, source.width, source.height, textBadgeIntent.colour, hostBounds)
                 : initialChroma;
             }
+            // Named-colour requests keep strictly the chroma match (grown below by the measured shadow) so other grey/black captions and logos are never merged.
             if (chromaMask) {
               for (let i = 0; i < pixelCount; i += 1) {
                 if (chromaMask.alpha[i]! >= 128) { combined[i] = 255; hasMask = true; }
               }
               combinedInstances += chromaMask.componentCount;
               combinedScore = Math.max(combinedScore, 0.85);
-            }
-            // When a specific colour was requested, keep SAM detections only if they overlap the colour mask so uncoloured door numbers are never merged.
-            for (const cand of samDecoded) {
-              if (chromaMask) {
-                let overlap = 0;
-                for (let i = 0; i < pixelCount; i += 1) {
-                  if (cand.alpha[i]! >= 128 && chromaMask.alpha[i]! >= 128) { overlap += 1; break; }
-                }
-                if (overlap === 0) continue;
-              }
-              for (let i = 0; i < pixelCount; i += 1) {
-                if (cand.alpha[i]! >= 128) { combined[i] = 255; hasMask = true; }
-              }
-              combinedInstances += 1;
-              combinedScore = Math.max(combinedScore, cand.score);
             }
           } else if (samDecoded.length > 0) {
             if (response.acceptedUnion) {
