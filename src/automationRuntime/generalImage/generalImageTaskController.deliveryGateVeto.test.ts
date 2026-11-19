@@ -9,7 +9,7 @@ import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/wo
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
-import { attachGeneralImageDeliveryGatePeopleMeta, GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { attachGeneralImageDeliveryGatePeopleMeta, GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
@@ -208,29 +208,49 @@ describe('opt-in host identity veto across delivery paths', () => {
 
   const makeUncheckedSourcePersonGate = (): Gate => () =>
     attachGeneralImageDeliveryGatePeopleMeta(
-      { pass: true, failures: [], measured: [] },
+      { pass: false, failures: ['person-identity', 'people could not be checked'], measured: [] },
       { sourceDetectedPerson: true, peopleUnchecked: true },
     );
 
-  it('holds ordinary acceptance when the source detector found a person that could not be measured in the candidate, keeping human Keep available', async () => {
+  const expectHeldUncheckedPeople = async (
+    controller: ReturnType<typeof createGeneralImageTaskController>,
+    expectedCandidateId?: string,
+  ) => {
+    const view = controller.getSnapshot();
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('people-unchecked');
+    expect(view.delivery).toBeNull();
+    if (expectedCandidateId) expect(view.selectedCandidateId).toBe(expectedCandidateId);
+    else expect(view.selectedCandidateId).not.toBeNull();
+    expect(view.summary).toBe(GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY);
+    const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+    expect(selected?.reviewSummary).toBe(GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY);
+    const pub = await controller.keep('human');
+    expect(pub.status).toBe('published');
+  };
+
+  it('holds ordinary acceptance with the real worker unchecked-people response and keeps human Keep available', async () => {
     const f = fixture({
       goal: 'Improve the light on the workers',
       gate: makeUncheckedSourcePersonGate(),
       critic: request => review(request, 'accept'),
     });
     await f.start;
-    const view = f.controller.getSnapshot();
-    expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('people-unchecked');
-    expect(view.selectedCandidateId).toBe('candidate-1');
-    expect(view.delivery).toBeNull();
-    expect(view.summary.toLowerCase()).toContain('people could not be checked');
     expect(f.planners).toHaveLength(1);
-    const pub = await f.controller.keep('human');
-    expect(pub.status).toBe('published');
+    await expectHeldUncheckedPeople(f.controller, 'candidate-1');
   });
 
-  it('holds accepted variants through the shared rule when source people could not be measured', async () => {
+  it('holds repair acceptance with the real worker unchecked-people response and keeps human Keep available', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: makeUncheckedSourcePersonGate(),
+      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? 'major' : undefined),
+    });
+    await f.start;
+    await expectHeldUncheckedPeople(f.controller, 'candidate-2');
+  });
+
+  it('holds accepted variants with the real worker unchecked-people response and keeps human Keep available', async () => {
     const f = fixture({
       goal: 'Improve the light on the workers',
       variants: true,
@@ -245,59 +265,44 @@ describe('opt-in host identity veto across delivery paths', () => {
       critic: request => review(request, 'accept'),
     });
     await f.start;
-    const view = f.controller.getSnapshot();
-    expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('people-unchecked');
-    expect(view.delivery).toBeNull();
-    expect(view.selectedCandidateId).not.toBeNull();
-    expect(view.summary.toLowerCase()).toContain('people could not be checked');
-    const pub = await f.controller.keep('human');
-    expect(pub.status).toBe('published');
+    await expectHeldUncheckedPeople(f.controller);
   });
 
-  it('holds minor delivery through the shared rule when source people could not be measured', async () => {
+  it('holds minor delivery with the real worker unchecked-people response instead of filtering the candidate out at repair-limit', async () => {
     const f = fixture({
       goal: 'Improve the light on the workers',
       gate: makeUncheckedSourcePersonGate(),
       critic: request => review(request, 'revise', 'minor'),
     });
     await f.start;
-    const view = f.controller.getSnapshot();
-    expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('people-unchecked');
-    expect(view.delivery).toBeNull();
-    expect(view.selectedCandidateId).not.toBeNull();
-    expect(view.summary.toLowerCase()).toContain('people could not be checked');
-    const pub = await f.controller.keep('human');
-    expect(pub.status).toBe('published');
+    await expectHeldUncheckedPeople(f.controller);
   });
 
-  it('holds repair results and relaxed accept through the shared rule when source people could not be measured', async () => {
-    // Repair path: candidate-1 gets revise (major), repair candidate-2 gets accept -> held.
-    const repair = fixture({
-      goal: 'Improve the light on the workers',
-      gate: makeUncheckedSourcePersonGate(),
-      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? 'major' : undefined),
-    });
-    await repair.start;
-    const rView = repair.controller.getSnapshot();
-    expect(rView.phase).toBe('partial');
-    expect(rView.terminalReason).toBe('people-unchecked');
-    expect(rView.selectedCandidateId).toBe('candidate-2');
-    expect(rView.delivery).toBeNull();
-
-    // Relaxed-accept path: candidate-1 gets minor revise with relaxedAccept enabled -> held rather than relaxed-accepted.
-    const relaxed = fixture({
+  it('holds relaxed accept with the real worker unchecked-people response instead of dropping the candidate at repair-limit', async () => {
+    const f = fixture({
       goal: 'Improve the light on the workers',
       relaxed: true,
       gate: makeUncheckedSourcePersonGate(),
       critic: request => review(request, 'revise', 'minor'),
     });
-    await relaxed.start;
-    const xView = relaxed.controller.getSnapshot();
-    expect(xView.phase).toBe('partial');
-    expect(xView.terminalReason).toBe('people-unchecked');
-    expect(xView.delivery).toBeNull();
+    await f.start;
+    expect(f.planners).toHaveLength(1);
+    await expectHeldUncheckedPeople(f.controller, 'candidate-1');
+  });
+
+  it('still fails closed on minor delivery when a real product failure accompanies unchecked people', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: () => attachGeneralImageDeliveryGatePeopleMeta(
+        { pass: false, failures: ['product-hue', 'person-identity', 'people could not be checked'], measured: ['product-hue'] },
+        { sourceDetectedPerson: true, peopleUnchecked: true },
+      ),
+      critic: request => review(request, 'revise', 'minor'),
+    });
+    await f.start;
+    const view = f.controller.getSnapshot();
+    expect(view.terminalReason).toBe('repair-limit');
+    expect(view.delivery).toBeNull();
   });
 
   it('holds when the plan targeted a region whose segmentation tool class output resolved to a person and person-identity was unmeasured', async () => {

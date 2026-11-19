@@ -1730,20 +1730,28 @@ export function createGeneralImageTaskController(
     const region = candidateRegions.get(candidate.id);
     return region !== undefined && personRegionIds.has(region.id);
   };
-  const isCandidatePeopleUnchecked = (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult | null): boolean => {
-    if (!deliveryGate || gate === null) return false;
+  const deliveryGateDisposition = (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult | null): 'pass' | 'hold-people-unchecked' | 'fail' => {
+    if (!deliveryGate || gate === null) return 'pass';
     const meta = readGeneralImageDeliveryGatePeopleMeta(gate);
-    if (meta?.peopleUnchecked === true || gate.failures.includes('people could not be checked')) return true;
-    if (!gate.pass || gate.measured.includes('person-identity')) return false;
-    return meta?.sourceDetectedPerson === true || candidateTargetedPersonRegion(candidate);
+    const peopleUnchecked = meta?.peopleUnchecked === true
+      || gate.failures.includes('people could not be checked')
+      || (gate.pass && !gate.measured.includes('person-identity') && (meta?.sourceDetectedPerson === true || candidateTargetedPersonRegion(candidate)));
+    if (peopleUnchecked && gate.failures.every(failure => failure === 'person-identity' || failure === 'people could not be checked')) {
+      return 'hold-people-unchecked';
+    }
+    return gate.pass ? 'pass' : 'fail';
   };
   const holdUncheckedPeople = (candidate: GeneralImageCandidate, options: { endDeadlineTimer?: boolean } = {}): void => {
     running = false;
     if (options.endDeadlineTimer) endDeadline();
     if (view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: candidate.id };
+    const heldCandidate = candidate.reviewSummary === GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY && candidate.review !== 'accepted'
+      ? candidate
+      : Object.freeze({ ...candidate, review: candidate.review === 'accepted' ? 'revise' as const : candidate.review, reviewSummary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY });
     set({
       phase: 'partial',
       terminalReason: 'people-unchecked',
+      candidates: heldCandidate === candidate ? view.candidates : Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? heldCandidate : entry)),
       selectedCandidateId: candidate.id,
       summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
       unmet: Object.freeze([...new Set([...view.unmet, 'People could not be checked.'])]),
@@ -1764,13 +1772,13 @@ export function createGeneralImageTaskController(
     const stopReason = view.terminalReason ?? null;
     const incumbent = currentIncumbent();
     if (incumbent !== null) {
-      if (isCandidatePeopleUnchecked(incumbent, settledGate(incumbent))) { holdUncheckedPeople(incumbent); return true; }
+      if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') { holdUncheckedPeople(incumbent); return true; }
       set({ delivery: deliveryOf(incumbent, 'accepted', stopReason) });
       return false;
     }
     const minor = minorDelivery();
     if (minor === null) return settleBestEffort(bestEffortCause(stopReason), stopReason, cause);
-    if (isCandidatePeopleUnchecked(minor, settledGate(minor))) { holdUncheckedPeople(minor); return true; }
+    if (deliveryGateDisposition(minor, settledGate(minor)) === 'hold-people-unchecked') { holdUncheckedPeople(minor); return true; }
     deadlineDelivery = { taskId: view.taskId, candidateId: minor.id };
     set({ selectedCandidateId: minor.id, terminalReason: 'budget-minor', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, unmet: Object.freeze(view.unmet.includes(cause) ? view.unmet : [...view.unmet, cause]), delivery: deliveryOf(minor, 'minor', stopReason) });
     journal('review', GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, minor.id, minor.measurement);
@@ -1804,7 +1812,19 @@ export function createGeneralImageTaskController(
     if (!(result instanceof Promise)) return result;
     pending?.push(result); return GATE_PENDING;
   };
-  const minorDelivery = () => generalImageMinorFindingDelivery(gateVetoesAccept ? view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || settledGate(candidate).pass) : view.candidates, view.intentRevision);
+  const minorDelivery = () => {
+    if (!gateVetoesAccept) return generalImageMinorFindingDelivery(view.candidates, view.intentRevision);
+    const passing = generalImageMinorFindingDelivery(
+      view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || deliveryGateDisposition(candidate, settledGate(candidate)) === 'pass'),
+      view.intentRevision,
+    );
+    if (passing !== null) return passing;
+    // Keep unchecked-people candidates eligible so settleWithMinorDelivery holds them with the warning instead of dropping them.
+    return generalImageMinorFindingDelivery(
+      view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || deliveryGateDisposition(candidate, settledGate(candidate)) !== 'fail'),
+      view.intentRevision,
+    );
+  };
   const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => {
     const gate = pick?.gate ?? (gateVetoesAccept ? settledGate(candidate) : GENERAL_IMAGE_DELIVERY_NO_GATE);
     const notes = readGeneralImageDeliveryGateNotes(gate);
@@ -1824,7 +1844,16 @@ export function createGeneralImageTaskController(
     if (!bestEffortOn || variantBatch.active) return null;
     const pending: Promise<unknown>[] = [];
     const pick = generalImageBestEffortPick(view.candidates, view.intentRevision, { gate: deliveryGate ? candidate => settledGate(candidate, pending) : null });
-    return { pick, pending };
+    if (pick !== null || !deliveryGate) return { pick, pending };
+    const uncheckedPick = generalImageBestEffortPick(
+      view.candidates.filter(candidate => deliveryGateDisposition(candidate, settledGate(candidate)) === 'hold-people-unchecked'),
+      view.intentRevision,
+      { gate: GENERAL_IMAGE_DELIVERY_NO_GATE },
+    );
+    return {
+      pick: uncheckedPick ? Object.freeze({ ...uncheckedPick, gate: settledGate(uncheckedPick.candidate) }) : null,
+      pending,
+    };
   };
   const bestEffortFields = (pick: ReturnType<typeof generalImageBestEffortPick>, cause: GeneralImageBestEffortCause, stopReason: string | null) => pick
     ? { selectedCandidateId: pick.candidate.id, summary: GENERAL_IMAGE_BEST_EFFORT_COPY[cause], delivery: deliveryOf(pick.candidate, 'best-effort', stopReason, pick) }
@@ -1840,7 +1869,7 @@ export function createGeneralImageTaskController(
       if (disposed || running || keeping || epoch !== run || view.taskId !== task || (view.delivery ?? null) !== delivered || view.selectedCandidateId !== (delivered?.candidateId ?? null)) return;
       const effort = bestEffortNow();
       if (!effort?.pick || effort.pick.candidate.id === delivered?.candidateId) return;
-      if (isCandidatePeopleUnchecked(effort.pick.candidate, effort.pick.gate)) {
+      if (deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
         holdUncheckedPeople(effort.pick.candidate);
         return;
       }
@@ -1855,7 +1884,7 @@ export function createGeneralImageTaskController(
   const settleBestEffort = (cause: GeneralImageBestEffortCause, stopReason: string | null, unmetCause: string): boolean => {
     const effort = bestEffortNow();
     if (effort === null || view.taskId === null) return false;
-    if (effort.pick && isCandidatePeopleUnchecked(effort.pick.candidate, effort.pick.gate)) {
+    if (effort.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
       holdUncheckedPeople(effort.pick.candidate);
       return true;
     }
@@ -1880,7 +1909,10 @@ export function createGeneralImageTaskController(
     const permission = candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : maskAsset(input.assets);
     const permissionBounds = permission ? generalImageMaskBounds(permission) : null;
     const boxes = priorBoxes.length > 0 ? priorBoxes : candidateTargetRects.get(candidate.id) ?? (permissionBounds ? [permissionBounds] : []);
-    return generalImageRelaxedAccept(candidate, prior?.pixels ?? source, boxes, view.intentRevision, settledGate(candidate));
+    const gate = settledGate(candidate);
+    const disposition = deliveryGateDisposition(candidate, gate);
+    if (disposition === 'fail') return false;
+    return generalImageRelaxedAccept(candidate, prior?.pixels ?? source, boxes, view.intentRevision, disposition === 'hold-people-unchecked' ? GENERAL_IMAGE_DELIVERY_NO_GATE : gate);
   };
   /** Delivery reads the gate synchronously, so an asynchronous gate is awaited first; false when the run went stale meanwhile. */
   const deliveryGateSettled = async (run: number, candidate: GeneralImageCandidate): Promise<boolean> => {
@@ -1915,8 +1947,9 @@ export function createGeneralImageTaskController(
 
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview): 'ready' | 'continue' | 'repair' => {
     const gate = gateVetoesAccept ? settledGate(candidate) : null;
-    const peopleUncheckedOnAccept = verdict.verdict === 'accept' && isCandidatePeopleUnchecked(candidate, gate);
-    const gateFailed = !peopleUncheckedOnAccept && gate !== null && gate.pass !== true;
+    const gateDisposition = deliveryGateDisposition(candidate, gate);
+    const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
+    const gateFailed = !peopleUncheckedOnAccept && gate !== null && gateDisposition === 'fail';
     if (gateFailed) {
       const gateIssue = `Host identity check: ${gate.failures.join(', ')}.`;
       verdict = verdict.verdict === 'accept'
@@ -1953,7 +1986,7 @@ export function createGeneralImageTaskController(
       // candidate, so the phase is 'partial' and the selection is the delivery (cleared when no candidate is eligible).
       const effort = minor === null && currentIncumbent() === null ? bestEffortNow() : null;
       if (effort !== null) {
-        if (effort.pick && isCandidatePeopleUnchecked(effort.pick.candidate, effort.pick.gate)) {
+        if (effort.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
           holdUncheckedPeople(effort.pick.candidate);
           return 'ready';
         }
@@ -1963,7 +1996,7 @@ export function createGeneralImageTaskController(
         return 'ready';
       }
       const fallbackCandidate = minor ?? currentIncumbent();
-      if (fallbackCandidate && isCandidatePeopleUnchecked(fallbackCandidate, settledGate(fallbackCandidate))) {
+      if (fallbackCandidate && deliveryGateDisposition(fallbackCandidate, settledGate(fallbackCandidate)) === 'hold-people-unchecked') {
         holdUncheckedPeople(fallbackCandidate);
         return 'ready';
       }
@@ -2001,7 +2034,7 @@ export function createGeneralImageTaskController(
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
-      if (isCandidatePeopleUnchecked(relaxed, relaxedGate)) {
+      if (deliveryGateDisposition(relaxed, relaxedGate) === 'hold-people-unchecked') {
         holdUncheckedPeople(relaxed);
         return 'ready';
       }
@@ -2121,7 +2154,7 @@ export function createGeneralImageTaskController(
             running = false;
             restoreIncumbent();
             const effort = currentIncumbent() === null ? bestEffortNow() : null;
-            if (effort?.pick && isCandidatePeopleUnchecked(effort.pick.candidate, effort.pick.gate)) {
+            if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
               holdUncheckedPeople(effort.pick.candidate);
               return 'ready';
             }
@@ -2168,9 +2201,10 @@ export function createGeneralImageTaskController(
     if (result.proposal.kind !== 'critique' || result.revision !== view.intentRevision || result.reviewBasis !== 'expert' || !result.expertReceipt) return false;
     let verdict = result.proposal;
     const gate = gateVetoesAccept ? settledGate(candidate) : null;
-    if (gateVetoesAccept && verdict.verdict === 'accept' && isCandidatePeopleUnchecked(candidate, gate)) {
+    const gateDisposition = deliveryGateDisposition(candidate, gate);
+    if (gateVetoesAccept && verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked') {
       verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, issues: [...verdict.issues, 'Host identity check: people could not be checked.'], metRequirementIds: [] };
-    } else if (gateVetoesAccept && verdict.verdict === 'accept' && gate !== null && gate.pass !== true) {
+    } else if (gateVetoesAccept && verdict.verdict === 'accept' && gate !== null && gateDisposition === 'fail') {
       verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(gate), issues: [...verdict.issues, `Host identity check: ${gate.failures.join(', ')}.`], metRequirementIds: [] };
     }
     const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
@@ -2269,17 +2303,17 @@ export function createGeneralImageTaskController(
     const copy = cause === 'budget' ? GENERAL_IMAGE_BUDGET_DELIVERY_COPY : GENERAL_IMAGE_DEADLINE_RESERVE_COPY;
     const incumbent = currentIncumbent();
     if (incumbent) {
-      if (isCandidatePeopleUnchecked(incumbent, settledGate(incumbent))) { holdUncheckedPeople(incumbent, { endDeadlineTimer: true }); return; }
+      if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') { holdUncheckedPeople(incumbent, { endDeadlineTimer: true }); return; }
       restoreIncumbent(); running = false; endDeadline(); deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: incumbent.id };
       set({ phase: 'ready', terminalReason: cause === 'budget' ? 'accepted' : 'deadline-accepted', summary: copy.accepted, question: null, activeRequirementIds: [], delivery: deliveryOf(incumbent, 'accepted', cause === 'budget' ? 'accepted' : 'deadline-accepted') });
       journal('review', copy.accepted, incumbent.id, incumbent.measurement); recordTask('ready'); return;
     }
     const minor = minorDelivery();
-    if (minor && isCandidatePeopleUnchecked(minor, settledGate(minor))) { releaseHeld(); holdUncheckedPeople(minor, { endDeadlineTimer: true }); return; }
+    if (minor && deliveryGateDisposition(minor, settledGate(minor)) === 'hold-people-unchecked') { releaseHeld(); holdUncheckedPeople(minor, { endDeadlineTimer: true }); return; }
     // Best effort keeps the 'deadline-none' reason (no reviewed result was ready) but hands over the best checked candidate.
     const effort = minor === null ? bestEffortNow() : null;
     const best = effort?.pick ?? null;
-    if (!minor && best && isCandidatePeopleUnchecked(best.candidate, best.gate)) { releaseHeld(); holdUncheckedPeople(best.candidate, { endDeadlineTimer: true }); return; }
+    if (!minor && best && deliveryGateDisposition(best.candidate, best.gate) === 'hold-people-unchecked') { releaseHeld(); holdUncheckedPeople(best.candidate, { endDeadlineTimer: true }); return; }
     const reason = minor ? cause === 'budget' ? 'budget-minor' : 'deadline-minor' : 'deadline-none';
     const summary = minor ? copy.minor : best ? GENERAL_IMAGE_BEST_EFFORT_COPY[cause] : GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none;
     const delivered = minor ?? best?.candidate ?? null;
@@ -2498,11 +2532,11 @@ export function createGeneralImageTaskController(
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
         if (!selected || !workingInputs.available(selected, context)) {
-          const uncheckedVariant = view.candidates.find(candidate => candidate.reviewRevision === view.intentRevision && candidate.reviewSummary === GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY && isCandidatePeopleUnchecked(candidate, settledGate(candidate)));
+          const uncheckedVariant = view.candidates.find(candidate => candidate.reviewRevision === view.intentRevision && candidate.reviewSummary === GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY && deliveryGateDisposition(candidate, settledGate(candidate)) === 'hold-people-unchecked');
           if (uncheckedVariant) { holdUncheckedPeople(uncheckedVariant); return; }
           const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return;
         }
-        if (isCandidatePeopleUnchecked(selected, settledGate(selected))) { holdUncheckedPeople(selected); return; }
+        if (deliveryGateDisposition(selected, settledGate(selected)) === 'hold-people-unchecked') { holdUncheckedPeople(selected); return; }
         const incumbent = currentIncumbent();
         const coverage = (candidate: GeneralImageCandidate) => candidateRequirements(candidate.metRequirementIds, candidate.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
         const nextCoverage = coverage(selected), priorCoverage = incumbent ? coverage(incumbent) : [];
