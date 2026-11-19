@@ -342,6 +342,8 @@ function buildRealmLockdownPreamble(
     const _MAX_FUEL = ${validated.limits.maxFuel};
     const _OUTPUT_KIND = ${JSON.stringify(validated.outputKind)};
     const _EXPECTED_CTOR = ${expectedOutputCtor};
+    const _EXPECTED_ELEM_BYTES = ${validated.outputKind === 'measurement' ? 8 : 1};
+    const _EXPECTED_MEASUREMENT_COUNT = ${validated.outputKind === 'measurement' ? (validated.measurementSpec?.count ?? 0) : 0};
 
     ${CAPABILITY_STD_FACTORY_SOURCE}
 
@@ -378,7 +380,7 @@ function buildRealmLockdownPreamble(
       const inputRgbaView = hasRgba ? new _Uint8Array(rgbaBuf) : null;
       const inputSummaryView = hasSummary ? new _Uint8Array(summaryBuf) : new _Uint8Array(0);
       const protectedInputs = inputRgbaView ? [inputRgbaView, inputSummaryView] : [inputSummaryView];
-      const { std, fillArray, setArray, subarrayCopy, getUsedBytes } = _makeStd(
+      const { std, fillArray, setArray, subarrayCopy, allocReply, getUsedBytes } = _makeStd(
         effectiveBudget,
         consumeFuel,
         protectedInputs,
@@ -406,7 +408,7 @@ function buildRealmLockdownPreamble(
             throw new _Error('invalid-set-summary');
           }
           const outLen = _TypedArrayLengthGetter.call(summary);
-          const out = new _Uint8Array(outLen);
+          const out = allocReply(_Uint8Array, 1, outLen);
           _nativeTypedArraySet.call(out, summary, 0);
           return [1, 'set-summary', _TypedArrayBufferGetter.call(out), getUsedBytes(), _cap_fuel];
         }
@@ -423,7 +425,13 @@ function buildRealmLockdownPreamble(
           throw new _Error('invalid-output-type');
         }
         const outLen = _TypedArrayLengthGetter.call(res);
-        const out = new _EXPECTED_CTOR(outLen);
+        const expectedOutLen = _OUTPUT_KIND === 'measurement'
+          ? _EXPECTED_MEASUREMENT_COUNT
+          : (_OUTPUT_KIND === 'verdict' ? 2 : wInt * hInt);
+        if (outLen !== expectedOutLen) {
+          throw new _Error('invalid-output-shape');
+        }
+        const out = allocReply(_EXPECTED_CTOR, _EXPECTED_ELEM_BYTES, outLen);
         _nativeTypedArraySet.call(out, res, 0);
         return [1, _OUTPUT_KIND, _TypedArrayBufferGetter.call(out), getUsedBytes(), _cap_fuel];
       } finally {

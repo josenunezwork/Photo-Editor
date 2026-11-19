@@ -97,13 +97,13 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
   function _makeStd(budgetBytes, consumeFuel, protectedBuffers) {
     let liveBytes = 0;
     let scratchU8 = null;
-    let scratchU8HighWater = 0;
+    let scratchU8Cap = 0;
     let scratchI32 = null;
-    let scratchI32HighWater = 0;
+    let scratchI32Cap = 0;
     const _protected = protectedBuffers || [];
-    const getUsedBytes = () => liveBytes + scratchU8HighWater + scratchI32HighWater;
+    const getUsedBytes = () => liveBytes;
     const alloc = (Ctor, elemBytes, n) => {
-      if (!_isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+      if (!_isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - liveBytes) {
         throw new _Error('capability-memory-limit');
       }
       const bytes = n * elemBytes;
@@ -111,18 +111,26 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       liveBytes += bytes;
       return new Ctor(n);
     };
+    const allocReply = (Ctor, elemBytes, n) => {
+      if (!_isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - liveBytes) {
+        throw new _Error('capability-memory-limit');
+      }
+      const bytes = n * elemBytes;
+      liveBytes += bytes;
+      return new Ctor(n);
+    };
     const acquireScratchU8 = (n) => {
       if (!_isSafeInteger(n) || n < 0) {
         throw new _Error('capability-std-invalid-args');
       }
-      if (n > scratchU8HighWater) {
-        const delta = n - scratchU8HighWater;
-        if (delta > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+      if (!scratchU8 || n > scratchU8Cap) {
+        if (n > budgetBytes - liveBytes) {
           throw new _Error('capability-memory-limit');
         }
-        consumeFuel(1 + _Math.floor(delta / 64));
+        consumeFuel(1 + _Math.floor(n / 64));
+        liveBytes += n;
         scratchU8 = new _Uint8Array(n);
-        scratchU8HighWater = n;
+        scratchU8Cap = n;
       }
       return scratchU8;
     };
@@ -131,14 +139,14 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
         throw new _Error('capability-std-invalid-args');
       }
       const neededBytes = n * 4;
-      if (neededBytes > scratchI32HighWater) {
-        const delta = neededBytes - scratchI32HighWater;
-        if (delta > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+      if (!scratchI32 || neededBytes > scratchI32Cap) {
+        if (neededBytes > budgetBytes - liveBytes) {
           throw new _Error('capability-memory-limit');
         }
-        consumeFuel(1 + _Math.floor(delta / 64));
+        consumeFuel(1 + _Math.floor(neededBytes / 64));
+        liveBytes += neededBytes;
         scratchI32 = new _Int32Array(n);
-        scratchI32HighWater = neededBytes;
+        scratchI32Cap = neededBytes;
       }
       return scratchI32;
     };
@@ -809,7 +817,7 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       labelComponents: labelComponentsFn,
       distanceTransformSq: distanceTransformSqFn,
     });
-    return { std, fillArray, setArray, subarrayCopy, getUsedBytes };
+    return { std, fillArray, setArray, subarrayCopy, allocReply, getUsedBytes };
   }
 `;
 
@@ -821,18 +829,18 @@ export function createCapabilityStd(
 ): { readonly std: CapabilityStdV2; readonly getUsedBytes: () => number } {
   let liveBytes = 0;
   let scratchU8: Uint8Array | null = null;
-  let scratchU8HighWater = 0;
+  let scratchU8Cap = 0;
   let scratchI32: Int32Array | null = null;
-  let scratchI32HighWater = 0;
+  let scratchI32Cap = 0;
 
-  const getUsedBytes = (): number => liveBytes + scratchU8HighWater + scratchI32HighWater;
+  const getUsedBytes = (): number => liveBytes;
 
   const alloc = <T extends AllowedCapabilityTypedArray>(
     Ctor: new (length: number) => T,
     elemBytes: number,
     n: number,
   ): T => {
-    if (!Number.isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+    if (!Number.isSafeInteger(n) || n < 0 || n * elemBytes > budgetBytes - liveBytes) {
       throw new Error('capability-memory-limit');
     }
     const bytes = n * elemBytes;
@@ -845,16 +853,16 @@ export function createCapabilityStd(
     if (!Number.isSafeInteger(n) || n < 0) {
       throw new Error('capability-std-invalid-args');
     }
-    if (n > scratchU8HighWater) {
-      const delta = n - scratchU8HighWater;
-      if (delta > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+    if (!scratchU8 || n > scratchU8Cap) {
+      if (n > budgetBytes - liveBytes) {
         throw new Error('capability-memory-limit');
       }
-      consumeFuel(1 + Math.floor(delta / 64));
+      consumeFuel(1 + Math.floor(n / 64));
+      liveBytes += n;
       scratchU8 = new Uint8Array(n);
-      scratchU8HighWater = n;
+      scratchU8Cap = n;
     }
-    return scratchU8!;
+    return scratchU8;
   };
 
   const acquireScratchI32 = (n: number): Int32Array => {
@@ -862,16 +870,16 @@ export function createCapabilityStd(
       throw new Error('capability-std-invalid-args');
     }
     const neededBytes = n * 4;
-    if (neededBytes > scratchI32HighWater) {
-      const delta = neededBytes - scratchI32HighWater;
-      if (delta > budgetBytes - liveBytes - scratchU8HighWater - scratchI32HighWater) {
+    if (!scratchI32 || neededBytes > scratchI32Cap) {
+      if (neededBytes > budgetBytes - liveBytes) {
         throw new Error('capability-memory-limit');
       }
-      consumeFuel(1 + Math.floor(delta / 64));
+      consumeFuel(1 + Math.floor(neededBytes / 64));
+      liveBytes += neededBytes;
       scratchI32 = new Int32Array(n);
-      scratchI32HighWater = neededBytes;
+      scratchI32Cap = neededBytes;
     }
-    return scratchI32!;
+    return scratchI32;
   };
 
   const buffersOverlap = (a: AllowedCapabilityTypedArray, b: AllowedCapabilityTypedArray): boolean => {

@@ -1,6 +1,15 @@
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
+import {
+  buildCapabilityDefinition,
+  CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_RUNTIME_ID,
+  CAPABILITY_STD_REVISION,
+  PROJECT_CAPABILITY_SCHEMA,
+} from './capabilityProtocol';
 import { CAPABILITY_STD_MEMBER_NAMES, createCapabilityStd } from './capabilityStd';
+import { buildCapabilityWorkerSource } from './capabilityWorkerSource';
 
 describe('capability-std-v1 frozen primitives, determinism, and O(n) fuel accounting', () => {
   it('omits hypot, freezes fresh wrapper closures per run, and enforces memory limits', () => {
@@ -341,5 +350,173 @@ describe('capability-std-v1 frozen primitives, determinism, and O(n) fuel accoun
     expect(res[2]).toBe(0); // exact match at (3, -2)
     expect(res[3]).toBe((16 - 3) * (16 - 2));
     expect(getUsedBytes() - beforeMem).toBe(16); // Int32Array(4) = 16 bytes
+  });
+
+  it('charges full replacement scratch allocations and the reply copy so accounted >= real at 4 MP and 16 MP', () => {
+    // Host-side scratchU8 and scratchI32 growth must charge the full replacement buffer, not just delta.
+    const hostU8 = createCapabilityStd(100 * 1024 * 1024, () => {});
+    const mSmall = hostU8.std.u8(1_000);
+    const mBig = hostU8.std.u8(2_000);
+    hostU8.std.dilate(mSmall, 100, 10, 1, mSmall); // scratchU8: +1_000
+    expect(hostU8.getUsedBytes()).toBe(1_000 + 2_000 + 1_000);
+    hostU8.std.dilate(mBig, 200, 10, 1, mBig); // replacement scratchU8: +2_000 (not +1_000)
+    expect(hostU8.getUsedBytes()).toBe(1_000 + 2_000 + 1_000 + 2_000);
+
+    const hostI32 = createCapabilityStd(100 * 1024 * 1024, () => {});
+    const d1 = hostI32.std.u8(4 * 4);
+    const d2 = hostI32.std.u8(8 * 8);
+    const dtOut1 = hostI32.std.i32(4 * 4);
+    const dtOut2 = hostI32.std.i32(8 * 8);
+    const beforeDt = hostI32.getUsedBytes();
+    hostI32.std.distanceTransformSq(d1, 4, 4, dtOut1); // scratchI32: (3 * 4) * 4 = 48 B
+    const afterDt1 = hostI32.getUsedBytes();
+    expect(afterDt1 - beforeDt).toBe(3 * 4 * 4);
+    hostI32.std.distanceTransformSq(d2, 8, 8, dtOut2); // replacement scratchI32: full (3 * 8) * 4 = 96 B (not 48 B delta)
+    const afterDt2 = hostI32.getUsedBytes();
+    expect(afterDt2 - afterDt1).toBe(3 * 8 * 4);
+
+    // Helper that instruments all TypedArray allocations inside the generated VM script during
+    // `_runCapabilityOnce` (excluding the staged input ArrayBuffer) to measure real allocated bytes.
+    const runInstrumentedVm = (
+      source: string,
+      width: number,
+      height: number,
+      maxMemoryBytes: number,
+      maxFuel = 60_000_000,
+    ): { readonly reply: unknown[]; readonly realAllocatedBytes: number } => {
+      const def = buildCapabilityDefinition({
+        schema: PROJECT_CAPABILITY_SCHEMA,
+        capabilityId: 'mem-accounting-probe',
+        version: 1,
+        name: 'Memory Accounting Probe',
+        description: 'Probe scratch growth and reply copy accounting.',
+        runtime: CAPABILITY_RUNTIME_ID,
+        stdRevision: CAPABILITY_STD_REVISION,
+        stage: 'pre-subject',
+        inputKind: 'photo-rgba8',
+        outputKind: 'exclusion-mask',
+        regionBound: { scope: 'full-frame', maxChangedFraction: 0.25 },
+        limits: {
+          maxCodeBytes: 16_384,
+          maxMemoryBytes,
+          maxFuel,
+          maxMilliseconds: 1000,
+        },
+        source,
+        selfTests: [{
+          name: 'tiny',
+          width: 2,
+          height: 2,
+          rgba: new Array(16).fill(0),
+          expectNonZeroMin: 0,
+          expectNonZeroMax: 4,
+        }],
+      });
+      const vmSource = buildCapabilityWorkerSource(def, 'node');
+      // Instrument TypedArray allocations inside `_runCapabilityOnce` (only new buffers, not views over input ArrayBuffer).
+      const instrumented = vmSource.replace(
+        'const _Uint8Array = Uint8Array;\n    const _Int32Array = Int32Array;\n    const _Float32Array = Float32Array;\n    const _Float64Array = Float64Array;',
+        `const _rawU8 = Uint8Array;
+    const _rawI32 = Int32Array;
+    const _rawF32 = Float32Array;
+    const _rawF64 = Float64Array;
+    let _instrumentedRealBytes = 0;
+    const _wrapCtor = (Base, elemBytes) => {
+      const Wrapped = function(arg) {
+        if (typeof arg === 'number' && arg > 0) _instrumentedRealBytes += arg * elemBytes;
+        return new Base(arg);
+      };
+      Wrapped.prototype = Base.prototype;
+      Object.setPrototypeOf(Wrapped, Base);
+      return Wrapped;
+    };
+    const _Uint8Array = _wrapCtor(_rawU8, 1);
+    const _Int32Array = _wrapCtor(_rawI32, 4);
+    const _Float32Array = _wrapCtor(_rawF32, 4);
+    const _Float64Array = _wrapCtor(_rawF64, 8);`,
+      ).replace(
+        'return { alloc, exec };',
+        'return { alloc, exec, getRealBytes: () => _instrumentedRealBytes };',
+      );
+      expect(instrumented).toContain('_instrumentedRealBytes');
+      const ctx = vm.createContext(Object.create(null), {
+        codeGeneration: { strings: false, wasm: false },
+      });
+      const handle = vm.runInContext(instrumented, ctx) as {
+        alloc(rgbaBytes: number, summaryBytes: number): [ArrayBuffer, ArrayBuffer | null];
+        exec(opCode: number, w: number, h: number, c: number): unknown[];
+        getRealBytes(): number;
+      };
+      handle.alloc(width * height * 4, 0);
+      const reply = handle.exec(0, width, height, 1);
+      return { reply, realAllocatedBytes: handle.getRealBytes() };
+    };
+
+    const cases = [
+      { label: '4 MP', width: 2000, height: 2000, ceiling: CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput },
+      { label: '16 MP', width: 4000, height: 4000, ceiling: CAPABILITY_HARD_CEILINGS.maxMemoryBytes },
+    ] as const;
+
+    for (const tc of cases) {
+      const n = tc.width * tc.height;
+      // 1) Scratch growth over ceiling: 8 MB + 9 MB masks + padding leaving room for only 9 MB scratch
+      //    (if delta-charged) MUST be refused once full replacement (8 MB + 9 MB = 17 MB) is charged.
+      const padOver = tc.ceiling - 8_000_000 - 9_000_000 - 9_000_000 - n - 1_024;
+      const scratchOverSource = `
+function run(photo, std) {
+  const a = std.u8(8000000);
+  const b = std.u8(9000000);
+  const pad = std.u8(${padOver});
+  std.dilate(a, 4000, 2000, 1, a);
+  std.dilate(b, 4500, 2000, 1, b);
+  return std.u8(photo.width * photo.height);
+}
+`.trim();
+      const overRes = runInstrumentedVm(scratchOverSource, tc.width, tc.height, tc.ceiling);
+      expect(overRes.reply[0], `${tc.label} scratch growth over ceiling must fail`).toBe(0);
+      expect(overRes.reply[1]).toBe('capability-memory-limit');
+
+      // 2) Reply copy over ceiling: capability consumes almost the entire ceiling leaving less than
+      //    the output mask size for the reply copy -> MUST be refused with capability-memory-limit.
+      const padReplyOver = tc.ceiling - n - 1_024;
+      const replyOverSource = `
+function run(photo, std) {
+  const pad = std.u8(${padReplyOver});
+  return std.u8(photo.width * photo.height);
+}
+`.trim();
+      const replyOverRes = runInstrumentedVm(replyOverSource, tc.width, tc.height, tc.ceiling);
+      expect(replyOverRes.reply[0], `${tc.label} reply copy over ceiling must fail`).toBe(0);
+      expect(replyOverRes.reply[1]).toBe('capability-memory-limit');
+
+      // 3) Valid run with scratch growth + reply copy that fits within ceiling -> succeeds with accounted >= real.
+      const validSource = `
+function run(photo, std) {
+  const a = std.u8(8000000);
+  const b = std.u8(9000000);
+  std.dilate(a, 4000, 2000, 1, a);
+  std.dilate(b, 4500, 2000, 1, b);
+  return std.u8(photo.width * photo.height);
+}
+`.trim();
+      const validRes = runInstrumentedVm(validSource, tc.width, tc.height, tc.ceiling);
+      expect(validRes.reply[0], `${tc.label} valid scratch+reply run must pass`).toBe(1);
+      const accountedBytes = validRes.reply[3] as number;
+      expect(accountedBytes).toBeLessThanOrEqual(tc.ceiling);
+      expect(accountedBytes).toBeGreaterThanOrEqual(validRes.realAllocatedBytes);
+      // Exact expected bytes: 8M + 9M + 8M (scratch1) + 9M (scratch2) + n (output) + n (reply copy)
+      expect(accountedBytes).toBe(8_000_000 + 9_000_000 + 8_000_000 + 9_000_000 + n + n);
+    }
+
+    // 4) Wrong-length output is rejected BEFORE allocating the reply copy.
+    const badLenRes = runInstrumentedVm(
+      'function run(photo, std) { return std.u8(1024); }',
+      16,
+      16,
+      CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput,
+    );
+    expect(badLenRes.reply[0]).toBe(0);
+    expect(badLenRes.reply[1]).toBe('invalid-output-shape');
+    expect(badLenRes.realAllocatedBytes).toBe(1024);
   });
 });
