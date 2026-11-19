@@ -239,6 +239,26 @@ class DefringeV6Test(unittest.TestCase):
         self.assertTrue((r["pixels"][~mask] == img[~mask]).all(), "pixels outside edit_mask are byte-identical")
         self.assertGreater(r["changedPixels"], 0)
 
+    def test_l_auto_band_does_not_smear_hair_or_dark_boot_interior_without_matte_rim(self):
+        # Attempt B failure mode: a clean cutout (no pale matte rim) with dark hair (8 px deep) over warm skin
+        # against a bright pale grey warehouse background. band_px="auto" must stay bounded to the true edge width
+        # and must never paint grey/skin into interior hair deeper than 2 px.
+        img = np.zeros((SIZE, SIZE, 4), np.uint8)
+        img[..., :3] = (185, 192, 198)  # bright pale grey warehouse
+        img[..., 3] = 255
+        yy, xx = np.mgrid[:SIZE, :SIZE]
+        inside = (yy - CY) ** 2 + (xx - CX) ** 2 <= R * R
+        depth = ndi.distance_transform_edt(inside)
+        img[inside, :3] = SKIN  # interior is warm skin
+        hair = inside & (depth <= 8) & (yy < CY)  # 8 px dark hair cap along top half
+        img[hair, :3] = (38, 30, 26)
+        r = defringe(img, inside, alpha_source="mask", band_px="auto")
+        out = r["pixels"]
+        deep_hair = hair & (depth > 2.5)
+        max_hair_delta = int(np.abs(out[deep_hair, :3].astype(int) - img[deep_hair, :3].astype(int)).max())
+        self.assertLessEqual(max_hair_delta, 10, f"defringe smeared into interior hair (max delta={max_hair_delta})")
+        self.assertLessEqual(r["measurements"]["bandInPxMax"], 3, "auto band must stay bounded without a matte rim")
+
 
 if __name__ == "__main__":
     unittest.main()

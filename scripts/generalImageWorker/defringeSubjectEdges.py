@@ -415,17 +415,20 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     centres = mattes = _dfr_np.zeros((0, 3))
     off_matte = _dfr_np.zeros(nseg, bool)
     nearest_centre = _dfr_np.zeros(nseg, int)
-    if thin.sum() >= 5:
+    if thin.sum() >= 5 and thin.sum() >= 0.25 * max(1, int(measured.sum())):
         filled = _dfr_np.where(colored[:, None], hcol, 0.0)
         for k in (1, 2):
             centres = _dfr_np.median(hcol[thin], 0)[None] if k == 1 else _dfr_two_centres(hcol[thin], centres[0])
             dist = _dfr_np.linalg.norm(filled[:, None] - centres[None], axis=-1)
             nearest_centre = dist.argmin(1)
-            off_matte = wide & (dist.min(1) > _dfr_MATTE_DIST)
+            off_matte = wide & ((dist.min(1) > _dfr_MATTE_DIST) | (sign < 0))
             if off_matte.sum() <= 0.7 * wide.sum():
                 break
         mattes = _dfr_np.stack([_dfr_np.median(peak[thin & (nearest_centre == k)], 0) if (thin & (nearest_centre == k)).any()
                                 else centres[k] for k in range(len(centres))])
+    else:
+        # Without a coherent thin matte rim across the contour, wide edge jumps are interior structure (hair, boots, skin).
+        off_matte = wide.copy()
     # A band never takes more than half of a thin part (fingers, straps, gaps).
     ncx = (x1 - x0) // _dfr_SEG + 1
     gy, gx = _dfr_np.divmod(cell_ids, ncx)
@@ -458,11 +461,13 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         cap = _dfr_np.where(deep >= full, hi, _dfr_np.maximum(lo, deep // 2))[eseg]
         return _dfr_np.clip(_dfr_np.minimum(_dfr_np.ceil(_dfr_np.maximum(smooth, floor) - 0.05), cap), lo, hi)
 
-    cap = _dfr_THIN + 1.0  # off-matte band in and out, before and after smoothing along the contour
+    cap = _dfr_THIN + 1.0 if len(mattes) else 2.0  # without a confirmed matte rim, stay within the 2 px true edge
     own_in = _dfr_np.where(halo_in > 0, halo_in + 1, 1).astype(float)
     own_out = _dfr_np.where(halo_out > 0, halo_out + 1, 0).astype(float)
-    w_in = widths(auto_in, _dfr_np.where(off_matte, _dfr_np.minimum(own_in, cap), own_in), 1, _dfr_MAX_IN, band_px, 2.0, deep_in, _dfr_IN)
-    w_out = widths(auto_out, _dfr_np.where(off_matte, _dfr_np.minimum(own_out, cap), own_out), 0, _dfr_MAX_OUT, outer_px, 0.0, deep_out, _dfr_OUT)
+    auto_in_hi = _dfr_MAX_IN if len(mattes) else 2
+    auto_out_hi = _dfr_MAX_OUT if len(mattes) else 2
+    w_in = widths(auto_in, _dfr_np.where(off_matte, _dfr_np.minimum(own_in, cap), own_in), 1, auto_in_hi, band_px, 2.0, deep_in, _dfr_IN)
+    w_out = widths(auto_out, _dfr_np.where(off_matte, _dfr_np.minimum(own_out, cap), own_out), 0, auto_out_hi, outer_px, 0.0, deep_out, _dfr_OUT)
     if auto_in:
         w_in = _dfr_np.where(off_matte[eseg], _dfr_np.minimum(w_in, cap), w_in)
     if auto_out:
@@ -555,13 +560,16 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     # nearest matte, halo-free ones to the matte (or the median halo color).
     bseg = _dfr_np.maximum(segfull[band], 0)
     f8, b8 = _dfr_srgb(fg) * 255.0, _dfr_srgb(bg) * 255.0
-    vertex = peak.copy()
     if len(mattes):
+        vertex = peak.copy()
         vertex = _dfr_np.where((colored & ~thin)[:, None], mattes[nearest_centre], vertex)
-    if colored.any():
-        vertex[~colored] = mattes[0] if len(mattes) else _dfr_np.median(peak[colored], 0)
-    m8 = vertex[bseg]
-    m8 = _dfr_np.where(_dfr_np.isfinite(m8), 2.0 * m8 - (f8 + b8) / 2, (f8 + b8) / 2)  # profile bins dilute the matte: reach 2x past it
+        if colored.any():
+            vertex[~colored] = mattes[0]
+        m8 = vertex[bseg]
+        m8 = _dfr_np.where(_dfr_np.isfinite(m8), 2.0 * m8 - (f8 + b8) / 2, (f8 + b8) / 2)
+    else:
+        # Without a confirmed matte rim, do not use edge interior peaks (hair/boots) as a matte vertex.
+        m8 = (f8 + b8) / 2
     d = _dfr_triangle_distance(before_rgb.astype(_dfr_np.float64), f8, b8, m8)
     lo, hi = _dfr_KEEP
     t = _dfr_np.clip((d - lo) / (hi - lo), 0.0, 1.0)

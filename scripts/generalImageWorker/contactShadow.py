@@ -1,9 +1,6 @@
-"""add_contact_shadow: soft contact (and optional cast) shadows under pasted subjects, one call.
-
-Host-shipped experiment prelude (NumPy/SciPy only). Darkens scene pixels multiplicatively in linear light, never
-subject pixels or alpha, inside edit_mask and ground_mask; float32 padded windows and a reduced cast-blur grid
-keep a 4.19 MP call inside the 512 MiB / 1 CPU sandbox.
-"""
+# add_contact_shadow: soft contact (and optional cast) shadows under pasted subjects, one call.
+# Host-shipped experiment prelude (NumPy/SciPy only). Darkens scene pixels multiplicatively in linear light,
+# never subject pixels or alpha, inside edit_mask and ground_mask.
 import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
@@ -52,24 +49,69 @@ def _shd_field(name, value, h, w):
     return _shd_np.clip(arr / 255.0 if arr.max() > 1.0 else arr, 0.0, 1.0)
 
 
-def _shd_contact_into(contact, body, height, soft, strength, h, w, yy):
-    # One part's contact ellipse, max-combined into contact.
+def _shd_ellipse(contact, seed, slab_row_map, cy0, cy1, cx0, cx1, soft, strength, yy):
+    dist = _shd_ndi.distance_transform_edt(~seed, sampling=(_shd_FLAT, 1.0)).astype(contact.dtype)
+    climb = _shd_np.clip(1.0 - (slab_row_map - yy[cy0:cy1]) / soft, 0.0, 1.0)
+    field = (strength * _shd_np.exp(-0.5 * (dist / soft) ** 2) * climb).astype(contact.dtype)
+    _shd_np.maximum(contact[cy0:cy1, cx0:cx1], field, out=contact[cy0:cy1, cx0:cx1])
+    return (cy0, cy1, cx0, cx1, field)
+
+
+def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False):
     rows = _shd_np.nonzero(body.any(1))[0]
-    bottom = int(rows[-1])
-    slab_top = bottom - max(3, int(round(_shd_SLAB * height)))
-    seed = body & (yy >= slab_top)
-    cols = _shd_np.nonzero(seed.any(0))[0]
-    off_frame = bottom >= h - 2
-    if strength > 0 and not off_frame:
-        reach_px = int(_shd_math.ceil(4.5 * soft)) + 2
-        cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach_px + 1)
-        cx0, cx1 = max(0, int(cols[0]) - reach_px), min(w, int(cols[-1]) + reach_px + 1)
-        dist = _shd_ndi.distance_transform_edt(~seed[cy0:cy1, cx0:cx1], sampling=(_shd_FLAT, 1.0)).astype(contact.dtype)
-        climb = _shd_np.clip(1.0 - (slab_top - yy[cy0:cy1]) / soft, 0.0, 1.0)
-        _shd_np.maximum(contact[cy0:cy1, cx0:cx1], strength * _shd_np.exp(-0.5 * (dist / soft) ** 2) * climb,
-                        out=contact[cy0:cy1, cx0:cx1])
-        del dist, climb
-    return cols, off_frame
+    top, bottom = int(rows[0]), int(rows[-1])
+    slab_h = max(3, int(round(_shd_SLAB * height)))
+    slab_top = bottom - slab_h
+    pcols = _shd_np.nonzero(body.any(0))[0]
+    cbot = (h - 1) - _shd_np.argmax(body[::-1, pcols], axis=0) if per_column else None
+    in_f = (cbot < h - 2) if per_column else None
+    flat_ok = (not per_column) or (in_f.all() and int(cbot.max() - cbot.min()) <= slab_h)
+    if flat_ok or not in_f.any():
+        seed = body & (yy >= slab_top)
+        cols = _shd_np.nonzero(seed.any(0))[0]
+        off_frame = (bottom >= h - 2) if not per_column else (not in_f.any())
+        pwin = None
+        if strength > 0 and not off_frame:
+            reach = int(_shd_math.ceil(4.5 * soft)) + 2
+            cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
+            cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
+            pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
+        return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin
+
+    # Ground staggered feet (lowest 15% band) and continuous sloped bases (even touching a bottom corner).
+    fbot = _shd_np.full(w, -1, _shd_np.int32)
+    fbot[pcols] = cbot
+    act = _shd_np.zeros(w, bool)
+    tol = max(6, int(round(0.025 * height)))
+    floor = top + int(round(0.45 * height))
+    act[pcols[in_f & (cbot >= int(cbot[in_f].max()) - max(slab_h, int(round(0.15 * height))))]] = True
+    for x in pcols[in_f]:
+        if any(0 <= x + d < w and fbot[x + d] >= h - 2 and abs(int(fbot[x]) - int(fbot[x + d])) <= tol for d in (-1, 1)):
+            act[x] = True
+    for d in (1, -1):
+        for x in (range(1, w) if d == 1 else range(w - 2, -1, -1)):
+            if act[x - d] and floor <= fbot[x] < h - 2 and abs(int(fbot[x]) - int(fbot[x - d])) <= tol:
+                act[x] = True
+    gcols = _shd_np.nonzero(act)[0]
+    off_n = int((~in_f).sum())
+    if not gcols.size:
+        return pcols, True, 0, off_n, None
+    gbot = fbot[gcols]
+    pwin = None
+    if strength > 0:
+        reach = int(_shd_math.ceil(4.5 * soft)) + 2
+        cy0, cy1 = max(0, int(_shd_math.floor(int((gbot - slab_h).min()) - soft)) - 1), min(h, int(gbot.max()) + reach + 1)
+        cx0, cx1 = max(0, int(gcols[0]) - reach), min(w, int(gcols[-1]) + reach + 1)
+        wseed = _shd_np.zeros((cy1 - cy0, cx1 - cx0), bool)
+        for gx, gb in zip(gcols, gbot):
+            s0, s1 = max(cy0, int(gb) - slab_h), min(cy1, int(gb) + 1)
+            wseed[s0 - cy0:s1 - cy0, int(gx) - cx0] = body[s0:s1, int(gx)]
+        xs = _shd_np.arange(cx0, cx1)
+        ni = _shd_np.clip(_shd_np.searchsorted(gcols, xs), 0, gcols.size - 1)
+        pi = _shd_np.maximum(ni - 1, 0)
+        bi = _shd_np.where(_shd_np.abs(xs - gcols[pi]) < _shd_np.abs(xs - gcols[ni]), pi, ni)
+        pwin = _shd_ellipse(contact, wseed, (gbot[bi] - slab_h).astype(_shd_np.float32)[None, :], cy0, cy1, cx0, cx1, soft, strength, yy)
+    return gcols, False, int(gcols.size), off_n, pwin
 
 
 def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h, w):
@@ -127,16 +169,12 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
 
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,
                        cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all"):
-    """Darken the scene where each subject part meets the ground (model-facing docs: pythonToolCatalog.ts).
-
-    subject_mask: HxW bool or float [0,1]; >= 0.5 is subject, never changed. components "all" grounds every
-      connected part with >= _shd_MIN_PART of the largest part's area on its own base row, slab, softness and
-      cast, max-combined (never summed); "largest" is v1, byte-identical given v1's contact_strength=0.45.
-      A part whose base is the bottom edge gets no contact shadow (off frame). softness_px default max(4, _shd_SOFT x part height); cast_length_px
-      default 0.4 x part height. light_dir_deg None picks 225 or 315 from the brighter half of the parts.
-    Returns revision, pixels, shadow (float32 HxW) and measurements (<= 18 keys; the contact geometry keys
-    describe the largest part): see the catalog's returns text.
+    """Darken the scene where each subject part meets the ground.
+    Returns revision, pixels, shadow, subjects, ungrounded and measurements (<= 18 keys).
     """
+    # subject_mask: HxW bool/float [0,1] or list/tuple/dict of HxW masks. components="all" grounds every
+    # eligible subject (including diagonal bases touching a frame corner and staggered feet) and reports
+    # any subject that could not be grounded in ungrounded; "largest" keeps v1 single-part compatibility.
     img = _shd_np.asarray(image_rgba)
     if img.dtype != _shd_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("shadow image must be uint8 HxWx4 RGBA")
@@ -145,15 +183,37 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     h, w = img.shape[:2]
     if h < 8 or w < 8 or h * w > 4_194_304:
         raise ValueError("shadow image size is out of bounds")
-    cover = _shd_field("subject_mask", subject_mask, h, w)
-    labels, count = _shd_ndi.label(cover >= 0.5)
-    if count == 0 or (cover >= 0.5).all():
-        raise ValueError("subject_mask needs both subject and scene pixels")
-    areas = _shd_np.bincount(labels.ravel())[1:]
-    largest_id = int(_shd_np.argmax(areas)) + 1
-    eligible = [largest_id] + [int(i) + 1 for i in _shd_np.argsort(-areas, kind="stable")
-                               if int(i) + 1 != largest_id and areas[i] >= _shd_MIN_PART * areas[largest_id - 1]]
-    parts = eligible if components == "all" else [largest_id]
+    multi = isinstance(subject_mask, (list, tuple, dict))
+    if multi:
+        named = list(subject_mask.items()) if isinstance(subject_mask, dict) else [(f"subject-{i}", m) for i, m in enumerate(subject_mask)]
+        if not named:
+            raise ValueError("subject_mask list must not be empty")
+        cover = _shd_np.zeros((h, w), _shd_np.float32)
+        specs = []
+        for sid, raw_m in named:
+            c = _shd_field(f"subject_mask[{sid}]", raw_m, h, w)
+            _shd_np.maximum(cover, c, out=cover)
+            b = c >= 0.5
+            specs.append((str(sid), b, int(b.sum())))
+        if not any(a > 0 for _, _, a in specs) or (cover >= 0.5).all():
+            raise ValueError("subject_mask needs both subject and scene pixels")
+        largest_spec = max(specs, key=lambda s: s[2])
+        eligible_n = len(specs)
+        parts_to_run = specs if components == "all" else [largest_spec]
+        largest_body, largest_area = largest_spec[1], largest_spec[2]
+    else:
+        cover = _shd_field("subject_mask", subject_mask, h, w)
+        labels, count = _shd_ndi.label(cover >= 0.5)
+        if count == 0 or (cover >= 0.5).all():
+            raise ValueError("subject_mask needs both subject and scene pixels")
+        areas = _shd_np.bincount(labels.ravel())[1:]
+        largest_id = int(_shd_np.argmax(areas)) + 1
+        largest_area = int(areas[largest_id - 1])
+        eids = [largest_id] + [int(i) + 1 for i in _shd_np.argsort(-areas, kind="stable") if int(i) + 1 != largest_id and areas[i] >= _shd_MIN_PART * largest_area]
+        eligible_n = len(eids)
+        parts_to_run = [(f"component-{k}", labels == pid, int(areas[pid - 1])) for k, pid in enumerate(eids if components == "all" else [largest_id])]
+        largest_body = labels == largest_id
+        del labels
     contact_strength, cast_strength = float(contact_strength), float(cast_strength)
     if not (0.0 <= contact_strength <= 1.0 and 0.0 <= cast_strength <= 1.0):
         raise ValueError("contact_strength and cast_strength must be 0..1")
@@ -162,53 +222,51 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     if cast_length_px is not None and not 0.0 <= float(cast_length_px) <= 2.0 * max(h, w):
         raise ValueError("cast_length_px is out of bounds")
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
-    shadow_dtype = _shd_np.float32
-
-    # Per-part fields live in padded windows and are max-combined: overlapping parts never stack darker.
-    contact = _shd_np.zeros((h, w), shadow_dtype)
-    geometry = []
-    grounded = off_frames = 0
-    for k, part in enumerate(parts):
-        body = labels == part
-        rows = _shd_np.nonzero(body.any(1))[0]
+    contact = _shd_np.zeros((h, w), _shd_np.float32)
+    geometry, subjects, pwins, grounded, off_frames, main = [], [], [], 0, 0, None
+    for sid, body, area in parts_to_run:
+        if area == 0:
+            subjects.append({"id": sid, "grounded": False, "reason": "empty-mask", "shadowPixels": 0, "offFrameColumns": 0, "groundedColumns": 0, "bbox": [0, 0, 0, 0]})
+            pwins.append(None)
+            continue
+        rows, xcols = _shd_np.nonzero(body.any(1))[0], _shd_np.nonzero(body.any(0))[0]
         top, bottom = int(rows[0]), int(rows[-1])
         height = bottom - top + 1
         soft = max(4.0, _shd_SOFT * height) if softness_px is None else float(softness_px)
         length = 0.4 * height if cast_length_px is None else float(cast_length_px)
-        cols, off_frame = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy)
+        cols, off_frame, g_n, o_n, pwin = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy, per_column=components == "all" or multi)
         off_frames += int(off_frame)
-        grounded += int(contact_strength > 0 and not off_frame)
-        geometry.append((part, bottom, height, soft, length))
-        if k == 0:
-            main = dict(bottom=bottom, height=height, soft=soft, length=length, cols=cols, off_frame=off_frame)
-        del body
+        ok = contact_strength > 0 and not off_frame
+        grounded += int(ok)
+        geometry.append((body, bottom, height, soft, length))
+        subjects.append({"id": sid, "grounded": ok, "reason": None if ok else ("off-frame" if off_frame else "contact-strength-zero"), "shadowPixels": 0, "offFrameColumns": o_n, "groundedColumns": g_n, "bbox": [int(xcols[0]), top, int(xcols[-1]) + 1, bottom + 1]})
+        pwins.append(pwin)
+        if main is None or (multi and area == largest_area and main["_a"] < area):
+            main = dict(bottom=bottom, height=height, soft=soft, length=length, cols=cols, off_frame=off_frame, _a=area)
 
     if light_dir_deg is None:
-        body = labels == largest_id if len(parts) == 1 else _shd_np.isin(labels, parts)
-        ys, xs = _shd_np.nonzero(body)
+        lbody = largest_body if len(geometry) == 1 else _shd_np.logical_or.reduce([b for b, *_ in geometry])
+        ys, xs = _shd_np.nonzero(lbody)
         luma = img[ys, xs, :3].astype(_shd_np.float32) @ _shd_np.array([0.2126, 0.7152, 0.0722], _shd_np.float32)
         mid = xs.mean()
         left, right = luma[xs < mid], luma[xs >= mid]
         light = 225.0 if left.size and right.size and left.mean() >= right.mean() else 315.0
-        del body, ys, xs, luma, left, right
+        del lbody, ys, xs, luma, left, right
     else:
         light = float(light_dir_deg) % 360.0
-    cast = _shd_np.zeros((h, w), shadow_dtype)
+    cast = _shd_np.zeros((h, w), _shd_np.float32)
     if cast_strength > 0:
-        for part, bottom, height, soft, length in geometry:
+        for body, bottom, height, soft, length in geometry:
             if length > 0:
-                _shd_cast_into(cast, labels == part, bottom, height, length, soft, light, cast_strength, h, w)
-    del labels
+                _shd_cast_into(cast, body, bottom, height, length, soft, light, cast_strength, h, w)
+    del geometry, largest_body
 
     scene = (1.0 - cover) * (cover < 0.5)
     del cover
-    scene *= _shd_field("ground_mask", ground_mask, h, w)
-    scene *= img[..., 3] > 0
+    scene *= _shd_field("ground_mask", ground_mask, h, w) * (img[..., 3] > 0)
     if edit_mask is not None:
         scene *= _shd_field("edit_mask", _shd_np.asarray(edit_mask).astype(bool), h, w)
-    shadow = 1.0 - (1.0 - contact) * (1.0 - cast)
-    shadow *= scene
-    _shd_np.clip(shadow, 0.0, 1.0, out=shadow)
+    shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
     shadow[shadow < 1e-3] = 0.0
     result = img.copy()
     hit = shadow > 0
@@ -217,18 +275,21 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     if hit.any():
         before = img[..., :3][hit]
         lut = _shd_linear(_shd_np.arange(256, dtype=_shd_np.float64) / 255.0).astype(_shd_np.float32)
-        lin = lut[before]
-        lin *= (1.0 - shadow[hit])[:, None]
-        lin = _shd_srgb(lin)
-        lin *= 255.0
-        new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(lin), 0, 255).astype(_shd_np.uint8), before)  # never brighten
-        del lin
+        new = _shd_np.minimum(_shd_np.clip(_shd_np.rint(_shd_srgb(lut[before] * (1.0 - shadow[hit])[:, None]) * 255.0), 0, 255).astype(_shd_np.uint8), before)
         result[..., :3][hit] = new
         step = (before.astype(_shd_np.int16) - new.astype(_shd_np.int16)).max(-1)
         changed[hit] = step > 0
         max_delta = int(step.max())
         del before, new, step
     result[..., 3] = img[..., 3]
+    for rep, pwin in zip(subjects, pwins):
+        if pwin is not None:
+            cy0, cy1, cx0, cx1, field = pwin
+            px = int((changed[cy0:cy1, cx0:cx1] & ((field * scene[cy0:cy1, cx0:cx1]) > 1e-3)).sum())
+            rep["shadowPixels"] = px
+            if rep["grounded"] and px == 0:
+                rep["grounded"], rep["reason"] = False, "blocked-by-ground-or-edit-mask"
+    ungrounded = [{"id": r["id"], "reason": r["reason"], "bbox": r["bbox"]} for r in subjects if not r["grounded"]]
     cols = main["cols"]
     flat = {"shadowPixels": int(changed.sum()),
             "meanDarkening": round(float(shadow[changed].mean()), 4) if changed.any() else 0.0,
@@ -240,5 +301,5 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             "lightDirDeg": round(light, 1), "castLengthPx": round(main["length"] if cast_strength > 0 else 0.0, 1),
             "softnessPx": round(main["soft"], 1), "subjectHeightPx": main["height"], "maxChannelDelta": max_delta,
             "ringSharpness": _shd_ring_sharpness(img[..., :3], result[..., :3], shadow),
-            "components": len(eligible), "componentsGrounded": grounded, "componentsOffFrame": off_frames}
-    return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "measurements": flat}
+            "components": eligible_n, "componentsGrounded": grounded, "componentsOffFrame": off_frames}
+    return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "subjects": subjects, "ungrounded": ungrounded, "measurements": flat}

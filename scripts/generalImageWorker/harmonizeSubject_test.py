@@ -90,6 +90,51 @@ class HarmonizeTest(unittest.TestCase):
         self.assertLessEqual(len(m), 20)
         self.assertTrue(all(isinstance(v, (int, float)) and np.isfinite(v) for v in m.values()))
 
+    def test_g_protects_skin_chroma_and_hue_while_matching_luminance_and_clothing(self):
+        # Cool grey warehouse scene with a bright warm-lit person (warm skin face + khaki shirt).
+        img = np.zeros((SIZE, SIZE, 4), np.uint8)
+        img[..., :3] = (155, 165, 178)  # cool desaturated warehouse
+        img[..., 3] = 255
+        inside = np.zeros((SIZE, SIZE), bool)
+        inside[20:140, 50:110] = True
+        skin = np.zeros((SIZE, SIZE), bool)
+        skin[28:70, 60:100] = True
+        shirt = inside & ~skin
+        img[skin, :3] = (224, 178, 146)   # warm light skin
+        img[shirt, :3] = (205, 194, 140)  # warm khaki shirt
+        r = harmonize(img, inside)
+        out = r["pixels"]
+        # Luminance still shifts toward the darker warehouse on both skin and shirt.
+        skin_before = lab(img[skin, :3])
+        skin_after = lab(out[skin, :3])
+        self.assertLess(skin_after[:, 0].mean(), skin_before[:, 0].mean() - 2.0, "skin luminance should still harmonize")
+        # Skin a*/b* shift and chroma loss stay tightly bounded (no ashen grey skin).
+        ab_shift = np.hypot(skin_after[:, 1] - skin_before[:, 1], skin_after[:, 2] - skin_before[:, 2]).mean()
+        c_before = np.hypot(skin_before[:, 1], skin_before[:, 2]).mean()
+        c_after = np.hypot(skin_after[:, 1], skin_after[:, 2]).mean()
+        chroma_loss = max(0.0, (c_before - c_after) / c_before)
+        self.assertLessEqual(ab_shift, 2.5, f"skin ab shift too large: {ab_shift:.2f}")
+        self.assertLessEqual(chroma_loss, 0.12, f"skin lost too much chroma (greyed): {chroma_loss:.3f}")
+        # Clothing still cools noticeably more than skin.
+        shirt_before = lab(img[shirt, :3])
+        shirt_after = lab(out[shirt, :3])
+        shirt_ab_shift = np.hypot(shirt_after[:, 1] - shirt_before[:, 1], shirt_after[:, 2] - shirt_before[:, 2]).mean()
+        self.assertGreater(shirt_ab_shift, ab_shift + 1.0, "clothing should still receive color harmonization")
+
+    def test_h_fills_enclosed_mask_holes_before_applying(self):
+        # SAM mask dropout hole inside a sleeve must be filled so no uncorrected patch remains.
+        img, inside = scene(6)
+        hole = np.zeros((SIZE, SIZE), bool)
+        hole[65:85, 70:90] = True  # 400 px hole inside the subject
+        mask_with_hole = inside & ~hole
+        out = harmonize(img, mask_with_hole)["pixels"]
+        # Pixels inside the enclosed hole should be harmonized just like surrounding subject pixels.
+        hole_delta = np.abs(out[hole, :3].astype(int) - img[hole, :3].astype(int)).mean()
+        self.assertGreater(hole_delta, 8.0, "enclosed mask hole must be harmonized, not left as a patch")
+        # Difference between harmonized hole and harmonized neighbors should stay minimal.
+        ring_around_hole = inside & ~hole
+        self.assertLess(abs(lab(out[hole, :3]).mean(0)[0] - lab(out[ring_around_hole, :3]).mean(0)[0]), 3.0)
+
 
 if __name__ == "__main__":
     unittest.main()

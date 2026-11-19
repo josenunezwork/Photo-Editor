@@ -1,12 +1,7 @@
-"""Match a pasted subject's tone, contrast and color cast to its scene in one call.
-
-Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
-it runs inside the qualified toolkit image and uses only NumPy/SciPy. Scene
-statistics come from a ring just outside the subject, subject statistics from
-its interior (the outer rim excluded), both in CIE Lab from linear light. The
-correction is a clamped mean/std transfer applied only to subject pixels inside
-edit_mask, ramped in at the rim; every other pixel and all alpha bytes are kept.
-"""
+# Match a pasted subject's tone, contrast and color cast to its scene in one call.
+# Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
+# uses only NumPy/SciPy. Scene statistics come from a ring outside the subject,
+# subject statistics from its interior, both in CIE Lab from linear light.
 import numpy as _hrm_np
 from scipy import ndimage as _hrm_ndi
 
@@ -22,6 +17,17 @@ _hrm_M = _hrm_np.array([[0.4124564, 0.3575761, 0.1804375],
                         [0.2126729, 0.7151522, 0.0721750],
                         [0.0193339, 0.1191920, 0.9503041]])
 _hrm_WHITE = _hrm_np.array([0.95047, 1.0, 1.08883])
+
+
+def _hrm_skin(rgb8, lab):
+    r, g, b = rgb8[:, 0].astype(float), rgb8[:, 1].astype(float), rgb8[:, 2].astype(float)
+    cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b
+    cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b
+    c = _hrm_np.hypot(lab[:, 1], lab[:, 2])
+    h = _hrm_np.degrees(_hrm_np.arctan2(lab[:, 2], lab[:, 1]))
+    return ((77 <= cb) & (cb <= 127) & (133 <= cr) & (cr <= 173) & (20 <= lab[:, 0]) & (lab[:, 0] <= 92)
+            & (3 <= lab[:, 1]) & (lab[:, 1] <= 35) & (4 <= lab[:, 2]) & (lab[:, 2] <= 45)
+            & (7 <= c) & (c <= 52) & (18 <= h) & (h <= 76))
 
 
 def _hrm_lab(rgb8):
@@ -48,30 +54,17 @@ def _hrm_stats(lab):
 
 
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
-                               match=("tone", "color", "contrast")):
+                               match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True, hole_px=4096):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
-    image_rgba: uint8 straight-alpha sRGB HxWx4 (the current composite).
-    subject_mask: HxW bool, or float in [0,1] (SAM mask or layer alpha); >= 0.5
-      is the subject. A float mask also ramps the correction in at its soft rim.
-    strength: 0..1 fraction of the clamped correction applied.
-    band_px: 4..96 width of the scene ring outside the subject that is measured
-      (the 2 px next to the outline are skipped as mixed pixels).
-    edit_mask: optional HxW bool; pixels outside subject & edit_mask never change.
-    match: any of "tone" (L mean shift, at most 12 Lab units), "contrast" (L std
-      gain clamped 0.8..1.25) and "color" (a/b cast shift, at most 6 Lab units
-      each, plus chroma std gain clamped 0.9..1.1). The cast is measured on
-      near-neutral pixels (Lab chroma < 8) when both sides have >= 200 of them
-      (white balance), else it is half the mean a/b difference (content-biased).
-    Statistics: scene from the ring, subject from its interior >= 2 px inside.
-    Returns dict: revision, uint8 RGBA pixels (source-sized; ready to return),
-    gains (lShift, lGain, aShift, bShift, chromaGain) and measurements (flat
-    numbers, <= 20 keys, ready to return: deltaEBefore/deltaEAfter between the
-    subject interior and ring mean Lab, castDeltaEBefore/After between their
-    neutral casts (-1 without neutrals), the applied gains, clampedGains,
-    colorFromNeutrals, ring/subject pixel counts and L means, changedPixels,
-    maxChannelDelta). All alpha bytes are unchanged.
+    Returns dict: revision, pixels, gains, skinProtectedPixels, filledHolePixels and measurements (flat
+    numbers, <= 20 keys). All alpha bytes are unchanged.
     """
+    # image_rgba: uint8 straight-alpha sRGB HxWx4; subject_mask: HxW bool or float in [0,1] (>=0.5 is subject).
+    # strength: 0..1; band_px: 4..96 scene ring outside subject; edit_mask: optional HxW bool.
+    # match: any of "tone" (|L|<=12), "contrast" (0.8..1.25) and "color" (|a|,|b|<=6, chroma 0.9..1.1).
+    # protect_skin: keeps skin luminance harmonization while capping skin a*/b* shift, chroma loss and hue drift.
+    # fill_holes: fills enclosed mask holes up to hole_px before harmonizing so mask dropouts leave no visible patch.
     img = _hrm_np.asarray(image_rgba)
     if img.dtype != _hrm_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("harmonize image must be uint8 HxWx4 RGBA")
@@ -93,6 +86,18 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     inside = cover >= 0.5
     if not inside.any() or inside.all():
         raise ValueError("subject_mask needs both subject and scene pixels")
+    if int(hole_px) < 0:
+        raise ValueError("hole_px must be >= 0")
+    filled_hole_px = 0
+    if fill_holes and int(hole_px) > 0:
+        lbl, _ = _hrm_ndi.label(_hrm_ndi.binary_fill_holes(inside) & ~inside)
+        sm = _hrm_np.bincount(lbl.ravel()) <= int(hole_px)
+        sm[0] = False
+        holes = sm[lbl]
+        filled_hole_px = int(holes.sum())
+        if filled_hole_px:
+            inside |= holes
+            cover = _hrm_np.where(holes, 1.0, cover)
     strength = float(strength)
     if not 0.0 <= strength <= 1.0:
         raise ValueError("strength must be 0..1")
@@ -141,11 +146,22 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     l_shift, a_shift, b_shift = strength * l_shift, strength * a_shift, strength * b_shift
     l_gain, c_gain = 1.0 + strength * (l_gain - 1.0), 1.0 + strength * (c_gain - 1.0)
 
-    def apply(lab):
+    def apply(lab, sw):
         out = lab.copy()
         out[:, 0] = (lab[:, 0] - mu_s[0]) * l_gain + mu_s[0] + l_shift
         out[:, 1] = (lab[:, 1] - mu_s[1]) * c_gain + mu_s[1] + a_shift
         out[:, 2] = (lab[:, 2] - mu_s[2]) * c_gain + mu_s[2] + b_shift
+        if sw is not None:
+            # Skin keeps luminance matching but bounds white-balance shift (<=2 Lab), chroma (>=92%), and hue (<=4 deg).
+            n = float(_hrm_np.hypot(a_shift, b_shift))
+            k = min(1.0, 2.0 / n) if n > 1e-6 else 1.0
+            sa, sb = lab[:, 1] + a_shift * k, lab[:, 2] + b_shift * k
+            c0, c1 = _hrm_np.hypot(lab[:, 1], lab[:, 2]), _hrm_np.hypot(sa, sb)
+            h0, h1 = _hrm_np.arctan2(lab[:, 2], lab[:, 1]), _hrm_np.arctan2(sb, sa)
+            dh = _hrm_np.clip((h1 - h0 + _hrm_np.pi) % (2 * _hrm_np.pi) - _hrm_np.pi, -0.0698, 0.0698)
+            cc = _hrm_np.maximum(c1, c0 * 0.92)
+            out[:, 1] += sw * (cc * _hrm_np.cos(h0 + dh) - out[:, 1])
+            out[:, 2] += sw * (cc * _hrm_np.sin(h0 + dh) - out[:, 2])
         return out
 
     # Ramp: soft-mask coverage, or a 1 px Gaussian feather of a hard outline; only subject pixels change.
@@ -153,9 +169,19 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     ramp = cover if soft else _hrm_np.clip(_hrm_ndi.gaussian_filter(cover, 1.0), 0.0, 1.0)
     target = inside & allowed & visible & (ramp > 0)
     result = img.copy()
+    skin_px = 0
     if target.any():
         src = rgb[target]
-        new = _hrm_rgb8(apply(_hrm_lab(src)))
+        sl = _hrm_lab(src)
+        sw = None
+        if protect_skin:
+            sb = _hrm_skin(src, sl)
+            skin_px = int(sb.sum())
+            if skin_px:
+                g = _hrm_np.zeros((h, w))
+                g[target] = sb
+                sw = _hrm_np.clip(_hrm_ndi.gaussian_filter(g, 1.5), 0.0, 1.0)[target]
+        new = _hrm_rgb8(apply(sl, sw))
         wgt = ramp[target][:, None]
         result[..., :3][target] = _hrm_np.clip(_hrm_np.rint(src * (1.0 - wgt) + new * wgt), 0, 255).astype(_hrm_np.uint8)
     result[..., 3] = img[..., 3]
@@ -178,4 +204,4 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             "ringL": round(float(mu_r[0]), 2), "subjectLBefore": round(float(mu_s[0]), 2),
             "subjectLAfter": round(float(mu_after[0]), 2),
             "changedPixels": int((delta > 0).sum()), "maxChannelDelta": int(delta.max())}
-    return {"revision": HARMONIZE_REVISION, "pixels": result, "gains": gains, "measurements": flat}
+    return {"revision": HARMONIZE_REVISION, "pixels": result, "gains": gains, "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "measurements": flat}
