@@ -9,43 +9,37 @@ import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ImportUpgradeMatchPair } from './projectImportUpgradeMatch';
 
-/** Both pictures are fitted to a 24 × 24 grey square before normalised comparison. */
+/** Both pictures are fitted to a 24 × 24 4-channel (premultiplied RGB + alpha) square. */
 export const UPGRADE_VISUAL_PATCH_EDGE = 24;
+
+/** Channels stored per pixel in a visual patch: premultiplied R, G, B and alpha in `[0, 255]`. */
+export const UPGRADE_VISUAL_PATCH_CHANNELS = 4;
 
 /** Maximum integer shift (±2 px on 24 × 24 = ±8.3%) to tolerate minor framing shifts. */
 export const UPGRADE_VISUAL_MAX_SHIFT = 2;
 
 /**
- * Normalised cross-correlation floor chosen from the 27 real locker pairs
- * (lowest true pair 0.9572 on a ~9%-shifted photo, remaining 26 >= 0.9649)
- * against the known mismatch 64-18-23364BLU_f.jpg (0.6352) and unrelated swaps
- * (0.4029): leaves +0.215 margin above the mismatch and -0.107 below the hardest true pair.
+ * Combined 4-channel structural + colour/alpha similarity floor calibrated against
+ * the 27 real locker pairs (lowest true pair 0.9153, median 0.9801, max 0.9906),
+ * the known mismatch 64-18-23364BLU_f.jpg (0.4706), and all 702 locker cross-pairs
+ * (median 0.6792; 86.3% of different-colour cross-pairs rejected). Leaves +0.3294
+ * margin above the mismatch and -0.1153 below the weakest true pair while scoring
+ * solid red vs green at 0.0858 and transparent vs opaque white at 0.0000.
  */
-export const UPGRADE_VISUAL_SIMILARITY_THRESHOLD = 0.85;
-
-/** Flat-patch brightness tolerance (0..255) when both images have near-zero variance. */
-const FLAT_PATCH_MEAN_TOLERANCE = 12;
-
-function lumaOverWhite(r: number, g: number, b: number, a: number): number {
-  const alpha = a / 255;
-  const cr = r * alpha + 255 * (1 - alpha);
-  const cg = g * alpha + 255 * (1 - alpha);
-  const cb = b * alpha + 255 * (1 - alpha);
-  return 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
-}
+export const UPGRADE_VISUAL_SIMILARITY_THRESHOLD = 0.80;
 
 /**
- * Fits an RGBA buffer into an `edge × edge` grayscale patch via bilinear sampling,
- * compositing transparent pixels over white so transparent PNGs compare cleanly
- * against white-background JPEGs.
+ * Fits an RGBA buffer into an `edge × edge × 4` premultiplied-RGB + alpha patch
+ * via bilinear sampling. Scaling RGB by alpha ensures fully transparent pixels
+ * carry no undefined RGB noise while preserving transparency as its own channel.
  */
-export function rgbaToGreyPatch(
+export function rgbaToVisualPatch(
   rgba: Uint8Array | Uint8ClampedArray,
   width: number,
   height: number,
   edge: number = UPGRADE_VISUAL_PATCH_EDGE,
 ): Float32Array {
-  const patch = new Float32Array(edge * edge);
+  const patch = new Float32Array(edge * edge * UPGRADE_VISUAL_PATCH_CHANNELS);
   if (width <= 0 || height <= 0 || edge <= 0) return patch;
   for (let y = 0; y < edge; y += 1) {
     const sy = ((y + 0.5) * height) / edge - 0.5;
@@ -63,31 +57,45 @@ export function rgbaToGreyPatch(
       const i01 = (y1 * width + x0) * 4;
       const i11 = (y1 * width + x1) * 4;
 
-      const l00 = lumaOverWhite(rgba[i00]!, rgba[i00 + 1]!, rgba[i00 + 2]!, rgba[i00 + 3]!);
-      const l10 = lumaOverWhite(rgba[i10]!, rgba[i10 + 1]!, rgba[i10 + 2]!, rgba[i10 + 3]!);
-      const l01 = lumaOverWhite(rgba[i01]!, rgba[i01 + 1]!, rgba[i01 + 2]!, rgba[i01 + 3]!);
-      const l11 = lumaOverWhite(rgba[i11]!, rgba[i11 + 1]!, rgba[i11 + 2]!, rgba[i11 + 3]!);
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
 
-      const top = l00 * (1 - fx) + l10 * fx;
-      const bottom = l01 * (1 - fx) + l11 * fx;
-      patch[y * edge + x] = top * (1 - fy) + bottom * fy;
+      const a00 = rgba[i00 + 3]!;
+      const a10 = rgba[i10 + 3]!;
+      const a01 = rgba[i01 + 3]!;
+      const a11 = rgba[i11 + 3]!;
+
+      const s00 = (a00 / 255) * w00;
+      const s10 = (a10 / 255) * w10;
+      const s01 = (a01 / 255) * w01;
+      const s11 = (a11 / 255) * w11;
+
+      const outOffset = (y * edge + x) * UPGRADE_VISUAL_PATCH_CHANNELS;
+      patch[outOffset] = rgba[i00]! * s00 + rgba[i10]! * s10 + rgba[i01]! * s01 + rgba[i11]! * s11;
+      patch[outOffset + 1] = rgba[i00 + 1]! * s00 + rgba[i10 + 1]! * s10 + rgba[i01 + 1]! * s01 + rgba[i11 + 1]! * s11;
+      patch[outOffset + 2] = rgba[i00 + 2]! * s00 + rgba[i10 + 2]! * s10 + rgba[i01 + 2]! * s01 + rgba[i11 + 2]! * s11;
+      patch[outOffset + 3] = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
     }
   }
   return patch;
 }
 
 /**
- * Returns the highest zero-mean normalised cross-correlation across integer
- * shifts `[-maxShift..maxShift]`, in `[-1, 1]`. Invariant to global brightness
- * and contrast changes while sensitive to layout, subject, and overlay shifts.
+ * Returns the highest shift-tolerant 4-channel (RGB + alpha) similarity across
+ * integer shifts `[-maxShift..maxShift]`, in `[-1, 1]`. Combines joint 4-channel
+ * zero-mean normalised cross-correlation (layout and contrast structure) with
+ * per-channel RGBA RMSE fidelity so colour swaps and transparency differences
+ * cannot score as matches.
  */
-export function compareUpgradeGreyPatches(
+export function compareUpgradeVisualPatches(
   a: Float32Array | readonly number[],
   b: Float32Array | readonly number[],
   edge: number = UPGRADE_VISUAL_PATCH_EDGE,
   maxShift: number = UPGRADE_VISUAL_MAX_SHIFT,
 ): number {
-  const expected = edge * edge;
+  const expected = edge * edge * UPGRADE_VISUAL_PATCH_CHANNELS;
   if (a.length !== expected || b.length !== expected || edge <= 0) return 0;
   let best = -1;
   for (let dy = -maxShift; dy <= maxShift; dy += 1) {
@@ -98,18 +106,54 @@ export function compareUpgradeGreyPatches(
       const xs1 = Math.min(edge, edge - dx);
       const count = (xs1 - xs0) * (ys1 - ys0);
       if (count <= 0) continue;
-      let sumA = 0;
-      let sumB = 0;
+
+      let sumA0 = 0;
+      let sumA1 = 0;
+      let sumA2 = 0;
+      let sumA3 = 0;
+      let sumB0 = 0;
+      let sumB1 = 0;
+      let sumB2 = 0;
+      let sumB3 = 0;
+      let sqDiff = 0;
       for (let y = ys0; y < ys1; y += 1) {
         const rowA = y * edge;
         const rowB = (y + dy) * edge + dx;
         for (let x = xs0; x < xs1; x += 1) {
-          sumA += a[rowA + x]!;
-          sumB += b[rowB + x]!;
+          const ia = (rowA + x) * UPGRADE_VISUAL_PATCH_CHANNELS;
+          const ib = (rowB + x) * UPGRADE_VISUAL_PATCH_CHANNELS;
+          const a0 = a[ia]!;
+          const a1 = a[ia + 1]!;
+          const a2 = a[ia + 2]!;
+          const a3 = a[ia + 3]!;
+          const b0 = b[ib]!;
+          const b1 = b[ib + 1]!;
+          const b2 = b[ib + 2]!;
+          const b3 = b[ib + 3]!;
+          sumA0 += a0;
+          sumA1 += a1;
+          sumA2 += a2;
+          sumA3 += a3;
+          sumB0 += b0;
+          sumB1 += b1;
+          sumB2 += b2;
+          sumB3 += b3;
+          const d0 = a0 - b0;
+          const d1 = a1 - b1;
+          const d2 = a2 - b2;
+          const d3 = a3 - b3;
+          sqDiff += d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
         }
       }
-      const meanA = sumA / count;
-      const meanB = sumB / count;
+      const mA0 = sumA0 / count;
+      const mA1 = sumA1 / count;
+      const mA2 = sumA2 / count;
+      const mA3 = sumA3 / count;
+      const mB0 = sumB0 / count;
+      const mB1 = sumB1 / count;
+      const mB2 = sumB2 / count;
+      const mB3 = sumB3 / count;
+
       let numerator = 0;
       let varA = 0;
       let varB = 0;
@@ -117,21 +161,32 @@ export function compareUpgradeGreyPatches(
         const rowA = y * edge;
         const rowB = (y + dy) * edge + dx;
         for (let x = xs0; x < xs1; x += 1) {
-          const da = a[rowA + x]! - meanA;
-          const db = b[rowB + x]! - meanB;
-          numerator += da * db;
-          varA += da * da;
-          varB += db * db;
+          const ia = (rowA + x) * UPGRADE_VISUAL_PATCH_CHANNELS;
+          const ib = (rowB + x) * UPGRADE_VISUAL_PATCH_CHANNELS;
+          const da0 = a[ia]! - mA0;
+          const da1 = a[ia + 1]! - mA1;
+          const da2 = a[ia + 2]! - mA2;
+          const da3 = a[ia + 3]! - mA3;
+          const db0 = b[ib]! - mB0;
+          const db1 = b[ib + 1]! - mB1;
+          const db2 = b[ib + 2]! - mB2;
+          const db3 = b[ib + 3]! - mB3;
+          numerator += da0 * db0 + da1 * db1 + da2 * db2 + da3 * db3;
+          varA += da0 * da0 + da1 * da1 + da2 * da2 + da3 * da3;
+          varB += db0 * db0 + db1 * db1 + db2 * db2 + db3 * db3;
         }
       }
-      let score: number;
+
+      const rmseSim = Math.max(0, 1 - Math.sqrt(sqDiff / (count * UPGRADE_VISUAL_PATCH_CHANNELS)) / 255);
+      let structScore: number;
       if (varA < 1e-6 && varB < 1e-6) {
-        score = Math.abs(meanA - meanB) <= FLAT_PATCH_MEAN_TOLERANCE ? 1 : 0;
+        structScore = rmseSim;
       } else if (varA < 1e-6 || varB < 1e-6) {
-        score = 0;
+        structScore = 0;
       } else {
-        score = numerator / Math.sqrt(varA * varB);
+        structScore = numerator / Math.sqrt(varA * varB);
       }
+      const score = structScore > 0 ? structScore * rmseSim : structScore;
       if (score > best) best = score;
     }
   }
@@ -143,10 +198,10 @@ export function patchesLookDifferent(
   b: Float32Array | readonly number[],
   edge: number = UPGRADE_VISUAL_PATCH_EDGE,
 ): boolean {
-  return compareUpgradeGreyPatches(a, b, edge) < UPGRADE_VISUAL_SIMILARITY_THRESHOLD;
+  return compareUpgradeVisualPatches(a, b, edge) < UPGRADE_VISUAL_SIMILARITY_THRESHOLD;
 }
 
-async function decodeThumbnailGreyPatch(
+async function decodeThumbnailVisualPatch(
   value: string | null | undefined,
   record: StoredDocumentThumbnail | null | undefined,
   signal?: AbortSignal,
@@ -177,11 +232,11 @@ async function decodeThumbnailGreyPatch(
     canvas.height = UPGRADE_VISUAL_PATCH_EDGE;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return null;
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
+    // Preserve alpha rather than flattening over white so transparent PNGs stay distinct from opaque white.
+    context.clearRect(0, 0, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
     context.drawImage(bitmap, 0, 0, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
     const { data } = context.getImageData(0, 0, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
-    return rgbaToGreyPatch(data, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
+    return rgbaToVisualPatch(data, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE);
   } finally {
     bitmap.close();
   }
@@ -190,7 +245,8 @@ async function decodeThumbnailGreyPatch(
 /**
  * Compares each candidate pair's stored thumbnails on device and returns a map
  * from `existingId` to `true` when the two pictures fall below the similarity
- * threshold. Missing thumbnails or unavailable decode APIs degrade silently.
+ * threshold, `false` on an explicit visual pass, and omits pairs whose
+ * comparison could not run (which callers treat as uncompared and unticked).
  */
 export async function compareThumbnailsLookDifferent(
   pairs: readonly Pick<ImportUpgradeMatchPair, 'existingId' | 'incomingId'>[],
@@ -222,8 +278,8 @@ export async function compareThumbnailsLookDifferent(
     if (!existingThumb || !incomingThumb) continue;
     try {
       const [existingPatch, incomingPatch] = await Promise.all([
-        decodeThumbnailGreyPatch(existingThumb, records.get(existingThumb), signal),
-        decodeThumbnailGreyPatch(incomingThumb, records.get(incomingThumb), signal),
+        decodeThumbnailVisualPatch(existingThumb, records.get(existingThumb), signal),
+        decodeThumbnailVisualPatch(incomingThumb, records.get(incomingThumb), signal),
       ]);
       if (existingPatch && incomingPatch) {
         results.set(pair.existingId, patchesLookDifferent(existingPatch, incomingPatch));
