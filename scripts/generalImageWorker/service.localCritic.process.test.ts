@@ -151,4 +151,21 @@ describe('the worker checks every image result before it leaves', () => {
     const reversed = await (await call(`image-edit?features=${feature},${revision}`, edit)).json();
     expect(reversed).not.toHaveProperty('localCritic');
   });
+
+  it('refuses a candidate whose uniform background boundary drift could not be reconciled', async () => {
+    const { backend, call } = await fixture();
+    const base = resultOf(padded());
+    vi.mocked(backend.imageEdit).mockResolvedValueOnce({
+      ...base,
+      measurements: { ...base.measurements, driftSkipCode: 7, driftDeltaEOutsideBefore: 16.2, driftDeltaEOutsideAfter: 16.2 },
+    });
+    const refused = await call(`image-edit?features=${revision},${feature}`, edit);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      code: 'image-service-failed',
+      kind: 'invalid',
+      dispatch: 'sent',
+      reason: 'boundary-spill-rejected',
+    });
+  });
 });

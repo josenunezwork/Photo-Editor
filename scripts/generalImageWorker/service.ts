@@ -63,6 +63,7 @@ import { GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA, GENERAL_IMAGE_METHOD_SUPPORT_S
 import { WorkingInputRegistry, getWorkingInputAcceptedRasterIdentity, type WorkingInputAcceptedRasterWitness, type WorkingInputReviewToken, type WorkingInputExecutionToken, type WorkingInputPythonReferenceToken } from './workingInputRegistry';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
 import { applyLocalDetailGuard } from './localDetailGuard';
+import { DRIFT_SKIP_CODE } from './generativeDriftCorrection';
 import { generalImageFrameIntentOf, runGeneralImageLocalCritic, type GeneralImageFrameIntent } from './localCritic';
 import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA } from '@/lib/automation/generalImage/workingInputTypes';
 import { parseGeneralImageWorkingActivationRequest } from '@/lib/automation/generalImage/workingInputProtocol';
@@ -2909,6 +2910,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (reservation && !observedReceipt) await reservation.settle(ceiling);
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
         if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
+        if (result.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused) {
+          // Never deliver an uncorrected rectangle onto a uniform background when boundary drift exceeded reconciliation bounds.
+          if (child) child.finish();
+          if (parsed.repairInput) { grant.imageBlocked = true; grant.working?.revoke(); }
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent', reason: 'boundary-spill-rejected', ...(observedReceipt ? { receipt: observedReceipt } : {}) });
+          return;
+        }
         if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
         if (child && (!child.current() || child.terminal || !await child.candidate(result.pixels) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
           child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
