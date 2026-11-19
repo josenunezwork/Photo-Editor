@@ -2017,4 +2017,92 @@ describe('D1 human-approved detached margin marks (proposer, template grouping, 
     }
     expect(changedBeyond2Px).toBe(0);
   });
+
+  it('requires bidirectional foreground support agreement (O->Q 1 px tail fails in both directions), splits baseline-adjacent objects, and marks unsplittable marks ambiguous', () => {
+    expect(APPROVED_MARGIN_MARK_RULES.supportMaxUncoveredRadius1Px).toBe(0);
+
+    // Paint a caption whose 4th glyph is a clean hollow 'O' (10x18).
+    const makeCaptionWithO = (withQTail: boolean) => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      paintThinVariedGlyphs(img, 36, 200, 7, [80, 80, 80]);
+      // Replace glyph index 3 (x = 36 + 3*16 = 84) with a clean hollow 'O' (10x18).
+      paintRect(img, 84, 200, 10, 18, [255, 255, 255]);
+      paintRect(img, 84, 200, 10, 2, [80, 80, 80]);
+      paintRect(img, 84, 216, 10, 2, [80, 80, 80]);
+      paintRect(img, 84, 200, 2, 18, [80, 80, 80]);
+      paintRect(img, 92, 200, 2, 18, [80, 80, 80]);
+      if (withQTail) {
+        // Reviewer construction: 1-px diagonal tail turning 'O' into 'Q'.
+        for (let k = 0; k < 5; k++) {
+          paintRect(img, 90 + k, 214 + k, 1, 1, [80, 80, 80]);
+        }
+      }
+      return img;
+    };
+
+    const photoO = makeCaptionWithO(false);
+    const photoQ = makeCaptionWithO(true);
+    const propO = proposeDetachedMarginMarks(photoO);
+    const propQ = proposeDetachedMarginMarks(photoQ);
+    expect(propO.found).toBe(true);
+    expect(propQ.found).toBe(true);
+    expect(propO.marks).toHaveLength(1);
+    expect(propQ.marks).toHaveLength(1);
+
+    // 1) Grouping must NOT merge O and Q into one checkbox.
+    const groupedOQ = groupProposedMarginMarks([
+      { photoId: 'photo-o', image: photoO, proposal: propO },
+      { photoId: 'photo-q', image: photoQ, proposal: propQ },
+    ]);
+    expect(groupedOQ.overflow).toBe(false);
+    expect(groupedOQ.groups).toHaveLength(2);
+
+    // 2) Template reuse must fail in BOTH directions (O template cannot match/erase Q; Q template cannot match/erase O).
+    expect(matchApprovedMarginMark(photoQ, propQ.marks[0]!, propO.marks[0]!.crop)).toBeNull();
+    expect(matchApprovedMarginMark(photoO, propO.marks[0]!, propQ.marks[0]!.crop)).toBeNull();
+    expect(cleanApprovedDetachedMarginMarks(photoQ, [propO.marks[0]!.crop]).cleaned).toBe(false);
+    expect(cleanApprovedDetachedMarginMarks(photoO, [propQ.marks[0]!.crop]).cleaned).toBe(false);
+
+    // 3) Baseline-adjacent separate handle or short arrow splits into its own proposal so caption and object have independent approvals.
+    const handleBeside = canvas(600, 600, [255, 255, 255]);
+    paintRect(handleBeside, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(handleBeside, 36, 220, 7, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 2, 18, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 8, 2, [80, 80, 80]);
+    paintRect(handleBeside, 162, 236, 8, 2, [80, 80, 80]);
+    const handleProp = proposeDetachedMarginMarks(handleBeside);
+    expect(handleProp.found).toBe(true);
+    expect(handleProp.marks).toHaveLength(2);
+    expect(handleProp.marks.every(m => !m.ambiguous)).toBe(true);
+    // Approving ONLY the caption crop keeps handleBeside held.
+    expect(cleanApprovedDetachedMarginMarks(handleBeside, [handleProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    const shortArrowBeside = canvas(600, 600, [255, 255, 255]);
+    paintRect(shortArrowBeside, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(shortArrowBeside, 36, 220, 7, [80, 80, 80]);
+    paintRect(shortArrowBeside, 160, 228, 12, 2, [80, 80, 80]);
+    paintRect(shortArrowBeside, 168, 225, 2, 8, [80, 80, 80]);
+    const arrowProp = proposeDetachedMarginMarks(shortArrowBeside);
+    expect(arrowProp.found).toBe(true);
+    expect(arrowProp.marks).toHaveLength(2);
+    expect(arrowProp.marks.every(m => !m.ambiguous)).toBe(true);
+    expect(cleanApprovedDetachedMarginMarks(shortArrowBeside, [arrowProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    // 4) Connected (unsplittable) short arrow fused to the last glyph is marked ambiguous and its photo stays held.
+    const fusedArrow = canvas(600, 600, [255, 255, 255]);
+    paintRect(fusedArrow, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(fusedArrow, 36, 220, 7, [80, 80, 80]);
+    // Arrow shaft directly connected to the last glyph (x=132..142) with zero gap.
+    paintRect(fusedArrow, 142, 228, 16, 2, [80, 80, 80]);
+    paintRect(fusedArrow, 154, 224, 2, 10, [80, 80, 80]);
+    const fusedProp = proposeDetachedMarginMarks(fusedArrow);
+    expect(fusedProp.found).toBe(true);
+    expect(fusedProp.marks.some(m => m.ambiguous === true)).toBe(true);
+    const fusedGrouped = groupProposedMarginMarks([{ photoId: 'fused', image: fusedArrow, proposal: fusedProp }]);
+    expect(fusedGrouped.overflow).toBe(false);
+    expect(fusedGrouped.groups.some(g => g.ambiguous === true)).toBe(true);
+    expect(fusedGrouped.photoMarkIds.get('fused')).toBeNull();
+    expect(cleanApprovedDetachedMarginMarks(fusedArrow, fusedProp.marks.map(m => m.crop)).cleaned).toBe(false);
+  });
 });

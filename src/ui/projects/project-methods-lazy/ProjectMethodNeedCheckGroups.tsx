@@ -310,7 +310,7 @@ export function ProjectMethodNeedCheckGroups({
           ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
         const selectedMarginMarks = scannedMarginMarks
-          ? scannedMarginMarks.marks.filter(option => tickedMarginMarks.has(option.id)).map(option => option.mark)
+          ? scannedMarginMarks.marks.filter(option => !option.ambiguous && tickedMarginMarks.has(option.id)).map(option => option.mark)
           : [];
         const canFindLargerOriginals = terminal && Boolean(onFindLargerOriginals)
           && group.kind === 'would-enlarge' && group.rows.length > 0;
@@ -357,6 +357,28 @@ export function ProjectMethodNeedCheckGroups({
                     <>
                       <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
                         {scannedMarginMarks.marks.map((option, index) => {
+                          if (option.ambiguous) {
+                            return (
+                              <li
+                                className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5"
+                                data-project-method-margin-mark={option.id}
+                                data-project-method-margin-mark-ambiguous="true"
+                                key={option.id}
+                              >
+                                <span className="flex h-16 max-w-44 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                  <img
+                                    alt={COPY.marginMarkCropAlt(index, option.photoCount)}
+                                    className="max-h-full max-w-full object-contain"
+                                    src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                  />
+                                </span>
+                                <span className="grid gap-0.5 text-[11px] text-secondary">
+                                  <span className="font-medium text-primary">{COPY.cantSeparateMarginMark}</span>
+                                  <span className="whitespace-nowrap">{COPY.marginMarkOnPhotos(option.photoCount)}</span>
+                                </span>
+                              </li>
+                            );
+                          }
                           const checked = tickedMarginMarks.has(option.id);
                           return (
                             <li

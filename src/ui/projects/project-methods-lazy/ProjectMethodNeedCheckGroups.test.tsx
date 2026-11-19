@@ -417,4 +417,41 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(tinyOnly.getByRole('button', { name: COPY.findLargerOriginals })).toBeTruthy();
     expect(tinyOnly.queryByRole('button', { name: /Keep at .*Own Size/i })).toBeNull();
   });
+
+  it('shows ambiguous margin marks with "Can’t separate this mark", no checkbox, and keeps their photos held', async () => {
+    const project = makeProject(['ambig-1']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'ambig-1', { failure: { failures: ['margin-text'] } }),
+    ];
+    const markAmbig = {
+      pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==',
+      sha256: 'c'.repeat(64),
+      width: 4,
+      height: 4,
+    };
+    const scanMarginMarks = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [{ id: markAmbig.sha256, photoCount: 1, mark: markAmbig, ambiguous: true }],
+      markIdsByOrdinal: new Map<number, readonly string[] | null>([[0, null]]),
+    });
+
+    const { container } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-ambig"
+        onLeaveOutMarginText={vi.fn()}
+        project={project}
+        rows={rows}
+        scanMarginMarks={scanMarginMarks}
+        terminal
+      />,
+    );
+
+    const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    expect(await marginGroup.findByText(COPY.cantSeparateMarginMark)).toBeTruthy();
+    expect(marginGroup.queryAllByRole('checkbox')).toHaveLength(0);
+    const btn = marginGroup.getByRole<HTMLButtonElement>('button', { name: COPY.leaveOutTickedMarks(0) });
+    expect(btn.disabled).toBe(true);
+  });
 });

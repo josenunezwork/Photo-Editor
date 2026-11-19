@@ -321,6 +321,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tooManyMarginMarks: 'Too many different marks to review here',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
+  cantSeparateMarginMark: 'Can’t separate this mark',
   marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
   marginMarkCheckboxLabel: (index: number, count: number) => `Leave out mark ${index + 1}, on ${countNoun(count, 'photo')}`,
   leaveOutTickedMarks: (count: number) => `Leave Out the Ticked Marks (${countNoun(count, 'photo')})`,

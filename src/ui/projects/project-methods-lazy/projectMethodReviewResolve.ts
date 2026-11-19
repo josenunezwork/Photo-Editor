@@ -45,6 +45,8 @@ export interface ReviewMarginMarkOption {
   readonly id: string;
   readonly photoCount: number;
   readonly mark: GeneralImageMethodApprovedMarginMark;
+  /** True when the mark contains a connected or overlapping object that cannot be cleanly split; shown with no checkbox. */
+  readonly ambiguous?: boolean;
 }
 
 export interface ScannedMarginTextMarks {
@@ -156,18 +158,20 @@ export async function scanMarginTextGroupMarks(input: {
     return { overflow: true, marks: [], markIdsByOrdinal: new Map() };
   }
 
-  const optionById = new Map<string, { readonly mark: GeneralImageMethodApprovedMarginMark; readonly photos: Set<string> }>();
+  const optionById = new Map<string, { readonly mark: GeneralImageMethodApprovedMarginMark; readonly photos: Set<string>; readonly ambiguous: boolean }>();
   const shaByGroupId = new Map<string, string | null>();
   for (const group of grouped.groups) {
     signal?.throwIfAborted();
     try {
       const encoded = await encodeApprovedMarginMarkPng(group.crop);
-      shaByGroupId.set(group.id, encoded.sha256);
-      const existing = optionById.get(encoded.sha256);
+      const isAmbiguous = Boolean(group.ambiguous);
+      const optionKey = isAmbiguous ? `ambiguous:${encoded.sha256}` : encoded.sha256;
+      shaByGroupId.set(group.id, isAmbiguous ? null : optionKey);
+      const existing = optionById.get(optionKey);
       if (existing) {
         for (const key of group.photoIds) existing.photos.add(key);
       } else {
-        optionById.set(encoded.sha256, { mark: encoded, photos: new Set(group.photoIds) });
+        optionById.set(optionKey, { mark: encoded, photos: new Set(group.photoIds), ambiguous: isAmbiguous });
       }
     } catch {
       // A crop that cannot be encoded inside the plain-PNG cap stays unselectable and holds its photos.
@@ -195,8 +199,13 @@ export async function scanMarginTextGroupMarks(input: {
   }
 
   const marks: ReviewMarginMarkOption[] = [...optionById.entries()]
-    .map(([id, entry]) => ({ id, photoCount: entry.photos.size, mark: entry.mark }))
-    .sort((a, b) => b.photoCount - a.photoCount || a.id.localeCompare(b.id));
+    .map(([id, entry]) => ({
+      id,
+      photoCount: entry.photos.size,
+      mark: entry.mark,
+      ...(entry.ambiguous ? { ambiguous: true as const } : {}),
+    }))
+    .sort((a, b) => Number(Boolean(a.ambiguous)) - Number(Boolean(b.ambiguous)) || b.photoCount - a.photoCount || a.id.localeCompare(b.id));
 
   return { overflow: false, marks, markIdsByOrdinal };
 }

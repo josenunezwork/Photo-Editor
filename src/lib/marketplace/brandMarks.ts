@@ -3705,8 +3705,11 @@ export const DETACHED_MARGIN_TEXT_RULES = Object.freeze({
   baselineAboveHeightFactor: 0.20,
   baselineDescenderMinPx: 4,
   baselineDescenderHeightFactor: 0.38,
-  chainGapMinPx: 9,
-  chainGapHeightFactor: 2.5,
+  chainGapMinPx: 8,
+  chainGapHeightFactor: 0.90,
+  edgeSingleGapHeightFactor: 0.65,
+  connectedObjectWidthHeightRatio: 1.38,
+  connectedObjectMedianWidthFactor: 2.0,
   anchorMinGlyphs: 6,
   anchorMinSpanFraction: 0.10,
   glyphShapeGridSize: 12,
@@ -3773,6 +3776,16 @@ export const APPROVED_MARGIN_MARK_RULES = Object.freeze({
   detachedResidualDistance: 9,
   /** Minimum connected pixels at `detachedResidualDistance` (outside the erase mask) that keep the photo held. */
   detachedResidualMinPixels: 4,
+  /** Minimum backdrop channel delta for core foreground ink in bidirectional template support verification. */
+  supportCoreDistance: 24,
+  /** Minimum backdrop channel delta for visible anti-alias support in bidirectional template support verification. */
+  supportVisibleDistance: 9,
+  /** Maximum core ink pixels (in either direction: template→photo or photo→template) allowed without visible support within 1 px. */
+  supportMaxUncoveredRadius1Px: 0,
+  /** Maximum channel delta at exact 0-px placement for an uncovered core ink pixel before bidirectional support fails. */
+  supportZeroShiftChannelTolerance: 52,
+  /** Minimum gap (in working pixels) required to cleanly split a baseline-adjacent object into its own proposal. */
+  separateObjectMinGapPx: 4,
 });
 
 export interface ProposedDetachedMarginMark {
@@ -3786,6 +3799,8 @@ export interface ProposedDetachedMarginMark {
   readonly crop: BrandMarkRaster;
   /** Native ink mask inside `box` (`box.width * box.height`, 255 on ink/halo, 0 elsewhere). */
   readonly ink: Uint8Array;
+  /** True when a connected or overlapping object could not be cleanly separated; cannot be ticked or erased. */
+  readonly ambiguous?: boolean;
 }
 
 export interface DetachedMarginMarkProposal {
@@ -3818,6 +3833,7 @@ export interface GroupedProposedMarginMark {
   readonly id: string;
   readonly crop: BrandMarkRaster;
   readonly photoIds: readonly string[];
+  readonly ambiguous?: boolean;
 }
 
 export interface GroupedProposedMarginMarksResult {
@@ -4131,6 +4147,31 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
           && strokeRadiusOf(g) <= maxLineStrokeR;
       });
       if (items.length < R.siblingMinGlyphs) return;
+      // Peel an isolated single trailing or leading component separated by a wider-than-word gap so a
+      // baseline-adjacent handle or symbol is split into its own proposal rather than merged into the caption.
+      if (items.length >= R.anchorMinGlyphs + 1) {
+        const innerGaps: number[] = [];
+        for (let k = 1; k < items.length; k++) {
+          const g = items[k]!.box.x - (items[k - 1]!.box.x + items[k - 1]!.box.width);
+          if (g > 0) innerGaps.push(g);
+        }
+        innerGaps.sort((a, b) => a - b);
+        const medGap = innerGaps.length > 0 ? innerGaps[innerGaps.length >> 1]! : 0;
+        const edgeThreshold = Math.max(R.chainGapMinPx, medH * R.edgeSingleGapHeightFactor, medGap * 2.2);
+        while (items.length >= R.anchorMinGlyphs + 1) {
+          const rightGap = items.at(-1)!.box.x - (items.at(-2)!.box.x + items.at(-2)!.box.width);
+          if (rightGap >= edgeThreshold) {
+            items.pop();
+            continue;
+          }
+          const leftGap = items[1]!.box.x - (items[0]!.box.x + items[0]!.box.width);
+          if (leftGap >= edgeThreshold) {
+            items.shift();
+            continue;
+          }
+          break;
+        }
+      }
       const distinctShapes = countDistinctGlyphShapes(
         items,
         labels,
@@ -4213,23 +4254,40 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   if (linesList.length > R.maxRemovedLines) {
     return rejected('removed-count-cap', { lineCount: linesList.length });
   }
-  for (const ln of linesList) {
-    for (const g of ln.glyphs) admittedGlyphIds.add(g.id);
-    const padX = Math.max(R.punctuationPadXMin, Math.round(ln.medH * R.punctuationPadXFactor));
+  const lineCompIds = linesList.map(() => new Set<number>());
+  const lineAmbiguous = linesList.map(() => false);
+  for (let li = 0; li < linesList.length; li++) {
+    const ln = linesList[li]!;
+    const compSet = lineCompIds[li]!;
+    const ws = ln.glyphs.map(g => g.box.width).sort((a, b) => a - b);
+    const medW = ws[ws.length >> 1]!;
+    for (const g of ln.glyphs) {
+      admittedGlyphIds.add(g.id);
+      compSet.add(g.id);
+      // A connected appendage fused to a glyph produces an anomalously wide single connected component that cannot be cleanly split.
+      if (g.box.width > ln.medH * R.connectedObjectWidthHeightRatio && g.box.width > medW * R.connectedObjectMedianWidthFactor) {
+        lineAmbiguous[li] = true;
+      }
+    }
+    const padXOuter = Math.max(3, Math.round(ln.medH * 0.35));
     const padY = Math.max(R.punctuationPadYMin, Math.round(ln.medH * R.punctuationPadYFactor));
     const maxPunctPixels = Math.max(R.punctuationMaxPixelsMin, Math.round(ln.medH * ln.medH * R.punctuationMaxMedHSqShare));
     const maxPunctStrokeR = Math.max(R.lineStrokeRadiusFloorPx, ln.medStrokeR * R.lineStrokeRadiusMaxRatio);
     for (const d of detached) {
       if (admittedGlyphIds.has(d.id)) continue;
+      const insideSpan = d.box.x >= ln.minX && d.box.x + d.box.width <= ln.maxX;
+      const maxPunctW = insideSpan ? ln.medH * R.punctuationMaxWidthFactor : ln.medH * 0.45;
+      const maxPunctH = insideSpan ? ln.medH * R.punctuationMaxHeightFactor : ln.medH * 0.45;
       if (
         d.pixels <= maxPunctPixels
-        && d.box.height <= ln.medH * R.punctuationMaxHeightFactor
-        && d.box.width <= ln.medH * R.punctuationMaxWidthFactor
+        && d.box.height <= maxPunctH
+        && d.box.width <= maxPunctW
         && strokeRadiusOf(d) <= maxPunctStrokeR
-        && d.box.x >= ln.minX - padX && d.box.x + d.box.width <= ln.maxX + padX
+        && d.box.x >= ln.minX - padXOuter && d.box.x + d.box.width <= ln.maxX + padXOuter
         && d.box.y >= ln.minY - padY && d.box.y + d.box.height <= ln.maxY + padY
       ) {
         admittedGlyphIds.add(d.id);
+        compSet.add(d.id);
       }
     }
   }
@@ -4240,6 +4298,220 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
       glyphCount: admittedGlyphIds.size,
     });
   }
+
+  // Group admitted text lines into blocks before inspecting nearby non-text objects so baseline-adjacent
+  // separate objects (handles, short arrows) can be cleanly split into their own proposals or marked ambiguous.
+  const parent = linesList.map((_, i) => i);
+  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+  for (let i = 0; i < linesList.length; i++) {
+    for (let j = i + 1; j < linesList.length; j++) {
+      const a = linesList[i]!;
+      const b = linesList[j]!;
+      const xOverlap = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+      const vGap = a.minY > b.maxY ? a.minY - b.maxY : b.minY > a.maxY ? b.minY - a.maxY : 0;
+      if (xOverlap >= -Math.round(w * R.blockMergeXSlackFraction)
+        && vGap <= Math.max(a.medH, b.medH) * R.blockMergeMaxVGapFactor) {
+        parent[find(i)] = find(j);
+      }
+    }
+  }
+
+  type ProposalBlock = {
+    tightBox: BrandMarkBox;
+    paddedBox: BrandMarkBox;
+    compIds: Set<number>;
+    ambiguous: boolean;
+    medH: number;
+    maxLineStrokeR: number;
+  };
+  const textBlockMap = new Map<number, ProposalBlock>();
+  for (let i = 0; i < linesList.length; i++) {
+    const r = find(i);
+    const ln = linesList[i]!;
+    const pad = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
+    const tx0 = ln.minX;
+    const ty0 = ln.minY;
+    const tx1 = ln.maxX;
+    const ty1 = ln.maxY;
+    const bx0 = Math.max(0, tx0 - pad);
+    const by0 = Math.max(0, ty0 - pad);
+    const bx1 = Math.min(w, tx1 + pad);
+    const by1 = Math.min(h, ty1 + pad);
+    const maxLineStrokeR = Math.max(R.lineStrokeRadiusFloorPx, ln.medStrokeR * R.lineStrokeRadiusMaxRatio);
+    const prev = textBlockMap.get(r);
+    if (!prev) {
+      textBlockMap.set(r, {
+        tightBox: { x: tx0, y: ty0, width: tx1 - tx0, height: ty1 - ty0 },
+        paddedBox: { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 },
+        compIds: new Set(lineCompIds[i]!),
+        ambiguous: lineAmbiguous[i]!,
+        medH: ln.medH,
+        maxLineStrokeR,
+      });
+    } else {
+      const ntx0 = Math.min(prev.tightBox.x, tx0);
+      const nty0 = Math.min(prev.tightBox.y, ty0);
+      const ntx1 = Math.max(prev.tightBox.x + prev.tightBox.width, tx1);
+      const nty1 = Math.max(prev.tightBox.y + prev.tightBox.height, ty1);
+      prev.tightBox = { x: ntx0, y: nty0, width: ntx1 - ntx0, height: nty1 - nty0 };
+      const nx0 = Math.min(prev.paddedBox.x, bx0);
+      const ny0 = Math.min(prev.paddedBox.y, by0);
+      const nx1 = Math.max(prev.paddedBox.x + prev.paddedBox.width, bx1);
+      const ny1 = Math.max(prev.paddedBox.y + prev.paddedBox.height, by1);
+      prev.paddedBox = { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0 };
+      for (const cid of lineCompIds[i]!) prev.compIds.add(cid);
+      prev.ambiguous = prev.ambiguous || lineAmbiguous[i]!;
+      prev.medH = Math.max(prev.medH, ln.medH);
+      prev.maxLineStrokeR = Math.max(prev.maxLineStrokeR, maxLineStrokeR);
+    }
+  }
+  const textBlocks = [...textBlockMap.values()];
+  const detachedIdSet = new Set(detached.map(c => c.id));
+  const boxGap = (a: BrandMarkBox, b: BrandMarkBox): number => {
+    const gx = Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width));
+    const gy = Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height));
+    return Math.max(gx, gy);
+  };
+
+  // Inspect non-text components inside line/block clear boxes or baseline-adjacent to an admitted line.
+  // Thick-body solid objects or long dimension shafts keep the fail-closed rejection; thin-stroke detached
+  // objects separated by >= separateObjectMinGapPx split into their own proposals; closer/overlapping ones
+  // mark their block ambiguous so no checkbox can silently include them.
+  const splitComponents: MaskComponent[] = [];
+  const splitCompIds = new Set<number>();
+  const minSplitGap = APPROVED_MARGIN_MARK_RULES.separateObjectMinGapPx;
+  for (const c of components) {
+    if (mainIds.has(c.id) || admittedGlyphIds.has(c.id) || c.pixels < R.unexplainedComponentMinPixels) continue;
+    let inClearBox = false;
+    let baselineAdjacent = false;
+    let refMedH = 0;
+    let refMaxStrokeR = 0;
+    for (const ln of linesList) {
+      const padX = Math.max(R.lineClearPadXMinPx, Math.round(ln.medH * R.lineClearPadXHeightFactor));
+      const padY = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
+      const lx0 = Math.max(0, ln.minX - padX);
+      const ly0 = Math.max(0, ln.minY - padY);
+      const lx1 = Math.min(w, ln.maxX + padX);
+      const ly1 = Math.min(h, ln.maxY + padY);
+      const ox = Math.min(lx1, c.box.x + c.box.width) - Math.max(lx0, c.box.x);
+      const oy = Math.min(ly1, c.box.y + c.box.height) - Math.max(ly0, c.box.y);
+      const maxStroke = Math.max(R.lineStrokeRadiusFloorPx, ln.medStrokeR * R.lineStrokeRadiusMaxRatio);
+      if (ox > 0 && oy > 0) {
+        inClearBox = true;
+        refMedH = Math.max(refMedH, ln.medH);
+        refMaxStrokeR = Math.max(refMaxStrokeR, maxStroke);
+      }
+      const vOverlap = Math.min(ln.maxY, c.box.y + c.box.height) - Math.max(ln.minY, c.box.y);
+      const hGap = Math.max(0, c.box.x - ln.maxX, ln.minX - (c.box.x + c.box.width));
+      if (vOverlap > 0 && hGap <= Math.max(36, Math.round(ln.medH * 2.2))) {
+        baselineAdjacent = true;
+        refMedH = Math.max(refMedH, ln.medH);
+        refMaxStrokeR = Math.max(refMaxStrokeR, maxStroke);
+      }
+    }
+    for (const blk of textBlocks) {
+      const ox = Math.min(blk.paddedBox.x + blk.paddedBox.width, c.box.x + c.box.width) - Math.max(blk.paddedBox.x, c.box.x);
+      const oy = Math.min(blk.paddedBox.y + blk.paddedBox.height, c.box.y + c.box.height) - Math.max(blk.paddedBox.y, c.box.y);
+      if (ox > 0 && oy > 0) {
+        inClearBox = true;
+        refMedH = Math.max(refMedH, blk.medH);
+        refMaxStrokeR = Math.max(refMaxStrokeR, blk.maxLineStrokeR);
+      }
+    }
+    if (!inClearBox && !baselineAdjacent) continue;
+
+    const isDetachedThin = detachedIdSet.has(c.id)
+      && strokeRadiusOf(c) <= refMaxStrokeR
+      && c.box.width <= refMedH * 1.6
+      && c.box.height <= refMedH * 1.6
+      && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio;
+
+    if (!isDetachedThin) {
+      if (inClearBox) {
+        return rejected('unexplained-component-in-text-box', {
+          lineCount: linesList.length,
+          glyphCount: admittedGlyphIds.size,
+        });
+      }
+      continue;
+    }
+
+    let nearestBlock = textBlocks[0]!;
+    let nearestGap = Infinity;
+    for (const blk of textBlocks) {
+      const g = boxGap(c.box, blk.tightBox);
+      if (g < nearestGap) {
+        nearestGap = g;
+        nearestBlock = blk;
+      }
+    }
+    if (nearestGap >= minSplitGap) {
+      splitComponents.push(c);
+      splitCompIds.add(c.id);
+    } else {
+      // Too close or overlapping the caption block to split cleanly: include and mark ambiguous.
+      nearestBlock.ambiguous = true;
+      nearestBlock.compIds.add(c.id);
+      admittedGlyphIds.add(c.id);
+      const ntx0 = Math.min(nearestBlock.tightBox.x, c.box.x);
+      const nty0 = Math.min(nearestBlock.tightBox.y, c.box.y);
+      const ntx1 = Math.max(nearestBlock.tightBox.x + nearestBlock.tightBox.width, c.box.x + c.box.width);
+      const nty1 = Math.max(nearestBlock.tightBox.y + nearestBlock.tightBox.height, c.box.y + c.box.height);
+      nearestBlock.tightBox = { x: ntx0, y: nty0, width: ntx1 - ntx0, height: nty1 - nty0 };
+      const pad = Math.max(R.blockPadMinPx, Math.round(nearestBlock.medH * R.blockPadHeightFactor));
+      const nx0 = Math.max(0, Math.min(nearestBlock.paddedBox.x, ntx0 - pad));
+      const ny0 = Math.max(0, Math.min(nearestBlock.paddedBox.y, nty0 - pad));
+      const nx1 = Math.min(w, Math.max(nearestBlock.paddedBox.x + nearestBlock.paddedBox.width, ntx1 + pad));
+      const ny1 = Math.min(h, Math.max(nearestBlock.paddedBox.y + nearestBlock.paddedBox.height, nty1 + pad));
+      nearestBlock.paddedBox = { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0 };
+    }
+  }
+
+  // Cluster cleanly split baseline-adjacent components (for example a two-piece arrow) into independent proposal blocks.
+  const splitBlocks: ProposalBlock[] = [];
+  if (splitComponents.length > 0) {
+    const spParent = splitComponents.map((_, i) => i);
+    const spFind = (x: number): number => (spParent[x] === x ? x : (spParent[x] = spFind(spParent[x]!)));
+    for (let i = 0; i < splitComponents.length; i++) {
+      for (let j = i + 1; j < splitComponents.length; j++) {
+        if (boxGap(splitComponents[i]!.box, splitComponents[j]!.box) < minSplitGap) {
+          spParent[spFind(i)] = spFind(j);
+        }
+      }
+    }
+    const spClusters = new Map<number, MaskComponent[]>();
+    for (let i = 0; i < splitComponents.length; i++) {
+      const r = spFind(i);
+      const list = spClusters.get(r);
+      if (list) list.push(splitComponents[i]!);
+      else spClusters.set(r, [splitComponents[i]!]);
+    }
+    for (const cluster of spClusters.values()) {
+      const x0 = Math.min(...cluster.map(c => c.box.x));
+      const y0 = Math.min(...cluster.map(c => c.box.y));
+      const x1 = Math.max(...cluster.map(c => c.box.x + c.box.width));
+      const y1 = Math.max(...cluster.map(c => c.box.y + c.box.height));
+      const pad = R.blockPadMinPx;
+      const bx0 = Math.max(0, x0 - pad);
+      const by0 = Math.max(0, y0 - pad);
+      const bx1 = Math.min(w, x1 + pad);
+      const by1 = Math.min(h, y1 + pad);
+      const cids = new Set<number>();
+      for (const c of cluster) {
+        cids.add(c.id);
+        admittedGlyphIds.add(c.id);
+      }
+      splitBlocks.push({
+        tightBox: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+        paddedBox: { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 },
+        compIds: cids,
+        ambiguous: false,
+        medH: Math.max(...cluster.map(c => c.box.height)),
+        maxLineStrokeR: R.lineStrokeRadiusFloorPx,
+      });
+    }
+  }
+  const allBlocks: ProposalBlock[] = [...textBlocks, ...splitBlocks];
 
   // Reject when any admitted component sits inside a larger pale detached object (lid, shelf, panel, card).
   const softParts = labelComponents(softSurface, w, h, 8);
@@ -4282,76 +4554,6 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
     }
   }
 
-  // Reject if any non-text component lies inside any admitted line's padded box (handles, arrowheads, leader dots).
-  for (const ln of linesList) {
-    const padX = Math.max(R.lineClearPadXMinPx, Math.round(ln.medH * R.lineClearPadXHeightFactor));
-    const padY = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
-    const lx0 = Math.max(0, ln.minX - padX);
-    const ly0 = Math.max(0, ln.minY - padY);
-    const lx1 = Math.min(w, ln.maxX + padX);
-    const ly1 = Math.min(h, ln.maxY + padY);
-    for (const c of components) {
-      if (mainIds.has(c.id) || admittedGlyphIds.has(c.id)) continue;
-      const ox = Math.min(lx1, c.box.x + c.box.width) - Math.max(lx0, c.box.x);
-      const oy = Math.min(ly1, c.box.y + c.box.height) - Math.max(ly0, c.box.y);
-      if (ox > 0 && oy > 0 && c.pixels >= R.unexplainedComponentMinPixels) {
-        return rejected('unexplained-component-in-text-box', {
-          lineCount: linesList.length,
-          glyphCount: admittedGlyphIds.size,
-        });
-      }
-    }
-  }
-
-  const parent = linesList.map((_, i) => i);
-  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
-  for (let i = 0; i < linesList.length; i++) {
-    for (let j = i + 1; j < linesList.length; j++) {
-      const a = linesList[i]!;
-      const b = linesList[j]!;
-      const xOverlap = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
-      const vGap = a.minY > b.maxY ? a.minY - b.maxY : b.minY > a.maxY ? b.minY - a.maxY : 0;
-      if (xOverlap >= -Math.round(w * R.blockMergeXSlackFraction)
-        && vGap <= Math.max(a.medH, b.medH) * R.blockMergeMaxVGapFactor) {
-        parent[find(i)] = find(j);
-      }
-    }
-  }
-  const blockMap = new Map<number, BrandMarkBox>();
-  for (let i = 0; i < linesList.length; i++) {
-    const r = find(i);
-    const ln = linesList[i]!;
-    const pad = Math.max(R.blockPadMinPx, Math.round(ln.medH * R.blockPadHeightFactor));
-    const bx0 = Math.max(0, ln.minX - pad);
-    const by0 = Math.max(0, ln.minY - pad);
-    const bx1 = Math.min(w, ln.maxX + pad);
-    const by1 = Math.min(h, ln.maxY + pad);
-    const prev = blockMap.get(r);
-    if (!prev) {
-      blockMap.set(r, { x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 });
-    } else {
-      const nx0 = Math.min(prev.x, bx0);
-      const ny0 = Math.min(prev.y, by0);
-      const nx1 = Math.max(prev.x + prev.width, bx1);
-      const ny1 = Math.max(prev.y + prev.height, by1);
-      blockMap.set(r, { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0 });
-    }
-  }
-
-  for (const blk of blockMap.values()) {
-    for (const c of components) {
-      if (mainIds.has(c.id) || admittedGlyphIds.has(c.id)) continue;
-      const ox = Math.min(blk.x + blk.width, c.box.x + c.box.width) - Math.max(blk.x, c.box.x);
-      const oy = Math.min(blk.y + blk.height, c.box.y + c.box.height) - Math.max(blk.y, c.box.y);
-      if (ox > 0 && oy > 0 && c.pixels >= R.unexplainedComponentMinPixels) {
-        return rejected('unexplained-component-in-text-box', {
-          lineCount: linesList.length,
-          glyphCount: admittedGlyphIds.size,
-        });
-      }
-    }
-  }
-
   const distFromMainSq = squaredDistanceTransform(mainMask, w, h);
   let minGapSqW = Infinity;
   for (let i = 0; i < n; i++) {
@@ -4377,17 +4579,53 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   };
 
   const nativePad = Math.ceil(1 / scale) + 3;
-  const nativeBlocks: BrandMarkBox[] = [...blockMap.values()].map(b => {
-    const x0 = Math.max(0, Math.floor(b.x / scale) - nativePad);
-    const y0 = Math.max(0, Math.floor(b.y / scale) - nativePad);
-    const x1 = Math.min(sw, Math.ceil((b.x + b.width) / scale) + nativePad);
-    const y1 = Math.min(sh, Math.ceil((b.y + b.height) / scale) + nativePad);
+  const nativeTightBoxes: BrandMarkBox[] = allBlocks.map(blk => {
+    const x0 = Math.max(0, Math.floor(blk.tightBox.x / scale));
+    const y0 = Math.max(0, Math.floor(blk.tightBox.y / scale));
+    const x1 = Math.min(sw, Math.ceil((blk.tightBox.x + blk.tightBox.width) / scale));
+    const y1 = Math.min(sh, Math.ceil((blk.tightBox.y + blk.tightBox.height) / scale));
     return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  });
+  // Clamp each block's padded native box at the midpoint of any gap to a sibling block so split proposals never overlap each other's ink.
+  const nativeBlocks: BrandMarkBox[] = allBlocks.map((blk, idx) => {
+    const b = blk.paddedBox;
+    let x0 = Math.max(0, Math.floor(b.x / scale) - nativePad);
+    let y0 = Math.max(0, Math.floor(b.y / scale) - nativePad);
+    let x1 = Math.min(sw, Math.ceil((b.x + b.width) / scale) + nativePad);
+    let y1 = Math.min(sh, Math.ceil((b.y + b.height) / scale) + nativePad);
+    const selfTight = nativeTightBoxes[idx]!;
+    for (let j = 0; j < allBlocks.length; j++) {
+      if (j === idx) continue;
+      const other = nativeTightBoxes[j]!;
+      const yOverlap = Math.min(y1, other.y + other.height) - Math.max(y0, other.y);
+      const xOverlap = Math.min(x1, other.x + other.width) - Math.max(x0, other.x);
+      if (yOverlap > 0) {
+        if (other.x >= selfTight.x + selfTight.width) {
+          const midX = Math.floor((selfTight.x + selfTight.width + other.x) / 2);
+          x1 = Math.min(x1, Math.max(selfTight.x + selfTight.width + 1, midX));
+        } else if (other.x + other.width <= selfTight.x) {
+          const midX = Math.ceil((other.x + other.width + selfTight.x) / 2);
+          x0 = Math.max(x0, Math.min(selfTight.x - 1, midX));
+        }
+      }
+      if (xOverlap > 0 && !(other.x >= selfTight.x + selfTight.width || other.x + other.width <= selfTight.x)) {
+        if (other.y >= selfTight.y + selfTight.height) {
+          const midY = Math.floor((selfTight.y + selfTight.height + other.y) / 2);
+          y1 = Math.min(y1, Math.max(selfTight.y + selfTight.height + 1, midY));
+        } else if (other.y + other.height <= selfTight.y) {
+          const midY = Math.ceil((other.y + other.height + selfTight.y) / 2);
+          y0 = Math.max(y0, Math.min(selfTight.y - 1, midY));
+        }
+      }
+    }
+    return { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
   });
 
   const workingAdmitted = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (admittedGlyphIds.has(labels[i]!)) workingAdmitted[i] = 1;
   const workingHalo = dilate(workingAdmitted, w, h, Math.max(2, Math.ceil(1 / scale) + 1));
+  const splitNoticeIds = splitCompIds;
+  void splitNoticeIds;
 
   let totalInkNative = 0;
   let totalMaskNative = 0;
@@ -4405,7 +4643,9 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   );
   const nativeArea = sw * sh;
 
-  for (const nb of nativeBlocks) {
+  for (let blockIndex = 0; blockIndex < nativeBlocks.length; blockIndex++) {
+    const nb = nativeBlocks[blockIndex]!;
+    const blockMeta = allBlocks[blockIndex]!;
     const bw = nb.width;
     const bh = nb.height;
     const bn = bw * bh;
@@ -4587,6 +4827,7 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
         backgroundRgb,
         crop: { width: tightBox.width, height: tightBox.height, rgba: cropRgba },
         ink: cropInk,
+        ...(blockMeta.ambiguous ? { ambiguous: true as const } : {}),
       });
     }
   }
@@ -4704,10 +4945,11 @@ function hasDetachedResidualInkInRect(
  */
 export function matchApprovedMarginMark(
   image: BrandMarkRaster,
-  proposed: Pick<ProposedDetachedMarginMark, 'box' | 'paddedBox' | 'backgroundRgb'>,
+  proposed: Pick<ProposedDetachedMarginMark, 'box' | 'paddedBox' | 'backgroundRgb' | 'ambiguous'>,
   template: BrandMarkRaster,
 ): ApprovedMarginMarkMatch | null {
   const M = APPROVED_MARGIN_MARK_RULES;
+  if (proposed.ambiguous) return null;
   if (template.width < 4 || template.height < 4 || template.rgba.length !== template.width * template.height * 4) return null;
   if (Math.abs(proposed.box.width - template.width) > M.maxSizeDiffPx
     || Math.abs(proposed.box.height - template.height) > M.maxSizeDiffPx) {
@@ -4720,30 +4962,48 @@ export function matchApprovedMarginMark(
   const ref = compositeTemplateOnBackground(template, proposed.backgroundRgb);
   const cx0 = proposed.box.x + Math.round((proposed.box.width - template.width) / 2);
   const cy0 = proposed.box.y + Math.round((proposed.box.height - template.height) / 2);
+  const scorePlacement = (ox: number, oy: number, stride: number): number => {
+    let sum = 0;
+    let samples = 0;
+    for (let ly = 0; ly < template.height; ly += stride) {
+      for (let lx = 0; lx < template.width; lx += stride) {
+        const rp = (ly * template.width + lx) * 4;
+        const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
+        sum += Math.abs(image.rgba[pp]! - ref[rp]!)
+          + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
+          + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
+        samples++;
+      }
+    }
+    return samples > 0 ? sum / samples : Infinity;
+  };
   let best: { ox: number; oy: number; score: number } | null = null;
+  const coarseStride = template.width * template.height <= 40_000 ? 1 : 2;
   for (let dy = -M.maxShiftPx; dy <= M.maxShiftPx; dy++) {
     const oy = cy0 + dy;
     if (oy < 0 || oy + template.height > image.height) continue;
     for (let dx = -M.maxShiftPx; dx <= M.maxShiftPx; dx++) {
       const ox = cx0 + dx;
       if (ox < 0 || ox + template.width > image.width) continue;
-      let sum = 0;
-      let samples = 0;
-      for (let ly = 0; ly < template.height; ly += 2) {
-        for (let lx = 0; lx < template.width; lx += 2) {
-          const rp = (ly * template.width + lx) * 4;
-          const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
-          sum += Math.abs(image.rgba[pp]! - ref[rp]!)
-            + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
-            + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
-          samples++;
-        }
-      }
-      const score = samples > 0 ? sum / samples : Infinity;
+      const score = scorePlacement(ox, oy, coarseStride);
       if (!best || score < best.score) best = { ox, oy, score };
     }
   }
   if (!best) return null;
+  if (coarseStride > 1) {
+    let refined: { ox: number; oy: number; score: number } | null = null;
+    for (let dy = -1; dy <= 1; dy++) {
+      const oy = best.oy + dy;
+      if (oy < 0 || oy + template.height > image.height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const ox = best.ox + dx;
+        if (ox < 0 || ox + template.width > image.width) continue;
+        const score = scorePlacement(ox, oy, 1);
+        if (!refined || score < refined.score) refined = { ox, oy, score };
+      }
+    }
+    if (refined) best = refined;
+  }
   const verified = verifyPlacedTemplatePixels(
     image,
     best.ox,
@@ -4755,6 +5015,76 @@ export function matchApprovedMarginMark(
     templateSupport,
   );
   if (!verified.ok) return null;
+
+  // Bidirectional foreground support check: template ink must be covered by photo ink AND photo ink must be covered
+  // by template ink within anti-alias/compression tolerance only (rejecting added 1 px strokes such as O→Q).
+  const tw = template.width;
+  const th = template.height;
+  const tplCore = new Uint8Array(tw * th);
+  const tplVis = new Uint8Array(tw * th);
+  const photoCore = new Uint8Array(tw * th);
+  const photoVis = new Uint8Array(tw * th);
+  for (let ly = 0; ly < th; ly++) {
+    for (let lx = 0; lx < tw; lx++) {
+      const idx = ly * tw + lx;
+      const rp = idx * 4;
+      const pp = ((best.oy + ly) * image.width + (best.ox + lx)) * 4;
+      const rDist = channelDistance(ref, rp, proposed.backgroundRgb);
+      const pDist = channelDistance(image.rgba, pp, proposed.backgroundRgb);
+      if (rDist > M.supportCoreDistance) tplCore[idx] = 1;
+      if (templateSupport[idx]! > 0 || rDist >= M.supportVisibleDistance) tplVis[idx] = 1;
+      if (pDist > M.supportCoreDistance) photoCore[idx] = 1;
+      if (pDist >= M.supportVisibleDistance) photoVis[idx] = 1;
+    }
+  }
+  let tplUncovered1 = 0;
+  let photoUncovered1 = 0;
+  let tplZeroShiftFail = 0;
+  let photoZeroShiftFail = 0;
+  for (let ly = 0; ly < th; ly++) {
+    for (let lx = 0; lx < tw; lx++) {
+      const idx = ly * tw + lx;
+      const rp = idx * 4;
+      const pp = ((best.oy + ly) * image.width + (best.ox + lx)) * 4;
+      const d0 = Math.max(
+        Math.abs(image.rgba[pp]! - ref[rp]!),
+        Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!),
+        Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!),
+      );
+      if (tplCore[idx]) {
+        if (!photoVis[idx] && d0 > M.supportZeroShiftChannelTolerance) tplZeroShiftFail++;
+        let covered = false;
+        for (let dy = -1; dy <= 1 && !covered; dy++) {
+          const ny = ly + dy;
+          if (ny < 0 || ny >= th) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = lx + dx;
+            if (nx >= 0 && nx < tw && photoVis[ny * tw + nx]) { covered = true; break; }
+          }
+        }
+        if (!covered) tplUncovered1++;
+      }
+      if (photoCore[idx]) {
+        if (!tplVis[idx] && d0 > M.supportZeroShiftChannelTolerance) photoZeroShiftFail++;
+        let covered = false;
+        for (let dy = -1; dy <= 1 && !covered; dy++) {
+          const ny = ly + dy;
+          if (ny < 0 || ny >= th) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = lx + dx;
+            if (nx >= 0 && nx < tw && tplVis[ny * tw + nx]) { covered = true; break; }
+          }
+        }
+        if (!covered) photoUncovered1++;
+      }
+    }
+  }
+  if (tplUncovered1 > M.supportMaxUncoveredRadius1Px
+    || photoUncovered1 > M.supportMaxUncoveredRadius1Px
+    || tplZeroShiftFail > 0
+    || photoZeroShiftFail > 0) {
+    return null;
+  }
 
   // Every detached ink pixel inside the matched rectangle (+2 px fringe) or `proposed.paddedBox` must belong to the
   // approved crop's visible-support erase mask so a light fitting or adjacent object between lines keeps the photo held.
@@ -4775,12 +5105,14 @@ export function matchApprovedMarginMark(
  * Groups proposed detached marks across a set of photos by appearance using the shared per-pixel template matcher.
  * Caps distinct marks at `maxDistinct` (default `APPROVED_MARGIN_MARK_RULES.maxReviewableMarks = 24`); exceeding
  * the cap returns `overflow: true` so the caller leaves all photos held instead of overwhelming review.
+ * Ambiguous marks (connected or overlapping separate objects that cannot be cleanly split) are never grouped with
+ * selectable marks and always leave their photos held (`photoMarkIds` maps them to `null`).
  */
 export function groupProposedMarginMarks(
   entries: readonly { readonly photoId: string; readonly image: BrandMarkRaster; readonly proposal?: DetachedMarginMarkProposal }[],
   maxDistinct: number = APPROVED_MARGIN_MARK_RULES.maxReviewableMarks,
 ): GroupedProposedMarginMarksResult {
-  const groups: { id: string; crop: BrandMarkRaster; photoIds: string[]; photoSet: Set<string> }[] = [];
+  const groups: { id: string; crop: BrandMarkRaster; photoIds: string[]; photoSet: Set<string>; ambiguous: boolean }[] = [];
   const photoMarkIds = new Map<string, readonly string[] | null>();
   for (const entry of entries) {
     const proposal = entry.proposal ?? proposeDetachedMarginMarks(entry.image);
@@ -4789,9 +5121,26 @@ export function groupProposedMarginMarks(
       continue;
     }
     const idsForPhoto: string[] = [];
+    let hasAmbiguous = false;
     for (const pm of proposal.marks) {
+      if (pm.ambiguous) {
+        hasAmbiguous = true;
+        if (groups.length >= maxDistinct) {
+          return { overflow: true, groups: [], photoMarkIds: new Map() };
+        }
+        const ambigId = `margin-mark-${groups.length + 1}`;
+        groups.push({
+          id: ambigId,
+          crop: pm.crop,
+          photoIds: [entry.photoId],
+          photoSet: new Set([entry.photoId]),
+          ambiguous: true,
+        });
+        continue;
+      }
       let matchedId: string | null = null;
       for (const group of groups) {
+        if (group.ambiguous) continue;
         if (matchApprovedMarginMark(entry.image, pm, group.crop)) {
           matchedId = group.id;
           if (!group.photoSet.has(entry.photoId)) {
@@ -4811,23 +5160,24 @@ export function groupProposedMarginMarks(
           crop: pm.crop,
           photoIds: [entry.photoId],
           photoSet: new Set([entry.photoId]),
+          ambiguous: false,
         });
       }
       if (!idsForPhoto.includes(matchedId)) idsForPhoto.push(matchedId);
     }
-    photoMarkIds.set(entry.photoId, idsForPhoto);
+    photoMarkIds.set(entry.photoId, hasAmbiguous ? null : idsForPhoto);
   }
   return {
     overflow: false,
-    groups: groups.map(({ id, crop, photoIds }) => ({ id, crop, photoIds })),
+    groups: groups.map(({ id, crop, photoIds, ambiguous }) => (ambiguous ? { id, crop, photoIds, ambiguous: true as const } : { id, crop, photoIds })),
     photoMarkIds,
   };
 }
 
 /**
  * Erases ONLY the exact pixels of detached margin marks that match a human-approved template at their place.
- * If `approvedTemplates` is empty, or if ANY proposed detached mark on `image` fails to match an approved template,
- * returns `{ cleaned: false, cleanedRgba: null }` with zero pixels changed.
+ * If `approvedTemplates` is empty, or if ANY proposed detached mark on `image` is ambiguous or fails to match an
+ * approved template, returns `{ cleaned: false, cleanedRgba: null }` with zero pixels changed.
  */
 export function cleanApprovedDetachedMarginMarks(
   image: BrandMarkRaster,
@@ -4843,6 +5193,10 @@ export function cleanApprovedDetachedMarginMarks(
   const matches: { readonly match: ApprovedMarginMarkMatch; readonly bg: readonly [number, number, number] }[] = [];
   let unmatchedCount = 0;
   for (const pm of proposal.marks) {
+    if (pm.ambiguous) {
+      unmatchedCount++;
+      continue;
+    }
     let found: ApprovedMarginMarkMatch | null = null;
     for (const template of approvedTemplates) {
       found = matchApprovedMarginMark(image, pm, template);
