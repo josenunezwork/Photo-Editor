@@ -40,6 +40,7 @@ export const PROJECT_DETAIL_COPY = {
   openRetry: 'Retry Open',
   openDismiss: 'Dismiss',
   openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
+  openReplacedWhileOpening: 'This photo was replaced while it was opening.',
   openTabLimit: 'Document tab limit reached — close a tab before opening another.',
   openPixelsUnavailable: 'This document’s pixels are no longer available.',
   openDocumentFailed: 'Could not open the document.',

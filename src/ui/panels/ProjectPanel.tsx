@@ -40,6 +40,8 @@ import {
   projectDocumentLink,
   projectPhotoIsStale,
 } from '@/ui/projects/projectDocumentLinkage';
+import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
+import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
@@ -291,34 +293,50 @@ export function ProjectPanel() {
     setWorking(true);
 
     try {
-      if (ref.source.kind === 'snapshot') {
-        const result = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
-        if (!result.opened) {
-          if (!Object.hasOwn(result, 'failureReported') || result.failureReported !== true) {
-            actions.showToast(result.reason, 'error');
+      const guarded = await openProjectPhotoWithGuard({
+        project,
+        ref,
+        closeTab: actions.closeDocumentTab,
+        openRef: async activeRef => {
+          if (activeRef.source.kind === 'snapshot') {
+            const result = await actions.openLibrarySnapshotInTab(activeRef.source.tileDocumentId, activeRef.title);
+            if (!result.opened) {
+              return {
+                opened: false,
+                reason: result.reason,
+                failureReported: Object.hasOwn(result, 'failureReported') && result.failureReported === true,
+              };
+            }
+            return { opened: true };
           }
-          return;
+          if (activeRef.source.kind !== 'handle') {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
+          }
+          const file = await resolveDocumentFile(activeRef);
+          if (!file) {
+            return { opened: false, reason: 'This document’s pixels are no longer available.' };
+          }
+          const opened = await actions.openFileByMode(file, 'open', {}, activeRef.source.handle);
+          return opened.opened ? { opened: true } : { opened: false };
+        },
+        onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
+          // Record the in-memory linkage so "Save version" can archive THIS ref's
+          // head instead of minting a sibling. Linked files retain their original handle.
+          const openedId = useEditorStore.getState().document?.id;
+          if (openedId) {
+            rememberProjectDocumentLink(openedId, projectDocumentLink(project.id, confirmedRef,
+              useEditorStore.getState().document?.revision, projectCreatedAt));
+          }
+        },
+      });
+      if (!guarded.opened) {
+        if (guarded.reason && guarded.failureReported !== true) {
+          actions.showToast(guarded.reason, 'error');
         }
-      } else {
-        const file = await resolveDocumentFile(ref);
-
-        if (!file) {
-          actions.showToast('This document’s pixels are no longer available.', 'error');
-          return;
-        }
-
-        const opened = await actions.openFileByMode(file, 'open', {}, ref.source.handle);
-        if (!opened.opened) {
-          return;
-        }
+        return;
       }
-      // Record the in-memory linkage so "Save version" can archive THIS ref's
-      // head instead of minting a sibling. Linked files retain their original handle.
-      const openedId = useEditorStore.getState().document?.id;
-      if (openedId) rememberProjectDocumentLink(openedId, projectDocumentLink(project.id, ref,
-        useEditorStore.getState().document?.revision, project.createdAt));
       // Best-effort open-tracking analytics (never blocks or fails the open).
-      void touchProjectOpened(project.id, ref.id);
+      void touchProjectOpened(project.id, guarded.ref.id);
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not open the document.', 'error');
     } finally {

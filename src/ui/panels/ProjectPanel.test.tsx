@@ -551,7 +551,7 @@ describe('ProjectPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Export all documents in Campaign' }));
 
     await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
-    expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero_final.png');
+    expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero final.png');
     expect(actions.showToast).toHaveBeenCalledWith('Exported 1 document.', 'success');
   });
 });

@@ -1,3 +1,4 @@
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { ingestSaveFailureSentence, saveIngestFileSnapshot, type SavedIngestFileSnapshot } from '@/lib/library/bulkIngest';
 import {
   libraryThumbnailDataUrl,
@@ -27,6 +28,7 @@ import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/libr
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
+  LibraryImportedSnapshotProvenance,
   LibraryPhotoReplacement,
   LibraryProject,
   SnapshotFidelity,
@@ -106,6 +108,8 @@ export interface ImportUpgradeUndoHeadState {
   readonly postReplaceVersionState: readonly { readonly id: string; readonly pinned: boolean }[];
   readonly filledCaptureFromIncoming: boolean;
   readonly replacedSource?: LibraryPhotoReplacement;
+  readonly sourceByteHash?: string;
+  readonly importedSnapshot?: LibraryImportedSnapshotProvenance;
 }
 
 export interface ImportUpgradeUndoEntry {
@@ -138,6 +142,8 @@ export type ProjectImportUpgradeUndoResult =
       readonly status: 'undone';
       readonly restoredCount: number;
       readonly skippedTitles: readonly string[];
+      readonly openTitles: readonly string[];
+      readonly remainingReceipt: ProjectImportUpgradeUndoReceipt | null;
       readonly project: LibraryProject;
     }
   | { readonly status: 'refused'; readonly reason: string };
@@ -158,6 +164,14 @@ export interface ImportUpgradeActionPorts {
   readonly onProjectCommitted?: (project: LibraryProject) => void;
   readonly now?: () => number;
   readonly pause?: () => Promise<void>;
+}
+
+async function computeFreshFileHash(file: File): Promise<string | undefined> {
+  try {
+    return await sha256Blob(file);
+  } catch {
+    return undefined;
+  }
 }
 
 function defaultIsPhotoOpenInCurrentTab(_projectId: string, _refId: string): boolean {
@@ -343,6 +357,7 @@ export async function replaceProjectImportUpgrades(
         let committed = false;
         try {
           let savedPrior: SavedIngestFileSnapshot | null = null;
+          let priorSourceByteHash: string | undefined;
           let priorTileDocumentId: string;
           if (existingRef.source.kind === 'snapshot') {
             priorTileDocumentId = existingRef.source.tileDocumentId;
@@ -354,7 +369,9 @@ export async function replaceProjectImportUpgrades(
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(existingRef.source.handle);
+            priorSourceByteHash = await computeFreshFileHash(file);
             savedPrior = await saveFileSnapshot(file);
+            priorSourceByteHash ??= savedPrior.sourceByteHash;
             staged.push(savedPrior.receipt);
             priorTileDocumentId = savedPrior.receipt.tileDocumentId;
             if (!await verifySnapshotExists(priorTileDocumentId)) {
@@ -370,6 +387,7 @@ export async function replaceProjectImportUpgrades(
           let nextHeight: number;
           let nextLayerCount: number;
           let nextRevision: number;
+          let nextSourceByteHash: string | undefined;
 
           if (incomingRef.source.kind === 'snapshot') {
             nextTileDocumentId = incomingRef.source.tileDocumentId;
@@ -382,11 +400,13 @@ export async function replaceProjectImportUpgrades(
             nextHeight = incomingRef.height;
             nextLayerCount = incomingRef.layerCount;
             nextRevision = incomingRef.revisionAtAdd ?? 1;
+            nextSourceByteHash = incomingRef.sourceByteHash;
           } else {
             if (!await ensureHandleReadable(incomingRef.source.handle)) {
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(incomingRef.source.handle);
+            const freshNextHash = await computeFreshFileHash(file);
             savedNext = await saveFileSnapshot(file);
             staged.push(savedNext.receipt);
             nextTileDocumentId = savedNext.receipt.tileDocumentId;
@@ -399,6 +419,8 @@ export async function replaceProjectImportUpgrades(
             nextHeight = savedNext.height;
             nextLayerCount = savedNext.layerCount;
             nextRevision = savedNext.revision;
+            // Always stamp the hash computed from the bytes actually read in this replacement, never a cached value.
+            nextSourceByteHash = freshNextHash ?? savedNext.sourceByteHash;
           }
 
           const [priorExistingThumb, priorIncomingThumb] = await Promise.all([
@@ -464,8 +486,9 @@ export async function replaceProjectImportUpgrades(
               if (!savedPrior) return null;
               expectedHeadTileDocumentId = savedPrior.receipt.tileDocumentId;
               expectedHeadRevisionAtAdd = savedPrior.revision;
+              const { sourceByteHash: _stalePriorHash, importedSnapshot: _staleImportedSnapshot, ...existingBase } = liveExisting;
               const promoted: LibraryDocumentRef = {
-                ...liveExisting,
+                ...existingBase,
                 originalHandle: liveExisting.originalHandle ?? liveExisting.source.handle,
                 source: {
                   kind: 'snapshot',
@@ -474,6 +497,7 @@ export async function replaceProjectImportUpgrades(
                 },
                 storageBytes: savedPrior.receipt.estimatedBytes,
                 revisionAtAdd: savedPrior.revision,
+                ...(priorSourceByteHash !== undefined ? { sourceByteHash: priorSourceByteHash } : {}),
               };
               baseProject = {
                 ...fresh,
@@ -494,6 +518,7 @@ export async function replaceProjectImportUpgrades(
                 height: nextHeight,
                 layerCount: nextLayerCount,
                 revision: nextRevision,
+                ...(nextSourceByteHash !== undefined ? { sourceByteHash: nextSourceByteHash } : {}),
               },
               versionId,
               savedAt,
@@ -556,6 +581,8 @@ export async function replaceProjectImportUpgrades(
               postReplaceVersionState,
               filledCaptureFromIncoming: liveExisting.capture === undefined && liveIncoming.capture !== undefined,
               ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
+              ...(liveExisting.sourceByteHash !== undefined ? { sourceByteHash: liveExisting.sourceByteHash } : {}),
+              ...(liveExisting.importedSnapshot !== undefined ? { importedSnapshot: structuredClone(liveExisting.importedSnapshot) } : {}),
             };
 
             return {
@@ -702,6 +729,8 @@ function applyUndoHeadState(
     capture?: LibraryDocumentRef['capture'];
     photoMeasurements?: LibraryDocumentRef['photoMeasurements'];
     replacedSource?: LibraryPhotoReplacement;
+    sourceByteHash?: string;
+    importedSnapshot?: LibraryImportedSnapshotProvenance;
   } = {
     ...liveExisting,
     source: structuredClone(priorHeadState.source),
@@ -725,6 +754,10 @@ function applyUndoHeadState(
   } else {
     delete next.replacedSource;
   }
+  if (priorHeadState.sourceByteHash !== undefined) next.sourceByteHash = priorHeadState.sourceByteHash;
+  else delete next.sourceByteHash;
+  if (priorHeadState.importedSnapshot !== undefined) next.importedSnapshot = structuredClone(priorHeadState.importedSnapshot);
+  else delete next.importedSnapshot;
   return next;
 }
 
@@ -856,11 +889,15 @@ export async function undoProjectImportUpgrades(
       const savedAt = nowFn();
       let refusalReason: string | null = null;
       let skippedTitles: string[] = [];
+      let openTitles: string[] = [];
+      let remainingEntries: ImportUpgradeUndoEntry[] = [];
       let restoredCount = 0;
 
       const result = await mutateTileReferences(receipt.projectId, fresh => {
         refusalReason = null;
         skippedTitles = [];
+        openTitles = [];
+        remainingEntries = [];
         restoredCount = 0;
 
         if (fresh.createdAt !== receipt.projectCreatedAt || fresh.deletedAt !== undefined) {
@@ -876,11 +913,23 @@ export async function undoProjectImportUpgrades(
         const restoredIncomingById = new Map<string, LibraryDocumentRef>();
 
         for (const entry of receipt.entries) {
-          const liveExisting = lockedExistingIds.has(entry.existingId)
-            ? canUndoReplacedEntry(fresh, entry, receipt.projectId, isPhotoOpenInCurrentTab)
-            : null;
+          const currentName = uniqueRef(fresh, entry.existingId)?.title ?? entry.title;
+          const openOrLockedOut = !lockedExistingIds.has(entry.existingId)
+            || isPhotoOpenInCurrentTab(receipt.projectId, entry.existingId)
+            || isPhotoOpenInCurrentTab(receipt.projectId, entry.incomingId);
+          if (openOrLockedOut) {
+            // Distinguish an unchanged open photo (still undoable once closed) from one that changed.
+            const stillUndoable = canUndoReplacedEntry(fresh, entry, receipt.projectId, () => false) !== null;
+            if (stillUndoable) {
+              openTitles.push(currentName);
+              remainingEntries.push(entry);
+            } else {
+              skippedTitles.push(currentName);
+            }
+            continue;
+          }
+          const liveExisting = canUndoReplacedEntry(fresh, entry, receipt.projectId, isPhotoOpenInCurrentTab);
           if (!liveExisting) {
-            const currentName = uniqueRef(fresh, entry.existingId)?.title ?? entry.title;
             skippedTitles.push(currentName);
             continue;
           }
@@ -890,7 +939,13 @@ export async function undoProjectImportUpgrades(
 
         restoredCount = restoredExistingById.size;
         if (restoredCount === 0) {
-          refusalReason = COPY.changedAfterReplaceSentence(skippedTitles);
+          if (openTitles.length > 0 && skippedTitles.length === 0) {
+            refusalReason = COPY.openDuringUndoSentence(openTitles);
+          } else if (openTitles.length > 0 && skippedTitles.length > 0) {
+            refusalReason = `${COPY.openDuringUndoSentence(openTitles)} ${COPY.changedAfterReplaceSentence(skippedTitles)}`;
+          } else {
+            refusalReason = COPY.changedAfterReplaceSentence(skippedTitles);
+          }
           return null;
         }
 
@@ -916,10 +971,20 @@ export async function undoProjectImportUpgrades(
         return { status: 'refused', reason: refusalReason ?? COPY.refusal.undoChanged };
       }
       onProjectCommitted(result.project);
+      const remainingReceipt: ProjectImportUpgradeUndoReceipt | null = remainingEntries.length > 0
+        ? {
+            projectId: receipt.projectId,
+            projectCreatedAt: receipt.projectCreatedAt,
+            initialDocumentOrder: receipt.initialDocumentOrder,
+            entries: remainingEntries,
+          }
+        : null;
       return {
         status: 'undone',
         restoredCount,
         skippedTitles,
+        openTitles,
+        remainingReceipt,
         project: result.project,
       };
     },

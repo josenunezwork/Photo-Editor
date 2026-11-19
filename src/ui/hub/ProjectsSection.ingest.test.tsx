@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
+import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
 import { projectIngestScanning } from '@/ui/projects/folderScanCopy';
@@ -71,9 +73,16 @@ function dropFile(projectId: string, name: string, withHandle = true): void {
   });
 }
 
-function renderProjects(): void {
+function InstallActions({ actions }: { actions: CanvasActions }) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => { setActions(actions); }, [actions, setActions]);
+  return null;
+}
+
+function renderProjects(actions?: CanvasActions): void {
   render(
     <CanvasActionsProvider>
+      {actions ? <InstallActions actions={actions} /> : null}
       <TooltipProvider><ProjectsSection /></TooltipProvider>
     </CanvasActionsProvider>,
   );
@@ -268,5 +277,51 @@ describe('Project card import ownership', () => {
 
     await act(async () => write.resolve(summary(true)));
     expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();
+  });
+
+  it('speaks a card-drop failure by toast when another project is opened before it settles, and speaks only by banner when visible', async () => {
+    const showToast = vi.fn();
+    const actions = { showToast } as unknown as CanvasActions;
+    useEditorStore.setState({ hubOpen: true });
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
+
+    // Case 1: Drop onto project A's card, open project B before it settles -> banner is filtered out, so toast MUST fire.
+    const failingWrite = deferredIngest();
+    ingest.mockReturnValueOnce(failingWrite.promise);
+    renderProjects(actions);
+
+    dropFile('first', 'corrupt.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+
+    // Switch to project B before project A's drop settles.
+    act(() => {
+      useLibraryStore.setState({ hubProjectId: 'second' });
+    });
+
+    await act(async () => failingWrite.resolve({
+      added: 0,
+      skipped: [{ name: 'corrupt.png', reason: 'Could not decode image.' }],
+      total: 1,
+      stopped: false,
+    }));
+
+    // Banner for project A is NOT on screen in project B's view, so toast MUST speak it once.
+    expect(document.querySelector('[data-project-import-results]')).toBeNull();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith('Added files.', 'error');
+
+    // Case 2: Return to projects grid and drop onto project A's card while staying on grid -> banner speaks it, NO toast.
+    showToast.mockClear();
+    act(() => {
+      useLibraryStore.setState({ hubProjectId: null });
+    });
+    const visibleWrite = deferredIngest();
+    ingest.mockReturnValueOnce(visibleWrite.promise);
+    dropFile('first', 'good.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    await act(async () => visibleWrite.resolve(summary()));
+
+    expect(document.querySelector('[data-project-import-results]')).not.toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

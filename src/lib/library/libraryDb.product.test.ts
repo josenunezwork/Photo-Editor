@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodePixelsToBlob } from '@/lib/export/encode';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 
+import { ingestFilesToProject } from './bulkIngest';
 import {
+  appendProjectDocument,
+  appendProjectDocuments,
   claimTileDeletion,
+  duplicateProjectWithTileIntegrity,
   loadProject,
   loadProjects,
   MAX_PRODUCT_HANDLE_CHARS,
@@ -16,6 +21,7 @@ import {
   MAX_PRODUCT_TITLE_CHARS,
   mutateProject,
   reconcileTileIntegrity,
+  removeProjectDocument,
   saveProject,
 } from './libraryDb';
 import { saveProjectProductListMatches } from './organization-lazy/productListMatch';
@@ -93,6 +99,7 @@ function getRawProject(id: string): Promise<unknown> {
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
 });
 
 describe('LibraryDocumentRef product metadata storage boundary', () => {
@@ -524,5 +531,371 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     expect(serialized).not.toContain('standard-metal-locker');
     expect(serialized).not.toContain('Standard Metal Locker');
     expect(built.manifest.documents[0]).not.toHaveProperty('product');
+  });
+
+  it('validates optional sourceByteHash on write and tolerates malformed values on load without dropping photos', async () => {
+    const validHash = 'a1'.repeat(32);
+    const project = makeProject({
+      id: 'proj-hash',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-valid',
+          sourceByteHash: validHash,
+          versions: [
+            {
+              id: 'ver-1',
+              tileDocumentId: 'tile-v1',
+              savedAt: 1,
+              estimatedBytes: 100,
+              revisionAtSave: 1,
+              sourceByteHash: 'b2'.repeat(32),
+            },
+          ],
+        },
+      ],
+    });
+    await saveProject(project);
+    const loadedValid = await loadProject('proj-hash');
+    expect(loadedValid?.documents[0]?.sourceByteHash).toBe(validHash);
+    expect(loadedValid?.documents[0]?.versions?.[0]?.sourceByteHash).toBe('b2'.repeat(32));
+
+    await expect(saveProject({
+      ...project,
+      documents: [{ ...project.documents[0]!, sourceByteHash: 'not-a-sha256' }],
+    })).rejects.toThrow();
+    await expect(saveProject({
+      ...project,
+      documents: [{
+        ...project.documents[0]!,
+        versions: [{ ...project.documents[0]!.versions![0]!, sourceByteHash: 'BAD' }],
+      }],
+    })).rejects.toThrow();
+
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('gimpshop-library');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const getReq = store.get('proj-hash');
+        getReq.onsuccess = () => {
+          const raw = getReq.result as { documents: Array<Record<string, unknown>> };
+          raw.documents[0]!.sourceByteHash = 'corrupt-hash';
+          (raw.documents[0]!.versions as Array<Record<string, unknown>>)[0]!.sourceByteHash = 12345;
+          store.put(raw);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    const sanitized = await loadProject('proj-hash');
+    expect(sanitized?.documents).toHaveLength(1);
+    expect(sanitized?.documents[0]?.sourceByteHash).toBeUndefined();
+    expect(sanitized?.documents[0]?.versions?.[0]?.sourceByteHash).toBeUndefined();
+  });
+
+  it('validates optional importedSnapshot provenance on write, tolerates malformed values on read without rewriting storage, and excludes it from Cloud sync and archives', async () => {
+    const start = SYNC_ENGINE_SOURCE.indexOf('function toSyncableProject(');
+    const end = SYNC_ENGINE_SOURCE.indexOf('\n}\n', start);
+    expect(SYNC_ENGINE_SOURCE.slice(start, end)).not.toMatch(/\bimportedSnapshot\b/u);
+
+    const validProvenance = {
+      tileDocumentId: 'tile-1',
+      revision: 1,
+      sourceByteHash: 'a1'.repeat(32),
+      byteLength: 4096,
+      compositeHash: 'c3'.repeat(32),
+    };
+    const project = makeProject({
+      id: 'proj-imported-snap',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-provenance',
+          sourceByteHash: 'a1'.repeat(32),
+          importedSnapshot: validProvenance,
+        },
+      ],
+    });
+    await saveProject(project);
+    const loaded = await loadProject('proj-imported-snap');
+    expect(loaded?.documents[0]?.importedSnapshot).toEqual(validProvenance);
+
+    const built = await buildProjectArchiveWithManifest(
+      {
+        ...project,
+        documents: [
+          {
+            ...project.documents[0]!,
+            title: 'IMG_0001',
+            source: { kind: 'handle', handle: { kind: 'file', name: 'IMG_0001.jpg' } as FileSystemFileHandle },
+          },
+        ],
+      },
+      {
+        loadSnapshot: async () => null,
+        resolveHandleFile: async () => new File([new Uint8Array([1, 2, 3])], 'IMG_0001.jpg', { type: 'image/jpeg' }),
+      },
+    );
+    expect(built.manifest.documents).toHaveLength(1);
+    expect(JSON.stringify(built.manifest)).not.toContain('importedSnapshot');
+    expect(built.manifest.documents[0]).not.toHaveProperty('importedSnapshot');
+
+    const earlierBranchProvenance = {
+      tileDocumentId: 'tile-1',
+      revision: 1,
+      byteLength: 4096,
+      compositeHash: 'c3'.repeat(32),
+    };
+    const badValues = [
+      earlierBranchProvenance,
+      { ...validProvenance, extra: true },
+      { ...validProvenance, tileDocumentId: '' },
+      { ...validProvenance, revision: -1 },
+      { ...validProvenance, sourceByteHash: 'not-a-hash' },
+      { ...validProvenance, sourceByteHash: 'A1'.repeat(32) },
+      { ...validProvenance, byteLength: -5 },
+      { ...validProvenance, compositeHash: 'not-a-hash' },
+      'corrupt',
+    ];
+    for (const bad of badValues) {
+      await expect(saveProject({
+        ...project,
+        documents: [{ ...project.documents[0]!, importedSnapshot: bad as never }],
+      })).rejects.toThrow('Cannot store a malformed library project.');
+    }
+
+    const corruptRow = makeProject({
+      id: 'proj-bad-provenance',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-corrupt-prov',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-bad-prov' },
+          importedSnapshot: { ...validProvenance, extra: 'nope' } as never,
+        },
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-earlier-prov',
+          source: { kind: 'snapshot', tileDocumentId: 'tile-earlier-prov' },
+          importedSnapshot: earlierBranchProvenance as never,
+        },
+      ],
+    });
+    await putRawProject(corruptRow);
+
+    const sanitized = await loadProject('proj-bad-provenance');
+    expect(sanitized?.documents).toHaveLength(2);
+    expect(sanitized?.documents[0]?.id).toBe('doc-corrupt-prov');
+    expect(sanitized?.documents[0]?.importedSnapshot).toBeUndefined();
+    expect('importedSnapshot' in (sanitized?.documents[0] ?? {})).toBe(false);
+    expect(sanitized?.documents[1]?.id).toBe('doc-earlier-prov');
+    expect(sanitized?.documents[1]?.importedSnapshot).toBeUndefined();
+    expect('importedSnapshot' in (sanitized?.documents[1] ?? {})).toBe(false);
+
+    // Reads never rewrite storage on disk.
+    const rawAfterRead = (await getRawProject('proj-bad-provenance')) as {
+      documents: Array<{ importedSnapshot?: unknown }>;
+    };
+    expect(rawAfterRead.documents[0]?.importedSnapshot).toEqual({ ...validProvenance, extra: 'nope' });
+    expect(rawAfterRead.documents[1]?.importedSnapshot).toEqual(earlierBranchProvenance);
+
+    // Tile integrity keeps the snapshots referenced.
+    const integrity = await reconcileTileIntegrity(['tile-1', 'tile-bad-prov', 'tile-earlier-prov'], 10_000);
+    expect(integrity.referencedTileIds).toEqual(['tile-1', 'tile-bad-prov', 'tile-earlier-prov']);
+    expect(integrity.orphanTileIds).toEqual([]);
+  });
+
+  it('re-reads the persisted project before skipping a duplicate drop so a photo removed mid-drop while another project shares its snapshot is imported', async () => {
+    const rgba = new Uint8Array(4 * 4 * 4);
+    for (let index = 0; index < rgba.length; index += 4) {
+      rgba[index] = 180;
+      rgba[index + 1] = 60;
+      rgba[index + 2] = 40;
+      rgba[index + 3] = 255;
+    }
+    const pngBlob = await encodePixelsToBlob({ width: 4, height: 4, data: rgba }, { format: 'png' });
+    const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+    const openModule = await import('@/lib/image/open');
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const openSpy = vi.spyOn(openModule, 'openImageFile').mockImplementation(async (file) => {
+      const decoded = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+      return {
+        width: decoded.width,
+        height: decoded.height,
+        originalWidth: decoded.width,
+        originalHeight: decoded.height,
+        pixels: decoded,
+      } as never;
+    });
+    try {
+      await saveProject(makeProject({ id: 'proj-a', name: 'Project A', documents: [] }));
+
+      const dbDeps = {
+        addDocumentToProject: async (projectId: string, ref: LibraryProject['documents'][number]) => {
+          const result = await appendProjectDocument(projectId, ref, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project A to accept document');
+        },
+        addDocumentsToProject: async (projectId: string, refs: readonly LibraryProject['documents'][number][]) => {
+          const result = await appendProjectDocuments(projectId, refs, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project A to accept documents');
+        },
+      };
+
+      const initialSummary = await ingestFilesToProject(
+        [{ file: new File([pngBytes], 'shared-race.png', { type: 'image/png' }) }],
+        'proj-a',
+        dbDeps,
+      );
+      expect(initialSummary.skipped).toEqual([]);
+      expect(initialSummary.added).toBe(1);
+
+      const projectA = await loadProject('proj-a');
+      expect(projectA?.documents).toHaveLength(1);
+      const originalDocId = projectA!.documents[0]!.id;
+
+      // Duplicate project A into project B so B shares the stored snapshot tile.
+      const duplicated = await duplicateProjectWithTileIntegrity('proj-a', (source) => ({
+        ...source,
+        id: 'proj-b',
+        name: 'Project B',
+      }));
+      expect(duplicated?.documents).toHaveLength(1);
+
+      // Pause the incoming file's first byte read so a peer tab can remove A's photo mid-drop.
+      let markReadStarted!: () => void;
+      const readStarted = new Promise<void>((resolve) => { markReadStarted = resolve; });
+      let resumeRead!: () => void;
+      const readPaused = new Promise<void>((resolve) => { resumeRead = resolve; });
+
+      const pausedFile = new File([pngBytes], 'shared-race.png', { type: 'image/png' });
+      const originalArrayBuffer = pausedFile.arrayBuffer.bind(pausedFile);
+      let pausedOnce = false;
+      pausedFile.arrayBuffer = async () => {
+        if (!pausedOnce) {
+          pausedOnce = true;
+          markReadStarted();
+          await readPaused;
+        }
+        return originalArrayBuffer();
+      };
+
+      const dropPromise = ingestFilesToProject(
+        [{ file: pausedFile }],
+        'proj-a',
+        dbDeps,
+        { existingDocuments: projectA!.documents },
+      );
+
+      await readStarted;
+      // Remove A's only photo in IndexedDB (as a peer tab would) while B keeps the snapshot alive.
+      const removed = await removeProjectDocument('proj-a', originalDocId, Date.now());
+      expect(removed.status).toBe('changed');
+      expect((await loadProject('proj-a'))?.documents).toHaveLength(0);
+
+      resumeRead();
+      const dropSummary = await dropPromise;
+
+      expect(dropSummary.added).toBe(1);
+      expect(dropSummary.alreadyInProject).toBeUndefined();
+      expect(dropSummary.skipped).toEqual([]);
+      const projectAAfterImport = await loadProject('proj-a');
+      expect(projectAAfterImport?.documents).toHaveLength(1);
+
+      // Re-dropping while that untouched photo remains in project A confirms and skips.
+      const repeatSummary = await ingestFilesToProject(
+        [{ file: new File([pngBytes], 'shared-race.png', { type: 'image/png' }) }],
+        'proj-a',
+        dbDeps,
+        { existingDocuments: projectAAfterImport!.documents },
+      );
+      expect(repeatSummary.added).toBe(0);
+      expect(repeatSummary.alreadyInProject).toBe(1);
+      expect((await loadProject('proj-a'))?.documents).toHaveLength(1);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it('imports PNG B when PNG A has a stale top-level sourceByteHash matching B in persisted storage', async () => {
+    const makeSolidRgba = (r: number, g: number, b: number) => {
+      const rgba = new Uint8Array(4 * 4 * 4);
+      for (let index = 0; index < rgba.length; index += 4) {
+        rgba[index] = r;
+        rgba[index + 1] = g;
+        rgba[index + 2] = b;
+        rgba[index + 3] = 255;
+      }
+      return rgba;
+    };
+    const pngBlobA = await encodePixelsToBlob({ width: 4, height: 4, data: makeSolidRgba(10, 20, 30) }, { format: 'png' });
+    const pngBlobB = await encodePixelsToBlob({ width: 4, height: 4, data: makeSolidRgba(30, 20, 10) }, { format: 'png' });
+    const bytesA = new Uint8Array(await pngBlobA.arrayBuffer());
+    const bytesB = new Uint8Array(await pngBlobB.arrayBuffer());
+    expect(bytesA.byteLength).toBe(bytesB.byteLength);
+
+    const openModule = await import('@/lib/image/open');
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    const hashB = await sha256Bytes(bytesB);
+
+    const openSpy = vi.spyOn(openModule, 'openImageFile').mockImplementation(async (file) => {
+      const decoded = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+      return {
+        width: decoded.width,
+        height: decoded.height,
+        originalWidth: decoded.width,
+        originalHeight: decoded.height,
+        pixels: decoded,
+      } as never;
+    });
+    try {
+      await saveProject(makeProject({ id: 'proj-stale-hash', name: 'Stale Hash', documents: [] }));
+      const dbDeps = {
+        addDocumentToProject: async (projectId: string, ref: LibraryProject['documents'][number]) => {
+          const result = await appendProjectDocument(projectId, ref, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project to accept document');
+        },
+        addDocumentsToProject: async (projectId: string, refs: readonly LibraryProject['documents'][number][]) => {
+          const result = await appendProjectDocuments(projectId, refs, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project to accept documents');
+        },
+      };
+
+      // Import PNG A.
+      const first = await ingestFilesToProject(
+        [{ file: new File([bytesA], 'product.png', { type: 'image/png' }) }],
+        'proj-stale-hash',
+        dbDeps,
+      );
+      expect(first.added).toBe(1);
+
+      // Simulate stale metadata by mutating ONLY top-level sourceByteHash to PNG B's SHA-256.
+      const mutated = await mutateProject('proj-stale-hash', (project) => ({
+        ...project,
+        updatedAt: project.updatedAt + 1,
+        documents: project.documents.map((doc) => ({ ...doc, sourceByteHash: hashB })),
+      }));
+      expect(mutated.status).toBe('changed');
+
+      const withStaleHash = await loadProject('proj-stale-hash');
+      expect(withStaleHash?.documents[0]?.sourceByteHash).toBe(hashB);
+
+      // Dropping PNG B (same name, byte length, dimensions; different pixels) MUST import.
+      const second = await ingestFilesToProject(
+        [{ file: new File([bytesB], 'product.png', { type: 'image/png' }) }],
+        'proj-stale-hash',
+        dbDeps,
+        { existingDocuments: withStaleHash!.documents },
+      );
+      expect(second.added).toBe(1);
+      expect(second.alreadyInProject).toBeUndefined();
+      expect((await loadProject('proj-stale-hash'))?.documents).toHaveLength(2);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });

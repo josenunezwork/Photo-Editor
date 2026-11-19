@@ -8,12 +8,13 @@ export function ProjectImportResultNotice({ workflow, extraAction }: { workflow:
   const shown = workflow.review;
   const upgrade = result.upgrade;
   const UpgradeStrip = workflow.UpgradeStrip;
+  const summary = result.kind === 'returned' ? COPY.summary(result) : '';
   return <section aria-label={COPY.title} data-project-import-results className="shrink-0 border-b border-border bg-panel px-4 py-1.5 text-[11px]">
       <div key={result.id} data-project-import-result={result.id} className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="font-medium text-primary">{COPY.title}</span>
           <span className="min-w-0 flex-1 truncate text-secondary" title={COPY.retention}>
-            {COPY.notice(result)}{result.kind === 'returned' ? ` · ${COPY.summary(result)}` : ''}
+            {COPY.notice(result)}{summary ? ` · ${summary}` : ''}
           </span>
           <button type="button" data-project-import-review className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             aria-disabled={shown !== null} onClick={event => workflow.open(result.id, event.currentTarget)}>{COPY.review}</button>

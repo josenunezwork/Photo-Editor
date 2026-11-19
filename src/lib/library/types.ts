@@ -104,6 +104,35 @@ export interface LibraryDocumentRef {
    * from Cloud and portable allowlists so manual grouping never uploads.
    */
   productFamily?: LibraryProductFamilyOverride;
+  /**
+   * Local-only lowercase hex SHA-256 of the raw ingested file bytes, used to
+   * recognize re-dropped identical files without duplicating them. Optional so
+   * existing records load unchanged; excluded from Cloud and portable allowlists.
+   */
+  sourceByteHash?: string;
+  /**
+   * Local-only provenance of a photo initially imported directly as a snapshot
+   * (no linked file handle). Binds the source file's SHA-256 and byte length
+   * to the initial snapshot identity, revision, and flattened composite hash in
+   * one record so duplicate skipping never depends on a separate mutable hash.
+   * Optional so existing records load unchanged; excluded from Cloud and
+   * portable allowlists.
+   */
+  importedSnapshot?: LibraryImportedSnapshotProvenance;
+}
+
+/** Local-only initial import snapshot identity recorded at ingest time. */
+export interface LibraryImportedSnapshotProvenance {
+  /** Snapshot tile document id written by the initial import. */
+  readonly tileDocumentId: string;
+  /** `Document.revision` recorded on the initial import snapshot. */
+  readonly revision: number;
+  /** Lowercase hex SHA-256 of the raw ingested file bytes bound to this snapshot. */
+  readonly sourceByteHash: string;
+  /** Raw file byte length (`File.size`) measured at initial import. */
+  readonly byteLength: number;
+  /** Lowercase hex SHA-256 of the initial import snapshot's flattened RGBA composite. */
+  readonly compositeHash: string;
 }
 
 export interface LibraryPhotoReplacementLineage {
@@ -215,6 +244,8 @@ export interface LibraryDocumentVersion {
   layerCount?: number;
   /** When true, this version is pinned (“keep forever”) and never auto-evicted. */
   pinned?: boolean;
+  /** Local-only lowercase hex SHA-256 of the archived head's original file bytes, when known. */
+  sourceByteHash?: string;
 }
 
 export type LibraryDocumentSource =

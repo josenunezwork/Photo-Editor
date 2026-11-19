@@ -162,6 +162,7 @@ import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
@@ -1044,32 +1045,52 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
         return false;
       }
-      if (ref.source.kind === 'snapshot') {
-        const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true });
-        if (!opened.opened) {
-          const currentView = documentOpenWorkflow.report(attempt, 'refused', opened.reason);
-          if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
-            actions.showToast(opened.reason, 'error');
+      const guarded = await openProjectPhotoWithGuard({
+        project: requestedProject,
+        ref,
+        closeTab: actions.closeDocumentTab,
+        openRef: async activeRef => {
+          if (activeRef.source.kind === 'snapshot') {
+            const opened = await actions.openLibrarySnapshotInTab(activeRef.source.tileDocumentId, activeRef.title, { preserveHubOnOpen: true });
+            if (!opened.opened) {
+              return {
+                opened: false,
+                reason: opened.reason,
+                failureReported: Object.hasOwn(opened, 'failureReported') && opened.failureReported === true,
+              };
+            }
+            return { opened: true };
           }
-          return false;
-        }
-      } else {
-        const file = await resolveDocumentFile(ref);
-        if (!file) {
-          if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openPixelsUnavailable)) {
-            actions.showToast(PROJECT_DETAIL_COPY.openPixelsUnavailable, 'error');
+          if (activeRef.source.kind !== 'handle') {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          return false;
-        }
-        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
-        if (!opened.opened) {
+          const file = await resolveDocumentFile(activeRef);
+          if (!file) {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
+          }
+          const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, activeRef.source.handle);
+          if (!opened.opened) {
+            return { opened: false };
+          }
+          return { opened: true };
+        },
+        onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
+          rememberHubSnapshotOpenLink(requestedProject.id, confirmedRef, useEditorStore.getState().document?.id, undefined, projectCreatedAt);
+        },
+      });
+      if (!guarded.opened) {
+        if (guarded.reason) {
+          const currentView = documentOpenWorkflow.report(attempt, 'refused', guarded.reason);
+          if (currentView && guarded.failureReported !== true) {
+            actions.showToast(guarded.reason, 'error');
+          }
+        } else {
           documentOpenWorkflow.report(attempt, 'not-opened');
-          return false;
         }
+        return false;
       }
-      rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id, undefined, requestedProject.createdAt);
       didOpen = true;
-      void touchProjectOpened(requestedProject.id, ref.id);
+      void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
@@ -1377,10 +1398,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     if (!owner || owner.controller.signal.aborted) return;
     owner.controller.abort();
     if (owner.phase === 'preparing') {
-      if (isCurrentIngest(owner)) importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null,
-        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: owner.scanLimitReached });
+      const published = isCurrentIngest(owner) && (importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: owner.scanLimitReached }) ?? false);
       releaseIngest(owner);
-      projectImportFeedback(() => actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info'));
+      if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info'));
     } else {
       setIngestPhase('stopping');
     }
@@ -1400,11 +1421,13 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       setIngestPhase('adding');
       setIngestProgress({ done: 0, total: sources.length });
       const written: { id: string; fileName?: string }[] = [];
+      const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === owner.projectId)?.documents;
       const summary = await ingestFilesToProject(
         sources,
         owner.projectId,
         { addDocumentToProject, addDocumentsToProject },
         {
+          existingDocuments,
           onProgress: (done, total) => {
             if (isCurrentIngest(owner)) setIngestProgress({ done, total });
           },
@@ -1415,17 +1438,21 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         },
       );
       if (isCurrentIngest(owner)) {
-        importResults?.publish(owner.resultTicket, {
+        const published = importResults?.publish(owner.resultTicket, {
           kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
           ...(written.length > 0 ? { written } : {}),
-        });
-        projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
+        }) ?? false;
+        if (!published) {
+          projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
+        }
       }
     } catch (error) {
       if (isCurrentIngest(owner)) {
-        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
-          stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached });
-        projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
+          stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+        if (!published) {
+          projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+        }
       }
     } finally {
       releaseIngest(owner);
@@ -1447,9 +1474,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
       } catch (error) {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-          importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
-          projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+          const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+          if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
         }
       } finally {
         releaseIngest(owner);
@@ -1485,9 +1512,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       });
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       if (entries.length === 0) {
-        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: false });
-        projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
+        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: false }) ?? false;
+        if (!published) projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
         return;
       }
       // The walk stops at the cap without enumerating what is past it, so the
@@ -1499,9 +1526,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
-        projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error'));
+        const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+        if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error'));
       }
     } finally {
       releaseIngest(owner);
@@ -1539,9 +1566,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           if (sources.length === 0) {
             try {
               if (hasFilePayload) {
-                importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
-                  reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: truncated });
-                projectImportFeedback(() => actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info'));
+                const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+                  reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: truncated }) ?? false;
+                if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info'));
               }
             } finally {
               releaseIngest(owner);
@@ -1556,9 +1583,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         },
         () => {
           if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-            importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
-              reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
-            projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
+            const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+              reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
+            if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
           }
           releaseIngest(owner);
         },

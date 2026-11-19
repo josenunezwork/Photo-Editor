@@ -1,4 +1,9 @@
-import { projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import {
+  projectPhotoHead,
+  readPhotoReplacement,
+  versionEpochInReplacement,
+  type ProjectPhotoHead,
+} from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 export type ImportUpgradePairWarning =
@@ -20,6 +25,9 @@ export interface ImportUpgradeMatchPair {
   readonly incomingHead: ProjectPhotoHead;
   readonly sizeChange: 'larger' | 'same' | 'smaller';
   readonly matchedAsCopy: boolean;
+  readonly looksDifferent: boolean;
+  readonly comparisonUnavailable: boolean;
+  readonly hasEdits: boolean;
   readonly warning: ImportUpgradePairWarning | null;
   readonly defaultSelected: boolean;
 }
@@ -83,6 +91,25 @@ export function normalizePhotoUpgradeStem(rawName: string): string | null {
     return null;
   }
   return stem;
+}
+
+/**
+ * True when the photo's current head carries kept edits (extra layers, a saved
+ * revision beyond initial ingest, or an earlier version saved in the current
+ * replacement epoch). A photo that was only replaced by an earlier import
+ * upgrade has no kept edits on its current head.
+ */
+export function photoHasKeptEdits(ref: LibraryDocumentRef): boolean {
+  if (ref.layerCount > 1) return true;
+  if ((ref.revisionAtAdd ?? 1) > 1) return true;
+  const replacement = readPhotoReplacement(ref);
+  if (!replacement) {
+    return (ref.versions?.length ?? 0) > 0 || ref.originalHandle !== undefined;
+  }
+  const activeEpoch = replacement.lineage?.activeEpoch ?? 1;
+  return (ref.versions ?? []).some(
+    version => versionEpochInReplacement(replacement, version.id) === activeEpoch,
+  );
 }
 
 export function classifyImportUpgradeDimensions(
@@ -178,6 +205,9 @@ export interface FindImportUpgradeMatchesInput {
   readonly priorDocumentIds: ReadonlySet<string>;
   readonly written?: readonly { readonly id: string; readonly fileName?: string }[];
   readonly attemptedSourceNames?: readonly string[];
+  readonly evaluateVisualMismatches?: (
+    pairs: readonly ImportUpgradeMatchPair[],
+  ) => Promise<ReadonlyMap<string, boolean>>;
   readonly signal?: AbortSignal;
   readonly pause?: () => Promise<void>;
 }
@@ -255,7 +285,7 @@ export async function findImportUpgradeMatches(
     else incomingByStem.set(stem, [entry]);
   }
 
-  const pairs: ImportUpgradeMatchPair[] = [];
+  const candidates: { readonly pair: ImportUpgradeMatchPair; readonly canAutoSelect: boolean }[] = [];
   for (const [stem, incomingBucket] of incomingByStem) {
     if (incomingBucket.length !== 1) continue;
     if ((attemptedStemCounts.get(stem) ?? 1) > 1) continue;
@@ -273,25 +303,75 @@ export async function findImportUpgradeMatches(
       incoming.ref.width,
       incoming.ref.height,
     );
+    // Same name and same pixel size (with different bytes, since identical bytes
+    // are skipped at ingest) is kept as a normal import rather than offered as a replace.
+    if (classification.sizeChange === 'same') continue;
     const matchedAsCopy = existing.exactStem !== incoming.exactStem;
-    pairs.push({
-      stem,
-      existingId: existing.ref.id,
-      incomingId: incoming.ref.id,
-      title: existing.ref.title,
-      incomingFileName: incoming.fileName,
-      existingWidth: existing.ref.width,
-      existingHeight: existing.ref.height,
-      incomingWidth: incoming.ref.width,
-      incomingHeight: incoming.ref.height,
-      existingHead,
-      incomingHead,
-      sizeChange: classification.sizeChange,
-      matchedAsCopy,
-      warning: classification.warning,
-      defaultSelected: classification.defaultSelected && !matchedAsCopy,
+    const canAutoSelect = classification.defaultSelected && !matchedAsCopy;
+    candidates.push({
+      canAutoSelect,
+      pair: {
+        stem,
+        existingId: existing.ref.id,
+        incomingId: incoming.ref.id,
+        title: existing.ref.title,
+        incomingFileName: incoming.fileName,
+        existingWidth: existing.ref.width,
+        existingHeight: existing.ref.height,
+        incomingWidth: incoming.ref.width,
+        incomingHeight: incoming.ref.height,
+        existingHead,
+        incomingHead,
+        sizeChange: classification.sizeChange,
+        matchedAsCopy,
+        looksDifferent: false,
+        // Fail closed: a pair stays unticked until picture comparison explicitly passes.
+        comparisonUnavailable: true,
+        hasEdits: photoHasKeptEdits(existing.ref),
+        warning: classification.warning,
+        defaultSelected: false,
+      },
     });
   }
 
-  return pairs;
+  if (candidates.length === 0) return [];
+  if (!input.evaluateVisualMismatches) {
+    return candidates.map(entry => entry.pair);
+  }
+
+  signal?.throwIfAborted();
+  let mismatches: ReadonlyMap<string, boolean> | null = null;
+  try {
+    mismatches = await input.evaluateVisualMismatches(candidates.map(entry => entry.pair));
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    mismatches = null;
+  }
+  signal?.throwIfAborted();
+
+  return candidates.map(({ pair, canAutoSelect }) => {
+    const verdict = mismatches?.get(pair.existingId);
+    if (verdict === false) {
+      return {
+        ...pair,
+        looksDifferent: false,
+        comparisonUnavailable: false,
+        defaultSelected: canAutoSelect,
+      };
+    }
+    if (verdict === true) {
+      return {
+        ...pair,
+        looksDifferent: true,
+        comparisonUnavailable: false,
+        defaultSelected: false,
+      };
+    }
+    return {
+      ...pair,
+      looksDifferent: false,
+      comparisonUnavailable: true,
+      defaultSelected: false,
+    };
+  });
 }

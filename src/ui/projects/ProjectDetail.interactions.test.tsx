@@ -1377,3 +1377,39 @@ it('opens the requested photo versions after a project Ask navigation, including
   await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
   expect(document.querySelector('[data-doc-versions-popover="ref-1"]')).not.toBeNull();
 });
+
+it('suppresses the duplicate Added toast when the import banner accepts the result', async () => {
+  const shown = project('project-1', []);
+  useLibraryStore.setState({ projects: [shown] });
+  const showToast = vi.fn();
+  const publish = vi.fn(() => true);
+  const capture = vi.fn(() => ({
+    visit: {},
+    projectId: shown.id,
+    projectCreatedAt: shown.createdAt,
+    projectName: { text: shown.name, truncated: false },
+    route: 'detail-drop' as const,
+    consumed: false,
+  }));
+  ingest.mockResolvedValueOnce({ added: 2, skipped: [], total: 2, stopped: false });
+  getHandle.mockResolvedValueOnce(null);
+  render(
+    <CanvasActionsProvider>
+      <InstallActions actions={{ showToast } as unknown as CanvasActions} />
+      <HostedAccessGate>
+        <TooltipProvider>
+          <ProjectDetail
+            importResults={{ capture, publish }}
+            onBack={() => undefined}
+            onDialogOpenChange={() => undefined}
+            project={shown}
+          />
+        </TooltipProvider>
+      </HostedAccessGate>
+    </CanvasActionsProvider>,
+  );
+
+  dropOnDetail('project-1');
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+  expect(showToast).not.toHaveBeenCalled();
+});

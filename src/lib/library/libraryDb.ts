@@ -47,7 +47,7 @@ import {
 } from './documentThumbnailStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
-import { isValidPhotoReplacement } from './projectPhotoHead';
+import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
 import type { ProjectNameReservation } from './projectNames';
 
 import type {
@@ -383,7 +383,7 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc)) {
+    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc) || !hasValidStorableImportedSnapshot(doc)) {
       throw new Error('Cannot store a malformed library project.');
     }
     if (!hasValidStorableProductFamily(doc)) {
@@ -534,28 +534,80 @@ function hasValidLoadedProductFamily(doc: LibraryDocumentRef): boolean {
   return Boolean(descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value));
 }
 
+const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
+
+function isValidSourceByteHash(value: unknown): value is string {
+  return typeof value === 'string' && SOURCE_BYTE_HASH_PATTERN.test(value);
+}
+
+function hasValidLoadedSourceByteHash(entry: { readonly sourceByteHash?: unknown }): boolean {
+  if (!('sourceByteHash' in entry)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(entry, 'sourceByteHash');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidSourceByteHash(descriptor.value));
+}
+
+function hasValidStorableSourceByteHash(entry: { readonly sourceByteHash?: unknown }): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(entry, 'sourceByteHash');
+  if (!descriptor) return !('sourceByteHash' in entry);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidSourceByteHash(descriptor.value);
+}
+
+function hasValidStorableSourceByteHashes(doc: LibraryDocumentRef): boolean {
+  if (!hasValidStorableSourceByteHash(doc)) return false;
+  return !doc.versions || doc.versions.every(hasValidStorableSourceByteHash);
+}
+
 function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
   if (!('replacedSource' in doc)) return true;
   const descriptor = Object.getOwnPropertyDescriptor(doc, 'replacedSource');
   return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidPhotoReplacement(descriptor.value));
 }
 
+function hasValidLoadedImportedSnapshot(doc: LibraryDocumentRef): boolean {
+  if (!('importedSnapshot' in doc)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'importedSnapshot');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidImportedSnapshotProvenance(descriptor.value));
+}
+
+function hasValidStorableImportedSnapshot(doc: LibraryDocumentRef): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(doc, 'importedSnapshot');
+  if (!descriptor) return !('importedSnapshot' in doc);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidImportedSnapshotProvenance(descriptor.value);
+}
+
 function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validProduct = hasValidLoadedProduct(doc);
   const validProductFamily = hasValidLoadedProductFamily(doc);
   const validReplacedSource = hasValidLoadedReplacedSource(doc);
-  if (validProduct && validProductFamily && validReplacedSource) return doc;
+  const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
+  const validImportedSnapshot = hasValidLoadedImportedSnapshot(doc);
+  const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
     replacedSource: _ignoredReplacedSource,
+    sourceByteHash: _ignoredSourceByteHash,
+    importedSnapshot: _ignoredImportedSnapshot,
     ...rest
   } = doc;
+  const sanitizedVersions = hasInvalidVersionHash && doc.versions
+    ? doc.versions.map((version): LibraryDocumentVersion => {
+        if (hasValidLoadedSourceByteHash(version)) return version;
+        const { sourceByteHash: _ignoredVersionHash, ...keptVersion } = version;
+        return keptVersion;
+      })
+    : doc.versions;
   return {
     ...rest,
+    ...(sanitizedVersions !== undefined ? { versions: sanitizedVersions } : {}),
     ...(validProduct && doc.product !== undefined ? { product: doc.product } : {}),
     ...(validProductFamily && doc.productFamily !== undefined ? { productFamily: doc.productFamily } : {}),
     ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
+    ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
+    ...(validImportedSnapshot && doc.importedSnapshot !== undefined ? { importedSnapshot: doc.importedSnapshot } : {}),
   };
 }
 
@@ -1263,6 +1315,29 @@ export async function appendProjectDocuments(
     putProjectRow(tx, store, next);
     cancelMaintenanceForReferences(store, added);
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
+  }));
+}
+
+/**
+ * Reads an active project's current persisted photo list through the same
+ * tile-integrity lock, `projects` store lookup, and load sanitization that
+ * {@link appendProjectDocuments} uses to commit an import. Returns `null` when
+ * the project is missing, malformed, or in Recently deleted.
+ */
+export async function readCurrentProjectDocuments(
+  projectId: string,
+): Promise<readonly LibraryDocumentRef[] | null> {
+  requireIdb('read the Library project');
+  await libraryMutationQueue;
+  return withTileIntegrityLock(() => libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+    const row: unknown = await idbRequestResult(
+      tx.objectStore(PROJECTS_STORE).get(projectId),
+      'Failed to read the Library project.',
+    );
+    if (row === undefined || !isLibraryProject(row)) return null;
+    const project = loadedProjectRow(tx, row);
+    if (project.deletedAt !== undefined) return null;
+    return project.documents;
   }));
 }
 

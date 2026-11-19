@@ -66,10 +66,12 @@ describe('projectImportUpgradeActions', () => {
       colorLabel: 'blue',
       product: { sku: '61362GY', title: 'Single Tier Locker' },
       productFamily: { kind: 'family', id: 'stem:locker', label: 'Lockers' },
+      sourceByteHash: '11'.repeat(32),
     });
     const bystander = makeSnapshotPhoto('keep-me', 'OTHER-SKU', 800, 800, 'tile-other', THUMB_SMALL);
     const incoming1 = makeSnapshotPhoto('in-1', '61362GY', 1200, 1200, 'tile-1200-1', THUMB_LARGE, {
       revisionAtAdd: 3,
+      sourceByteHash: '22'.repeat(32),
     });
 
     const initial: LibraryProject = {
@@ -122,11 +124,13 @@ describe('projectImportUpgradeActions', () => {
     expect(await libraryThumbnailDataUrl(upgraded.thumbnail)).toBe(THUMB_LARGE);
 
     expect(upgraded.versions).toHaveLength(1);
+    expect(upgraded.sourceByteHash).toBe('22'.repeat(32));
     expect(upgraded.versions![0]).toMatchObject({
       tileDocumentId: 'tile-320-1',
       width: 320,
       height: 320,
       revisionAtSave: 1,
+      sourceByteHash: '11'.repeat(32),
     });
     // Neither the incoming 1200 px snapshot nor the archived 320 px snapshot was scheduled for deletion.
     expect(await loadTileMaintenanceRecords()).toEqual([]);
@@ -151,6 +155,7 @@ describe('projectImportUpgradeActions', () => {
     expect(restoredEx.flag).toBe('pick');
     expect(restoredEx.product).toEqual({ sku: '61362GY', title: 'Single Tier Locker' });
     expect(restoredEx.productFamily).toEqual({ kind: 'family', id: 'stem:locker', label: 'Lockers' });
+    expect(restoredEx.sourceByteHash).toBe('11'.repeat(32));
     expect(await libraryThumbnailDataUrl(restoredEx.thumbnail)).toBe(THUMB_SMALL);
 
     expect(restoredIn.width).toBe(1200);
@@ -607,12 +612,14 @@ describe('projectImportUpgradeActions', () => {
     expect(undoResult).toMatchObject({
       status: 'undone',
       restoredCount: 1,
-      skippedTitles: ['SKU-CROP', 'SKU-PIN', 'SKU-OPEN'],
+      skippedTitles: ['SKU-CROP', 'SKU-PIN'],
+      openTitles: ['SKU-OPEN'],
     });
     if (undoResult.status !== 'undone') throw new Error('Expected partial undo');
 
-    const summary = COPY.undoneSummary(undoResult.restoredCount, undoResult.skippedTitles);
-    expect(summary).toContain('3 photos were changed after the replace and were left as they are');
+    const summary = COPY.undoneSummary(undoResult.restoredCount, undoResult.skippedTitles, false, undoResult.openTitles);
+    expect(summary).toContain('2 photos were changed after the replace and were left as they are');
+    expect(summary).toContain('1 photo is open in the editor and was left as it is (“SKU-OPEN”).');
     expect(summary).toContain('“SKU-CROP”');
     expect(summary).toContain('“SKU-PIN”');
     expect(summary).toContain('“SKU-OPEN”');
@@ -1050,5 +1057,146 @@ describe('projectImportUpgradeActions', () => {
     expect(matchDoc.product).toEqual({ sku: '3706D-TN', title: '4C Horizontal Mailbox - Tan', imagePosition: 2 });
     expect(matchDoc.productFamily).toEqual({ kind: 'family', id: 'manual:tan', label: 'Tan Units' });
     expect(matchDoc.replacedSource).toBeUndefined();
+  });
+
+  it('stamps fresh hashes computed from the bytes actually read during handle replacement rather than stale cached hashes', async () => {
+    const oldHandle = { kind: 'file', name: 'STALE-SKU.jpg' } as unknown as FileSystemFileHandle;
+    const newHandle = { kind: 'file', name: 'STALE-SKU.png' } as unknown as FileSystemFileHandle;
+    const staleOldHash = '11'.repeat(32);
+    const staleNewHash = '22'.repeat(32);
+    const freshOldBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const freshNewBytes = new Uint8Array([9, 10, 11, 12, 13, 14, 15, 16]);
+    const freshOldFile = new File([freshOldBytes], 'STALE-SKU.jpg', { type: 'image/jpeg' });
+    const freshNewFile = new File([freshNewBytes], 'STALE-SKU.png', { type: 'image/png' });
+    const { sha256Blob } = await import('@/lib/automation/core/digest');
+    const expectedOldHash = await sha256Blob(freshOldFile);
+    const expectedNewHash = await sha256Blob(freshNewFile);
+
+    const existing: LibraryDocumentRef = {
+      id: 'ex-stale',
+      title: 'STALE-SKU',
+      width: 320,
+      height: 320,
+      layerCount: 1,
+      thumbnail: THUMB_SMALL,
+      source: { kind: 'handle', handle: oldHandle },
+      addedAt: 100,
+      sourceByteHash: staleOldHash,
+    };
+    const incoming: LibraryDocumentRef = {
+      id: 'in-stale',
+      title: 'STALE-SKU',
+      width: 1200,
+      height: 1200,
+      layerCount: 1,
+      thumbnail: THUMB_LARGE,
+      source: { kind: 'handle', handle: newHandle },
+      addedAt: 200,
+      sourceByteHash: staleNewHash,
+    };
+
+    await saveProject({
+      id: 'proj-stale-hash',
+      name: 'Stale Hash Project',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [existing, incoming],
+    });
+    const before = (await loadProjectStrict('proj-stale-hash'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-stale']),
+    });
+    expect(pairs).toHaveLength(1);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-stale-hash', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        ensureHandleReadable: async () => true,
+        readHandleFile: async (handle) => (handle.name === 'STALE-SKU.jpg' ? freshOldFile : freshNewFile),
+        saveFileSnapshot: async (file) => ({
+          receipt: {
+            tileDocumentId: file === freshOldFile ? 'tile-old-fresh' : 'tile-new-fresh',
+            estimatedBytes: 1024,
+            fidelity: 'editable',
+          },
+          width: file === freshOldFile ? 320 : 1200,
+          height: file === freshOldFile ? 320 : 1200,
+          layerCount: 1,
+          revision: 1,
+          thumbnail: file === freshOldFile ? THUMB_SMALL : THUMB_LARGE,
+          sourceByteHash: file === freshOldFile ? expectedOldHash : expectedNewHash,
+        }),
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 500,
+      },
+    );
+
+    expect(runResult.replacedCount).toBe(1);
+    const after = (await loadProjectStrict('proj-stale-hash'))!;
+    const upgraded = after.documents[0]!;
+    expect(upgraded.sourceByteHash).toBe(expectedNewHash);
+    expect(upgraded.sourceByteHash).not.toBe(staleNewHash);
+    expect(upgraded.versions?.[0]?.sourceByteHash).toBe(expectedOldHash);
+    expect(upgraded.versions?.[0]?.sourceByteHash).not.toBe(staleOldHash);
+  });
+
+  it('reports open-in-editor truthfully during partial Undo and returns a remaining receipt for the open photo', async () => {
+    const ex1 = makeSnapshotPhoto('ex-1', 'SKU-A', 320, 320, 'tile-a-320', THUMB_SMALL);
+    const ex2 = makeSnapshotPhoto('ex-2', 'SKU-B', 320, 320, 'tile-b-320', THUMB_SMALL);
+    const in1 = makeSnapshotPhoto('in-1', 'SKU-A', 1200, 1200, 'tile-a-1200', THUMB_LARGE);
+    const in2 = makeSnapshotPhoto('in-2', 'SKU-B', 1200, 1200, 'tile-b-1200', THUMB_LARGE);
+    await saveProject({
+      id: 'proj-partial-undo',
+      name: 'Partial Undo',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [ex1, ex2, in1, in2],
+    });
+    const before = (await loadProjectStrict('proj-partial-undo'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-1', 'ex-2']),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(p => [p.existingId, false])),
+    });
+    const replaced = await replaceProjectImportUpgrades(
+      { projectId: 'proj-partial-undo', projectCreatedAt: 10, pairs },
+      { verifySnapshotExists: async () => true, isPhotoOpenInCurrentTab: () => false, isCloudBacked: () => false, now: () => 200 },
+    );
+    expect(replaced.replacedCount).toBe(2);
+    expect(replaced.undoReceipt).not.toBeNull();
+
+    // Photo ex-2 is unchanged, merely open in the editor during Undo.
+    const firstUndo = await undoProjectImportUpgrades(replaced.undoReceipt!, {
+      isPhotoOpenInCurrentTab: (_projectId, refId) => refId === 'ex-2',
+      isCloudBacked: () => false,
+      now: () => 300,
+    });
+    expect(firstUndo.status).toBe('undone');
+    if (firstUndo.status !== 'undone') return;
+    expect(firstUndo.restoredCount).toBe(1);
+    expect(firstUndo.skippedTitles).toEqual([]);
+    expect(firstUndo.openTitles).toEqual(['SKU-B']);
+    expect(firstUndo.remainingReceipt?.entries.map(entry => entry.existingId)).toEqual(['ex-2']);
+
+    // Closing ex-2 and undoing the remaining receipt restores SKU-B as well.
+    const secondUndo = await undoProjectImportUpgrades(firstUndo.remainingReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 400,
+    });
+    expect(secondUndo.status).toBe('undone');
+    if (secondUndo.status !== 'undone') return;
+    expect(secondUndo.restoredCount).toBe(1);
+    expect(secondUndo.skippedTitles).toEqual([]);
+    expect(secondUndo.openTitles).toEqual([]);
+    expect(secondUndo.remainingReceipt).toBeNull();
+
+    const finalProject = (await loadProjectStrict('proj-partial-undo'))!;
+    expect(finalProject.documents.map(doc => doc.id)).toEqual(['ex-1', 'ex-2', 'in-1', 'in-2']);
+    expect(finalProject.documents[0]!.width).toBe(320);
+    expect(finalProject.documents[1]!.width).toBe(320);
   });
 });

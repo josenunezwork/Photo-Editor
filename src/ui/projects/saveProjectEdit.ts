@@ -71,8 +71,9 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
       }
       if (target.source.kind === 'handle') {
         const { handle } = target.source;
+        const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
         return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
-          ...target, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+          ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalHandle: handle, thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
         } : item) };
