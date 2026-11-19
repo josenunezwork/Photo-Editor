@@ -555,7 +555,7 @@ export function extendBadgeTaglineMask(alpha: Uint8Array, rgba: Uint8Array, widt
               const nx = cx + dx;
               if (nx < 0 || nx >= width) continue;
               const next = ny * width + nx;
-              if (visited[next]) continue;
+              if (visited[next] || output[next]! >= 128) continue;
               const noff = next * 4;
               const nluma = (0.2126 * rgba[noff]! + 0.7152 * rgba[noff + 1]! + 0.0722 * rgba[noff + 2]!) / 255;
               if (nluma < 0.78) {

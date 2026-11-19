@@ -169,13 +169,13 @@ describe('parseTextOrBadgePrompt, chroma/stroke helper, and badge tagline extens
     fillRectRgba(rgba, w, 10, 10, 70, 140, [30, 80, 160, 255]);
     // Corner badge pill (x=100..150, y=125..143)
     fillRectRgba(rgba, w, 100, 125, 50, 18, [120, 150, 180, 255]);
-    // Isolated tagline strokes directly beneath the badge (x=105..145, y=147..150)
-    fillRectRgba(rgba, w, 105, 147, 16, 3, [40, 40, 40, 255]);
+    // Isolated tagline strokes directly beneath the badge, including one stroke touching the bottom badge border (y=143).
+    fillRectRgba(rgba, w, 105, 143, 16, 4, [40, 40, 40, 255]);
     fillRectRgba(rgba, w, 126, 147, 18, 3, [40, 40, 40, 255]);
 
     const badgeAlpha = makeAlphaRect(w, h, 100, 125, 50, 18);
     const extended = extendBadgeTaglineMask(badgeAlpha, rgba, w, h);
-    expect(extended[148 * w + 112]).toBe(255);
+    expect(extended[145 * w + 112]).toBe(255);
     expect(extended[148 * w + 134]).toBe(255);
     // Locker pixels stay untouched.
     expect(extended[130 * w + 50]).toBe(0);
