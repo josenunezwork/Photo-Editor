@@ -64,6 +64,10 @@ export const IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE = 1400;
  */
 export const IDENTITY_GATE_SMALL_PERSON_MAX_LONG_EDGE = 72;
 export const IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE = 24;
+/** Radius dilated around `targetMask` when excluding approved edit pixels from protected `product-hue` checks. */
+export const IDENTITY_GATE_TARGET_EXCLUSION_DILATE_PX = 3;
+/** Minimum remaining untargeted pixels for a protected product instance to be measured by `product-hue`. */
+export const IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX = 64;
 /**
  * Thresholds for product identity and person safety.
  * Person safety applies one strict threshold across every interior pixel of every detected person (no head/body split,
@@ -2009,8 +2013,54 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const protectedPeopleInstances = instances.filter(instance => instance.kind === 'person');
   const protectedPeopleMasks = protectedPeopleInstances.map(instance => instance.mask);
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
-  const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
-  const letteringRegion = productsAll.some(isTarget) ? regionOf(productsAll.map(instance => instance.mask)) : hueRegion;
+  // Exclude approved target pixels (+3 px blur collar) from protected product-hue checks so targeted sub-edits
+  // (glass panes, text/badges, single locker in a bank) are not vetoed as drift; person pixels stay non-exempt.
+  let excludedTarget: Uint8Array | null = null;
+  if (input.targetMask) {
+    const targetBin = toBinary(input.targetMask, N);
+    const peopleMaskUnion = protectedPeopleMasks.length > 0 ? unionMask(protectedPeopleMasks, N) : null;
+    if (peopleMaskUnion) {
+      for (let i = 0; i < N; i++) if (peopleMaskUnion[i]) targetBin[i] = 0;
+    }
+    if (targetBin.some(Boolean)) {
+      excludedTarget = dilate(targetBin, W, H, IDENTITY_GATE_TARGET_EXCLUSION_DILATE_PX);
+    }
+  }
+  const protectedProducts = productsAll.filter(instance => !isTarget(instance));
+  let hueRegion: Uint8Array | null = null;
+  let hueExcludedByTarget = false;
+  if (!excludedTarget) {
+    hueRegion = regionOf(protectedProducts.map(instance => instance.mask));
+  } else {
+    const keptProtectedMasks: Uint8Array[] = [];
+    for (const instance of protectedProducts) {
+      const bin = toBinary(instance.mask, N);
+      let untargetedPx = 0;
+      for (let i = 0; i < N; i++) {
+        if (bin[i] && !excludedTarget[i]) untargetedPx++;
+      }
+      if (untargetedPx < IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX) continue;
+      keptProtectedMasks.push(bin);
+    }
+    const erodedProtected = regionOf(keptProtectedMasks);
+    if (erodedProtected) {
+      let remainingPx = 0;
+      for (let i = 0; i < N; i++) {
+        if (excludedTarget[i]) erodedProtected[i] = 0;
+        else if (erodedProtected[i]) remainingPx++;
+      }
+      if (remainingPx >= IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX) {
+        hueRegion = erodedProtected;
+      } else {
+        hueExcludedByTarget = true;
+      }
+    } else if (protectedProducts.length > 0 && keptProtectedMasks.length === 0) {
+      hueExcludedByTarget = true;
+    }
+  }
+  const letteringRegion = productsAll.some(isTarget) || excludedTarget !== null
+    ? regionOf(productsAll.map(instance => instance.mask))
+    : hueRegion;
   const nonEmpty = (region: Uint8Array | null) => !!region && region.some(Boolean);
   const hasProducts = nonEmpty(hueRegion) || nonEmpty(letteringRegion);
   const hasAnyPersonPixels = protectedPeopleMasks.some(mask => toBinary(mask, N).some(Boolean));
@@ -2234,7 +2284,9 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   if (products) {
     measured.push('product-hue');
     if (hard.productHue && products.de_p95 >= thresholds.productHueDeP95) { failures.push('product-hue'); reasons.push(IDENTITY_GATE_REASONS.productHue); }
-  } else unmeasured['product-hue'] = hueRegion ? 'protected product region is empty after erosion' : 'no protected product mask';
+  } else unmeasured['product-hue'] = hueExcludedByTarget
+    ? 'protected product region is inside the edited area'
+    : hueRegion ? 'protected product region is empty after erosion' : 'no protected product mask';
   if (lettering && lettering.edge_f1 !== null) {
     measured.push('product-lettering');
     if (hard.productLettering && lettering.edge_f1 < thresholds.productLetteringEdgeF1) { failures.push('product-lettering'); reasons.push(IDENTITY_GATE_REASONS.productLettering); }

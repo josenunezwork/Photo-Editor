@@ -252,4 +252,53 @@ describe('worker delivery identity gate', () => {
     expect(rBoth.measured).toContain('person-identity');
     expect(rBoth.targetInstanceIds).toEqual([]);
   });
+
+  it('does not veto product-hue for edits wholly inside a sub-target (< 50% of product), while still catching untargeted product drift', async () => {
+    const f = fixture(), p = await f.cache.prepare(request(), signal);
+    // Product is 24x24 at (16..39, 16..39) = 576 px; target is an 8x8 patch (~11% < 50%) inside it.
+    const subTarget = square(8, 20, 20);
+    const subTargetB64 = Buffer.from(subTarget).toString('base64');
+
+    // Edit wholly inside subTarget: product-hue measures only untargeted product pixels and passes.
+    const cleanEdit = measured(f.evaluate(p, pixels([20, 180, 40], subTarget), subTargetB64));
+    expect(cleanEdit.pass).toBe(true);
+    expect(cleanEdit.failures).toEqual([]);
+    expect(cleanEdit.measured).toContain('product-hue');
+
+    // Drift on the untargeted part of the same product still fails product-hue.
+    const drifted = square(8, 20, 20);
+    for (let y = 32; y < 39; y++) for (let x = 32; x < 39; x++) drifted[y * width + x] = 255;
+    const driftedEdit = measured(f.evaluate(p, pixels([20, 180, 40], drifted), subTargetB64));
+    expect(driftedEdit.pass).toBe(false);
+    expect(driftedEdit.failures).toContain('product-hue');
+  });
+
+  it('passes product-hue when editing non-person pixels of a product that overlaps a person, while still failing if the person changes', async () => {
+    // Product covers (8..48, 16..48) = 40x32; person overlaps its right 40% at (32..48, 16..48) = 16x32.
+    const productMask = new Uint8Array(width * height);
+    const personMask = new Uint8Array(width * height);
+    const lockerTarget = new Uint8Array(width * height);
+    for (let y = 16; y < 48; y++) {
+      for (let x = 8; x < 48; x++) productMask[y * width + x] = 255;
+      for (let x = 32; x < 48; x++) personMask[y * width + x] = 255;
+      // Target covers the left locker portion only, with person subtracted (ADR 0163).
+      for (let x = 8; x < 28; x++) lockerTarget[y * width + x] = 255;
+    }
+    const f = fixture(text => text === 'locker' ? [mask(productMask)] : text === 'person' ? [mask(personMask)] : []);
+    const p = await f.cache.prepare(request(), signal);
+    const targetB64 = Buffer.from(lockerTarget).toString('base64');
+
+    // Changing only inside lockerTarget leaves the person and untargeted locker untouched -> passes.
+    const clean = measured(f.evaluate(p, pixels([20, 180, 40], lockerTarget), targetB64));
+    expect(clean.pass).toBe(true);
+    expect(clean.failures).toEqual([]);
+    expect(clean.targetInstanceIds).toEqual([]);
+
+    // Damaging the person still fails person-identity even with targetB64 set.
+    const personDamaged = new Uint8Array(lockerTarget);
+    for (let y = 20; y < 44; y++) for (let x = 34; x < 46; x++) personDamaged[y * width + x] = 255;
+    const damaged = measured(f.evaluate(p, pixels([20, 180, 40], personDamaged), targetB64));
+    expect(damaged.pass).toBe(false);
+    expect(damaged.failures).toContain('person-identity');
+  });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { buildGeneralImagePixelLockSummary, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
+import { buildGeneralImagePixelLockSummary, compositeWithInwardMaskLock, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import { encodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageServiceResult } from './protocol';
@@ -170,5 +170,43 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
     expect(generalImageResultScopeSentence({})).toBeNull();
     expect(generalImageResultScopeSentence({ pixelLock: { ...verifiedLock, outsideAreaChangedPixels: 1 } })).toBeNull();
     expect(generalImageResultScopeSentence({ pixelLock: { ...verifiedLock, editableAreaPixels: 0 } })).toBeNull();
+  });
+
+  it('feathers inward boundaries in linear light with a raised-cosine curve while keeping outside pixels bit-identical', () => {
+    const width = 20;
+    const height = 20;
+    const inside = (x: number, y: number) => x >= 5 && x < 15 && y >= 5 && y < 15;
+    const source = makeRgba(width, height, () => [0, 0, 0, 255]);
+    const mask = makeRgba(width, height, (x, y) => (inside(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+    // Candidate is pure white everywhere (including outside the mask to prove outside lock).
+    const candidate = makeRgba(width, height, () => [255, 255, 255, 255]);
+
+    // Feather width = 3 -> reach = 4, so d=2 inside has linear weight w = 0.5 -> raised-cosine blend = 0.5.
+    // Linear-light 50% between 0 and 255 encodes to sRGB ~188 (not gamma-darkened sRGB 128).
+    const result = compositeWithInwardMaskLock(source, candidate, mask, width, height, 3);
+    expect(result.outsideFeatherMaxDelta).toBe(0);
+    expect(result.outsideAreaChangedPixels).toBe(0);
+    // Outside pixel (x=4, y=10) stays bit-exact 0.
+    expect(result.pixels[(10 * width + 4) * 4]).toBe(0);
+    // Distance 1 inside (x=5, y=10): w=0.25 -> raised-cosine = 0.5*(1 - cos(pi/4)) ≈ 0.1464 -> linearToSrgb ≈ 106.
+    const d1 = result.pixels[(10 * width + 5) * 4]!;
+    // Distance 2 inside (x=6, y=10): w=0.5 -> raised-cosine = 0.5 -> linearToSrgb ≈ 188 (> 180, well above sRGB 128).
+    const d2 = result.pixels[(10 * width + 6) * 4]!;
+    // Distance 3 inside (x=7, y=10): w=0.75 -> raised-cosine ≈ 0.8536 -> linearToSrgb ≈ 238.
+    const d3 = result.pixels[(10 * width + 7) * 4]!;
+    // Interior (x=9, y=10): w=1 -> exact 255.
+    const interior = result.pixels[(10 * width + 9) * 4]!;
+
+    expect(d1).toBeGreaterThan(95);
+    expect(d1).toBeLessThan(118);
+    expect(d2).toBeGreaterThanOrEqual(185);
+    expect(d2).toBeLessThanOrEqual(190);
+    expect(d3).toBeGreaterThan(230);
+    expect(d3).toBeLessThan(245);
+    expect(interior).toBe(255);
+
+    // Identical source and candidate produce zero inside changes (no LUT rounding drift).
+    const same = compositeWithInwardMaskLock(source, source, mask, width, height, 3);
+    expect(same.insideAreaChangedPixels).toBe(0);
   });
 });
