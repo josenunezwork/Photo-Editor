@@ -17,8 +17,8 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import type { LibraryProject } from '@/lib/library/types';
-import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
+import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -38,15 +38,19 @@ const DRAFT_PREVIEW_EDGE = 360;
 const defaultReadSource: ProjectMethodSourceReader = (project, id) =>
   readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
 
-function OriginalThumbnail({ title, value }: {
+function OriginalThumbnail({ photo, title }: {
+  readonly photo: LibraryDocumentRef | undefined;
   readonly title: string;
-  readonly value: string | null | undefined;
 }) {
-  const { host, near } = useLibraryThumbnailVisibility<HTMLSpanElement>();
-  const { source, pending } = useLibraryThumbnail(near ? value : null);
-  const waiting = Boolean(value) && (!near || pending);
+  const value = photo?.thumbnail;
+  // Reuse the grid's already-cached thumbnail synchronously instead of gating behind
+  // viewport IntersectionObserver inside a scrollable dialog, so cards never sit on "Preparing…".
+  const cached = photo ? readCachedProjectThumbnail(photo) : null;
+  const { source: stored, pending } = useLibraryThumbnail(cached ? null : value);
+  const source = cached ?? stored;
+  const waiting = !source && Boolean(value) && pending;
   return (
-    <span className={FRAME} ref={host}>
+    <span className={FRAME}>
       {source ? (
         <img alt={title} className="max-h-full max-w-full object-contain" src={source} />
       ) : (
@@ -252,7 +256,7 @@ export function ProjectMethodNeedCheckGroups({
               <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${COPY.resultDraft}`} pixels={draft} />
             </div>
           ) : (
-            <OriginalThumbnail title={title} value={ref?.thumbnail} />
+            <OriginalThumbnail photo={ref} title={title} />
           )}
         </figure>
         {cardNotes ? (
@@ -309,6 +313,9 @@ export function ProjectMethodNeedCheckGroups({
         const eligibleMarginOrdinals = scannedMarginMarks
           ? eligibleMarginTextOrdinals(scannedMarginMarks, tickedMarginMarks)
           : [];
+        const selectableMarginMarkIds = scannedMarginMarks
+          ? scannedMarginMarks.marks.filter(option => !option.ambiguous).map(option => option.id)
+          : [];
         const selectedMarginMarks = scannedMarginMarks
           ? scannedMarginMarks.marks.filter(option => !option.ambiguous && tickedMarginMarks.has(option.id)).map(option => option.mark)
           : [];
@@ -355,6 +362,29 @@ export function ProjectMethodNeedCheckGroups({
                     <p className="text-[12px] text-secondary" role="status">{COPY.noReviewableMarginMarks}</p>
                   ) : (
                     <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-[12px] font-medium text-primary">{COPY.marginMarksHeading}</h4>
+                        {selectableMarginMarkIds.length >= 4 ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              className={BUTTON}
+                              disabled={busy || selectableMarginMarkIds.every(id => tickedMarginMarks.has(id))}
+                              onClick={() => setTickedMarginMarks(new Set(selectableMarginMarkIds))}
+                              type="button"
+                            >
+                              {COPY.tickAllMarginMarks}
+                            </button>
+                            <button
+                              className={BUTTON}
+                              disabled={busy || tickedMarginMarks.size === 0}
+                              onClick={() => setTickedMarginMarks(new Set())}
+                              type="button"
+                            >
+                              {COPY.clearMarginMarks}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                       <ul className="flex flex-wrap gap-2" data-project-method-margin-marks-list="true">
                         {scannedMarginMarks.marks.map((option, index) => {
                           if (option.ambiguous) {

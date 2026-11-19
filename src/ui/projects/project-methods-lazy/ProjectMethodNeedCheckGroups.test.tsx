@@ -507,4 +507,172 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(parseFloat(img3.style.height)).toBeGreaterThanOrEqual(28);
     expect(img3.style.imageRendering).toBe('auto');
   });
+
+  it('shows the margin-text hint line, crops heading, and Tick All / Clear only when 4 or more selectable marks exist', async () => {
+    const project = makeProject(['p1', 'p2']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'p1', { failure: { failures: ['margin-text'] } }),
+      row(1, 'p2', { failure: { failures: ['margin-text'] } }),
+    ];
+    const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGNgGAWjYBSMglEwCkYBCAAAJAAAnjU8YQAAAABJRU5ErkJggg==';
+    const makeMark = (ch: string) => ({ pngBase64: tinyPng, sha256: ch.repeat(64), width: 20, height: 12 });
+    const [m1, m2, m3, m4, mAmbig] = ['1', '2', '3', '4', '5'].map(makeMark) as [
+      ReturnType<typeof makeMark>,
+      ReturnType<typeof makeMark>,
+      ReturnType<typeof makeMark>,
+      ReturnType<typeof makeMark>,
+      ReturnType<typeof makeMark>,
+    ];
+
+    // 3 selectable marks: shows hint line and heading, hides Tick All / Clear.
+    const scan3 = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [
+        { id: m1.sha256, photoCount: 1, mark: m1 },
+        { id: m2.sha256, photoCount: 1, mark: m2 },
+        { id: m3.sha256, photoCount: 1, mark: m3 },
+      ],
+      markIdsByOrdinal: new Map([[0, [m1.sha256, m2.sha256]], [1, [m3.sha256]]]),
+    });
+
+    const { container, rerender } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-3-marks"
+        onLeaveOutMarginText={vi.fn()}
+        project={project}
+        rows={rows}
+        scanMarginMarks={scan3}
+        terminal
+      />,
+    );
+
+    const group3 = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    expect(group3.getByText('Tick the text to leave out. Anything you don’t tick stays, and its photo stays here.')).toBeTruthy();
+    expect(await group3.findByText(COPY.marginMarksHeading)).toBeTruthy();
+    expect(group3.queryByRole('button', { name: COPY.tickAllMarginMarks })).toBeNull();
+    expect(group3.queryByRole('button', { name: COPY.clearMarginMarks })).toBeNull();
+
+    // 4 selectable marks (+ 1 ambiguous): shows Tick All / Clear and toggles all 4 selectable checkboxes.
+    const scan4 = vi.fn().mockResolvedValue({
+      overflow: false,
+      marks: [
+        { id: m1.sha256, photoCount: 2, mark: m1 },
+        { id: m2.sha256, photoCount: 1, mark: m2 },
+        { id: m3.sha256, photoCount: 1, mark: m3 },
+        { id: m4.sha256, photoCount: 1, mark: m4 },
+        { id: mAmbig.sha256, photoCount: 1, mark: mAmbig, ambiguous: true },
+      ],
+      markIdsByOrdinal: new Map([[0, [m1.sha256, m2.sha256]], [1, [m3.sha256, m4.sha256]]]),
+    });
+
+    rerender(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-4-marks"
+        onLeaveOutMarginText={vi.fn()}
+        project={project}
+        rows={rows}
+        scanMarginMarks={scan4}
+        terminal
+      />,
+    );
+
+    const group4 = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    const tickAll = await group4.findByRole<HTMLButtonElement>('button', { name: COPY.tickAllMarginMarks });
+    const clear = group4.getByRole<HTMLButtonElement>('button', { name: COPY.clearMarginMarks });
+    expect(tickAll.disabled).toBe(false);
+    expect(clear.disabled).toBe(true);
+
+    fireEvent.click(tickAll);
+    const boxes = group4.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes).toHaveLength(4);
+    expect(boxes.every(box => box.checked)).toBe(true);
+    expect(tickAll.disabled).toBe(true);
+    expect(clear.disabled).toBe(false);
+    expect(group4.getByRole('button', { name: COPY.leaveOutTickedMarks(2) })).toBeTruthy();
+
+    fireEvent.click(clear);
+    expect(boxes.every(box => !box.checked)).toBe(true);
+    expect(tickAll.disabled).toBe(false);
+    expect(clear.disabled).toBe(true);
+    expect(group4.getByRole('button', { name: COPY.leaveOutTickedMarks(0) })).toBeTruthy();
+  });
+
+  it('shows the grid thumbnail immediately under the list instead of sitting on Preparing… while a full preview loads', async () => {
+    // Simulate a real browser where IntersectionObserver exists but has not fired yet inside a scrolled dialog.
+    const OriginalIO = globalThis.IntersectionObserver;
+    class NeverFiringIntersectionObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', NeverFiringIntersectionObserver);
+    try {
+      const { writeCachedProjectThumbnail, clearProjectThumbnailCacheForTests } = await import('@/lib/library/projectThumbnailCache');
+      clearProjectThumbnailCacheForTests();
+      const cachedThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+      const inlineThumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPgPAAEDAQAIicLsAAAAASUVORK5CYII=';
+      const project: LibraryProject = {
+        id: 'p-thumbs',
+        name: 'Thumbs',
+        createdAt: 1,
+        updatedAt: 1,
+        documents: [
+          {
+            id: 'cached-photo',
+            title: 'cached-photo.jpg',
+            width: 1000,
+            height: 1000,
+            layerCount: 1,
+            thumbnail: null,
+            addedAt: 1,
+            source: { kind: 'snapshot', tileDocumentId: 'tile-cached' },
+          },
+          {
+            id: 'inline-photo',
+            title: 'inline-photo.jpg',
+            width: 1000,
+            height: 1000,
+            layerCount: 1,
+            thumbnail: inlineThumb,
+            addedAt: 2,
+            source: { kind: 'snapshot', tileDocumentId: 'tile-inline' },
+          },
+        ],
+      };
+      writeCachedProjectThumbnail(project.documents[0]!, 256, cachedThumb);
+
+      const pendingRead = () => new Promise<never>(() => {});
+      const rows: ProjectMethodResultRow[] = [
+        row(0, 'cached-photo', { failure: { failures: ['margin-text'], hasDraft: true } }),
+        row(1, 'inline-photo', { failure: { failures: ['margin-text'], hasDraft: true } }),
+      ];
+
+      render(
+        <ProjectMethodNeedCheckGroups
+          busy={false}
+          connected={false}
+          jobId="job-thumbs"
+          onLeaveOutMarginText={vi.fn()}
+          project={project}
+          readDraftSource={pendingRead}
+          rows={rows}
+          scanMarginMarks={vi.fn().mockResolvedValue({ overflow: false, marks: [], markIdsByOrdinal: new Map() })}
+          terminal
+        />,
+      );
+
+      expect(screen.queryByText(COPY.processing)).toBeNull();
+      const cachedImg = screen.getByAltText<HTMLImageElement>('cached-photo.jpg');
+      const inlineImg = screen.getByAltText<HTMLImageElement>('inline-photo.jpg');
+      expect(cachedImg.getAttribute('src')).toBe(cachedThumb);
+      expect(inlineImg.getAttribute('src')).toBe(inlineThumb);
+      clearProjectThumbnailCacheForTests();
+    } finally {
+      vi.stubGlobal('IntersectionObserver', OriginalIO);
+    }
+  });
 });

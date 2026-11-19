@@ -320,6 +320,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
   tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
   scanningMarginMarks: 'Checking marks beside the product…',
+  marginMarksHeading: 'Marks found beside the product',
+  tickAllMarginMarks: 'Tick All',
+  clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
@@ -659,7 +662,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'margin-text': {
     title: 'Text beside the product',
-    fix: 'Open in the editor to clean up text beside the product, or select in the project to set aside.',
+    fix: 'Tick the text to leave out. Anything you don’t tick stays, and its photo stays here.',
   },
   'possible-overlay-text': {
     title: 'Possible text over the product',
