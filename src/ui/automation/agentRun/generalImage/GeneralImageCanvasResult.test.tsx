@@ -37,6 +37,18 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(screen.queryByText(COPY.draftResolution)).toBeNull();
   });
 
+  it('does not label full-resolution previews as drafts when zoomed to actual size or above', () => {
+    const fullBytes = new Uint8Array(200 * 100 * 4).fill(255);
+    let binary = '';
+    for (let i = 0; i < fullBytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...fullBytes.subarray(i, i + 0x8000));
+    }
+    show({ pixels: { width: 200, height: 100, rgbaBase64: btoa(binary) } });
+    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
+    act(() => useEditorStore.setState({ viewport: { zoom: 1, panX: 0, panY: 0 } }));
+    expect(screen.queryByText(COPY.draftResolution)).toBeNull();
+  });
+
   it('projects a document rectangle with the editor viewport', () => {
     expect(generalImageCanvasResultFrame({ zoom: 0.5, panX: 12, panY: -8 }, { width: 400, height: 300 })).toEqual({ left: 12, top: -8, width: 200, height: 150 });
   });

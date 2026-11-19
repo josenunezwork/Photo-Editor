@@ -19,9 +19,11 @@ import {
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import {
   GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
   type GeneralImageExperimentRequest,
   type GeneralImageModelRequest,
 } from '@/lib/automation/generalImage/types';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -184,9 +186,26 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
   const photo = create12MpProceduralPng();
   let latestPlanner: GeneralImageModelRequest | null = null;
   const sentSources: Array<{ width: number; height: number; kind: string }> = [];
+  let activeAssignmentId: string | null = null;
+  const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+  const wholePhotoGrants = new Set<string>();
+  const ledgerSnapshot = (assignmentId: string) => {
+    const record = assignments.get(assignmentId);
+    if (!record) return null;
+    return {
+      assignmentId,
+      allowanceMicros: record.allowanceMicros,
+      settledMicros: record.settledMicros,
+      heldMicros: 0,
+      unconfirmedMicros: 0,
+      remainingMicros: Math.max(0, record.allowanceMicros - record.settledMicros),
+      calls: [],
+    };
+  };
 
   await page.route(`${WORKER_ORIGIN}/v1/**`, async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
     const reply = (body: unknown) =>
       route.fulfill({
         status: 200,
@@ -205,6 +224,43 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
         ready: false,
         segmentation: null,
         gateVersion: 1,
+      });
+      return;
+    }
+    if (pathname === '/v1/spend/ledger') {
+      const assignmentId = url.searchParams.get('assignmentId');
+      await reply({
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready',
+        assignment: assignmentId ? ledgerSnapshot(assignmentId) : null,
+        unconfirmed: [],
+      });
+      return;
+    }
+    if (pathname === '/v1/spend/allowance') {
+      const body = route.request().postDataJSON() as { assignmentId: string; allowanceMicros: number };
+      activeAssignmentId = body.assignmentId;
+      const existing = assignments.get(body.assignmentId);
+      assignments.set(body.assignmentId, {
+        allowanceMicros: body.allowanceMicros,
+        settledMicros: existing?.settledMicros ?? 0,
+      });
+      await reply({
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignment: ledgerSnapshot(body.assignmentId),
+        unconfirmed: [],
+      });
+      return;
+    }
+    if (pathname === '/v1/edit-scope/whole-photo') {
+      const body = route.request().postDataJSON() as { taskId: string; turnId: number };
+      wholePhotoGrants.add(`${body.taskId}:${String(body.turnId)}`);
+      await reply({
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: body.taskId,
+        turnId: body.turnId,
+        grantedBy: 'user-click',
+        expiresAt: Date.now() + 60_000,
       });
       return;
     }
@@ -254,8 +310,13 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
     }
     if (pathname === '/v1/image-variants') {
       const req = route.request().postDataJSON() as GeneralImageImageVariantsRequest;
+      expect(wholePhotoGrants.has(`${req.taskId}:${String(req.intentEpoch)}`)).toBe(true);
       sentSources.push({ width: req.source.width, height: req.source.height, kind: 'image-variants' });
       const outcomes = await localizedVariantOutcomes(req, latestPlanner!);
+      if (activeAssignmentId) {
+        const record = assignments.get(activeAssignmentId);
+        if (record) record.settledMicros += outcomes.length * req.maxCostMicrosPerCall;
+      }
       const lines = outcomes.map((outcome) => JSON.stringify({ outcome }));
       lines.push(JSON.stringify({ result: candidateFixtureResult(req, outcomes) }));
       await route.fulfill({
@@ -341,6 +402,12 @@ test('runs a 3-candidate whole-photo engine request with follow-up and strength 
   await panel.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent, exact: true }).check();
   await panel.getByLabel(SETUP_COPY.maximumCost, { exact: true }).fill('0.80');
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+
+  // Whole-photo image-model edits require the person's explicit click for this turn before any image call runs (ADR 0163).
+  const authorizeWholePhoto = panel.getByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption, exact: true });
+  await expect(authorizeWholePhoto).toBeVisible();
+  expect(sentSources).toHaveLength(0);
+  await authorizeWholePhoto.click();
 
   const result = page.locator('[data-general-image-canvas-result]');
   await expect(result).toBeVisible();
@@ -436,9 +503,25 @@ test('keeps area edits working on a 12 MP photo alongside whole-photo scaling', 
   test.setTimeout(90_000);
   const photo = create12MpProceduralPng();
   let sentAreaRequest: { width: number; height: number; hasMask: boolean } | null = null;
+  let activeAssignmentId: string | null = null;
+  const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+  const ledgerSnapshot = (assignmentId: string) => {
+    const record = assignments.get(assignmentId);
+    if (!record) return null;
+    return {
+      assignmentId,
+      allowanceMicros: record.allowanceMicros,
+      settledMicros: record.settledMicros,
+      heldMicros: 0,
+      unconfirmedMicros: 0,
+      remainingMicros: Math.max(0, record.allowanceMicros - record.settledMicros),
+      calls: [],
+    };
+  };
 
   await page.route(`${WORKER_ORIGIN}/v1/**`, async (route) => {
-    const pathname = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const pathname = url.pathname;
     const reply = (body: unknown) =>
       route.fulfill({
         status: 200,
@@ -457,6 +540,31 @@ test('keeps area edits working on a 12 MP photo alongside whole-photo scaling', 
         ready: false,
         segmentation: null,
         gateVersion: 1,
+      });
+      return;
+    }
+    if (pathname === '/v1/spend/ledger') {
+      const assignmentId = url.searchParams.get('assignmentId');
+      await reply({
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready',
+        assignment: assignmentId ? ledgerSnapshot(assignmentId) : null,
+        unconfirmed: [],
+      });
+      return;
+    }
+    if (pathname === '/v1/spend/allowance') {
+      const body = route.request().postDataJSON() as { assignmentId: string; allowanceMicros: number };
+      activeAssignmentId = body.assignmentId;
+      const existing = assignments.get(body.assignmentId);
+      assignments.set(body.assignmentId, {
+        allowanceMicros: body.allowanceMicros,
+        settledMicros: existing?.settledMicros ?? 0,
+      });
+      await reply({
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignment: ledgerSnapshot(body.assignmentId),
+        unconfirmed: [],
       });
       return;
     }
@@ -485,18 +593,29 @@ test('keeps area edits working on a 12 MP photo alongside whole-photo scaling', 
         height: req.source.height,
         hasMask: req.mask !== null,
       };
-      const filled = Buffer.alloc(req.source.width * req.source.height * 4);
-      for (let i = 0; i < filled.length; i += 4) {
-        filled[i] = 32;
-        filled[i + 1] = 168;
-        filled[i + 2] = 112;
-        filled[i + 3] = 255;
+      const sourceBytes = Buffer.from(req.source.rgbaBase64, 'base64');
+      const maskBytes = req.mask ? Buffer.from(req.mask.rgbaBase64, 'base64') : null;
+      const candidateBytes = Buffer.from(sourceBytes);
+      for (let i = 0; i < candidateBytes.length; i += 4) {
+        if (!maskBytes || maskBytes[i + 3]! > 0) {
+          candidateBytes[i] = 32;
+          candidateBytes[i + 1] = 168;
+          candidateBytes[i + 2] = 112;
+          candidateBytes[i + 3] = 255;
+        } else {
+          candidateBytes[i] = Math.min(255, sourceBytes[i]! + 4);
+          candidateBytes[i + 2] = Math.max(0, sourceBytes[i + 2]! - 3);
+        }
+      }
+      if (activeAssignmentId) {
+        const record = assignments.get(activeAssignmentId);
+        if (record) record.settledMicros += 50_000;
       }
       await reply({
         pixels: {
           width: req.source.width,
           height: req.source.height,
-          rgbaBase64: filled.toString('base64'),
+          rgbaBase64: candidateBytes.toString('base64'),
         },
         summary: 'Replaced marked spot.',
         measurements: {},
@@ -552,9 +671,7 @@ test('keeps area edits working on a 12 MP photo alongside whole-photo scaling', 
 
   const keepBtn = page.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keepBtn).toBeEnabled();
-  await expect(page.locator('[data-general-image-area-preserved="true"]')).toHaveText(
-    RESULT_COPY.onlyMarkedAreaChanged,
-  );
+  await expect(page.locator('[data-general-image-area-preserved="true"]')).toHaveCount(0);
   expect(sentAreaRequest).not.toBeNull();
   expect(sentAreaRequest!.hasMask).toBe(true);
   expect(sentAreaRequest!.width * sentAreaRequest!.height).toBeLessThan(photo.width * photo.height);
@@ -567,4 +684,10 @@ test('keeps area edits working on a 12 MP photo alongside whole-photo scaling', 
     undo: 1,
     redo: 0,
   });
+  if (!(await panel.isVisible())) {
+    await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
+  }
+  await expect(panel.locator('[data-general-image-area-preserved="true"]')).toHaveText(
+    PIXEL_LOCK_COPY.zeroOutsideSentence,
+  );
 });

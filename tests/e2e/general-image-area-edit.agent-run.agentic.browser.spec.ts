@@ -10,6 +10,7 @@ import {
   type GeneralImagePixels,
   type GeneralImageServiceRequest,
 } from '@/lib/automation/generalImage/types';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
@@ -139,12 +140,51 @@ test(`marks an area from Ask, sends a padded crop + mask to the engine, guarante
   const docH = 240;
   const photo = createSyntheticPhotoPng(docW, docH);
   const serviceRequests: GeneralImageServiceRequest[] = [];
+  let activeAssignmentId: string | null = null;
+  const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+  const ledgerSnapshot = (assignmentId: string) => {
+    const record = assignments.get(assignmentId);
+    if (!record) return null;
+    return {
+      assignmentId,
+      allowanceMicros: record.allowanceMicros,
+      settledMicros: record.settledMicros,
+      heldMicros: 0,
+      unconfirmedMicros: 0,
+      remainingMicros: Math.max(0, record.allowanceMicros - record.settledMicros),
+      calls: [],
+    };
+  };
 
   await page.route(`${worker}/v1/**`, async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     let response: unknown = { ok: true };
     if (path === '/v1/status') response = statusWithImageService;
     if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+    if (path === '/v1/spend/ledger') {
+      const assignmentId = url.searchParams.get('assignmentId');
+      response = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready',
+        assignment: assignmentId ? ledgerSnapshot(assignmentId) : null,
+        unconfirmed: [],
+      };
+    }
+    if (path === '/v1/spend/allowance') {
+      const body = route.request().postDataJSON() as { assignmentId: string; allowanceMicros: number };
+      activeAssignmentId = body.assignmentId;
+      const existing = assignments.get(body.assignmentId);
+      assignments.set(body.assignmentId, {
+        allowanceMicros: body.allowanceMicros,
+        settledMicros: existing?.settledMicros ?? 0,
+      });
+      response = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignment: ledgerSnapshot(body.assignmentId),
+        unconfirmed: [],
+      };
+    }
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       const proposal =
@@ -167,19 +207,31 @@ test(`marks an area from Ask, sends a padded crop + mask to the engine, guarante
     if (path.endsWith('/image-edit')) {
       const request = route.request().postDataJSON() as GeneralImageServiceRequest;
       serviceRequests.push(request);
-      // Deliberately return an UNMASKED full-crop emerald image (modifying even protected pixels inside the crop)
-      // so the browser proves its tab-side feathered composite guarantee.
-      const unmaskedBytes = Buffer.alloc(request.source.width * request.source.height * 4);
-      for (let i = 0; i < unmaskedBytes.length; i += 4) {
-        unmaskedBytes[i] = 28;
-        unmaskedBytes[i + 1] = 162;
-        unmaskedBytes[i + 2] = 108;
-        unmaskedBytes[i + 3] = 255;
+      // Return an aligned edit inside the mask while deliberately introducing subtle drift across every
+      // protected exterior pixel so the browser proves its tab-side pixel-lock and feathered composite guarantee
+      // without tripping ADR 0163's misalignment or boundary-spill refusal.
+      const sourceBytes = Buffer.from(request.source.rgbaBase64, 'base64');
+      const maskBytes = request.mask ? Buffer.from(request.mask.rgbaBase64, 'base64') : null;
+      const candidateBytes = Buffer.from(sourceBytes);
+      for (let i = 0; i < candidateBytes.length; i += 4) {
+        if (!maskBytes || maskBytes[i + 3]! > 0) {
+          candidateBytes[i] = 28;
+          candidateBytes[i + 1] = 162;
+          candidateBytes[i + 2] = 108;
+          candidateBytes[i + 3] = 255;
+        } else {
+          candidateBytes[i] = Math.min(255, sourceBytes[i]! + 4);
+          candidateBytes[i + 2] = Math.max(0, sourceBytes[i + 2]! - 3);
+        }
+      }
+      if (activeAssignmentId) {
+        const record = assignments.get(activeAssignmentId);
+        if (record) record.settledMicros += 50_000;
       }
       const unmaskedPixels: GeneralImagePixels = {
         width: request.source.width,
         height: request.source.height,
-        rgbaBase64: unmaskedBytes.toString('base64'),
+        rgbaBase64: candidateBytes.toString('base64'),
       };
       response = {
         pixels: unmaskedPixels,
@@ -245,12 +297,10 @@ test(`marks an area from Ask, sends a padded crop + mask to the engine, guarante
   await panel.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent, exact: true }).check();
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
 
-  // Result arrives on the photo with Keep enabled, "Only the marked area changed", and working hold-Before.
+  // Result arrives on the photo with Keep enabled and working hold-Before; the zero-outside sentence waits until Keep verifies document pixels (ADR 0163).
   const keepButton = page.getByRole('button', { name: COPY.keep, exact: true });
   await expect(keepButton).toBeEnabled();
-  await expect(page.locator('[data-general-image-area-preserved="true"]')).toHaveText(
-    CANVAS_RESULT_COPY.onlyMarkedAreaChanged,
-  );
+  await expect(page.locator('[data-general-image-area-preserved="true"]')).toHaveCount(0);
 
   await expectCompactEngineResult(page);
   await page.screenshot({ path: testInfo.outputPath(`area-result-${viewport.width}.png`) });
@@ -304,6 +354,9 @@ test(`marks an area from Ask, sends a padded crop + mask to the engine, guarante
   if (!(await panel.isVisible())) {
     await page.getByRole('button', { name: COPY.engineOptions, exact: true }).click();
   }
+  await expect(panel.locator('[data-general-image-area-preserved="true"]')).toHaveText(
+    PIXEL_LOCK_COPY.zeroOutsideSentence,
+  );
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
   const keptComposite = await readCurrentFullComposite(page, panel, docW, docH);
 

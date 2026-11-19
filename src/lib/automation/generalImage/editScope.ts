@@ -66,6 +66,31 @@ export interface GeneralImageWholePhotoFlag {
   readonly grantedBy: 'user-click';
 }
 
+export interface GeneralImageLocalProgramKeepScope {
+  readonly taskId: string;
+  readonly turnId: number;
+  readonly grantedBy: 'keep-local-program';
+}
+
+export type GeneralImageKeepWholePhotoScope =
+  | GeneralImageWholePhotoFlag
+  | GeneralImageLocalProgramKeepScope;
+
+export interface GeneralImageLocalProgramKeepConditions {
+  readonly hasComposition: boolean;
+  readonly isPaidImageCandidate: boolean;
+  readonly isGenerativeDerived: boolean;
+  readonly editScope: GeneralImageEditScope | undefined;
+  readonly hasEffectiveMask: boolean;
+  readonly program: string | null | undefined;
+  readonly taskId: string | null;
+  readonly currentTaskId: string | null;
+  readonly intentRevision: number;
+  readonly currentIntentRevision: number;
+}
+
+const issuedLocalProgramKeepScopes = new WeakSet<GeneralImageLocalProgramKeepScope>();
+
 export function isGeneralImageWholePhotoFlag(value: unknown): value is GeneralImageWholePhotoFlag {
   const v = readExactDataRecord(value, { required: ['taskId', 'turnId', 'grantedBy'] });
   return Boolean(
@@ -77,6 +102,91 @@ export function isGeneralImageWholePhotoFlag(value: unknown): value is GeneralIm
     && v.turnId >= 0
     && v.grantedBy === 'user-click',
   );
+}
+
+export function isGeneralImageLocalProgramKeepScope(value: unknown): value is GeneralImageLocalProgramKeepScope {
+  const v = readExactDataRecord(value, { required: ['taskId', 'turnId', 'grantedBy'] });
+  return Boolean(
+    v
+    && typeof v.taskId === 'string'
+    && TASK_ID_RE.test(v.taskId)
+    && typeof v.turnId === 'number'
+    && Number.isSafeInteger(v.turnId)
+    && v.turnId >= 0
+    && v.grantedBy === 'keep-local-program',
+  );
+}
+
+export function satisfiesGeneralImageLocalProgramKeepConditions(
+  conditions: GeneralImageLocalProgramKeepConditions | null | undefined,
+): boolean {
+  if (!conditions) return false;
+  return (
+    conditions.hasComposition === false
+    && conditions.isPaidImageCandidate === false
+    && conditions.isGenerativeDerived === false
+    && conditions.editScope === undefined
+    && conditions.hasEffectiveMask === false
+    && typeof conditions.program === 'string'
+    && conditions.program.trim().length > 0
+    && typeof conditions.taskId === 'string'
+    && TASK_ID_RE.test(conditions.taskId)
+    && conditions.taskId === conditions.currentTaskId
+    && typeof conditions.intentRevision === 'number'
+    && Number.isSafeInteger(conditions.intentRevision)
+    && conditions.intentRevision >= 0
+    && conditions.intentRevision === conditions.currentIntentRevision
+  );
+}
+
+/**
+ * Single producer for `grantedBy: 'keep-local-program'` Keep scopes (ADR 0163 amendment).
+ * Returns a scope strictly for an on-device program with no composition, no paid image-model
+ * call, no generative lineage, no editScope, and no effective mask, bound to the current task
+ * and intent revision.
+ */
+export function createGeneralImageLocalProgramKeepScope(
+  conditions: GeneralImageLocalProgramKeepConditions,
+): GeneralImageLocalProgramKeepScope | null {
+  if (!satisfiesGeneralImageLocalProgramKeepConditions(conditions)) {
+    return null;
+  }
+  const scope: GeneralImageLocalProgramKeepScope = Object.freeze({
+    taskId: conditions.taskId!,
+    turnId: conditions.intentRevision,
+    grantedBy: 'keep-local-program' as const,
+  });
+  issuedLocalProgramKeepScopes.add(scope);
+  return scope;
+}
+
+/**
+ * Commit-time verification for `grantedBy: 'keep-local-program'`.
+ * Never trusts the flag alone: requires a scope minted by `createGeneralImageLocalProgramKeepScope`
+ * and re-verifies every candidate condition and task/turn binding at commit time.
+ */
+export function verifyGeneralImageLocalProgramKeepScope(
+  scope: unknown,
+  conditions: GeneralImageLocalProgramKeepConditions | null | undefined,
+): scope is GeneralImageLocalProgramKeepScope {
+  if (!isGeneralImageLocalProgramKeepScope(scope)) return false;
+  if (!issuedLocalProgramKeepScopes.has(scope)) return false;
+  if (!satisfiesGeneralImageLocalProgramKeepConditions(conditions)) return false;
+  return (
+    conditions!.taskId === scope.taskId
+    && conditions!.currentTaskId === scope.taskId
+    && conditions!.intentRevision === scope.turnId
+    && conditions!.currentIntentRevision === scope.turnId
+  );
+}
+
+/** Extracts an already-validated `'user-click'` flag from a candidate's recorded whole-photo editScope. */
+export function extractGeneralImageWholePhotoFlag(
+  scope: GeneralImageEditScope | null | undefined,
+): GeneralImageWholePhotoFlag | null {
+  if (scope?.kind !== 'whole-photo') return null;
+  const candidate = { taskId: scope.taskId, turnId: scope.turnId, grantedBy: scope.grantedBy };
+  return isGeneralImageWholePhotoFlag(candidate) ? Object.freeze(candidate) : null;
 }
 
 export interface GeneralImageWholePhotoGrantRequest {
@@ -134,7 +244,7 @@ export function parseGeneralImageWholePhotoGrantResult(value: unknown): GeneralI
       version: 'general-image-v13' as const,
       taskId: v.taskId,
       turnId: v.turnId,
-      grantedBy: 'user-click' as const,
+      grantedBy: v.grantedBy,
       expiresAt: v.expiresAt,
     });
   }
@@ -160,7 +270,7 @@ export function parseGeneralImageEditScope(value: unknown): GeneralImageEditScop
       kind: 'whole-photo' as const,
       taskId: whole.taskId,
       turnId: whole.turnId,
-      grantedBy: 'user-click' as const,
+      grantedBy: whole.grantedBy,
     });
   }
   return null;

@@ -708,7 +708,7 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it('structural guard: ONE internal commit function in generalImageCanvasHost.ts requires VerifiedKeepScope (canonical-region | whole-photo) and EVERY publish site calls it', () => {
+  it('structural guard: ONE internal commit function in generalImageCanvasHost.ts requires VerifiedKeepScope (canonical-region | whole-photo | keep-local-program) and EVERY publish site calls it', () => {
     const hostPath = fileURLToPath(new URL('./generalImageCanvasHost.ts', import.meta.url));
     const hostSource = readFileSync(hostPath, 'utf8');
 
@@ -716,17 +716,19 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     const rawCommitCalls = [...hostSource.matchAll(/commitCompletedDocumentResourceCommand\s*\(/g)];
     expect(rawCommitCalls).toHaveLength(1);
 
-    // 2) VerifiedKeepScope is a closed two-member union: canonical-region OR whole-photo — no third option.
+    // 2) VerifiedKeepScope is a closed three-member union: canonical-region, whole-photo (user-click), or keep-local-program (re-checked at commit).
     const scopeTypeMatch = hostSource.match(/type\s+VerifiedKeepScope\s*=([\s\S]*?\n\s*\}\s*>;)/);
     expect(scopeTypeMatch).not.toBeNull();
     const scopeMembers = [...scopeTypeMatch![1]!.matchAll(/kind:\s*'([^']+)'/g)].map(m => m[1]);
-    expect(scopeMembers).toEqual(['canonical-region', 'whole-photo']);
+    expect(scopeMembers).toEqual(['canonical-region', 'whole-photo', 'keep-local-program']);
 
-    // 3) commitKeepDocument accepts scope: VerifiedKeepScope and owns the sole commitCompletedDocumentResourceCommand call.
+    // 3) commitKeepDocument accepts scope: VerifiedKeepScope, re-verifies each scope kind, and owns the sole commitCompletedDocumentResourceCommand call.
     const fnStart = hostSource.indexOf('const commitKeepDocument =');
     expect(fnStart).toBeGreaterThan(-1);
-    const fnSlice = hostSource.slice(fnStart, fnStart + 1800);
+    const fnSlice = hostSource.slice(fnStart, fnStart + 2200);
     expect(fnSlice).toContain('scope: VerifiedKeepScope');
+    expect(fnSlice).toContain('verifyGeneralImageLocalProgramKeepScope(');
+    expect(fnSlice).toContain('isGeneralImageWholePhotoFlag(');
     expect(fnSlice).toContain('commitCompletedDocumentResourceCommand(');
 
     // 4) Every publish method in generalImageCanvasHost.ts calls commitKeepDocument(.
