@@ -513,7 +513,10 @@ export function ProjectsSection() {
           ...(written.length > 0 ? { written } : {}),
         });
         if (!published) {
-          projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
+          projectImportFeedback(() => actions?.showToast(
+            ingestSummaryToast(summary, request.resultTicket?.projectName.text),
+            summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error',
+          ));
         }
       }
     } catch {

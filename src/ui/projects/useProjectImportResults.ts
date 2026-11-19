@@ -61,6 +61,20 @@ function projectsVisible(): boolean {
 }
 
 /**
+ * True only when the Import Results banner is actually rendered for this project
+ * in the current view (the Projects grid shows every project's latest report; a
+ * project detail page filters to that project alone).
+ */
+function reportVisibleInCurrentView(projectId: string, projectCreatedAt: number): boolean {
+  if (!projectsVisible()) return false;
+  const { hubProjectId, projects } = useLibraryStore.getState();
+  if (!hubProjectId) return true;
+  const selected = projects.find(entry => entry.id === hubProjectId && entry.deletedAt === undefined) ?? null;
+  if (!selected) return true;
+  return selected.id === projectId && selected.createdAt === projectCreatedAt;
+}
+
+/**
  * In-memory retention for open-tab upgrade refusals so leaving the Hub to close
  * a photo's editor tab and returning immediately offers "Try Again" on the banner.
  */
@@ -267,7 +281,7 @@ export function useProjectImportResults(): ProjectImportResults {
           updateReport(owner, result.id, entry => (entry.upgrade ? entry : { ...entry, upgrade }));
         }).catch(() => {}).finally(() => { owner.matchControllers.delete(result.id); });
       }
-      return true;
+      return reportVisibleInCurrentView(ticket.projectId, ticket.projectCreatedAt);
     } catch { /* Formatting cannot change the native import result or its release path. */ return false; }
   };
   const open = (id: number, opener: HTMLButtonElement) => {
