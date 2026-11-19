@@ -83,8 +83,18 @@ describe('General Image launcher recipient configuration', () => {
     ]) expect(() => generalImageLauncherBackendConfiguration(args)).toThrow('--planner-executable-profile');
   });
 
-  it('pairs a CLI planner with the Gemini image service', () => {
-    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'codex-cli', imageProvider: 'gemini', imageCost: 1500000 });
+  it('pairs a CLI planner with the Gemini full-frame focus-window dynamic-2K image service', async () => {
+    const config = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000']);
+    expect(config).toMatchObject({ plannerProvider: 'codex-cli', imageProvider: 'gemini', imageCost: 1500000 });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }), { status: 200 }));
+    const backend = createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    const status = await backend.status(new AbortController().signal);
+    expect(status.imageService).toEqual({
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      maxCostMicrosPerCall: 1_500_000,
+      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
+    });
   });
 
   it('does not read the unselected Gemini credential for default OpenAI planning', async () => {

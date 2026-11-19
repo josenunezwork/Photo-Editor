@@ -5,7 +5,7 @@ import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
-import { createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 import type { GeneralImageWorkerBackend } from './service';
 
@@ -91,5 +91,12 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return planner;
   const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
   const unavailableImageService = { status: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); }, imageEdit: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); } };
-  return createGeneralImageMixedBackend({ planner, imageService: key ? (configuration.originalReference ? createGeminiOriginalReferenceImageService : createGeminiImageService)({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher }) : unavailableImageService });
+  return createGeneralImageMixedBackend({
+    planner,
+    imageService: key
+      ? (configuration.originalReference
+        ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher })
+        : createGeminiFullFrameImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }))
+      : unavailableImageService,
+  });
 }
