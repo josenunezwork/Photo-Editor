@@ -6,7 +6,7 @@ import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type Gemi
 import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
 import { alignCandidateToSourceOutsideMask, detectBoundarySpillDiscontinuity, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { correctGenerativeDrift } from './generativeDriftCorrection';
+import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
 import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
@@ -86,6 +86,11 @@ export interface GeminiImageServiceOptions {
    * mismatch is ignored and measured (taskRegionsMismatch).
    */
   readonly taskRegions?: GeminiTaskRegions | null;
+  /**
+   * Low-frequency ring-referenced drift correction mode. 'apply' (default) removes mild carrier exposure/white-balance
+   * drift measured on the boundary ring (|ΔL*| <= 4, |Δa*|,|Δb*| <= 3) outside any person mask; 'measure' reports only.
+   */
+  readonly driftMode?: 'apply' | 'measure';
   /** Provider request timeout in milliseconds; Stop never cuts off an already-sent call early. */
   readonly requestTimeoutMs?: number;
 }
@@ -273,8 +278,24 @@ export interface GeminiCarrierComposition {
   readonly taskRegions?: GeminiTaskRegions | null;
   /** The request prompt: without targetRects, boxes cited in it become the gate's allowed area. */
   readonly prompt?: string;
+  /** Low-frequency ring-referenced drift mode ('apply' default; 'measure' reports without altering pixels). */
+  readonly driftMode?: 'apply' | 'measure';
   /** Called after the detail guard, before the native paste (abort and binding checks). */
   readonly checkpoint?: () => void;
+}
+/** Crops native person masks (1 byte/px or 4 bytes/px RGBA) to the active focus window so drift correction never touches people. */
+function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: number, sourceHeight: number, focus: GeminiFocusWindow | null): readonly Uint8Array[] {
+  if (!focus) return people;
+  const pixels = sourceWidth * sourceHeight;
+  return people.map(person => {
+    const stride = person.length === pixels * 4 ? 4 : 1;
+    const cropped = new Uint8Array(focus.width * focus.height * stride);
+    for (let row = 0; row < focus.height; row++) {
+      const from = ((row + focus.y) * sourceWidth + focus.x) * stride;
+      cropped.set(person.subarray(from, from + focus.width * stride), row * focus.width * stride);
+    }
+    return cropped;
+  });
 }
 /**
  * The post-decode pipeline: drift measurement, the mask paste-back, detail restoration, the detail guard, the focus-window
@@ -296,8 +317,16 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   let guarded: ReturnType<typeof guardGenerativeDetail>;
   let output: Uint8Array;
   try {
-    // Measurement only: applying the outside-mask fit under the mask raised interior error on saved carriers.
-    drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
+    // Apply low-frequency exposure/white-balance carrier drift measured strictly on the boundary ring, never inside people.
+    const personMasks = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : undefined;
+    drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, {
+      apply: input.driftMode !== 'measure',
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+      ...(personMasks ? { personMasks } : {}),
+    });
     const registration = target.mask !== null
       ? alignCandidateToSourceOutsideMask(target.source, drift.pixels, target.mask, target.width, target.height)
       : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
@@ -620,7 +649,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
       let composed: ReturnType<typeof composeGeminiCarrierResult>;
       try {
-        composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
+        composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, driftMode: options.driftMode,
           checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
       } catch (error) {
         if (error instanceof ImageServiceFailure) {

@@ -1,7 +1,22 @@
 /** Generative carriers re-render the whole frame; colour drift measured where nothing was asked to change is removed under the edit. */
-// measuredOnly: the fit passed but the caller asked for measurements alone. Offline replay of wave 12-15 Gemini carriers
-// found the drift under the mask differs from the drift around it, so applying the outside fit raised interior error.
-export const DRIFT_SKIP_CODE = Object.freeze({ applied: 0, noMask: 1, tooFewPixels: 2, noGain: 3, measuredOnly: 4 });
+// measuredOnly: the fit passed but the caller asked for measurements alone.
+// outOfBounds: ring-referenced Lab shift or residual exceeded the low-frequency exposure/white-balance envelope.
+export const DRIFT_SKIP_CODE = Object.freeze({ applied: 0, noMask: 1, tooFewPixels: 2, noGain: 3, measuredOnly: 4, outOfBounds: 5 });
+/** Low-frequency ring-referenced exposure/white-balance drift envelope admitted for automatic carrier correction. */
+export const GENERATIVE_DRIFT_RING_LIMITS = Object.freeze({ maxDeltaL: 4.0, maxDeltaChroma: 3.0, maxAfterDeltaE: 2.5 });
+export interface GenerativeDriftCorrectionOptions {
+  readonly apply?: boolean;
+  /** Optional person masks (1 byte/pixel or 4 bytes/pixel RGBA); pixels inside any person mask are never calibrated or modified. */
+  readonly personMasks?: readonly Uint8Array[];
+  /** When true, calibrate strictly on the boundary ring around the mask without falling back to the whole frame. */
+  readonly ringOnly?: boolean;
+  /** Maximum median |ΔL*| on the calibration ring admitted as exposure drift. */
+  readonly maxDeltaL?: number;
+  /** Maximum median |Δa*| and |Δb*| on the calibration ring admitted as white-balance drift. */
+  readonly maxDeltaChroma?: number;
+  /** Maximum median ΔE remaining on the calibration ring after fitting; higher residuals indicate non-uniform change. */
+  readonly maxAfterDeltaE?: number;
+}
 export interface GenerativeDriftCorrection {
   readonly pixels: Uint8Array;
   readonly measurements: Readonly<{ driftDeltaEOutsideBefore: number; driftDeltaEOutsideAfter: number; driftCalibrationPixels: number; driftSkipCode: number }>;
@@ -20,16 +35,22 @@ function srgbByte(value: number): number {
   return Math.round(255 * (bounded <= 0.0031308 ? bounded * 12.92 : 1.055 * bounded ** (1 / 2.4) - 0.055));
 }
 const labF = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+/** CIE Lab triple from linear-light RGB through D65 XYZ. */
+function labTriple(values: ArrayLike<number>, at: number, out: Float64Array, dest: number): void {
+  const r = values[at]!, g = values[at + 1]!, bl = values[at + 2]!;
+  const fx = labF((0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047);
+  const fy = labF(0.2126729 * r + 0.7151522 * g + 0.072175 * bl);
+  const fz = labF((0.0193339 * r + 0.119192 * g + 0.9503041 * bl) / 1.08883);
+  out[dest] = 116 * fy - 16;
+  out[dest + 1] = 500 * (fx - fy);
+  out[dest + 2] = 200 * (fy - fz);
+}
 /** CIE76 distance between two linear-light triples, through D65 XYZ. */
 function deltaE(a: ArrayLike<number>, at: number, b: ArrayLike<number>, bt: number): number {
-  let l = 0, u = 0, v = 0;
-  for (let side = 0; side < 2; side++) {
-    const values = side ? b : a, offset = side ? bt : at, sign = side ? -1 : 1;
-    const r = values[offset]!, g = values[offset + 1]!, bl = values[offset + 2]!;
-    const fx = labF((0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047), fy = labF(0.2126729 * r + 0.7151522 * g + 0.072175 * bl), fz = labF((0.0193339 * r + 0.119192 * g + 0.9503041 * bl) / 1.08883);
-    l += sign * (116 * fy - 16); u += sign * 500 * (fx - fy); v += sign * 200 * (fy - fz);
-  }
-  return Math.hypot(l, u, v);
+  const pair = new Float64Array(6);
+  labTriple(a, at, pair, 0);
+  labTriple(b, bt, pair, 3);
+  return Math.hypot(pair[0]! - pair[3]!, pair[1]! - pair[4]!, pair[2]! - pair[5]!);
 }
 const linearPixel = (bytes: Uint8Array, offset: number, out: Float64Array, at: number) => { out[at] = linear[bytes[offset]!]!; out[at + 1] = linear[bytes[offset + 1]!]!; out[at + 2] = linear[bytes[offset + 2]!]!; };
 function quantile(values: Float64Array, q: number): number {
@@ -106,22 +127,37 @@ function fitChannel(x: Float64Array, y: Float64Array): readonly [number, number]
 /**
  * Pixels with mask alpha 0 and source alpha above 0 are calibration evidence: the carrier was told not to change
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
- * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero; every other
- * byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few calibration pixels after
- * structural exclusion (2), a fit that does not lower the calibration median local-mean deltaE by 0.5 (3), or
- * apply: false (4), which reports the fit's projected outside deltaE without changing a byte.
+ * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
+ * any person mask; every other byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few
+ * calibration pixels after structural exclusion (2), a fit that does not lower the calibration median local-mean
+ * deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency exposure/white-balance envelope (5).
  */
-export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, options: Readonly<{ apply?: boolean }> = {}): GenerativeDriftCorrection {
+export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, options: GenerativeDriftCorrectionOptions = {}): GenerativeDriftCorrection {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative drift correction dimensions are invalid.');
   const output = new Uint8Array(candidate);
   if (mask === null) return result(output, 0, 0, 0, DRIFT_SKIP_CODE.noMask);
   const pixels = width * height, inside = new Uint8Array(pixels);
   for (let index = 0; index < pixels; index++) inside[index] = mask[index * 4 + 3] !== 0 ? 1 : 0;
+  let protectedPerson: Uint8Array | null = null;
+  if (options.personMasks && options.personMasks.length > 0) {
+    protectedPerson = new Uint8Array(pixels);
+    for (const personMask of options.personMasks) {
+      if (personMask.length === pixels) {
+        for (let index = 0; index < pixels; index++) if (personMask[index] !== 0) protectedPerson[index] = 1;
+      } else if (personMask.length === pixels * 4) {
+        for (let index = 0; index < pixels; index++) if (personMask[index * 4 + 3] !== 0) protectedPerson[index] = 1;
+      } else {
+        throw new Error('Generative drift correction dimensions are invalid.');
+      }
+    }
+  }
   const near = dilate(inside, width, height, RING);
   const sourceDetail = highPass(source, width, height), candidateDetail = highPass(candidate, width, height);
   const calibrate = (pooled: (index: number) => boolean) => {
     const pool: number[] = [];
-    for (let index = 0; index < pixels; index++) if (inside[index] === 0 && source[index * 4 + 3] !== 0 && pooled(index)) pool.push(index);
+    for (let index = 0; index < pixels; index++) {
+      if (inside[index] === 0 && source[index * 4 + 3] !== 0 && (!protectedPerson || protectedPerson[index] === 0) && pooled(index)) pool.push(index);
+    }
     const structure = Float64Array.from(pool, index => Math.abs(candidateDetail[index]! - sourceDetail[index]!));
     const limit = quantile(structure, STRUCTURE_PERCENTILE), kept: number[] = [], pair = new Float64Array(6);
     pool.forEach((index, at) => {
@@ -132,11 +168,28 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
     return kept;
   };
   let kept = calibrate(index => near[index] !== 0);
-  if (kept.length < MIN_CALIBRATION_PIXELS) kept = calibrate(() => true);
+  if (kept.length < MIN_CALIBRATION_PIXELS && !options.ringOnly) kept = calibrate(() => true);
   const stride = Math.max(1, Math.ceil(kept.length / MAX_FIT_SAMPLES)), samples = kept.filter((_, at) => at % stride === 0);
   const sourceBand = lowBand(source, source, width, height, samples), candidateBand = lowBand(candidate, source, width, height, samples);
   const distances = Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, candidateBand, at * 3)), before = quantile(distances, 0.5);
   if (kept.length < MIN_CALIBRATION_PIXELS) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+
+  if (options.maxDeltaL !== undefined || options.maxDeltaChroma !== undefined) {
+    const dL = new Float64Array(samples.length), da = new Float64Array(samples.length), db = new Float64Array(samples.length);
+    const labPair = new Float64Array(6);
+    for (let at = 0; at < samples.length; at++) {
+      labTriple(sourceBand, at * 3, labPair, 0);
+      labTriple(candidateBand, at * 3, labPair, 3);
+      dL[at] = labPair[3]! - labPair[0]!;
+      da[at] = labPair[4]! - labPair[1]!;
+      db[at] = labPair[5]! - labPair[2]!;
+    }
+    const medDL = Math.abs(quantile(dL, 0.5)), medDa = Math.abs(quantile(da, 0.5)), medDb = Math.abs(quantile(db, 0.5));
+    if ((options.maxDeltaL !== undefined && medDL > options.maxDeltaL)
+      || (options.maxDeltaChroma !== undefined && (medDa > options.maxDeltaChroma || medDb > options.maxDeltaChroma))) {
+      return result(output, before, before, kept.length, DRIFT_SKIP_CODE.outOfBounds);
+    }
+  }
 
   const lookup = new Uint8Array(3 * 256), corrected = new Float64Array(candidateBand.length);
   for (let channel = 0; channel < 3; channel++) {
@@ -148,9 +201,10 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
   }
   const after = quantile(Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, corrected, at * 3)), 0.5);
   if (before - after < MIN_GAIN_DELTA_E) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.noGain);
+  if (options.maxAfterDeltaE !== undefined && after > options.maxAfterDeltaE) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.outOfBounds);
   if (options.apply === false) return result(output, before, after, kept.length, DRIFT_SKIP_CODE.measuredOnly);
   for (let index = 0; index < pixels; index++) {
-    if (inside[index] === 0 || source[index * 4 + 3] === 0) continue;
+    if (inside[index] === 0 || source[index * 4 + 3] === 0 || (protectedPerson && protectedPerson[index] !== 0)) continue;
     for (let channel = 0; channel < 3; channel++) output[index * 4 + channel] = lookup[channel * 256 + candidate[index * 4 + channel]!]!;
   }
   return result(output, before, after, kept.length, DRIFT_SKIP_CODE.applied);

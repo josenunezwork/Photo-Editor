@@ -352,12 +352,12 @@ describe('Gemini drift correction on the paste-back', () => {
     if (inside(x, y)) maskBytes[(y * size + x) * 4 + 3] = 255;
   }
   const driftSource = { ...source, ...encodeGeneralImagePixels(size, size, rgba)! }, driftMask = { ...mask, ...encodeGeneralImagePixels(size, size, maskBytes)! };
-  async function edit(carrier: 'padded' | 'full-frame', gains: readonly number[]) {
+  async function edit(carrier: 'padded' | 'full-frame', gains: readonly number[], driftMode?: 'apply' | 'measure') {
     let frame: Uint8Array;
     if (carrier === 'padded') { frame = new Uint8Array(canvasWidth * canvasHeight * 4); for (let row = 0; row < size; row++) frame.set(rgba.subarray(row * size * 4, (row + 1) * size * 4), ((row + 392) * canvasWidth + 392) * 4); }
     else frame = prepareGeminiFullFrame(rgba, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
     const reply = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: drift(frame, gains) }, 100).data;
-    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply.toString('base64')) : catalog()) };
+    const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, driftMode, fetcher: vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(reply.toString('base64')) : catalog()) };
     const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
     const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
     const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
@@ -367,16 +367,27 @@ describe('Gemini drift correction on the paste-back', () => {
     const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes, size, size), maskBytes, size, size).pixels, size, size).pixels;
     return { result, pixels: decodeGeneralImagePixels(result.pixels)!, unmodified };
   }
-  it.each(['padded', 'full-frame'] as const)('measures drift on the %s carrier by default without changing the paste-back, within the measurement budget', async (carrier) => {
+  it.each(['padded', 'full-frame'] as const)('applies ring-referenced low-frequency drift correction on the %s carrier by default and supports measure-only mode', async (carrier) => {
     const { result, pixels, unmodified } = await edit(carrier, mild);
-    expect(result.measurements).toMatchObject({ driftSkipCode: 4 });
+    expect(result.measurements).toMatchObject({ driftSkipCode: 0 });
     expect(result.measurements.driftDeltaEOutsideBefore).toBeGreaterThan(1.5);
     expect(result.measurements.driftDeltaEOutsideAfter).toBeLessThan(result.measurements.driftDeltaEOutsideBefore! - 0.5);
     expect(result.measurements.driftCalibrationPixels).toBeGreaterThanOrEqual(5000);
-    expect(Buffer.from(pixels).equals(Buffer.from(unmodified))).toBe(true);
+    // Pixels outside the mask stay verbatim source.
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (!inside(x, y)) {
+        const o = (y * size + x) * 4;
+        expect(Array.from(pixels.subarray(o, o + 4))).toEqual(Array.from(rgba.subarray(o, o + 4)));
+      }
+    }
     // Best-of ranking appends four keys only while the record stays within 32.
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
+
+    // Explicit measure mode leaves the paste-back byte-identical to pre-drift.
+    const measured = await edit(carrier, mild, 'measure');
+    expect(measured.result.measurements).toMatchObject({ driftSkipCode: 4 });
+    expect(Buffer.from(measured.pixels).equals(Buffer.from(unmodified))).toBe(true);
   }, 20000);
 });
 
