@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
-import { cleanSam31ResponseMasks, cleanSamMask } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, cleanSamMask, growTextOverlayMask, TEXT_OVERLAY_MIN_DILATE_AT_1000, TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX } from './samMaskCleanup';
 
 function mask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
   const alpha = new Uint8Array(width * height);
@@ -121,5 +121,66 @@ describe('cleanSam31ResponseMasks', () => {
     expect(cleaned.masks).toEqual([{ alpha8Base64: b64(clean), score: 0.9, scoreKind: 'predicted-iou' }, response.masks[1]]);
     expect(cleaned.masks[1]).toBe(response.masks[1]);
     expect({ ...cleaned, masks: [] }).toEqual({ ...response, masks: [] });
+  });
+});
+
+describe('growTextOverlayMask shadow and halo dilation', () => {
+  function makeRgba(width: number, height: number, fill: readonly [number, number, number, number]): Uint8Array {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = fill[0]; rgba[i + 1] = fill[1]; rgba[i + 2] = fill[2]; rgba[i + 3] = fill[3];
+    }
+    return rgba;
+  }
+  function paintRect(rgba: Uint8Array, width: number, x0: number, y0: number, bw: number, bh: number, color: readonly [number, number, number, number]): void {
+    for (let y = y0; y < y0 + bh; y += 1) {
+      for (let x = x0; x < x0 + bw; x += 1) {
+        const off = (y * width + x) * 4;
+        rgba[off] = color[0]; rgba[off + 1] = color[1]; rgba[off + 2] = color[2]; rgba[off + 3] = color[3];
+      }
+    }
+  }
+
+  it('defaults to at least 8 px at 1000 px scale without falsely inflating on a dark bronze surface', () => {
+    expect(TEXT_OVERLAY_MIN_DILATE_AT_1000).toBe(8);
+    expect(TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX).toBe(16);
+    const w = 1000;
+    const h = 1000;
+    const bronze = makeRgba(w, h, [58, 45, 36, 255]);
+    paintRect(bronze, w, 300, 450, 320, 40, [220, 50, 45, 255]);
+    const textMask = mask(w, h, rect(300, 450, 620, 490));
+    const grown = growTextOverlayMask(textMask, bronze, w, h);
+    expect(grown.radiusPx).toBe(8);
+    expect(grown.alpha[(450 - 8) * w + 400]).toBe(255);
+    expect(grown.alpha[(450 - 9) * w + 400]).toBe(0);
+  });
+
+  it('measures a dark drop shadow within 16 px and dilates to cover it completely', () => {
+    const w = 1000;
+    const h = 1000;
+    const rgba = makeRgba(w, h, [235, 235, 235, 255]);
+    // Dark drop shadow extending 10 px down and right from the red lettering bar
+    paintRect(rgba, w, 304, 454, 326, 46, [55, 55, 55, 255]);
+    paintRect(rgba, w, 300, 450, 320, 40, [225, 55, 48, 255]);
+    const textMask = mask(w, h, rect(300, 450, 620, 490));
+    const grown = growTextOverlayMask(textMask, rgba, w, h);
+    expect(grown.radiusPx).toBeGreaterThanOrEqual(10);
+    expect(grown.radiusPx).toBeLessThanOrEqual(16);
+    // The full drop shadow bottom-right corner at (x=629, y=499) is covered.
+    expect(grown.alpha[499 * w + 629]).toBe(255);
+  });
+
+  it('measures a light halo companion within 16 px on a dark background and dilates to cover it', () => {
+    const w = 1000;
+    const h = 1000;
+    const rgba = makeRgba(w, h, [45, 45, 50, 255]);
+    // Light halo extending 11 px outward around dark text
+    paintRect(rgba, w, 289, 439, 342, 62, [235, 235, 240, 255]);
+    paintRect(rgba, w, 300, 450, 320, 40, [20, 20, 25, 255]);
+    const textMask = mask(w, h, rect(300, 450, 620, 490));
+    const grown = growTextOverlayMask(textMask, rgba, w, h);
+    expect(grown.radiusPx).toBeGreaterThanOrEqual(11);
+    expect(grown.radiusPx).toBeLessThanOrEqual(16);
+    expect(grown.alpha[(450 - 11) * w + 400]).toBe(255);
   });
 });

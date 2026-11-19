@@ -92,7 +92,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { cleanSam31ResponseMasks, dilateBinaryMask, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -234,7 +234,6 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
-const TEXT_BADGE_DILATE_PX = 5;
 
 const SRGB_TO_LINEAR_LUT = (() => {
   const lut = new Float32Array(256);
@@ -1177,10 +1176,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
 
           if (hasMask) {
-            const dilateRadius = pixelCount >= 4096
-              ? TEXT_BADGE_DILATE_PX
-              : Math.min(TEXT_BADGE_DILATE_PX, Math.max(1, Math.floor(Math.min(source.width, source.height) / 16)));
-            const dilated = dilateBinaryMask(combined, source.width, source.height, dilateRadius);
+            const { alpha: dilated } = growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: textBadgeIntent.isBadge });
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
               alpha: dilated,

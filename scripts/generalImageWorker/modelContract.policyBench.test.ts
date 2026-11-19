@@ -104,4 +104,13 @@ describe('bench planner policy contracts', () => {
       expect(combined).toMatch(/union/i);
     }
   });
+
+  it('requires text and overlay masks to cover anti-aliasing and drop shadows before paid editing (T3, T4, T5)', () => {
+    for (const id of ['T3-mailbox-text-02', 'T4-mailbox-text-04', 'T5-mailbox-text-39']) {
+      const contract = prepareGeneralImageModelContract(makeBenchPlannerRequest(id, { width: 1000, height: 1000 }));
+      expect(contract.turnGuidance).toContain('Intent: erase and reconstruct.');
+      expect(contract.turnGuidance).toMatch(/anti-aliasing and drop shadows/i);
+      expect(contract.turnGuidance).toMatch(/dilat(?:e|ed).*8/i);
+    }
+  });
 });
