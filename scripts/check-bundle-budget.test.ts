@@ -68,6 +68,7 @@ import {
   parseStaticImportSpecifiers,
   pruneConsumedAllowances,
   readBundleReport,
+  readPrecacheStorageTotals,
   resolveComparisonBaseline,
   verifyBundleBaselinePin,
   type PrecachePolicy,
@@ -1589,6 +1590,90 @@ describe('evaluatePrecacheManifest', () => {
     expect(evaluatePrecacheManifest({ offlineArtifact: false, urls: null }, precachePolicy)).toEqual(
       [],
     );
+  });
+
+  it('produces guard diagnostics without EISDIR for excluded directories, directory entries, missing files, and paths outside dist/', () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-precache-storage-'));
+    const dist = resolve(root, 'dist');
+    try {
+      mkdirSync(resolve(dist, 'assets'), { recursive: true });
+      mkdirSync(resolve(dist, 'agent-lazy'), { recursive: true });
+      writeFileSync(
+        resolve(dist, 'index.html'),
+        '<!doctype html><head><script type="module" src="./assets/index-abc.js"></script></head>',
+      );
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(resolve(dist, 'assets', 'index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(root, 'outside-secret.txt'), 'must never be read from outside dist');
+
+      // 1. Excluded directory (`./agent-lazy/`): exclusion guard names it and
+      // reading the dist never crashes with EISDIR.
+      writeFileSync(
+        resolve(dist, 'precache-manifest.json'),
+        JSON.stringify(['./', './index.html', './assets/index-abc.js', './agent-lazy/']),
+      );
+      const excludedDirReport = readBundleReport(dist);
+      const exclusionErrors = evaluatePrecacheManifest(
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/index-abc.js', './agent-lazy/'] },
+        precachePolicy,
+      );
+      expect(exclusionErrors).toEqual([expect.stringContaining('agent-lazy/')]);
+      expect(excludedDirReport.precacheStorageErrors).toEqual([
+        expect.stringContaining('./agent-lazy/'),
+      ]);
+      expect(excludedDirReport.precacheStorageErrors?.[0]).toContain('directory');
+
+      // 2. Non-excluded directory entry (`./assets/`): produces the guard's directory diagnostic.
+      const dirStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/'] },
+        precachePolicy,
+      );
+      expect(dirStorage.errors).toEqual([
+        expect.stringMatching(/\.\/assets\/.*directory/i),
+      ]);
+
+      // 3. Missing file entry (`./assets/missing-abc.js`): produces the guard's missing-file diagnostic.
+      const missingStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html', './assets/missing-abc.js'] },
+        precachePolicy,
+      );
+      expect(missingStorage.errors).toEqual([
+        expect.stringMatching(/\.\/assets\/missing-abc\.js.*missing|does not exist/i),
+      ]);
+
+      // 4. Paths outside dist/: produce the guard's outside-dist diagnostic and never read their bytes.
+      const baselineStorage = readPrecacheStorageTotals(
+        dist,
+        { offlineArtifact: true, urls: ['./', './index.html'] },
+        precachePolicy,
+      );
+      expect(baselineStorage.errors).toEqual([]);
+
+      const outsideStorage = readPrecacheStorageTotals(
+        dist,
+        {
+          offlineArtifact: true,
+          urls: [
+            './',
+            './index.html',
+            '../outside-secret.txt',
+            './../outside-secret.txt',
+            './assets/../../outside-secret.txt',
+            '/etc/passwd',
+          ],
+        },
+        precachePolicy,
+      );
+      expect(outsideStorage.errors).toHaveLength(4);
+      for (const err of outsideStorage.errors) {
+        expect(err).toMatch(/outside dist\//i);
+      }
+      expect(outsideStorage.totalRawBytes).toBe(baselineStorage.totalRawBytes);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 
   it('keeps every on-demand class in the shipped policy', () => {

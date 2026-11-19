@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
@@ -1067,6 +1067,8 @@ export interface BundleReport {
   precacheTotalGzipBytes?: number;
   /** Count of precached URLs grouped by lowercase extension (e.g. `.js`, `.html`). */
   precacheUrlCountsByExt?: Record<string, number>;
+  /** Diagnostics for manifest entries that are directories, missing, or outside `dist/`. */
+  precacheStorageErrors?: readonly string[];
   /** Per-chunk own gzip and unprecached static-import closure metrics for first-use chunks. */
   firstUseChunks?: readonly FirstUseChunkMetric[];
 }
@@ -3026,8 +3028,12 @@ export function readBundleReport(dist: string): BundleReport {
     }
   }
 
+  const precachePolicy: PrecachePolicy = {
+    onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+    onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+  };
   const precacheReport = readPrecacheReport(dist);
-  const precacheStorage = readPrecacheStorageTotals(dist, precacheReport);
+  const precacheStorage = readPrecacheStorageTotals(dist, precacheReport, precachePolicy);
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
   const baseReport: BundleReport = {
     entryChunk,
@@ -3042,6 +3048,7 @@ export function readBundleReport(dist: string): BundleReport {
     precacheTotalRawBytes: precacheStorage.totalRawBytes,
     precacheTotalGzipBytes: precacheStorage.totalGzipBytes,
     precacheUrlCountsByExt: precacheStorage.countsByExt,
+    precacheStorageErrors: precacheStorage.errors,
   };
   const startupResidency = summarizeStartupResidency(
     baseReport,
@@ -3055,29 +3062,105 @@ export function readBundleReport(dist: string): BundleReport {
   return { ...baseReport, firstUseChunks };
 }
 
-function readPrecacheStorageTotals(
+export interface PrecacheStorageSummary {
+  readonly totalRawBytes: number;
+  readonly totalGzipBytes: number;
+  readonly countsByExt: Record<string, number>;
+  readonly errors: readonly string[];
+}
+
+function isOutsideRoot(rootPath: string, candidatePath: string): boolean {
+  const rel = relative(rootPath, candidatePath);
+  return rel === '..'
+    || rel.startsWith(`..${sep}`)
+    || rel.startsWith('../')
+    || isAbsolute(rel);
+}
+
+/**
+ * Measures raw and gzip storage across `precache-manifest.json` without ever
+ * throwing `EISDIR` or reading outside `dist/`. Manifest path exclusions are
+ * checked before any file bytes are read, and directory entries, missing files,
+ * and paths escaping `dist/` each return the guard's own diagnostic.
+ */
+export function readPrecacheStorageTotals(
   dist: string,
   precacheReport: PrecacheReport,
-): { totalRawBytes: number; totalGzipBytes: number; countsByExt: Record<string, number> } {
+  policy: PrecachePolicy = {
+    onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+    onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+  },
+): PrecacheStorageSummary {
   if (!precacheReport.offlineArtifact || precacheReport.urls === null) {
-    return { totalRawBytes: 0, totalGzipBytes: 0, countsByExt: {} };
+    return { totalRawBytes: 0, totalGzipBytes: 0, countsByExt: {}, errors: [] };
   }
+  const distRoot = resolve(dist);
+  const distRealRoot = existsSync(distRoot) ? realpathSync(distRoot) : distRoot;
   let totalRawBytes = 0;
   let totalGzipBytes = 0;
   const countsByExt: Record<string, number> = {};
+  const errors: string[] = [];
+
   for (const url of precacheReport.urls) {
-    const normalized = url.replace(/\\/g, '/').replace(/^\.?\/+/u, '');
+    const slashNormalized = url.replace(/\\/g, '/');
+    const isRootAbsolute = (slashNormalized.startsWith('/') && slashNormalized !== '/')
+      || /^[A-Za-z]:\//u.test(slashNormalized);
+    const normalized = slashNormalized.replace(/^\.?\/+/u, '');
     const relativePath = normalized === '' ? 'index.html' : normalized;
-    const absolute = resolve(dist, relativePath);
-    if (!existsSync(absolute)) continue;
-    const buffer = readFileSync(absolute);
+    const absolute = resolve(distRoot, relativePath);
+
+    if (isRootAbsolute || isOutsideRoot(distRoot, absolute)) {
+      errors.push(
+        `Install precache lists "${url}", which resolves outside dist/. Every precache manifest entry must be a file inside dist/.`,
+      );
+      continue;
+    }
+
+    const isExcluded = policy.onDemandPathSegments.some((segment) => normalized.startsWith(segment))
+      || policy.onDemandExtensions.some((extension) => normalized.toLowerCase().endsWith(extension));
+
+    if (!existsSync(absolute)) {
+      errors.push(
+        `Install precache lists "${url}", which is missing from dist/.`,
+      );
+      continue;
+    }
+
+    const realAbsolute = realpathSync(absolute);
+    if (isOutsideRoot(distRealRoot, realAbsolute)) {
+      errors.push(
+        `Install precache lists "${url}", which resolves outside dist/. Every precache manifest entry must be a file inside dist/.`,
+      );
+      continue;
+    }
+
+    const stats = statSync(realAbsolute);
+    if (stats.isDirectory()) {
+      errors.push(
+        `Install precache lists "${url}", which is a directory, not a file. List individual emitted files in dist/precache-manifest.json.`,
+      );
+      continue;
+    }
+    if (!stats.isFile()) {
+      errors.push(
+        `Install precache lists "${url}", which is not a regular file in dist/.`,
+      );
+      continue;
+    }
+    if (isExcluded) {
+      // Excluded paths are already rejected by `evaluatePrecacheManifest`; do
+      // not read their bytes into precache storage totals.
+      continue;
+    }
+
+    const buffer = readFileSync(realAbsolute);
     totalRawBytes += buffer.byteLength;
     totalGzipBytes += gzipSync(buffer).byteLength;
     const dotIndex = relativePath.lastIndexOf('.');
     const ext = dotIndex >= 0 ? relativePath.slice(dotIndex).toLowerCase() : '(other)';
     countsByExt[ext] = (countsByExt[ext] ?? 0) + 1;
   }
-  return { totalRawBytes, totalGzipBytes, countsByExt };
+  return { totalRawBytes, totalGzipBytes, countsByExt, errors };
 }
 
 interface DistAttributionSummary {
@@ -3727,7 +3810,16 @@ function run(): void {
   }
 
   const artifactMode = readBundleArtifactMode(dist);
+  const precacheReport = readPrecacheReport(dist);
+  const precachePolicy: PrecachePolicy = {
+    onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+    onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+  };
+  // Evaluate manifest path exclusions before reading any precached file so an
+  // excluded directory or entry is always named by the exclusion guard first.
+  const precacheManifestErrors = evaluatePrecacheManifest(precacheReport, precachePolicy);
   const report = readBundleReport(dist);
+  const precacheStorageErrors = report.precacheStorageErrors ?? [];
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
   const attribution = readDistAttribution(dist, report, javaScriptArtifacts);
 
@@ -3784,11 +3876,6 @@ function run(): void {
     rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
     approvedArtifacts: APPROVED_WASM_ARTIFACTS,
   };
-  const precacheReport = readPrecacheReport(dist);
-  const precachePolicy: PrecachePolicy = {
-    onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
-    onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
-  };
   const startupResidency = summarizeStartupResidency(
     report,
     javaScriptArtifacts,
@@ -3804,7 +3891,6 @@ function run(): void {
   );
   const wasmErrors = evaluateWasmBudget(wasmReport, wasmBudget);
   const liteRtErrors = evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist));
-  const precacheManifestErrors = evaluatePrecacheManifest(precacheReport, precachePolicy);
   const precacheStaticImportErrors = evaluatePrecacheStaticImportBoundary(
     javaScriptArtifacts,
     precacheReport,
@@ -3898,6 +3984,7 @@ function run(): void {
     ...wasmErrors,
     ...liteRtErrors,
     ...precacheManifestErrors,
+    ...precacheStorageErrors,
     ...precacheStaticImportErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
@@ -3934,7 +4021,10 @@ function run(): void {
     attribution,
     crossModeNotice,
     structuralStatus: {
-      precacheImportClean: precacheManifestErrors.length === 0 && precacheStaticImportErrors.length === 0,
+      precacheImportClean:
+        precacheManifestErrors.length === 0
+        && precacheStorageErrors.length === 0
+        && precacheStaticImportErrors.length === 0,
       shapeClean: shapeErrors.length === 0,
       startupResidencyClean: startupResidencyErrors.length === 0,
       wasmClean: wasmErrors.length === 0,
