@@ -8,6 +8,7 @@ export interface HumanImageCandidatePorts {
   readonly imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => Promise<GeneralImageServiceResult>;
   readonly imageEditMany?: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => Promise<readonly GeneralImageServiceResult[]>;
   readonly paidCall: PaidImageCallRunner;
+  readonly assignmentId?: string;
   readonly reservationIds: readonly string[];
   readonly onOverCap?: (receipt: GeneralImageImageReceipt) => void;
   readonly onSyncBudget?: () => void;
@@ -50,6 +51,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
       nativeDispatchedAt = Date.now();
       const outcomes = await paidCall.dispatchReservedBatch({
         reservationIds,
+        assignmentId: ports.assignmentId,
         reservedMicrosPerCall: request.maxCostMicrosPerCall,
         signal,
         dispatch: adapterSignal => forwardPartial
@@ -89,6 +91,7 @@ export async function generateHumanImageCandidates(request: GeneralImageImageVar
           dispatchedAt = Date.now();
           callOutcome = await paidCall.dispatchReserved({
             reservationId,
+            assignmentId: ports.assignmentId,
             reservedMicros: request.maxCostMicrosPerCall,
             signal,
             dispatch: adapterSignal => ordinal === 0 && forwardPartial

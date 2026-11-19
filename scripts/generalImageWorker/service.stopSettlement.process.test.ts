@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
+import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -516,6 +517,232 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const afterRaw = JSON.parse(await readFile(ledgerPath, 'utf8')) as { version: number; records: readonly { reservationId: string; status: string }[] };
     expect(afterRaw.version).toBe(2);
     expect(afterRaw.records).toContainEqual(expect.objectContaining({ reservationId: 'res-stranded-1', status: 'unconfirmed' }));
+  });
+
+  it('Ruling 1 & 4: refuses paid calls on a corrupt ledger until explicit reset-unreadable, and parses actual usage snapshots through the shared parser', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-r1-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+
+    // First worker settles $1.30 with actual usage tokens and verifies shared browser parser accepts the wire response!
+    const w1 = await startFixture({ ledgerPath, allowanceMicros: 2_000_000 });
+    const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 10, cachedImageInputTokens: 20, imageOutputTokens: 1120 };
+    vi.mocked(w1.backend.imageEdit).mockResolvedValueOnce({
+      pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+      summary: 'Settled',
+      measurements: {},
+      chargedMicros: 1_300_000,
+      costStatus: 'actual',
+      reservedMicros: 1_500_000,
+      usage,
+    });
+    expect((await w1.call('image-edit', makeEdit('task-stop'))).status).toBe(200);
+    const rawSnap = await (await w1.call('spend/ledger?assignmentId=asg-stop')).json() as unknown;
+    const parsedSnap = parseGeneralImageWorkerSpendLedgerResponse(rawSnap);
+    expect(parsedSnap).not.toBeNull();
+    expect(parsedSnap?.assignment).toMatchObject({ settledMicros: 1_300_000, heldMicros: 0, remainingMicros: 700_000 });
+    expect(parsedSnap?.assignment?.calls[0]?.usage).toEqual(usage);
+    await w1.service.close();
+    services.pop();
+
+    // Corrupt the ledger by truncating it, then restart worker.
+    const intact = await readFile(ledgerPath, 'utf8');
+    await writeFile(ledgerPath, intact.slice(0, 20), 'utf8');
+    const w2 = await startFixture({ ledgerPath, skipInitialTask: true });
+
+    const snap2 = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
+    expect(snap2?.ledgerState).toBe('unreadable');
+    expect(snap2?.ledgerMessage).toBe(SPEND_LEDGER_UNREADABLE_MESSAGE);
+
+    // Start request with imageServicesAllowed MUST be refused with spend-ledger-unreadable.
+    const refusedTurn = await w2.call('turn', makeContext('task-corrupt', 'asg-stop', 2_000_000, 2_000_000));
+    expect(refusedTurn.status).toBe(409);
+    expect(await refusedTurn.json()).toMatchObject({ code: 'spend-ledger-unreadable', message: SPEND_LEDGER_UNREADABLE_MESSAGE });
+    expect(w2.backend.imageEdit).not.toHaveBeenCalled();
+
+    // Explicit reset renames the corrupt file aside and restores ready with priorSpendUnknown: true.
+    const resetRes = await w2.call('spend/reset-unreadable', { version: GENERAL_IMAGE_PROTOCOL });
+    expect(resetRes.status).toBe(200);
+    const resetBody = await resetRes.json() as { reset: boolean; archivedPath?: string; priorSpendUnknown: boolean; ledgerState: string };
+    expect(resetBody).toMatchObject({ reset: true, priorSpendUnknown: true, ledgerState: 'ready' });
+    expect(resetBody.archivedPath).toContain('.unreadable-');
+    expect(await readFile(resetBody.archivedPath!, 'utf8')).toBe(intact.slice(0, 20));
+  });
+
+  it('Ruling 2: second worker on the same ledger path opens locked and refuses paid calls', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-r2-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+
+    const w1 = await startFixture({ ledgerPath, allowanceMicros: 2_000_000 });
+    const w2 = await startFixture({ ledgerPath, skipInitialTask: true });
+
+    const snap2 = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
+    expect(snap2?.ledgerState).toBe('locked');
+
+    const refusedTurn = await w2.call('turn', makeContext('task-w2', 'asg-stop', 2_000_000, 2_000_000));
+    expect(refusedTurn.status).toBe(409);
+    expect(await refusedTurn.json()).toMatchObject({ code: 'spend-ledger-locked' });
+    expect(w2.backend.imageEdit).not.toHaveBeenCalled();
+    expect(w1.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('Ruling 3: queued variant options on a second task do not dispatch past budget after a running call overage', async () => {
+    const f = await startFixture({ allowanceMicros: 6_000_000, taskId: 'task-1', assignmentId: 'asg-queue' });
+    await f.admitTask('task-2', 'asg-queue', 6_000_000, 6_000_000);
+    // Fill the other 3 of the 4 scheduler image slots with an independent assignment so task-2's 3 options genuinely queue.
+    await f.admitTask('filler-1', 'asg-f1', 2_000_000, 2_000_000);
+    await f.admitTask('filler-2', 'asg-f2', 2_000_000, 2_000_000);
+    await f.admitTask('filler-3', 'asg-f3', 2_000_000, 2_000_000);
+
+    let call1Entered!: () => void;
+    let resolveCall1!: (res: GeneralImageServiceResult) => void;
+    const call1Started = new Promise<void>(resolve => { call1Entered = resolve; });
+    const fillerResolvers: ((res: GeneralImageServiceResult) => void)[] = [];
+    let fillersEntered = 0;
+    let allFillersStarted!: () => void;
+    const fillersReady = new Promise<void>(resolve => { allFillersStarted = resolve; });
+    const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
+
+    let queueAssignmentDispatches = 0;
+    vi.mocked(f.backend.imageEdit).mockImplementation(async req => {
+      if (req.taskId.startsWith('filler-')) {
+        return await new Promise<GeneralImageServiceResult>(resolve => {
+          fillerResolvers.push(resolve);
+          fillersEntered += 1;
+          if (fillersEntered === 3) allFillersStarted();
+        });
+      }
+      queueAssignmentDispatches += 1;
+      if (req.taskId === 'task-1') {
+        call1Entered();
+        return await new Promise<GeneralImageServiceResult>(resolve => { resolveCall1 = resolve; });
+      }
+      return {
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Variant',
+        measurements: {},
+        chargedMicros: 1_500_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      };
+    });
+
+    // Occupy all 4 scheduler image slots (3 fillers + task-1 on asg-queue).
+    const fillerReqs = [
+      f.call('image-edit', makeEdit('filler-1')),
+      f.call('image-edit', makeEdit('filler-2')),
+      f.call('image-edit', makeEdit('filler-3')),
+    ];
+    await fillersReady;
+    const edit1 = f.call('image-edit', makeEdit('task-1'));
+    await call1Started;
+
+    // Task 2 reserves 3 options ($4.50) while all 4 image slots are busy -> total $6.00 held on asg-queue.
+    const variantsReq = f.call('image-variants', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-2',
+      intentEpoch: 0,
+      requestId: 'var-req-overage',
+      humanSelection: true,
+      source,
+      mask: null,
+      variants: [
+        { prompt: 'Option A', explanation: 'Opt A' },
+        { prompt: 'Option B', explanation: 'Opt B' },
+        { prompt: 'Option C', explanation: 'Opt C' },
+      ],
+      imageService: descriptor,
+      maxCostMicrosPerCall: 1_500_000,
+      reviewCeilingMicros: 20,
+      selectorCeilingMicros: 20,
+    });
+
+    // Wait until the 3 variant reservations are on the ledger ($6.00 total held) and queued behind the semaphore.
+    await vi.waitFor(async () => {
+      const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-queue')).json());
+      expect(snap?.assignment?.heldMicros).toBe(6_000_000);
+    });
+    expect(queueAssignmentDispatches).toBe(1);
+
+    // Task 1 settles with an overage ($2.100001)! Now $2.100001 + $4.50 = $6.600001 > $6.00!
+    resolveCall1({
+      pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+      summary: 'Overage',
+      measurements: {},
+      chargedMicros: 2_100_001,
+      costStatus: 'actual',
+      reservedMicros: 1_500_000,
+      usage,
+    });
+    await edit1;
+    // Release fillers so all queued variants drain.
+    for (const resolve of fillerResolvers) {
+      resolve({
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Filler',
+        measurements: {},
+        chargedMicros: 47_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      });
+    }
+    await Promise.all(fillerReqs);
+    await variantsReq;
+
+    // Queued options that no longer fit are released as notSent and never dispatch past the $6.00 allowance.
+    const finalSnap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-queue')).json());
+    const released = finalSnap?.assignment?.calls.filter(c => c.status === 'released') ?? [];
+    const settled = finalSnap?.assignment?.calls.filter(c => c.status === 'settled') ?? [];
+    expect(released).toHaveLength(3);
+    expect(settled).toHaveLength(1);
+    expect(queueAssignmentDispatches).toBe(1);
+    expect(finalSnap?.assignment?.settledMicros).toBe(2_100_001);
+    expect(finalSnap?.assignment?.heldMicros).toBe(0);
+  });
+
+  it('Ruling 5 & 6: requires exact assignmentId on clear-unconfirmed, refuses mismatched start allowances, and applies explicit allowance lowering immediately', async () => {
+    const f = await startFixture({ allowanceMicros: 4_000_000, taskId: 'task-a', assignmentId: 'asg-auth', providerTimeoutMs: 60 });
+
+    // Start request with a different allowance ($1.00 vs stored $4.00) is refused with 409 allowance-mismatch + refresh!
+    const mismatchRes = await f.call('turn', makeContext('task-b', 'asg-auth', 1_000_000, 1_000_000));
+    expect(mismatchRes.status).toBe(409);
+    expect(await mismatchRes.json()).toMatchObject({
+      code: 'allowance-mismatch',
+      assignment: { assignmentId: 'asg-auth', allowanceMicros: 4_000_000 },
+    });
+
+    // Hold $1.50 and let it time out to unconfirmed.
+    vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(() => undefined));
+    const timedOut = await f.call('image-edit', makeEdit('task-a'));
+    expect(timedOut.status).toBe(422);
+    const snapUnconfirmed = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-auth')).json());
+    const holdId = snapUnconfirmed?.unconfirmed[0]?.reservationId;
+    expect(holdId).toBeTruthy();
+
+    // Clear without assignmentId -> 400; clear with wrong assignmentId -> 409!
+    expect((await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, reservationId: holdId })).status).toBe(400);
+    expect((await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'other-asg', reservationId: holdId })).status).toBe(409);
+
+    // Lower allowance via explicit /v1/spend/allowance to $1.00 (below the $1.50 unconfirmed hold) -> takes effect immediately!
+    const lowerRes = await f.call('spend/allowance', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-auth', allowanceMicros: 1_000_000 });
+    expect(lowerRes.status).toBe(200);
+    expect(await lowerRes.json()).toMatchObject({
+      assignment: { assignmentId: 'asg-auth', allowanceMicros: 1_000_000, unconfirmedMicros: 1_500_000, remainingMicros: 0 },
+    });
+
+    // A second tab still using old $4.00 allowance is refused with 409 allowance-mismatch showing $1.00!
+    const staleTab = await f.call('turn', makeContext('task-c', 'asg-auth', 4_000_000, 4_000_000));
+    expect(staleTab.status).toBe(409);
+    expect(await staleTab.json()).toMatchObject({
+      code: 'allowance-mismatch',
+      assignment: { assignmentId: 'asg-auth', allowanceMicros: 1_000_000 },
+    });
+
+    // Exact assignmentId + holdId clears the unconfirmed hold.
+    const clearedRes = await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-auth', reservationId: holdId });
+    expect(clearedRes.status).toBe(200);
+    expect(await clearedRes.json()).toMatchObject({ cleared: true, reservationId: holdId, assignmentId: 'asg-auth', unconfirmed: [] });
   });
 });
 

@@ -129,6 +129,7 @@ export class ImageVariantsBatch {
         dispatchedAt = Date.now();
         const callOutcome = await paidCall.dispatchReserved({
           reservationId,
+          assignmentId: options.assignmentId,
           reservedMicros: request.maxCostMicrosPerCall,
           signal,
           dispatch: adapterSignal => options.imageEdit(outbound, adapterSignal),

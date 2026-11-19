@@ -11,6 +11,13 @@ import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
+import {
+  MAX_SANE_IMAGE_CHARGE_MICROS,
+  serializeGeneralImageClearUnconfirmedHoldResponse,
+  serializeGeneralImageResetUnreadableLedgerResponse,
+  serializeGeneralImageSetAllowanceResponse,
+  serializeGeneralImageWorkerSpendLedgerResponse,
+} from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
 // 2. Service state and lifecycle — task ownership and operation preparation
@@ -890,7 +897,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const authorReceiptId = request.method === 'GET' && path.startsWith(authorReceiptPrefix) ? path.slice(authorReceiptPrefix.length) : null;
       const authorStatus = request.method === 'GET' && path === authorPath;
       const authorRun = request.method === 'POST' && path === authorPath;
-      const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger') || (request.method === 'POST' && path === '/v1/spend/clear-unconfirmed');
+      const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
+        || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
       const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
@@ -947,18 +955,23 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/spend/ledger') {
         const assignmentParam = requestUrl.searchParams.get('assignmentId');
         if (assignmentParam !== null && !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentParam)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        if (beforeDeadline()) send(response, 200, {
+        const ledgerHealth = reservationLedger.health();
+        const ledgerMessage = reservationLedger.healthMessage();
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageWorkerSpendLedgerResponse({
           version: GENERAL_IMAGE_PROTOCOL,
-          assignment: assignmentParam !== null ? reservationLedger.assignmentSnapshot(assignmentParam) : null,
-          unconfirmed: reservationLedger.allUnconfirmed(),
-        }, origin);
+          ledgerState: ledgerHealth,
+          ...(ledgerMessage ? { ledgerMessage } : {}),
+          ...(reservationLedger.priorSpendUnknown() ? { priorSpendUnknown: true } : {}),
+          assignment: assignmentParam !== null && ledgerHealth === 'ready' ? reservationLedger.assignmentSnapshot(assignmentParam) : null,
+          unconfirmed: ledgerHealth === 'ready' ? reservationLedger.allUnconfirmed() : [],
+        }), origin);
         return;
       }
       if (path === '/v1/delivery-gate/status') {
         if (beforeDeadline()) send(response, 200, deliveryGateStatus(options.sam31), origin);
         return;
       }
-      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
+      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       if (!beforeDeadline()) throw new Error('cancelled');
       if (path === '/v1/sam/subject') {
         const parsed = isExactDataRecord(value) && value.version === METHOD_SAM_VERSION
@@ -1074,23 +1087,84 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         send(response,200,{...parsed,retired:true},origin);return;
       }
       if (path === '/v1/spend/clear-unconfirmed') {
-        const record = readExactDataRecord(value, { required: ['version', 'reservationId'], optional: ['assignmentId'] });
+        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'reservationId'] });
         const reservationId = record?.reservationId;
         const assignmentId = record?.assignmentId;
-        if (!record || record.version !== GENERAL_IMAGE_PROTOCOL || typeof reservationId !== 'string' || reservationId.length === 0 || reservationId.length > 128 || (assignmentId !== undefined && (typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)))) {
+        if (
+          !record
+          || record.version !== GENERAL_IMAGE_PROTOCOL
+          || typeof reservationId !== 'string' || reservationId.length === 0 || reservationId.length > 128
+          || typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)
+        ) {
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
         }
-        const cleared = await reservationLedger.clearUnconfirmed(reservationId);
+        const cleared = await reservationLedger.clearUnconfirmed(assignmentId, reservationId);
         if (!cleared) { send(response, 409, { code: 'unconfirmed-hold-unavailable' }, origin); return; }
         for (const [taskKey, live] of grants) syncGrantCost(live, taskKey);
-        if (beforeDeadline()) send(response, 200, {
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageClearUnconfirmedHoldResponse({
           version: GENERAL_IMAGE_PROTOCOL,
           cleared: true,
           reservationId,
-          assignment: typeof assignmentId === 'string' ? reservationLedger.assignmentSnapshot(assignmentId) : null,
+          assignmentId,
+          ledgerState: reservationLedger.health(),
+          ...(reservationLedger.priorSpendUnknown() ? { priorSpendUnknown: true } : {}),
+          assignment: reservationLedger.assignmentSnapshot(assignmentId),
           unconfirmed: reservationLedger.allUnconfirmed(),
-        }, origin);
+        }), origin);
+        return;
+      }
+      if (path === '/v1/spend/allowance') {
+        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'allowanceMicros'] });
+        const assignmentId = record?.assignmentId;
+        const allowanceMicros = record?.allowanceMicros;
+        if (
+          !record
+          || record.version !== GENERAL_IMAGE_PROTOCOL
+          || typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)
+          || typeof allowanceMicros !== 'number' || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS
+        ) {
+          send(response, 400, { code: 'invalid-request' }, origin);
+          return;
+        }
+        if (reservationLedger.health() !== 'ready') {
+          send(response, 409, {
+            code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+            message: reservationLedger.healthMessage(),
+          }, origin);
+          return;
+        }
+        const updated = await reservationLedger.setAllowance(assignmentId, allowanceMicros);
+        if (!updated) { send(response, 409, { code: 'spend-allowance-unavailable' }, origin); return; }
+        for (const [taskKey, live] of grants) {
+          if (live.assignmentId === assignmentId) {
+            live.maxCost = Math.min(live.maxCost, updated.allowanceMicros);
+            syncGrantCost(live, taskKey);
+          }
+        }
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageSetAllowanceResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          assignment: updated,
+          unconfirmed: reservationLedger.allUnconfirmed(),
+        }), origin);
+        return;
+      }
+      if (path === '/v1/spend/reset-unreadable') {
+        const record = readExactDataRecord(value, { required: ['version'] });
+        if (!record || record.version !== GENERAL_IMAGE_PROTOCOL) {
+          send(response, 400, { code: 'invalid-request' }, origin);
+          return;
+        }
+        const reset = await reservationLedger.resetUnreadable();
+        if (!reset.ok) { send(response, 409, { code: 'spend-ledger-not-unreadable' }, origin); return; }
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageResetUnreadableLedgerResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          reset: true,
+          ...(reset.archivedPath ? { archivedPath: reset.archivedPath } : {}),
+          priorSpendUnknown: true,
+          ledgerState: 'ready',
+          unconfirmed: reservationLedger.allUnconfirmed(),
+        }), origin);
         return;
       }
       if (path === '/v1/cancel') {
@@ -1410,6 +1484,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const working=await outputRegistry(grant,generated.taskId,generated.source,generated.mask);
         if(!working||!current()||admittedRecord.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const count=generated.variants.length;
+        if (reservationLedger.health() !== 'ready') {
+          send(response, 409, {
+            code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+            dispatch: 'notSent',
+            message: reservationLedger.healthMessage(),
+          }, origin);
+          return;
+        }
         const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true,reservationLedger.remainingMicros(grant.assignmentId));
         if((count!==2&&count!==3&&!(generated.humanSelection&&count===1))||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const variantMaskOrigin = resolveGeneralImageAreaOrigin(generated.maskOrigin);
@@ -1475,6 +1557,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const outboundVariantRequest = (request: GeneralImageServiceRequest): GeneralImageServiceRequest => ({ ...request, mask: effectiveVariantMask });
           const result=await batch.generate({
             paidCall: paidCallRunner,
+            assignmentId: grant.assignmentId,
             reservationIds: variantReservationIds,
             onSyncBudget: () => syncGrantCost(grant, generated.taskId),
             imageEdit:(request,signal,onPartial)=>(onPartial?options.backend.imageEdit(outboundVariantRequest(request),signal,onPartial):options.backend.imageEdit(outboundVariantRequest(request),signal)).then(clampVariantResult),
@@ -1579,7 +1662,33 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!grant && parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development')) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId) && grants.size < MAX_TASKS) {
           const assignmentId = parsed.assignmentId ?? parsed.taskId;
           const assignmentAllowance = parsed.assignmentAllowanceMicros ?? parsed.maxImageCostMicros;
-          await reservationLedger.ensureAssignment(assignmentId, assignmentAllowance);
+          if (parsed.imageServicesAllowed && reservationLedger.health() !== 'ready') {
+            send(response, 409, {
+              code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+              message: reservationLedger.healthMessage(),
+            }, origin);
+            return;
+          }
+          if (reservationLedger.health() === 'ready') {
+            const allowanceCheck = await reservationLedger.checkOrCreateAssignment(assignmentId, assignmentAllowance);
+            if (!allowanceCheck.ok) {
+              if (allowanceCheck.reason === 'allowance-mismatch') {
+                send(response, 409, {
+                  code: 'allowance-mismatch',
+                  assignment: allowanceCheck.snapshot,
+                  unconfirmed: reservationLedger.allUnconfirmed(),
+                }, origin);
+                return;
+              }
+              if (parsed.imageServicesAllowed) {
+                send(response, 409, {
+                  code: allowanceCheck.reason ?? 'task-unavailable',
+                  message: reservationLedger.healthMessage() ?? undefined,
+                }, origin);
+                return;
+              }
+            }
+          }
           grant = { assignmentId, ...(suppliedReference?{originalReferenceAdmission:suppliedReference}:{}), expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, ...(parsed.maxModelCalls === undefined ? {} : { maxModelCalls: parsed.maxModelCalls }), modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, heldModelMicros: 0, heldModelCalls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, reservedRegionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null, working: null, workingContext: null };
           rememberTaskId(ordinaryTaskIds, parsed.taskId);grants.set(parsed.taskId, grant);
           pairing.protect(request.headers.authorization ?? '', parsed.taskId, () => liveGrant(parsed.taskId) === grant);
@@ -2050,6 +2159,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
+      if (reservationLedger.health() !== 'ready') {
+        if (child) child.finish();
+        send(response, 409, {
+          code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+          dispatch: 'notSent',
+          message: reservationLedger.healthMessage(),
+        }, origin);
+        return;
+      }
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
@@ -2147,6 +2265,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
           reservationId,
+          assignmentId: grant.assignmentId,
           reservedMicros: ceiling,
           signal: controller.signal,
           dispatch: adapterSignal => referenceCall
@@ -2334,6 +2453,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const cleanupResults = await Promise.allSettled(nonDetachedOperations.map(settleOperation));
       // Open holds at shutdown stay counted as unconfirmed on disk across restarts; never release them silently.
       await reservationLedger.markAllHeldUnconfirmed().catch(() => undefined);
+      await reservationLedger.close().catch(() => undefined);
       await Promise.allSettled([...backgroundRetirements]);
       const collectionCleanup=await Promise.allSettled(collection?[collection.close()]:[]);
       if(collectionCleanup.some(result=>result.status==='rejected'))closing=true;

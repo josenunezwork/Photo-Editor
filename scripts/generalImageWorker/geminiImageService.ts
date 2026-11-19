@@ -521,6 +521,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if ((selectedReference || originalReferenceEnabled) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
+      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, requestTimeoutMs);
       timeoutTimer.unref?.();
@@ -541,26 +542,29 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || errorPayload.model === model;
           const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, imageSize) : null;
           const baseFailure = imageFailureForStatus(response.status);
-          if (errorActual) {
-            throw new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, { ...errorActual, costStatus: 'actual', reservedMicros });
-          }
-          throw baseFailure;
+          const errorReceipt: GeneralImageImageReceipt = errorActual
+            ? { ...errorActual, costStatus: 'actual', reservedMicros }
+            : pricingReceipt;
+          throw new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt);
         }
         try {
           payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, upstreamAbort.signal);
         } catch (error) {
           if (upstreamAbort.signal.aborted) throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply.');
           abortIfNeeded(signal);
+          if (error instanceof ImageServiceFailure && error.dispatch === 'sent' && !error.receipt) {
+            throw new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, pricingReceipt);
+          }
           throw error;
         }
       } finally {
         clearTimeout(timeoutTimer);
       }
       const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage, imageSize) : null;
-      const receipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : undefined;
-      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or held cap) and discard pixels.
+      const receipt: GeneralImageImageReceipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : pricingReceipt;
+      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or request pricing bound) and discard pixels.
       if (signal.aborted) {
-        throw new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt ?? { chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
+        throw new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt);
       }
       const bindingFailure = () => new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt);
       if (!stillBound()) throw bindingFailure();
@@ -580,7 +584,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
           checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
       } catch (error) {
-        if (error instanceof ImageServiceFailure && receipt && !error.receipt) {
+        if (error instanceof ImageServiceFailure && !error.receipt) {
           throw new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, receipt);
         }
         throw error;
@@ -596,7 +600,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
         ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
       return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements,
-        ...(receipt ?? { chargedMicros: boundMicros, costStatus: 'upper-bound' }) };
+        ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }) };
   }
   return Object.freeze({
     status,
