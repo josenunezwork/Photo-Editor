@@ -48,6 +48,13 @@ const freePort = () => new Promise<number>((resolve, reject) => { const server =
 function interactiveSam(requestId: string, sourceSha256: string, width: number, height: number, masks: readonly string[]): Sam31Response {
  return { version: SAM31_VERSION, requestId, sourceSha256, width, height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'interactive', masks: masks.map(alpha8Base64 => ({ alpha8Base64, score: 0.9, scoreKind: 'predicted-iou' as const })), detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
 }
+function enableTextPeopleCheck(sam: { status: ReturnType<typeof vi.fn<Sam31WorkerRunner['status']>>; segment: ReturnType<typeof vi.fn<Sam31WorkerRunner['segment']>> }): void {
+ sam.status.mockResolvedValue({ version: SAM31_VERSION, state: 'ready', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] });
+ const base = sam.segment.getMockImplementation();
+ sam.segment.mockImplementation(async (request, signal) => request.mode === 'text' && request.text === 'person'
+  ? { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
+  : (base ? base(request, signal) : interactiveSam(request.requestId, request.source.sha256, request.source.width, request.source.height, ['/w=='])));
+}
 async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
@@ -542,6 +549,7 @@ describe('paired worker HTTP boundary', () => {
  });
   it('stores task-bound effective SAM regions without changing the original task asset manifest', async () => {
    const { call, sam } = await fixture();
+   enableTextPeopleCheck(sam);
    expect((await call('turn', payload)).status).toBe(200);
    const bytes = Buffer.from([10, 20, 30, 255]);
    const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -555,6 +563,7 @@ describe('paired worker HTTP boundary', () => {
   });
   it('cleans SAM 3.1 specks before a region is digested, bounded and measured, and before selection answers', async () => {
    const { call, sam } = await fixture();
+   enableTextPeopleCheck(sam);
    const size = 40;
    expect((await call('turn', { ...payload, assets: [{ ...payload.assets[0]!, width: size, height: size }] })).status).toBe(200);
    const clean = new Uint8Array(size * size); for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) clean[y * size + x] = 255;
@@ -573,6 +582,7 @@ describe('paired worker HTTP boundary', () => {
   });
  it('round-trips native and derived regions through the HTTP service and actual worker client', async () => {
   const { sam, port } = await fixture();
+  enableTextPeopleCheck(sam);
   const nativeFetch = globalThis.fetch;
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -601,6 +611,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('refuses a wholly protected target region before local or billed dispatch', async () => {
   const { call, sam, backend, runner } = await fixture();
+  enableTextPeopleCheck(sam);
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
   const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, width: 1, height: 1, rgbaBase64: Buffer.from([0, 0, 0, 0]).toString('base64') };
   const task = { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }, { id: mask.id, name: mask.name, role: mask.role, width: 1, height: 1 }] };
@@ -618,6 +629,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it('hands an experiment the masks of the regions it names, each under its own handle, and clamps nothing to them', async () => {
   const { call, sam, runner } = await fixture();
+  enableTextPeopleCheck(sam);
   const bytes = Buffer.from([10, 20, 30, 255, 40, 50, 60, 255]);
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 2, height: 1, rgbaBase64: bytes.toString('base64') };
   expect((await call('turn', { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 2, height: 1 }] })).status).toBe(200);

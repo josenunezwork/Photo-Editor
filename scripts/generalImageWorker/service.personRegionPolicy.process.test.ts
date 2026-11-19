@@ -118,7 +118,8 @@ function samAnswer(request: Sam31Request, masks: readonly Uint8Array[]): Sam31Re
 }
 
 let service: GeneralImageWorkerService | null = null;
-afterEach(async () => { await service?.close(); service = null; });
+const closeService = async () => { await service?.close(); service = null; };
+afterEach(closeService);
 
 async function startFixture(options?: {
   readonly proposal?: GeneralImageProposal;
@@ -800,8 +801,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
         message: expectedMessage,
       });
       expect(backend.imageEdit).not.toHaveBeenCalled();
-      await service?.close();
-      service = null;
+      await closeService();
     }
 
     // 2) Auxiliary person query throws on union (wall + corner) via /v1/region-chain -> 422, nothing sent.
@@ -842,8 +842,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
         message: expectedMessage,
       });
       expect(backend.imageEdit).not.toHaveBeenCalled();
-      await service?.close();
-      service = null;
+      await closeService();
     }
 
     // 3) Timed-out person detection -> 422 with exact message.
@@ -863,8 +862,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
         message: expectedMessage,
       });
       expect(backend.imageEdit).not.toHaveBeenCalled();
-      await service?.close();
-      service = null;
+      await closeService();
     }
 
     // 4) Unavailable person detection (text capability missing or SAM3.1 unavailable) -> 422 with exact message.
@@ -884,8 +882,7 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
         message: expectedMessage,
       });
       expect(backend.imageEdit).not.toHaveBeenCalled();
-      await service?.close();
-      service = null;
+      await closeService();
     }
   });
 
