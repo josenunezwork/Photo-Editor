@@ -839,4 +839,93 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(publishCalls[0]).not.toHaveProperty('permissionMask');
     repairController.dispose();
   });
+
+  it('allows whole-photo local Python experiments and multi-step follow-ups to Keep through the real canvas host without an image-model whole-photo prompt', async () => {
+    const docW = 32;
+    const docH = 24;
+    const base = makeRichPhoto(docW, docH);
+    const { port } = createTestHost(docW, docH, base);
+    const signal = new AbortController().signal;
+    const captured = await port.capture(signal, { selection: 'ignore' });
+    expect(captured).not.toBeNull();
+
+    const makeShifted = (src: typeof captured extends null ? never : NonNullable<typeof captured>['asset'], delta: number) => {
+      const bytes = decodeGeneralImagePixels(src)!.slice();
+      for (let i = 0; i < bytes.length; i += 4) bytes[i] = Math.min(255, bytes[i]! + delta);
+      return encodeGeneralImagePixels(src.width, src.height, bytes)!;
+    };
+
+    const makeLocalWorker = (): GeneralImageWorkerPort => ({
+      status: vi.fn().mockResolvedValue({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'w-local-python',
+        runtime: 'ready',
+        provider: 'openai',
+        model: GENERAL_IMAGE_TEST_POLICY.routine.model,
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+      }),
+      propose: vi.fn().mockImplementation(async req => generalImageTestTurn(
+        req,
+        req.role === 'critic'
+          ? { kind: 'critique', verdict: 'accept', summary: 'Looks good.', issues: [] }
+          : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Color treatment.' },
+      )),
+      experiment: vi.fn().mockImplementation(async req => {
+        const src = (req.assets as readonly GeneralImageAsset[]).find(a => a.role === 'source')!;
+        return { kind: 'candidate' as const, pixels: makeShifted(src, 35), report: { summary: 'Treated.', measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    });
+
+    // 1) Direct task controller: unmasked local Python experiment Keeps cleanly through real canvas host.
+    const singleController = createGeneralImageTaskController(makeLocalWorker(), port, {
+      createTaskId: () => 'task-local-single',
+      createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    await singleController.start({
+      goal: 'Apply color treatment.',
+      assets: [captured!.asset],
+      binding: captured!.binding,
+      sourceKey: captured!.sourceKey,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+    expect(singleController.getSnapshot().phase).toBe('ready');
+    const singleKeep = await singleController.keep();
+    expect(singleKeep.status).toBe('published');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    singleController.dispose();
+
+    // 2) Follow-up controller: multi-step local Python chain with strength adjustment Keeps cleanly through real canvas host.
+    const freshCapture = await port.capture(signal, { selection: 'ignore' });
+    expect(freshCapture).not.toBeNull();
+    let seq = 0;
+    const followupController = createGeneralImageFollowupController(
+      () => createGeneralImageTaskController(makeLocalWorker(), port, {
+        createTaskId: () => `task-local-fu-${++seq}`,
+        createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+      }),
+      port,
+    );
+    await followupController.start({
+      goal: 'Refine treatment.',
+      assets: [freshCapture!.asset],
+      binding: freshCapture!.binding,
+      sourceKey: freshCapture!.sourceKey,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+    const fu = generalImageFollowups(followupController)!;
+    await fu.send('Preserve fine detail');
+    fu.strength(0.5);
+    const followupKeep = await followupController.keep('human');
+    expect(followupKeep.status).toBe('published');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    followupController.dispose();
+  });
 });

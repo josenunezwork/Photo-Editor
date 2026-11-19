@@ -4588,6 +4588,18 @@ export function createGeneralImageTaskController(
       const selected = view.selectedCandidateId ? view.candidates.find(entry => entry.id === view.selectedCandidateId) ?? null : null;
       return resolveGeneralImageAreaOrigin(selected?.areaOrigin ?? input?.areaOrigin);
     },
+    followupIsLocalExperiment(candidateId) {
+      const id = candidateId ?? view.selectedCandidateId;
+      if (!id) return false;
+      const candidate = view.candidates.find(entry => entry.id === id) ?? null;
+      if (!candidate) return false;
+      return candidateCompositions.get(id) === undefined
+        && !paidImageCandidateIds.has(id)
+        && !workingInputs.generativeDerived(candidate)
+        && candidate.editScope === undefined
+        && candidateEffectiveMasks.get(id) == null
+        && typeof candidatePrograms.get(id) === 'string';
+    },
     freezeForFollowup() {
       if (disposed || keeping || transition !== null || view.imageVariantsPending || modelReceiptInvalid || input === null
         || !view.candidates.some(candidate => candidate.id === view.selectedCandidateId && candidate.hardChecks === 'passed')) return false;
@@ -5008,9 +5020,6 @@ export function createGeneralImageTaskController(
             || maskAsset(input.assets),
           );
           const activeWholePhoto = currentWholePhotoScope();
-          const wholePhotoForKeep = activeWholePhoto
-            ? Object.freeze({ taskId: activeWholePhoto.taskId, turnId: activeWholePhoto.turnId, grantedBy: activeWholePhoto.grantedBy })
-            : null;
           const keepEffectiveMask = candidateEffectiveMasks.get(candidate.id) ?? null;
           const keepUserMask = maskAsset(input.assets);
           const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
@@ -5025,6 +5034,20 @@ export function createGeneralImageTaskController(
             || (keepEffectiveMask === null && candidateIsAreaEdit && input.canonicalRegion != null
               && isWholePhotoEngineRegionCoverage(input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height)))
           );
+          // Unmasked local Python experiments do not pause for image-model whole-photo authorization (ADR 0163);
+          // the person's explicit Keep click supplies the whole-photo commit scope strictly for non-image-model, non-area experiments.
+          const isUnmaskedLocalExperiment = composition === undefined
+            && !candidateIsAreaEdit
+            && !candidateIsWholePhotoEngineRegion
+            && !paidImageCandidateIds.has(candidate.id)
+            && !workingInputs.generativeDerived(candidate)
+            && candidate.editScope === undefined
+            && typeof candidatePrograms.get(candidate.id) === 'string';
+          const wholePhotoForKeep = activeWholePhoto
+            ? Object.freeze({ taskId: activeWholePhoto.taskId, turnId: activeWholePhoto.turnId, grantedBy: activeWholePhoto.grantedBy })
+            : isUnmaskedLocalExperiment && publicationTaskId !== null
+              ? Object.freeze({ taskId: publicationTaskId, turnId: view.intentRevision, grantedBy: 'user-click' as const })
+              : null;
           if (candidateIsWholePhotoEngineRegion && wholePhotoForKeep === null) {
             result = Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
           } else if (composition !== undefined) {

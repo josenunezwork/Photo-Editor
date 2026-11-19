@@ -5,7 +5,7 @@ import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneral
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
-interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; canonicalRegionKey: string | null; areaEdit: boolean; areaOrigin: GeneralImageAreaOrigin; }
+interface Step { candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; canonicalRegionKey: string | null; areaEdit: boolean; areaOrigin: GeneralImageAreaOrigin; isLocalExperiment: boolean; taskId: string | null; intentRevision: number; }
 
 function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
   if (mask === null) return false;
@@ -78,6 +78,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const stepCanonicalRegionKey = candidate.canonicalRegionKey ?? active.followupCanonicalRegionKey?.() ?? original?.canonicalRegionKey ?? null;
       const stepAreaEdit = Boolean(candidate.areaEdit || stepCanonicalRegionKey || stepMask || original?.areaEdit || original?.canonicalRegionKey);
       const stepAreaOrigin = resolveGeneralImageAreaOrigin(candidate.areaOrigin ?? active.followupAreaOrigin?.() ?? original?.areaOrigin);
+      const stepIsLocalExperiment = active.followupIsLocalExperiment?.(candidate.id) ?? false;
       if (last?.owner === active) {
         if (last.candidate.id === candidate.id) {
           last.candidate = candidate;
@@ -85,12 +86,15 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           last.canonicalRegionKey = candidate.canonicalRegionKey ?? active.followupCanonicalRegionKey?.() ?? last.canonicalRegionKey;
           last.areaEdit = Boolean(last.areaEdit || stepAreaEdit);
           last.areaOrigin = last.areaOrigin === 'engine' ? 'engine' : stepAreaOrigin;
+          last.isLocalExperiment = stepIsLocalExperiment;
+          last.taskId = view.taskId;
+          last.intentRevision = view.intentRevision;
         } else {
-          steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin };
+          steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isLocalExperiment: stepIsLocalExperiment, taskId: view.taskId, intentRevision: view.intentRevision };
           selected = steps.length;
         }
       } else {
-        steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin });
+        steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isLocalExperiment: stepIsLocalExperiment, taskId: view.taskId, intentRevision: view.intentRevision });
         selected = steps.length;
       }
     }
@@ -335,7 +339,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
               turnId: step.candidate.editScope.turnId,
               grantedBy: step.candidate.editScope.grantedBy,
             })
-          : activeView.wholePhotoAuthorized ?? null;
+          : activeView.wholePhotoAuthorized
+            ?? (!stepAreaEdit && step.isLocalExperiment && step.candidate.editScope === undefined && step.taskId !== null
+              ? Object.freeze({ taskId: step.taskId, turnId: step.intentRevision, grantedBy: 'user-click' as const })
+              : null);
         const result = await canvas.publish({
           binding: original.binding,
           pixels: overlay ?? output,
