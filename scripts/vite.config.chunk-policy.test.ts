@@ -1022,6 +1022,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelLock.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelLockCopy.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
