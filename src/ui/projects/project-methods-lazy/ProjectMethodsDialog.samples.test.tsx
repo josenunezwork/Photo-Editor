@@ -587,3 +587,43 @@ it('names the logo policy in words on the saved look row', async () => {
   });
   expect(summary.textContent).toContain('new logo, bottom right');
 });
+
+it('waits for brand-mark learning before starting sample checks, shows Checking while pending, and passes the learned markSet to the worker', async () => {
+  const { photos, workers } = stubPickerChecks({ clipped: 'd' });
+  let resolveMarks!: (value: BrandMarkSet) => void;
+  mocks.learnBrandMarks.mockImplementationOnce(() => new Promise<BrandMarkSet>(resolve => { resolveMarks = resolve; }));
+
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitForTiles();
+
+  // Before brand-mark learning finishes, the worker has not been started and chosen tiles show Checking rather than a premature verdict.
+  expect(workers).toHaveLength(0);
+  expect(within(tile('a')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('b')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('c')).getByText(COPY.sampleChecking)).toBeTruthy();
+  expect(within(tile('a')).queryByText(warning)).toBeNull();
+
+  const learnedSet: BrandMarkSet = {
+    photos: 4,
+    distinctPhotos: 4,
+    templates: [{
+      id: 'mark-1-bottom-right',
+      corner: 'bottom-right',
+      witnesses: 4,
+      members: 4,
+      patchRgba: new Uint8Array(96 * 32 * 4),
+      patchInk: new Uint8Array(96 * 32),
+      scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 4 }],
+      sample: { width: 40, height: 12, rgba: new Uint8Array(40 * 12 * 4).fill(255) },
+    }],
+  };
+  await act(async () => { resolveMarks(learnedSet); });
+
+  await waitFor(() => expect(workers[0]?.postMessage).toHaveBeenCalled());
+  expect(workers[0]!.postMessage.mock.calls[0]![0]).toMatchObject({
+    id: 'a',
+    markSet: learnedSet,
+  });
+  workers[0]!.finish(found);
+  expect(within(tile('a')).queryByText(COPY.sampleChecking)).toBeNull();
+});

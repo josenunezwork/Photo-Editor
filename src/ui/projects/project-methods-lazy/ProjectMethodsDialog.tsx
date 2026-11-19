@@ -504,21 +504,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     return kept;
   }, [options, initialSuggestions]);
-  const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
-  const checkOptions = options ?? (view === 'request' && readingOptions.length ? readingOptions : null);
-  const { exactSubjects, suggested } = useProjectSampleSubjectChecks(
-    view === 'samples' || (view === 'request' && automaticSettings && !marginEdited),
-    checkOptions, manualSamples, suggestSamples, project.documents, anchorClipped,
-  );
-  const assessedOptions = useMemo(() => options?.map(option => {
-    const subject = exactSubjects?.get(option.sample.id);
-    return subject === undefined ? option : { ...option, ...(subject ?? UNASSESSED_PROJECT_SAMPLE) };
-  }), [options, exactSubjects]);
-  const usableOptions = useMemo(
-    () => assessedOptions?.filter(option => !option.subjectRefusal && exactSubjects?.get(option.sample.id) !== null) ?? [],
-    [assessedOptions, exactSubjects],
-  );
-  const samples = manualSamples ?? suggested;
   const sourcePhotos = useMemo(() => scopeIds.flatMap(id => documentById.get(id) ?? []), [scopeIds, documentById]);
   const markScopePhotos = sourcePhotos.length ? sourcePhotos : project.documents;
   const markScopeKey = useMemo(
@@ -526,6 +511,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     [markScopePhotos],
   );
   const [brandMarksState, setBrandMarksState] = useState<{ readonly key: string; readonly markSet: BrandMarkSet | null } | null>(null);
+  const brandMarksReady = markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey;
   const markSet = brandMarksState?.key === markScopeKey ? brandMarksState.markSet : null;
   const choosingSizeGroup = view === 'samples' && hasMixedSizes && sizeChoice === null;
   useEffect(() => {
@@ -544,6 +530,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       });
     return () => controller.abort();
   }, [brandMarksState?.key, choosingSizeGroup, markScopeKey, markScopePhotos, project, view]);
+  const automaticSettings = !base && !reproof && !importedLook && !authoredSettings;
+  const checkOptions = options ?? (view === 'request' && readingOptions.length ? readingOptions : null);
+  // Wait for brand-mark learning before checking individual samples so corner-logo photos are not mislabelled.
+  const { exactSubjects, suggested } = useProjectSampleSubjectChecks(
+    brandMarksReady && (view === 'samples' || (view === 'request' && automaticSettings && !marginEdited)),
+    checkOptions, manualSamples, suggestSamples, project.documents, anchorClipped, markSet,
+  );
+  const assessedOptions = useMemo(() => options?.map(option => {
+    const subject = exactSubjects?.get(option.sample.id);
+    return subject === undefined ? option : { ...option, ...(subject ?? UNASSESSED_PROJECT_SAMPLE) };
+  }), [options, exactSubjects]);
+  const usableOptions = useMemo(
+    () => assessedOptions?.filter(option => !option.subjectRefusal && exactSubjects?.get(option.sample.id) !== null) ?? [],
+    [assessedOptions, exactSubjects],
+  );
+  const samples = manualSamples ?? suggested;
   const allChosenChecked = samples.length > 0 && Boolean(exactSubjects && samples.every(id => exactSubjects.has(id)));
   const photoDefaults = useMemo(() => projectMethodDefaults(
     sourcePhotos,
@@ -572,7 +574,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     ? usableOptions.find(option => !samples.includes(option.sample.id))?.sample.id : undefined;
   const visibleOptions = assessedOptions ?? readingOptions;
   const selection = visibleOptions.length ? methodSampleSelectionView(visibleOptions, samples) : null;
-  const definitelyRefused = assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0;
+  const definitelyRefused = brandMarksReady
+    ? (assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0)
+    : 0;
   const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setMessage(null); setEngineSpend(null); setReplacing(false); };
   const retryStale = async (method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) => {
     if (startingReproof.current) return;
@@ -1305,8 +1309,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 const id = option.sample.id, chosen = samples.includes(id), ref = documentById.get(id);
                 const { hasPreview, subjectRefusal } = option;
                 const exact = exactSubjects?.get(id);
-                const note = subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
-                  : exact === null ? COPY.sampleCheckUnavailable : null;
+                const stillChecking = (!brandMarksReady && (chosen || Boolean(subjectRefusal)))
+                  || (brandMarksReady && chosen && options !== null && exact === undefined);
+                const note = stillChecking ? COPY.sampleChecking
+                  : subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
+                    : exact === null ? COPY.sampleCheckUnavailable : null;
                 const noteId = `project-method-sample-note-${id}`;
                 const details = [hasPreview ? option.group : COPY.samplePreviewUnavailable, suggested.includes(id) || id === alternative ? COPY.suggested : null].filter(Boolean).join(' · ');
                 return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}

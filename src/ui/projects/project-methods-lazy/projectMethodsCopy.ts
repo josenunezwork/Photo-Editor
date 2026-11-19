@@ -33,6 +33,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
+  sampleChecking: 'Checking…',
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
   samplePreviewUnavailable: 'Preview unavailable',

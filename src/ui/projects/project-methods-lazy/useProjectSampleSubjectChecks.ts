@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSampleOption } from './projectMethodFlow';
 import type { ProjectSampleSubject } from './projectMethodSampleSubject';
@@ -7,12 +8,14 @@ import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.w
 interface CheckResults {
   readonly options: readonly ProjectSampleOption[];
   readonly anchorClipped: boolean;
+  readonly markSet: BrandMarkSet | null;
   readonly results: ReadonlyMap<string, ProjectSampleSubject | null>;
 }
 
 interface Session {
   readonly options: readonly ProjectSampleOption[];
   readonly anchorClipped: boolean;
+  readonly markSet: BrandMarkSet | null;
   readonly results: Map<string, ProjectSampleSubject | null>;
   pending: string[];
   running: string | undefined;
@@ -28,6 +31,7 @@ export function useProjectSampleSubjectChecks(
   suggest: (results: ReadonlyMap<string, ProjectSampleSubject | null> | null) => readonly string[],
   documents: LibraryProject['documents'],
   anchorClipped: boolean,
+  markSet: BrandMarkSet | null = null,
 ): {
   readonly exactSubjects: ReadonlyMap<string, ProjectSampleSubject | null> | null;
   readonly suggested: readonly string[];
@@ -36,7 +40,9 @@ export function useProjectSampleSubjectChecks(
   const latestDocuments = useRef(documents);
   useEffect(() => { latestDocuments.current = documents; }, [documents]);
 
-  const exactSubjects = completed?.options === options && completed.anchorClipped === anchorClipped ? completed.results : null;
+  const exactSubjects = completed?.options === options
+    && completed.anchorClipped === anchorClipped
+    && completed.markSet === markSet ? completed.results : null;
   const suggested = useMemo(() => suggest(exactSubjects), [suggest, exactSubjects]);
   const samples = manualSamples ?? suggested;
   const sessionRef = useRef<Session | null>(null);
@@ -47,12 +53,13 @@ export function useProjectSampleSubjectChecks(
       return;
     }
     let session = sessionRef.current;
-    if (!session || session.options !== options || session.anchorClipped !== anchorClipped) {
+    if (!session || session.options !== options || session.anchorClipped !== anchorClipped || session.markSet !== markSet) {
       session?.stop();
       const results = new Map<string, ProjectSampleSubject | null>();
       const nextSession: Session = {
         options,
         anchorClipped,
+        markSet,
         results,
         pending: [],
         running: undefined,
@@ -78,7 +85,7 @@ export function useProjectSampleSubjectChecks(
           }
           const publish = () => {
             if (sessionRef.current !== nextSession) return;
-            setCompleted({ options, anchorClipped, results: new Map(results) });
+            setCompleted({ options, anchorClipped, markSet, results: new Map(results) });
           };
           const unavailable = () => {
             if (sessionRef.current !== nextSession) return;
@@ -111,6 +118,7 @@ export function useProjectSampleSubjectChecks(
             id,
             anchorClipped,
             documents: latestDocuments.current.filter(ref => ref.id === id),
+            ...(markSet ? { markSet } : {}),
           };
           try {
             nextSession.worker.postMessage(request);
@@ -128,7 +136,7 @@ export function useProjectSampleSubjectChecks(
     const known = new Set(options.map(option => option.sample.id));
     session.pending = samples.filter(id => known.has(id) && !session.results.has(id) && id !== session.running);
     session.pump();
-  }, [active, options, anchorClipped, samples]);
+  }, [active, options, anchorClipped, markSet, samples]);
 
   useEffect(() => () => {
     sessionRef.current?.stop();
