@@ -137,7 +137,7 @@ export class GeneralImageDeliveryGateCache {
       return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && !overlapsPerson && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
-    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances });
+    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances, targetMask: dimensionsMatch ? target : null });
     const unmeasured: Partial<Record<GeneralImageDeliveryGateCheck, string>> = {};
     for (const check of ['product-hue', 'product-lettering', 'person-identity'] as const) {
       const reason = result.metrics.unmeasured[check];

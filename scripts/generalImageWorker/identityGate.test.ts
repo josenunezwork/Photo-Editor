@@ -521,4 +521,168 @@ describe('identity gate', () => {
     expect(res.metrics.unmeasured['person-identity']).toBe('people could not be checked');
     expect(res.notes).toContain('people could not be checked');
   });
+
+  it('judges each person against their local surroundings ring: passes gradients, vignettes, 56% grayscale on neutral wall, background-only blue, and regional surroundings greying while failing distant-background shifts and holding unchecked full-frame edits', () => {
+    const pw = 240, ph = 200, pn = pw * ph;
+    const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    const base = new Uint8Array(pn * 4);
+    const mask = new Uint8Array(pn);
+    // Rich warehouse-like scene with person on the right half x=[150..210), y=[24..180)
+    // so distant left quarter x=[0..60) is completely outside the person's local ring.
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 160 + ((x * 3 + y) % 18) - 9;
+      let g = 165 + ((x * 2 + y * 3) % 16) - 8;
+      let b = 172 + ((x + y * 5) % 14) - 7;
+      if (y < 70 && x < 70) { r = 195; g = 88; b = 62; }
+      else if (y >= 70 && y < 140 && x < 70) { r = 74; g = 148; b = 82; }
+      else if (y < 70 && x >= 110 && x < 145) { r = 68; g = 115; b = 186; }
+      else if (y >= 70 && y < 140 && x >= 110 && x < 145) { r = 208; g = 180; b = 76; }
+      else if (y >= 140) { r = 138 + (x % 15); g = 126 + (x % 12); b = 112 + (x % 10); }
+      if (x >= 150 && x < 210 && y >= 24 && y < 180) {
+        mask[i] = 1;
+        if (y < 36) { r = 46; g = 36; b = 30; }
+        else if (y < 74) {
+          r = 216; g = 170; b = 140;
+          if (((x >= 162 && x <= 170) || (x >= 190 && x <= 198)) && y >= 48 && y <= 53) { r = 42; g = 34; b = 30; }
+        } else if (y < 130) { r = 190; g = 176; b = 122; }
+        else { r = 42; g = 60; b = 94; }
+      }
+      base.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [{ kind: 'person', mask, id: 'person-0' }];
+    const addPersonDamage = (img: Uint8Array) => {
+      const out = new Uint8Array(img);
+      for (let i = 0; i < pn; i++) {
+        if (!mask[i]) continue;
+        const p = i * 4;
+        const r = out[p]!, g = out[p + 1]!, b = out[p + 2]!;
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        out[p] = clamp8(r * 0.55 + lum * 0.45 - 12);
+        out[p + 1] = clamp8(g * 0.55 + lum * 0.45 - 3);
+        out[p + 2] = clamp8(b * 0.55 + lum * 0.45 + 12);
+      }
+      return out;
+    };
+
+    // 1. Clean horizontal gradient (-50 across width) -> PASS; + person damage -> FAIL.
+    const gradient = new Uint8Array(base.length);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const p = (y * pw + x) * 4;
+      const d = -50 * (x / (pw - 1));
+      gradient.set([clamp8(base[p]! + d), clamp8(base[p + 1]! + d), clamp8(base[p + 2]! + d), 255], p);
+    }
+    const gradRes = evaluateIdentityGate({ source: base, candidate: gradient, width: pw, height: ph, instances: inst });
+    expect(gradRes.pass, 'clean horizontal gradient must pass').toBe(true);
+    const gradDmgRes = evaluateIdentityGate({ source: base, candidate: addPersonDamage(gradient), width: pw, height: ph, instances: inst });
+    expect(gradDmgRes.pass, 'horizontal gradient + person damage must fail').toBe(false);
+
+    // 2. Clean quadratic vignette (corners -55) -> PASS; + person damage -> FAIL.
+    const vignette = new Uint8Array(base.length);
+    const cx = pw / 2, cy = ph / 2;
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const p = (y * pw + x) * 4;
+      const d = -55 * ((((x - cx) / cx) ** 2 + ((y - cy) / cy) ** 2) / 2);
+      vignette.set([clamp8(base[p]! + d), clamp8(base[p + 1]! + d), clamp8(base[p + 2]! + d), 255], p);
+    }
+    const vigRes = evaluateIdentityGate({ source: base, candidate: vignette, width: pw, height: ph, instances: inst });
+    expect(vigRes.pass, 'clean quadratic vignette must pass').toBe(true);
+    const vigDmgRes = evaluateIdentityGate({ source: base, candidate: addPersonDamage(vignette), width: pw, height: ph, instances: inst });
+    expect(vigDmgRes.pass, 'vignette + person damage must fail').toBe(false);
+
+    // 3. Uniform grayscale with a 56.25% person against a neutral grey wall -> PASS.
+    const gn = 192;
+    const neutralSrc = new Uint8Array(gn * gn * 4);
+    const neutralCand = new Uint8Array(gn * gn * 4);
+    const bigMask = new Uint8Array(gn * gn);
+    for (let y = 0; y < gn; y++) for (let x = 0; x < gn; x++) {
+      const i = y * gn + x;
+      if (x >= 42 && x < 150) {
+        bigMask[i] = 1; // 108 / 192 = 56.25%
+        neutralSrc.set([153, 99, 73, 255], i * 4);
+        neutralCand.set([109, 109, 109, 255], i * 4);
+      } else {
+        const v = 120 + ((x + y) % 45);
+        neutralSrc.set([v, v, v, 255], i * 4);
+        neutralCand.set([v, v, v, 255], i * 4);
+      }
+    }
+    const neutralRes = evaluateIdentityGate({ source: neutralSrc, candidate: neutralCand, width: gn, height: gn, instances: [{ kind: 'person', mask: bigMask, id: 'big-person' }] });
+    expect(neutralRes.pass, '56.25% person uniform grayscale on neutral wall must pass').toBe(true);
+
+    // 4. Person damage + matching shift painted ONLY on a distant quarter (x < 60) -> FAIL (ring is unchanged).
+    const distantShift = addPersonDamage(base);
+    for (let y = 0; y < ph; y++) for (let x = 0; x < 60; x++) {
+      const p = (y * pw + x) * 4;
+      const r = distantShift[p]!, g = distantShift[p + 1]!, b = distantShift[p + 2]!;
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      distantShift[p] = clamp8(r * 0.55 + lum * 0.45 - 12);
+      distantShift[p + 1] = clamp8(g * 0.55 + lum * 0.45 - 3);
+      distantShift[p + 2] = clamp8(b * 0.55 + lum * 0.45 + 12);
+    }
+    const distantRes = evaluateIdentityGate({ source: base, candidate: distantShift, width: pw, height: ph, instances: inst });
+    expect(distantRes.pass, 'person damage + distant quarter shift must fail').toBe(false);
+    expect(distantRes.failures).toContain('person-identity');
+
+    // 5. Background-only "make the wall blue" -> PASS (person is unchanged).
+    const blueWall = new Uint8Array(base);
+    for (let i = 0; i < pn; i++) {
+      if (mask[i]) continue;
+      const p = i * 4;
+      blueWall[p] = clamp8(blueWall[p]! - 25);
+      blueWall[p + 1] = clamp8(blueWall[p + 1]! - 12);
+      blueWall[p + 2] = clamp8(blueWall[p + 2]! + 35);
+    }
+    const wallRes = evaluateIdentityGate({ source: base, candidate: blueWall, width: pw, height: ph, instances: inst });
+    expect(wallRes.pass, 'background-only blue wall must pass').toBe(true);
+
+    // 6. Regional greying: person greyed together with their whole surroundings (x >= 80), leaving left strip in colour -> PASS with plain note.
+    const regionalGray = new Uint8Array(base);
+    for (let y = 0; y < ph; y++) for (let x = 80; x < pw; x++) {
+      const p = (y * pw + x) * 4;
+      const yVal = clamp8(0.2126 * base[p]! + 0.7152 * base[p + 1]! + 0.0722 * base[p + 2]!);
+      regionalGray.set([yVal, yVal, yVal, 255], p);
+    }
+    const regRes = evaluateIdentityGate({ source: base, candidate: regionalGray, width: pw, height: ph, instances: inst });
+    expect(regRes.pass, 'person greyed together with whole surroundings must pass').toBe(true);
+    expect(regRes.notes).toContain('people in the edited area were changed with it');
+
+    // 7. Full-frame person (no non-person pixels anywhere) + changed candidate -> HELD as 'people could not be checked', never passed silently.
+    const fw = 64, fh = 64, fn = fw * fh;
+    const fullSrc = new Uint8Array(fn * 4);
+    const fullCand = new Uint8Array(fn * 4);
+    const fullMask = new Uint8Array(fn).fill(1);
+    for (let i = 0; i < fn; i++) {
+      fullSrc.set([195, 145, 115, 255], i * 4);
+      fullCand.set([145, 145, 145, 255], i * 4);
+    }
+    const heldRes = evaluateIdentityGate({ source: fullSrc, candidate: fullCand, width: fw, height: fh, instances: [{ kind: 'person', mask: fullMask, id: 'full-person' }] });
+    expect(heldRes.pass, '100% frame-filling changed person with no non-person pixels must not pass silently').toBe(false);
+    expect(heldRes.metrics.unmeasured['person-identity']).toBe('people could not be checked');
+    expect(heldRes.notes).toContain('people could not be checked');
+    expect(heldRes.reasons).toContain('people could not be checked');
+
+    // 8. Tight 95.8% frame-filling person (2-px non-person border -> ring unusable, falls back to uniform border allowance):
+    // uniform grayscale passes, local person shift fails.
+    const bfSrc = new Uint8Array(gn * gn * 4);
+    const bfMask = new Uint8Array(gn * gn);
+    const bfGray = new Uint8Array(gn * gn * 4);
+    const bfLocal = new Uint8Array(gn * gn * 4);
+    for (let y = 0; y < gn; y++) for (let x = 0; x < gn; x++) {
+      const i = y * gn + x;
+      const inside = x >= 2 && x < gn - 2 && y >= 2 && y < gn - 2;
+      if (inside) {
+        bfMask[i] = 1;
+        bfSrc.set([153, 99, 73, 255], i * 4);
+        bfGray.set([109, 109, 109, 255], i * 4);
+        bfLocal.set([138, 99, 95, 255], i * 4);
+      } else {
+        bfSrc.set([140, 145, 150, 255], i * 4);
+        bfGray.set([144, 144, 144, 255], i * 4);
+        bfLocal.set([140, 145, 150, 255], i * 4);
+      }
+    }
+    expect(evaluateIdentityGate({ source: bfSrc, candidate: bfGray, width: gn, height: gn, instances: [{ kind: 'person', mask: bfMask, id: 'tight' }] }).pass, 'tight frame-filling uniform grayscale must pass').toBe(true);
+    expect(evaluateIdentityGate({ source: bfSrc, candidate: bfLocal, width: gn, height: gn, instances: [{ kind: 'person', mask: bfMask, id: 'tight' }] }).pass, 'tight frame-filling local damage must fail').toBe(false);
+  });
 });

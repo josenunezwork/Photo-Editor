@@ -180,9 +180,11 @@ export interface IdentityGateInput {
   readonly width: number;
   readonly height: number;
   readonly instances?: readonly IdentityInstance[];
+  /** Optional declared edit target mask (W*H alpha/binary or W*H*4 RGBA); excluded from each person's surroundings ring. */
+  readonly targetMask?: Uint8Array | null;
   /** collateralGate regions; when present the gate also fails on its strong a_task_comparea / c_halo_dL_max findings. */
   readonly collateralRegions?: CollateralRegions | null;
-  /** True when the request or plan indicates people are present; if no person mask is detected, reports 'people could not be checked'. */
+  /** True when the caller knows people are present; if no person mask is detected, reports 'people could not be checked'. */
   readonly expectPeople?: boolean;
 }
 export interface IdentityGateOptions {
@@ -367,138 +369,210 @@ function wrapAngle180(deg: number): number {
   return Math.abs(d);
 }
 
-/** Solves A (4x4) * X (4x3) = B (4x3) via Gaussian elimination with partial pivoting; returns null if singular. */
-function solve4x4Multi3(A: Float64Array, B: Float64Array): Float64Array | null {
-  const m = new Float64Array(4 * 7);
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) m[r * 7 + c] = A[r * 4 + c]!;
-    for (let c = 0; c < 3; c++) m[r * 7 + 4 + c] = B[r * 3 + c]!;
+/** Solves A (dim x dim) * X (dim x cols) = B (dim x cols) via Gaussian elimination with partial pivoting; returns null if singular. */
+function solveLinearMulti(A: Float64Array, B: Float64Array, dim: number, cols: number): Float64Array | null {
+  const stride = dim + cols;
+  const m = new Float64Array(dim * stride);
+  for (let r = 0; r < dim; r++) {
+    for (let c = 0; c < dim; c++) m[r * stride + c] = A[r * dim + c]!;
+    for (let c = 0; c < cols; c++) m[r * stride + dim + c] = B[r * cols + c]!;
   }
-  for (let col = 0; col < 4; col++) {
-    let pivot = col, best = Math.abs(m[col * 7 + col]!);
-    for (let r = col + 1; r < 4; r++) {
-      const v = Math.abs(m[r * 7 + col]!);
+  for (let col = 0; col < dim; col++) {
+    let pivot = col, best = Math.abs(m[col * stride + col]!);
+    for (let r = col + 1; r < dim; r++) {
+      const v = Math.abs(m[r * stride + col]!);
       if (v > best) { best = v; pivot = r; }
     }
     if (!(best > 1e-12)) return null;
     if (pivot !== col) {
-      for (let c = col; c < 7; c++) {
-        const tmp = m[col * 7 + c]!; m[col * 7 + c] = m[pivot * 7 + c]!; m[pivot * 7 + c] = tmp;
+      for (let c = col; c < stride; c++) {
+        const tmp = m[col * stride + c]!; m[col * stride + c] = m[pivot * stride + c]!; m[pivot * stride + c] = tmp;
       }
     }
-    const inv = 1 / m[col * 7 + col]!;
-    for (let c = col; c < 7; c++) m[col * 7 + c]! *= inv;
-    for (let r = 0; r < 4; r++) {
+    const inv = 1 / m[col * stride + col]!;
+    for (let c = col; c < stride; c++) m[col * stride + c]! *= inv;
+    for (let r = 0; r < dim; r++) {
       if (r === col) continue;
-      const f = m[r * 7 + col]!;
+      const f = m[r * stride + col]!;
       if (f === 0) continue;
-      for (let c = col; c < 7; c++) m[r * 7 + c]! -= f * m[col * 7 + c]!;
+      for (let c = col; c < stride; c++) m[r * stride + c]! -= f * m[col * stride + c]!;
     }
   }
-  const out = new Float64Array(12);
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) out[r * 3 + c] = m[r * 7 + 4 + c]!;
+  const out = new Float64Array(dim * cols);
+  for (let r = 0; r < dim; r++) for (let c = 0; c < cols; c++) out[r * cols + c] = m[r * stride + dim + c]!;
   return out;
 }
 
-/**
- * Robustly estimates a global sRGB 3x3+bias affine colour transform from non-person (and non-target) scene pixels via
- * IRLS with Cauchy weights and gentle ridge regularization toward identity. Returns the scene-predicted RGBA buffer
- * `expected`, or null when the scene itself did not materially change (meaning identity is the global transform).
- */
-function estimateGlobalSceneExpected(
-  source: Uint8Array,
-  candidate: Uint8Array,
-  w: number,
-  h: number,
-  personMasks: readonly Uint8Array[],
-  targetMasks: readonly Uint8Array[],
-): Uint8Array | null {
+/** True when nearly every sampled pixel of the candidate image is achromatic (uniform grayscale / monochrome). */
+function isCandidateAchromatic(candidate: Uint8Array, w: number, h: number): boolean {
   const N = w * h;
-  const personUnion = unionMask(personMasks, N);
-  const excluded = personUnion ? dilate(personUnion, w, h, 4) : new Uint8Array(N);
-  const targetUnion = unionMask(targetMasks, N);
-  if (targetUnion) for (let i = 0; i < N; i++) if (targetUnion[i]) excluded[i] = 1;
-
-  let nonExcluded = 0;
-  for (let i = 0; i < N; i++) if (!excluded[i]) nonExcluded++;
-  if (nonExcluded < 64) return null;
-
-  const stride = Math.max(1, Math.floor(Math.sqrt(nonExcluded / 8000)));
-  const allIndices: number[] = [];
-  const diffs: number[] = [];
+  const stride = Math.max(1, Math.floor(Math.sqrt(N / 4096)));
+  let total = 0, tinted = 0;
   for (let y = 0; y < h; y += stride) {
     const row = y * w;
     for (let x = 0; x < w; x += stride) {
-      const i = row + x;
-      if (excluded[i]) continue;
-      const p = i * 4;
-      const d = Math.max(
-        Math.abs(candidate[p]! - source[p]!),
-        Math.abs(candidate[p + 1]! - source[p + 1]!),
-        Math.abs(candidate[p + 2]! - source[p + 2]!),
-      );
-      allIndices.push(i);
-      diffs.push(d);
+      const p = (row + x) * 4;
+      const r = candidate[p]!, g = candidate[p + 1]!, b = candidate[p + 2]!;
+      total++;
+      if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 2) tinted++;
     }
   }
-  if (allIndices.length < 64) return null;
-  if (sortedPercentile(Float64Array.from(diffs).sort(), 95) < 0.5) return null;
+  return total > 0 && tinted / total <= 0.01;
+}
 
-  // Exclude clipped candidate highlights/shadows when plenty of unclipped samples exist so contrast/brighten slopes fit cleanly.
-  const unclipped: number[] = [];
-  for (const i of allIndices) {
-    const p = i * 4;
-    const r = candidate[p]!, g = candidate[p + 1]!, b = candidate[p + 2]!;
-    if (r > 2 && g > 2 && b > 2 && r < 253 && g < 253 && b < 253) unclipped.push(i);
+interface PersonBBox { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number; readonly count: number }
+
+function maskBBox(mask: Uint8Array, w: number, h: number): PersonBBox {
+  let minX = w, maxX = -1, minY = h, maxY = -1, count = 0;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      if (!mask[row + x]) continue;
+      count++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
   }
-  const samples = unclipped.length >= 256 ? unclipped : allIndices;
-  const M = samples.length;
-  const sx = new Float64Array(M * 3), cy = new Float64Array(M * 3);
+  return { minX, maxX, minY, maxY, count };
+}
+
+type SurroundingsFitOutcome =
+  | { readonly kind: 'model'; readonly expectedCrop: Uint8Array; readonly cropX0: number; readonly cropY0: number; readonly cropW: number; readonly cropH: number; readonly isRegional: boolean }
+  | { readonly kind: 'identity' }
+  | { readonly kind: 'no-reference' };
+
+interface LocalFieldModel {
+  readonly dim: number;
+  readonly theta: Float64Array;
+  readonly mode: 'rgb-spatial' | 'rgb-uniform' | 'gray-spatial' | 'gray-uniform';
+  readonly lumaWeights: readonly [number, number, number];
+  readonly cx: number;
+  readonly cy: number;
+  readonly invSx: number;
+  readonly invSy: number;
+}
+
+function evalLocalFieldPixel(model: LocalFieldModel, r: number, g: number, b: number, x: number, y: number, out: Float64Array): void {
+  const s0 = r / 255, s1 = g / 255, s2 = b / 255;
+  const th = model.theta;
+  if (model.mode === 'rgb-uniform') {
+    out[0] = Math.max(0, Math.min(1, s0 * th[0]! + s1 * th[3]! + s2 * th[6]! + th[9]!));
+    out[1] = Math.max(0, Math.min(1, s0 * th[1]! + s1 * th[4]! + s2 * th[7]! + th[10]!));
+    out[2] = Math.max(0, Math.min(1, s0 * th[2]! + s1 * th[5]! + s2 * th[8]! + th[11]!));
+    return;
+  }
+  const u = (x - model.cx) * model.invSx;
+  const v = (y - model.cy) * model.invSy;
+  if (model.mode === 'rgb-spatial') {
+    const u2 = u * u, uv = u * v, v2 = v * v;
+    for (let c = 0; c < 3; c++) {
+      const pred = s0 * th[0 * 3 + c]! + s1 * th[1 * 3 + c]! + s2 * th[2 * 3 + c]! + th[3 * 3 + c]!
+        + u * th[4 * 3 + c]! + v * th[5 * 3 + c]! + u2 * th[6 * 3 + c]! + uv * th[7 * 3 + c]! + v2 * th[8 * 3 + c]!;
+      out[c] = Math.max(0, Math.min(1, pred));
+    }
+    return;
+  }
+  const [wr, wg, wb] = model.lumaWeights;
+  const lum = wr * s0 + wg * s1 + wb * s2;
+  let pred = lum * th[0]! + th[1]!;
+  if (model.mode === 'gray-spatial') {
+    pred += u * th[2]! + v * th[3]! + (u * u) * th[4]! + (u * v) * th[5]! + (v * v) * th[6]!;
+  }
+  const clamped = Math.max(0, Math.min(1, pred));
+  out[0] = clamped; out[1] = clamped; out[2] = clamped;
+}
+
+/** Fits an IRLS spatial+colour (9 features) or uniform colour (4 features) model to sampled pixels. */
+function fitRgbField(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  w: number,
+  sampleIndices: readonly number[],
+  spatial: boolean,
+  cx: number,
+  cy: number,
+  invSx: number,
+  invSy: number,
+): LocalFieldModel | null {
+  const M = sampleIndices.length;
+  if (M < 16) return null;
+  const dim = spatial ? 9 : 4;
+  const feat = new Float64Array(M * dim);
+  const cyArr = new Float64Array(M * 3);
   for (let k = 0; k < M; k++) {
-    const p = samples[k]! * 4;
-    sx[k * 3] = source[p]! / 255; sx[k * 3 + 1] = source[p + 1]! / 255; sx[k * 3 + 2] = source[p + 2]! / 255;
-    cy[k * 3] = candidate[p]! / 255; cy[k * 3 + 1] = candidate[p + 1]! / 255; cy[k * 3 + 2] = candidate[p + 2]! / 255;
+    const idx = sampleIndices[k]!, p = idx * 4;
+    const x = idx % w, y = (idx - x) / w;
+    const base = k * dim;
+    feat[base] = source[p]! / 255;
+    feat[base + 1] = source[p + 1]! / 255;
+    feat[base + 2] = source[p + 2]! / 255;
+    feat[base + 3] = 1;
+    if (spatial) {
+      const u = (x - cx) * invSx, v = (y - cy) * invSy;
+      feat[base + 4] = u;
+      feat[base + 5] = v;
+      feat[base + 6] = u * u;
+      feat[base + 7] = u * v;
+      feat[base + 8] = v * v;
+    }
+    cyArr[k * 3] = candidate[p]! / 255;
+    cyArr[k * 3 + 1] = candidate[p + 1]! / 255;
+    cyArr[k * 3 + 2] = candidate[p + 2]! / 255;
   }
 
   const weights = new Float64Array(M).fill(1);
   const residuals = new Float64Array(M);
-  const A = new Float64Array(16), B = new Float64Array(12);
+  const A = new Float64Array(dim * dim);
+  const B = new Float64Array(dim * 3);
   let theta: Float64Array | null = null;
 
-  for (let iter = 0; iter < 8; iter++) {
+  for (let iter = 0; iter < 6; iter++) {
     A.fill(0); B.fill(0);
     let sw = 0;
     for (let k = 0; k < M; k++) {
       const wt = weights[k]!;
       sw += wt;
-      const x0 = sx[k * 3]!, x1 = sx[k * 3 + 1]!, x2 = sx[k * 3 + 2]!;
-      const y0 = cy[k * 3]!, y1 = cy[k * 3 + 1]!, y2 = cy[k * 3 + 2]!;
-      const wx0 = wt * x0, wx1 = wt * x1, wx2 = wt * x2;
-      A[0]! += wx0 * x0; A[1]! += wx0 * x1; A[2]! += wx0 * x2; A[3]! += wx0;
-      A[5]! += wx1 * x1; A[6]! += wx1 * x2; A[7]! += wx1;
-      A[10]! += wx2 * x2; A[11]! += wx2;
-      A[15]! += wt;
-      B[0]! += wx0 * y0; B[1]! += wx0 * y1; B[2]! += wx0 * y2;
-      B[3]! += wx1 * y0; B[4]! += wx1 * y1; B[5]! += wx1 * y2;
-      B[6]! += wx2 * y0; B[7]! += wx2 * y1; B[8]! += wx2 * y2;
-      B[9]! += wt * y0;  B[10]! += wt * y1; B[11]! += wt * y2;
+      const base = k * dim;
+      const y0 = cyArr[k * 3]!, y1 = cyArr[k * 3 + 1]!, y2 = cyArr[k * 3 + 2]!;
+      for (let r = 0; r < dim; r++) {
+        const wfr = wt * feat[base + r]!;
+        for (let c = r; c < dim; c++) A[r * dim + c]! += wfr * feat[base + c]!;
+        B[r * 3]! += wfr * y0;
+        B[r * 3 + 1]! += wfr * y1;
+        B[r * 3 + 2]! += wfr * y2;
+      }
     }
-    A[4] = A[1]!; A[8] = A[2]!; A[9] = A[6]!; A[12] = A[3]!; A[13] = A[7]!; A[14] = A[11]!;
-    // Gentle ridge toward identity so rank-deficient (solid/grey) scenes stay well-posed without pulling away from B&W.
-    const rMat = 1e-5 * Math.max(1, sw), rBias = 1e-8 * Math.max(1, sw);
-    A[0]! += rMat; A[5]! += rMat; A[10]! += rMat; A[15]! += rBias;
-    B[0]! += rMat; B[4]! += rMat; B[8]! += rMat;
-
-    const solved = solve4x4Multi3(A, B);
+    for (let r = 0; r < dim; r++) for (let c = 0; c < r; c++) A[r * dim + c] = A[c * dim + r]!;
+    // Gentle ridge toward identity on the colour matrix and toward zero on spatial polynomial terms so
+    // rank-deficient rings (solid walls, partial frame borders) stay well-posed without distorting clean gradients/vignettes.
+    const swScale = Math.max(1, sw);
+    const rMat = 1e-5 * swScale, rBias = 1e-8 * swScale;
+    A[0 * dim + 0]! += rMat; A[1 * dim + 1]! += rMat; A[2 * dim + 2]! += rMat; A[3 * dim + 3]! += rBias;
+    B[0 * 3 + 0]! += rMat; B[1 * 3 + 1]! += rMat; B[2 * 3 + 2]! += rMat;
+    if (spatial) {
+      const rLin = 1e-4 * swScale, rQuad = 1e-3 * swScale;
+      A[4 * dim + 4]! += rLin; A[5 * dim + 5]! += rLin;
+      A[6 * dim + 6]! += rQuad; A[7 * dim + 7]! += rQuad; A[8 * dim + 8]! += rQuad;
+    }
+    const solved = solveLinearMulti(A, B, dim, 3);
     if (!solved) return null;
     theta = solved;
 
     for (let k = 0; k < M; k++) {
-      const x0 = sx[k * 3]!, x1 = sx[k * 3 + 1]!, x2 = sx[k * 3 + 2]!;
-      const p0 = Math.max(0, Math.min(1, x0 * theta[0]! + x1 * theta[3]! + x2 * theta[6]! + theta[9]!));
-      const p1 = Math.max(0, Math.min(1, x0 * theta[1]! + x1 * theta[4]! + x2 * theta[7]! + theta[10]!));
-      const p2 = Math.max(0, Math.min(1, x0 * theta[2]! + x1 * theta[5]! + x2 * theta[8]! + theta[11]!));
-      residuals[k] = Math.hypot((cy[k * 3]! - p0) * 255, (cy[k * 3 + 1]! - p1) * 255, (cy[k * 3 + 2]! - p2) * 255);
+      const base = k * dim;
+      let p0 = 0, p1 = 0, p2 = 0;
+      for (let r = 0; r < dim; r++) {
+        const fv = feat[base + r]!;
+        p0 += fv * theta[r * 3]!;
+        p1 += fv * theta[r * 3 + 1]!;
+        p2 += fv * theta[r * 3 + 2]!;
+      }
+      p0 = Math.max(0, Math.min(1, p0));
+      p1 = Math.max(0, Math.min(1, p1));
+      p2 = Math.max(0, Math.min(1, p2));
+      residuals[k] = Math.hypot((cyArr[k * 3]! - p0) * 255, (cyArr[k * 3 + 1]! - p1) * 255, (cyArr[k * 3 + 2]! - p2) * 255);
     }
     const med = sortedPercentile(Float64Array.from(residuals).sort(), 50);
     const scale = Math.max(1.5, 1.4826 * med);
@@ -509,24 +583,303 @@ function estimateGlobalSceneExpected(
     }
   }
   if (!theta) return null;
-  // Require a coherent whole-scene global transform: at least 90% of sampled non-person pixels must obey the fitted
-  // affine transform within 10 RGB units. Local background/product edits (bimodal scene changes) are not global edits.
   if (sortedPercentile(Float64Array.from(residuals).sort(), 90) > 10.0) return null;
+  return {
+    dim,
+    theta,
+    mode: spatial ? 'rgb-spatial' : 'rgb-uniform',
+    lumaWeights: [0.2126, 0.7152, 0.0722],
+    cx,
+    cy,
+    invSx,
+    invSy,
+  };
+}
 
-  const expected = new Uint8Array(source.length);
-  const t00 = theta[0]!, t01 = theta[1]!, t02 = theta[2]!;
-  const t10 = theta[3]!, t11 = theta[4]!, t12 = theta[5]!;
-  const t20 = theta[6]!, t21 = theta[7]!, t22 = theta[8]!;
-  const b0 = theta[9]!, b1 = theta[10]!, b2 = theta[11]!;
-  for (let i = 0; i < N; i++) {
-    const p = i * 4;
-    const x0 = source[p]! / 255, x1 = source[p + 1]! / 255, x2 = source[p + 2]! / 255;
-    expected[p] = Math.max(0, Math.min(255, Math.round((x0 * t00 + x1 * t10 + x2 * t20 + b0) * 255)));
-    expected[p + 1] = Math.max(0, Math.min(255, Math.round((x0 * t01 + x1 * t11 + x2 * t21 + b1) * 255)));
-    expected[p + 2] = Math.max(0, Math.min(255, Math.round((x0 * t02 + x1 * t12 + x2 * t22 + b2) * 255)));
-    expected[p + 3] = source[p + 3]!;
+/**
+ * Fits a monochrome grayscale projection (testing Rec.709 and Rec.601 luma) with optional spatial luminance variation
+ * when the entire candidate image is achromatic and the surroundings ring is neutral grey (so the ring's 3x3 colour
+ * subspace alone cannot distinguish grayscale from identity).
+ */
+function fitGrayField(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  w: number,
+  sampleIndices: readonly number[],
+  personMask: Uint8Array,
+  bbox: PersonBBox,
+  spatial: boolean,
+  cx: number,
+  cy: number,
+  invSx: number,
+  invSy: number,
+): LocalFieldModel | null {
+  const M = sampleIndices.length;
+  if (M < 16) return null;
+  const dim = spatial ? 7 : 2;
+  const standards: readonly (readonly [number, number, number])[] = [
+    [0.2126, 0.7152, 0.0722],
+    [0.299, 0.587, 0.114],
+  ];
+  let bestModel: LocalFieldModel | null = null;
+  let bestPersonErr = Number.POSITIVE_INFINITY;
+
+  for (const lw of standards) {
+    const feat = new Float64Array(M * dim);
+    const cyArr = new Float64Array(M);
+    for (let k = 0; k < M; k++) {
+      const idx = sampleIndices[k]!, p = idx * 4;
+      const x = idx % w, y = (idx - x) / w;
+      const base = k * dim;
+      feat[base] = (lw[0] * source[p]! + lw[1] * source[p + 1]! + lw[2] * source[p + 2]!) / 255;
+      feat[base + 1] = 1;
+      if (spatial) {
+        const u = (x - cx) * invSx, v = (y - cy) * invSy;
+        feat[base + 2] = u;
+        feat[base + 3] = v;
+        feat[base + 4] = u * u;
+        feat[base + 5] = u * v;
+        feat[base + 6] = v * v;
+      }
+      cyArr[k] = (candidate[p]! + candidate[p + 1]! + candidate[p + 2]!) / (3 * 255);
+    }
+    const A = new Float64Array(dim * dim), B = new Float64Array(dim);
+    for (let k = 0; k < M; k++) {
+      const base = k * dim, yv = cyArr[k]!;
+      for (let r = 0; r < dim; r++) {
+        const fr = feat[base + r]!;
+        for (let c = r; c < dim; c++) A[r * dim + c]! += fr * feat[base + c]!;
+        B[r]! += fr * yv;
+      }
+    }
+    for (let r = 0; r < dim; r++) for (let c = 0; c < r; c++) A[r * dim + c] = A[c * dim + r]!;
+    const sw = Math.max(1, M);
+    A[0]! += 1e-4 * sw; B[0]! += 1e-4 * sw;
+    A[1 * dim + 1]! += 1e-8 * sw;
+    if (spatial) {
+      A[2 * dim + 2]! += 1e-4 * sw; A[3 * dim + 3]! += 1e-4 * sw;
+      A[4 * dim + 4]! += 1e-3 * sw; A[5 * dim + 5]! += 1e-3 * sw; A[6 * dim + 6]! += 1e-3 * sw;
+    }
+    const theta = solveLinearMulti(A, B, dim, 1);
+    if (!theta) continue;
+    const residuals = new Float64Array(M);
+    for (let k = 0; k < M; k++) {
+      const base = k * dim;
+      let pred = 0;
+      for (let r = 0; r < dim; r++) pred += feat[base + r]! * theta[r]!;
+      residuals[k] = Math.abs(cyArr[k]! - Math.max(0, Math.min(1, pred))) * 255 * Math.sqrt(3);
+    }
+    if (sortedPercentile(Float64Array.from(residuals).sort(), 90) > 10.0) continue;
+    const model: LocalFieldModel = {
+      dim,
+      theta,
+      mode: spatial ? 'gray-spatial' : 'gray-uniform',
+      lumaWeights: lw,
+      cx,
+      cy,
+      invSx,
+      invSy,
+    };
+    // Pick the standard (Rec.709 vs Rec.601) that matches the person's luminance better.
+    const tmp = new Float64Array(3);
+    let errSum = 0, errN = 0;
+    const step = Math.max(1, Math.floor(Math.sqrt(bbox.count / 500)));
+    for (let y = bbox.minY; y <= bbox.maxY; y += step) {
+      const row = y * w;
+      for (let x = bbox.minX; x <= bbox.maxX; x += step) {
+        const i = row + x;
+        if (!personMask[i]) continue;
+        const p = i * 4;
+        evalLocalFieldPixel(model, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
+        errSum += Math.abs(candidate[p]! - tmp[0]! * 255);
+        errN++;
+      }
+    }
+    const meanErr = errN > 0 ? errSum / errN : 0;
+    if (meanErr < bestPersonErr) { bestPersonErr = meanErr; bestModel = model; }
   }
-  return expected;
+  return bestModel;
+}
+
+/**
+ * Estimates a local smooth field of the edit from a ring of non-person, non-target pixels immediately surrounding
+ * one person, extends it across the person's padded crop, and checks whether the edit was regional (the outside of
+ * the ring disagrees with the local field). When no usable ring exists (person touches most of the frame edge or the
+ * ring is all target), falls back to a uniform fit over whatever non-person, non-target pixels exist, or returns
+ * 'no-reference' when none exist so the result is held rather than passed silently.
+ */
+function estimateLocalSurroundingsExpected(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  w: number,
+  h: number,
+  personMask: Uint8Array,
+  bbox: PersonBBox,
+  allPeopleDilated: Uint8Array,
+  allPeopleRaw: Uint8Array,
+  targetExcluded: Uint8Array | null,
+  candidateAchromatic: boolean,
+): SurroundingsFitOutcome {
+  const bboxW = bbox.maxX - bbox.minX + 1;
+  const bboxH = bbox.maxY - bbox.minY + 1;
+  const guardPx = Math.max(3, Math.min(6, Math.round(0.004 * Math.max(w, h))));
+  const guardSq = guardPx * guardPx;
+  const ringOuter = Math.max(24, Math.min(96, Math.round(0.30 * Math.max(bboxW, bboxH))));
+  const ringOuterSq = ringOuter * ringOuter;
+  const pad = Math.max(12, guardPx + 8);
+  const cropX0 = Math.max(0, bbox.minX - pad);
+  const cropY0 = Math.max(0, bbox.minY - pad);
+  const cropX1 = Math.min(w, bbox.maxX + 1 + pad);
+  const cropY1 = Math.min(h, bbox.maxY + 1 + pad);
+  const cropW = cropX1 - cropX0;
+  const cropH = cropY1 - cropY0;
+
+  // Compute distance from this person inside the ring search box only (keeps work local to the person).
+  const rx0 = Math.max(0, bbox.minX - ringOuter);
+  const ry0 = Math.max(0, bbox.minY - ringOuter);
+  const rx1 = Math.min(w, bbox.maxX + 1 + ringOuter);
+  const ry1 = Math.min(h, bbox.maxY + 1 + ringOuter);
+  const rw = rx1 - rx0, rh = ry1 - ry0;
+  const thisPerson = new Uint8Array(rw * rh);
+  for (let y = 0; y < rh; y++) {
+    const srcRow = (ry0 + y) * w + rx0;
+    const dstRow = y * rw;
+    for (let x = 0; x < rw; x++) thisPerson[dstRow + x] = personMask[srcRow + x] ? 1 : 0;
+  }
+  // squaredDistanceTransform returns squared distance to the nearest nonzero pixel, so distance to this person.
+  const distFromPersonSq = squaredDistanceTransform(thisPerson, rw, rh);
+
+  const ringCandidates: number[] = [];
+  for (let y = 0; y < rh; y++) {
+    const fy = ry0 + y;
+    const fRow = fy * w;
+    const rRow = y * rw;
+    for (let x = 0; x < rw; x++) {
+      const d2 = distFromPersonSq[rRow + x]!;
+      if (d2 <= guardSq || d2 > ringOuterSq) continue;
+      const fi = fRow + rx0 + x;
+      if (allPeopleDilated[fi] || (targetExcluded && targetExcluded[fi])) continue;
+      ringCandidates.push(fi);
+    }
+  }
+
+  const cx = (bbox.minX + bbox.maxX) * 0.5;
+  const cy = (bbox.minY + bbox.maxY) * 0.5;
+  const invSx = 1 / Math.max(1, bboxW * 0.5);
+  const invSy = 1 / Math.max(1, bboxH * 0.5);
+
+  const pickSamples = (pool: readonly number[], maxSamples: number): { all: number[]; unclipped: number[]; p95Diff: number; p95Chroma: number } => {
+    const step = Math.max(1, Math.floor(pool.length / maxSamples));
+    const all: number[] = [], unclipped: number[] = [], diffs: number[] = [], chromas: number[] = [];
+    for (let k = 0; k < pool.length; k += step) {
+      const i = pool[k]!, p = i * 4;
+      const sr = source[p]!, sg = source[p + 1]!, sb = source[p + 2]!;
+      const cr = candidate[p]!, cg = candidate[p + 1]!, cb = candidate[p + 2]!;
+      all.push(i);
+      if (cr > 2 && cg > 2 && cb > 2 && cr < 253 && cg < 253 && cb < 253) unclipped.push(i);
+      diffs.push(Math.max(Math.abs(cr - sr), Math.abs(cg - sg), Math.abs(cb - sb)));
+      chromas.push(Math.max(Math.abs(sr - sg), Math.abs(sg - sb), Math.abs(sr - sb)));
+    }
+    const p95Diff = diffs.length > 0 ? sortedPercentile(Float64Array.from(diffs).sort(), 95) : 0;
+    const p95Chroma = chromas.length > 0 ? sortedPercentile(Float64Array.from(chromas).sort(), 95) : 0;
+    return { all, unclipped, p95Diff, p95Chroma };
+  };
+
+  let model: LocalFieldModel | null = null;
+  let usedLocalRing = false;
+
+  const tryFit = (pool: readonly number[], spatial: boolean): LocalFieldModel | null => {
+    const { all, unclipped, p95Diff, p95Chroma } = pickSamples(pool, 2500);
+    const fitPool = unclipped.length >= (spatial ? 128 : 64) ? unclipped : all;
+    let fitted: LocalFieldModel | null = null;
+    if (p95Diff >= 0.5) {
+      fitted = fitRgbField(source, candidate, w, fitPool, spatial, cx, cy, invSx, invSy);
+    }
+    if (candidateAchromatic) {
+      // When the entire candidate image is pure monochrome and the surroundings are neutral or single-colour
+      // (rank-deficient in chroma), identity ridge pulls fitRgbField toward a translation instead of luma projection;
+      // check whether a standard grayscale projection matches the surroundings cleanly.
+      const rgbIsChromatic = fitted === null || (() => {
+        const tmp = new Float64Array(3);
+        const step = Math.max(1, Math.floor(Math.sqrt(bbox.count / 256)));
+        for (let y = bbox.minY; y <= bbox.maxY; y += step) {
+          const row = y * w;
+          for (let x = bbox.minX; x <= bbox.maxX; x += step) {
+            if (!personMask[row + x]) continue;
+            const p = (row + x) * 4;
+            evalLocalFieldPixel(fitted!, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
+            const r = tmp[0]! * 255, g = tmp[1]! * 255, b = tmp[2]! * 255;
+            if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 4) return true;
+          }
+        }
+        return false;
+      })();
+      if (rgbIsChromatic && (p95Diff >= 0.5 || p95Chroma < 3)) {
+        const grayModel = fitGrayField(source, candidate, w, fitPool, personMask, bbox, spatial, cx, cy, invSx, invSy);
+        if (grayModel) return grayModel;
+      }
+    }
+    return fitted;
+  };
+
+  if (ringCandidates.length >= 128) {
+    usedLocalRing = true;
+    model = tryFit(ringCandidates, true);
+  } else {
+    // No usable ring exists (person touches most of the frame edge, or the ring is all target):
+    // fall back to a uniform transform derived from whatever non-person, non-target pixels exist.
+    const fallbackPool: number[] = [];
+    const N = w * h;
+    for (let i = 0; i < N; i++) {
+      if (allPeopleRaw[i] || (targetExcluded && targetExcluded[i])) continue;
+      fallbackPool.push(i);
+    }
+    if (fallbackPool.length === 0) return { kind: 'no-reference' };
+    model = tryFit(fallbackPool, false);
+  }
+
+  if (!model) return { kind: 'identity' };
+
+  const expectedCrop = new Uint8Array(cropW * cropH * 4);
+  const tmp = new Float64Array(3);
+  for (let y = 0; y < cropH; y++) {
+    const fy = cropY0 + y;
+    const srcRow = fy * w + cropX0;
+    const dstRow = y * cropW;
+    for (let x = 0; x < cropW; x++) {
+      const sp = (srcRow + x) * 4;
+      const dp = (dstRow + x) * 4;
+      evalLocalFieldPixel(model, source[sp]!, source[sp + 1]!, source[sp + 2]!, cropX0 + x, fy, tmp);
+      expectedCrop[dp] = Math.max(0, Math.min(255, Math.round(tmp[0]! * 255)));
+      expectedCrop[dp + 1] = Math.max(0, Math.min(255, Math.round(tmp[1]! * 255)));
+      expectedCrop[dp + 2] = Math.max(0, Math.min(255, Math.round(tmp[2]! * 255)));
+      expectedCrop[dp + 3] = source[sp + 3]!;
+    }
+  }
+
+  // Detect whether the surroundings edit was regional rather than whole-photo: if non-person, non-target pixels
+  // outside this person's local ring disagree with the fitted field, the person was edited together with their region.
+  let isRegional = false;
+  if (usedLocalRing) {
+    const stride = Math.max(1, Math.floor(Math.sqrt((w * h) / 4096)));
+    let outsideN = 0, outsideMismatch = 0;
+    for (let y = 0; y < h; y += stride) {
+      const row = y * w;
+      for (let x = 0; x < w; x += stride) {
+        const i = row + x;
+        if (allPeopleDilated[i] || (targetExcluded && targetExcluded[i])) continue;
+        if (x >= rx0 && x < rx1 && y >= ry0 && y < ry1 && distFromPersonSq[(y - ry0) * rw + (x - rx0)]! <= ringOuterSq) continue;
+        outsideN++;
+        const p = i * 4;
+        evalLocalFieldPixel(model, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
+        const err = Math.hypot(candidate[p]! - tmp[0]! * 255, candidate[p + 1]! - tmp[1]! * 255, candidate[p + 2]! - tmp[2]! * 255);
+        if (err > 12) outsideMismatch++;
+      }
+    }
+    if (outsideN >= 32 && outsideMismatch / outsideN >= 0.03) isRegional = true;
+  }
+
+  return { kind: 'model', expectedCrop, cropX0, cropY0, cropW, cropH, isRegional };
 }
 
 interface BandTileSummary {
@@ -970,6 +1323,225 @@ function evaluatePersonSafety(
   };
 }
 
+function regionDeSsim(frame: Frame, region: Uint8Array): { deP95: number; ssim: number } {
+  let n = 0;
+  for (let i = 0; i < region.length; i++) n += region[i]!;
+  if (!n) return { deP95: 0, ssim: 1 };
+  const vals = new Float32Array(n);
+  let k = 0, ss = 0;
+  for (let i = 0; i < region.length; i++) {
+    if (!region[i]) continue;
+    vals[k++] = frame.de[i]!;
+    ss += frame.ssim[i]!;
+  }
+  vals.sort();
+  return { deP95: sortedPercentile(vals, 95), ssim: ss / n };
+}
+
+function sliceFloat3(src: Float32Array, w: number, x0: number, y0: number, cw: number, ch: number): Float32Array {
+  const out = new Float32Array(cw * ch * 3);
+  for (let y = 0; y < ch; y++) {
+    const srcStart = ((y0 + y) * w + x0) * 3;
+    out.set(src.subarray(srcStart, srcStart + cw * 3), y * cw * 3);
+  }
+  return out;
+}
+
+function sliceU8(src: Uint8Array, w: number, x0: number, y0: number, cw: number, ch: number): Uint8Array {
+  const out = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) {
+    const srcStart = (y0 + y) * w + x0;
+    out.set(src.subarray(srcStart, srcStart + cw), y * cw);
+  }
+  return out;
+}
+
+function sliceF32(src: Float32Array, w: number, x0: number, y0: number, cw: number, ch: number): Float32Array {
+  const out = new Float32Array(cw * ch);
+  for (let y = 0; y < ch; y++) {
+    const srcStart = (y0 + y) * w + x0;
+    out.set(src.subarray(srcStart, srcStart + cw), y * cw);
+  }
+  return out;
+}
+
+interface PeopleEvaluationResult {
+  readonly safety: IdentityPersonSafetyMetrics;
+  readonly anyFailed: boolean;
+  readonly anyUnchecked: boolean;
+}
+
+/**
+ * Evaluates each protected person independently: first against the unchanged source, and when changed, against a
+ * smooth spatial+colour field fitted to their own immediate surroundings ring (falling back to whatever non-person
+ * pixels exist when no ring is usable, or holding as 'people could not be checked' when none exist).
+ *
+ * A regional edit that changes a person together with the area around them is treated as the person's own choice,
+ * and is shown in the result note as 'people in the edited area were changed with it'.
+ */
+function evaluatePeopleWithSurroundings(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  frame: Frame,
+  Lc: Float32Array,
+  protectedPeopleInstances: readonly IdentityInstance[],
+  allPersonMasks: readonly Uint8Array[],
+  targetMasks: readonly Uint8Array[],
+  erodePx: number,
+  thresholds: IdentityGateThresholds,
+): PeopleEvaluationResult {
+  const { w, h } = frame, N = w * h;
+  const allPeopleRaw = unionMask(allPersonMasks, N) ?? new Uint8Array(N);
+  const guardPx = Math.max(3, Math.min(6, Math.round(0.004 * Math.max(w, h))));
+  const allPeopleDilated = allPeopleRaw.some(Boolean) ? dilate(allPeopleRaw, w, h, guardPx) : new Uint8Array(N);
+  const targetExcluded = unionMask(targetMasks, N);
+  let candidateAchromaticCached: boolean | null = null;
+  const getCandidateAchromatic = () => {
+    if (candidateAchromaticCached === null) candidateAchromaticCached = isCandidateAchromatic(candidate, w, h);
+    return candidateAchromaticCached;
+  };
+
+  let headPx = 0, bodyPx = 0;
+  let headAb = 0, headHue = 0, headChromaLoss = 0, headTileAbP95 = 0, headTileAbMax = 0, headCombined = 0;
+  let bodyAb = 0, bodyHue = 0, bodyChromaLoss = 0, bodyTileAbP95 = 0, bodyTileAbMax = 0, bodyCombined = 0;
+  let seamP98 = 0, edgeDeP95 = 0, edgeExcessP95 = 0, edgeSevereFrac = 0;
+  let faceSsim: number | null = null, faceEdgeF1: number | null = null;
+  let anyTransformApplied = false;
+  let anyFailed = false;
+  let anyUnchecked = false;
+  const notes: string[] = [];
+  const reasons: string[] = [];
+  const addNote = (n: string) => { if (!notes.includes(n)) notes.push(n); };
+  const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
+
+  const absorb = (s: IdentityPersonSafetyMetrics) => {
+    headPx += s.head_px;
+    bodyPx += s.body_px;
+    if (s.head_ab_mean > headAb) headAb = s.head_ab_mean;
+    if (s.head_hue_deg > headHue) headHue = s.head_hue_deg;
+    if (s.head_chroma_loss > headChromaLoss) headChromaLoss = s.head_chroma_loss;
+    if (s.head_tile_ab_p95 > headTileAbP95) headTileAbP95 = s.head_tile_ab_p95;
+    if (s.head_tile_ab_max > headTileAbMax) headTileAbMax = s.head_tile_ab_max;
+    if (s.head_combined_max > headCombined) headCombined = s.head_combined_max;
+    if (s.body_ab_mean > bodyAb) bodyAb = s.body_ab_mean;
+    if (s.body_hue_deg > bodyHue) bodyHue = s.body_hue_deg;
+    if (s.body_chroma_loss > bodyChromaLoss) bodyChromaLoss = s.body_chroma_loss;
+    if (s.body_tile_ab_p95 > bodyTileAbP95) bodyTileAbP95 = s.body_tile_ab_p95;
+    if (s.body_tile_ab_max > bodyTileAbMax) bodyTileAbMax = s.body_tile_ab_max;
+    if (s.body_combined_max > bodyCombined) bodyCombined = s.body_combined_max;
+    if (s.seam_lab_p98 > seamP98) seamP98 = s.seam_lab_p98;
+    if (s.edge_band_de_p95 > edgeDeP95) edgeDeP95 = s.edge_band_de_p95;
+    if (s.edge_band_excess_de_p95 > edgeExcessP95) edgeExcessP95 = s.edge_band_excess_de_p95;
+    if (s.edge_band_severe_frac > edgeSevereFrac) edgeSevereFrac = s.edge_band_severe_frac;
+    if (s.face_ssim !== null && (faceSsim === null || s.face_ssim < faceSsim)) faceSsim = s.face_ssim;
+    if (s.face_edge_f1 !== null && (faceEdgeF1 === null || s.face_edge_f1 < faceEdgeF1)) faceEdgeF1 = s.face_edge_f1;
+    if (s.global_transform_applied) anyTransformApplied = true;
+    for (const n of s.notes) addNote(n);
+    for (const r of s.reasons) addReason(r);
+  };
+
+  for (const instance of protectedPeopleInstances) {
+    const mask = toBinary(instance.mask, N);
+    const bbox = maskBBox(mask, w, h);
+    if (bbox.count === 0) continue;
+    const eroded = erode(mask, w, h, erodePx);
+    const evalMask = eroded.some(Boolean) ? eroded : mask;
+    const rawBody = regionDeSsim(frame, evalMask);
+    const rawSafety = evaluatePersonSafety(frame, [instance], thresholds, false);
+    const rawBodyFailed = rawBody.ssim < thresholds.personSsim || rawBody.deP95 >= thresholds.personDeP95;
+    if (!rawBodyFailed && rawSafety.reasons.length === 0) {
+      absorb(rawSafety);
+      continue;
+    }
+
+    const fit = estimateLocalSurroundingsExpected(
+      source, candidate, w, h, mask, bbox, allPeopleDilated, allPeopleRaw, targetExcluded, getCandidateAchromatic(),
+    );
+    if (fit.kind === 'no-reference') {
+      anyUnchecked = true;
+      addNote('people could not be checked');
+      continue;
+    }
+    if (fit.kind === 'identity') {
+      absorb(rawSafety);
+      anyFailed = true;
+      if (rawSafety.reasons.length === 0 && rawBodyFailed) addReason(IDENTITY_GATE_REASONS.personChanged);
+      continue;
+    }
+
+    const { expectedCrop, cropX0, cropY0, cropW, cropH, isRegional } = fit;
+    const cropN = cropW * cropH;
+    const labE = blurredLab(expectedCrop, cropW, cropH);
+    const labCCrop = sliceFloat3(frame.labC, w, cropX0, cropY0, cropW, cropH);
+    const maskCrop = sliceU8(mask, w, cropX0, cropY0, cropW, cropH);
+    const evalMaskCrop = sliceU8(evalMask, w, cropX0, cropY0, cropW, cropH);
+    const deRes = new Float32Array(cropN);
+    for (let i = 0; i < cropN; i++) {
+      if (!maskCrop[i]) continue;
+      deRes[i] = ciede2000(labE[i * 3]!, labE[i * 3 + 1]!, labE[i * 3 + 2]!, labCCrop[i * 3]!, labCCrop[i * 3 + 1]!, labCCrop[i * 3 + 2]!);
+    }
+    const Le = lightnessPlane(expectedCrop, cropN);
+    const LcCrop = sliceF32(Lc, w, cropX0, cropY0, cropW, cropH);
+    const edgesCCrop = sliceU8(frame.edgesC, w, cropX0, cropY0, cropW, cropH);
+    const cropFrame: Frame = {
+      w: cropW,
+      h: cropH,
+      labS: labE,
+      labC: labCCrop,
+      de: deRes,
+      ssim: ssimMap(Le, LcCrop, cropW, cropH),
+      edgesS: skimageCanny(Le, cropW, cropH),
+      edgesC: edgesCCrop,
+    };
+    const fb = instance.faceBox;
+    const croppedInstance: IdentityInstance = {
+      ...instance,
+      mask: maskCrop,
+      ...(fb ? { faceBox: { x0: fb.x0 - cropX0, y0: fb.y0 - cropY0, x1: fb.x1 - cropX0, y1: fb.y1 - cropY0 } } : {}),
+    };
+    const resBody = regionDeSsim(cropFrame, evalMaskCrop);
+    const resSafety = evaluatePersonSafety(cropFrame, [croppedInstance], thresholds, true);
+    const resBodyFailed = resBody.ssim < thresholds.personSsim || resBody.deP95 >= thresholds.personDeP95;
+    absorb(resSafety);
+    if (resBodyFailed || resSafety.reasons.length > 0) {
+      anyFailed = true;
+      if (resSafety.reasons.length === 0 && resBodyFailed) addReason(IDENTITY_GATE_REASONS.personChanged);
+    } else if (isRegional) {
+      addNote('people in the edited area were changed with it');
+    }
+  }
+
+  return {
+    safety: {
+      head_px: headPx,
+      body_px: bodyPx,
+      head_ab_mean: round(headAb, 3),
+      head_hue_deg: round(headHue, 3),
+      head_chroma_loss: round(headChromaLoss, 4),
+      head_tile_ab_p95: round(headTileAbP95, 3),
+      head_tile_ab_max: round(headTileAbMax, 3),
+      head_combined_max: round(headCombined, 3),
+      body_ab_mean: round(bodyAb, 3),
+      body_hue_deg: round(bodyHue, 3),
+      body_chroma_loss: round(bodyChromaLoss, 4),
+      body_tile_ab_p95: round(bodyTileAbP95, 3),
+      body_tile_ab_max: round(bodyTileAbMax, 3),
+      body_combined_max: round(bodyCombined, 3),
+      seam_lab_p98: round(seamP98, 3),
+      edge_band_de_p95: round(edgeDeP95, 3),
+      edge_band_excess_de_p95: round(edgeExcessP95, 3),
+      edge_band_severe_frac: round(edgeSevereFrac, 4),
+      face_ssim: faceSsim === null ? null : round(faceSsim, 4),
+      face_edge_f1: faceEdgeF1 === null ? null : round(faceEdgeF1, 4),
+      global_transform_applied: anyTransformApplied,
+      notes,
+      reasons,
+    },
+    anyFailed,
+    anyUnchecked,
+  };
+}
+
 function emptyMetrics(width: number, height: number, reason?: string): IdentityGateMetrics {
   return { width, height, erode_px: 0, frame_de_p95: null, frame_de_median: null, products: null, lettering: null, people: null, personSafety: null, collateral: null, unmeasured: {}, ...(reason ? { reason } : {}) };
 }
@@ -983,6 +1555,7 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   if (!isRGBA(source, N) || !isRGBA(candidate, N)) return dimensions(`source and candidate must both be ${W}x${H} RGBA`);
   const instances = input.instances ?? [];
   if (instances.some(instance => !(instance.mask instanceof Uint8Array) || (instance.mask.length !== N && instance.mask.length !== N * 4))) return dimensions(`every instance mask must be ${W}x${H}`);
+  if (input.targetMask != null && (!(input.targetMask instanceof Uint8Array) || (input.targetMask.length !== N && input.targetMask.length !== N * 4))) return dimensions(`target mask must be ${W}x${H}`);
   if (input.collateralRegions && (input.collateralRegions.width !== W || input.collateralRegions.height !== H)) return dimensions(`collateral regions must be ${W}x${H}`);
 
   const e = identityErodeRadius(W, H), unmeasured: Partial<Record<IdentityGateCheck, string>> = {};
@@ -1000,8 +1573,9 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const peopleRegion = nonEmpty(erodedPeopleRegion) ? erodedPeopleRegion : (nonEmpty(rawPeopleUnion) ? rawPeopleUnion : null);
 
   let products: IdentityRegionMetrics | null = null, lettering: IdentityTextProxy | null = null, people: IdentityRegionMetrics | null = null;
-  let residualPeople: IdentityRegionMetrics | null = null;
   let personSafety: IdentityPersonSafetyMetrics | null = null;
+  let peopleFailed = false;
+  let peopleUnchecked = false;
   let frameP95: number | null = null, frameMedian: number | null = null;
   if (nonEmpty(hueRegion) || nonEmpty(letteringRegion) || nonEmpty(peopleRegion)) {
     const labS = blurredLab(source, W, H), labC = blurredLab(candidate, W, H), de = new Float32Array(N);
@@ -1015,27 +1589,15 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     if (peopleRegion) {
       people = regionMetrics(frame, peopleRegion);
       if (people) {
-        const rawSafety = evaluatePersonSafety(frame, protectedPeopleInstances, thresholds, false);
-        const rawWholeBodyFailed = people.ssim < thresholds.personSsim || people.de_p95 >= thresholds.personDeP95;
-        if (!rawWholeBodyFailed && rawSafety.reasons.length === 0) {
-          residualPeople = people;
-          personSafety = rawSafety;
-        } else {
-          const allPersonMasks = instances.filter(instance => instance.kind === 'person').map(instance => instance.mask);
-          const targetMasks = instances.filter(isTarget).map(instance => instance.mask);
-          const expected = estimateGlobalSceneExpected(source, candidate, W, H, allPersonMasks, targetMasks);
-          if (expected) {
-            const labE = blurredLab(expected, W, H), deRes = new Float32Array(N);
-            for (let i = 0; i < N; i++) deRes[i] = ciede2000(labE[i * 3]!, labE[i * 3 + 1]!, labE[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
-            const Le = lightnessPlane(expected, N);
-            const personFrame: Frame = { w: W, h: H, labS: labE, labC, de: deRes, ssim: ssimMap(Le, Lc, W, H), edgesS: skimageCanny(Le, W, H), edgesC: frame.edgesC };
-            residualPeople = regionMetrics(personFrame, peopleRegion);
-            personSafety = evaluatePersonSafety(personFrame, protectedPeopleInstances, thresholds, true);
-          } else {
-            residualPeople = people;
-            personSafety = rawSafety;
-          }
-        }
+        const allPersonMasks = instances.filter(instance => instance.kind === 'person').map(instance => instance.mask);
+        const targetMasks = instances.filter(isTarget).map(instance => instance.mask);
+        if (input.targetMask) targetMasks.push(input.targetMask);
+        const evalRes = evaluatePeopleWithSurroundings(
+          source, candidate, frame, Lc, protectedPeopleInstances, allPersonMasks, targetMasks, e, thresholds,
+        );
+        personSafety = evalRes.safety;
+        peopleFailed = evalRes.anyFailed;
+        peopleUnchecked = evalRes.anyUnchecked;
       }
     }
   }
@@ -1049,15 +1611,19 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     measured.push('product-lettering');
     if (hard.productLettering && lettering.edge_f1 < thresholds.productLetteringEdgeF1) { failures.push('product-lettering'); reasons.push(IDENTITY_GATE_REASONS.productLettering); }
   } else unmeasured['product-lettering'] = !letteringRegion ? 'no product mask' : !nonEmpty(letteringRegion) ? 'product region is empty after erosion' : 'no text tile';
-  if (people) {
+  if (people && !peopleUnchecked) {
     measured.push('person-identity');
-    const bodyCheck = residualPeople ?? people;
-    const wholeBodyFailed = bodyCheck.ssim < thresholds.personSsim || bodyCheck.de_p95 >= thresholds.personDeP95;
     const safetyReasons = personSafety?.reasons ?? [];
-    if (hard.personIdentity && (wholeBodyFailed || safetyReasons.length > 0)) {
+    if (hard.personIdentity && (peopleFailed || safetyReasons.length > 0)) {
       failures.push('person-identity');
       if (safetyReasons.length > 0) reasons.push(...safetyReasons);
       else reasons.push(IDENTITY_GATE_REASONS.personChanged);
+    }
+  } else if (peopleUnchecked) {
+    unmeasured['person-identity'] = 'people could not be checked';
+    if (hard.personIdentity) {
+      failures.push('person-identity');
+      reasons.push('people could not be checked');
     }
   } else unmeasured['person-identity'] = input.expectPeople
     ? 'people could not be checked'
@@ -1076,7 +1642,9 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   } else unmeasured['collateral-strong'] = 'no collateral regions';
 
   const noteList: string[] = [...(personSafety?.notes ?? [])];
-  if (input.expectPeople && !people) noteList.push('people could not be checked');
+  if ((input.expectPeople && !people) || peopleUnchecked) {
+    if (!noteList.includes('people could not be checked')) noteList.push('people could not be checked');
+  }
   const notes = noteList.length > 0 ? noteList : undefined;
   return { pass: failures.length === 0, failures, reasons, ...(notes ? { notes } : {}), measured, metrics: { width: W, height: H, erode_px: e, frame_de_p95: frameP95, frame_de_median: frameMedian, products, lettering, people, personSafety, collateral, unmeasured } };
 }
