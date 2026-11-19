@@ -4,7 +4,11 @@ import { generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/aut
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
-import { SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import {
+  SPEND_LEDGER_UNREADABLE_MESSAGE,
+  effectiveSpendCallChargedMicros,
+  effectiveSpendCallOverageMicros,
+} from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, isGeneralImagePersonSegmentationClass, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGateNumericMetrics, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
@@ -520,10 +524,10 @@ export function createGeneralImageTaskController(
     const totalSpentMicros = ledger.settledMicros + (ledger.unmatchedMicros ?? 0);
     const anyEstimated = ledger.calls.some(call => call.status === 'settled' && (call.estimated === true || call.costStatus === 'upper-bound'))
       || (ledger.unmatched ?? []).some(entry => entry.estimated);
-    const overageCall = taskCalls.find(call => call.status === 'settled' && (call.overageMicros ?? 0) > 0 && call.chargedMicros !== undefined)
-      ?? ledger.calls.find(call => call.status === 'settled' && (call.overageMicros ?? 0) > 0 && call.chargedMicros !== undefined);
+    const overageCall = taskCalls.find(call => effectiveSpendCallOverageMicros(call) > 0)
+      ?? ledger.calls.find(call => effectiveSpendCallOverageMicros(call) > 0);
     const overage = overageCall
-      ? Object.freeze({ reportedMicros: overageCall.chargedMicros!, heldMicros: overageCall.reservedMicros })
+      ? Object.freeze({ reportedMicros: effectiveSpendCallChargedMicros(overageCall), heldMicros: overageCall.reservedMicros })
       : undefined;
     const releasedCalls = taskCalls.filter(call => call.status === 'released');
     const sentMeta = taskCalls.length > 1 && releasedCalls.length > 0
@@ -560,7 +564,7 @@ export function createGeneralImageTaskController(
     }
     const settledCalls = taskCalls.filter(call => call.status === 'settled');
     if (settledCalls.length > 0) {
-      const stoppedCallMicros = settledCalls.reduce((sum, call) => sum + (call.chargedMicros ?? call.reservedMicros), 0);
+      const stoppedCallMicros = settledCalls.reduce((sum, call) => sum + effectiveSpendCallChargedMicros(call), 0);
       const isEstimated = anyEstimated || settledCalls.some(call => call.estimated === true || call.costStatus === 'upper-bound');
       return Object.freeze({
         status: isEstimated ? 'settled-estimated' as const : 'settled' as const,
@@ -629,13 +633,13 @@ export function createGeneralImageTaskController(
     const ledgerReceipts: GeneralImageImageReceipt[] = ledger.calls
       .filter(call => call.status === 'settled' && call.chargedMicros !== undefined)
       .map(call => Object.freeze({
-        chargedMicros: call.chargedMicros!,
+        chargedMicros: effectiveSpendCallChargedMicros(call),
         costStatus: call.costStatus ?? 'upper-bound',
         reservedMicros: call.reservedMicros,
         ...(call.usage ? { usage: call.usage } : {}),
         ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
       }));
-    const hadBillingOverage = ledger.calls.some(call => (call.overageMicros ?? 0) > 0);
+    const hadBillingOverage = ledger.calls.some(call => effectiveSpendCallOverageMicros(call) > 0);
     if (hadBillingOverage) imageServiceBlocked = 'billing';
     const nextSettlement = view.phase === 'stopped'
       ? buildStopSettlementFromLedger(ledger, stoppedTaskId)
@@ -5045,9 +5049,9 @@ export function createGeneralImageTaskController(
         const pendingCalls = [...openImageCalls].filter(call => !call.settled && call.assignmentId === view.assignmentId);
         const anyEstimated = (view.imageReceipts ?? []).some(receipt => receipt.costStatus === 'upper-bound')
           || (spendSnapshot?.calls.some(call => call.status === 'settled' && (call.estimated === true || call.costStatus === 'upper-bound')) ?? false);
-        const overageCall = spendSnapshot?.calls.find(call => call.status === 'settled' && (call.overageMicros ?? 0) > 0 && call.chargedMicros !== undefined);
+        const overageCall = spendSnapshot?.calls.find(call => effectiveSpendCallOverageMicros(call) > 0);
         const overage = overageCall
-          ? Object.freeze({ reportedMicros: overageCall.chargedMicros!, heldMicros: overageCall.reservedMicros })
+          ? Object.freeze({ reportedMicros: effectiveSpendCallChargedMicros(overageCall), heldMicros: overageCall.reservedMicros })
           : undefined;
         let stopSettlement: GeneralImageStopSettlement;
         if (pendingCalls.length > 0 || imageHeldMicros > 0) {

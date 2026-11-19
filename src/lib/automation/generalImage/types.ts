@@ -411,6 +411,15 @@ export interface GeneralImageTaskInput { readonly assignmentId?: string; readonl
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';
 export type GeneralImageSpendLedgerHealth = 'ready' | 'unreadable' | 'locked';
 export type GeneralImageSpendCallStatus = 'held' | 'settled' | 'unconfirmed' | 'released' | 'cleared';
+export interface GeneralImageSpendConflictReceipt {
+  readonly chargedMicros: number;
+  readonly costStatus: 'actual' | 'reported' | 'upper-bound';
+  readonly estimated: boolean;
+  readonly invalidUsageFlag?: boolean;
+  readonly usage?: GeneralImageImageUsage;
+  readonly usageStatus?: 'unavailable';
+  readonly recordedAt: number;
+}
 export interface GeneralImageSpendCallEntry {
   readonly reservationId: string;
   readonly assignmentId: string;
@@ -431,6 +440,7 @@ export interface GeneralImageSpendCallEntry {
   readonly settledAfterClear?: boolean;
   readonly conflictCount?: number;
   readonly conflictingMicros?: readonly number[];
+  readonly conflicts?: readonly GeneralImageSpendConflictReceipt[];
 }
 export interface GeneralImageSpendUnmatchedReceipt {
   readonly reservationId: string;

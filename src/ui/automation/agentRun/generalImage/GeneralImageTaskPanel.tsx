@@ -1178,8 +1178,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null;
-  const invalidUsageFlagged = Boolean(view?.spendSnapshot?.calls.some(call => call.invalidUsageFlag));
-  const conflictingReceiptFlagged = Boolean(view?.spendSnapshot?.calls.some(call => (call.conflictCount ?? 0) > 0));
+  const invalidUsageFlagged = Boolean(view?.spendSnapshot?.calls.some(call => call.invalidUsageFlag || call.conflicts?.some(c => c.invalidUsageFlag)));
+  const conflictingReceiptFlagged = Boolean(view?.spendSnapshot?.calls.some(call => (call.conflicts?.length ?? 0) > 0 || (call.conflictCount ?? 0) > 0));
   const unmatchedMicros = view?.spendSnapshot?.unmatchedMicros ?? 0;
   const hasPreStartSpendDetails = Boolean(
     view

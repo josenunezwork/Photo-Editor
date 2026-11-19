@@ -340,21 +340,41 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(dup?.conflictCount).toBeUndefined();
     expect(dup?.chargedMicros).toBe(1_300_000);
 
-    // Different smaller receipt records a conflict and keeps $1.30 (does not reopen $1.50 hold!).
+    // Different smaller receipt records a conflict and keeps $1.30 unchanged forever (does not reopen $1.50 hold!).
     const smaller = await ledger.settle('res-1', { chargedMicros: 47_000, costStatus: 'actual', estimated: false });
-    expect(smaller).toMatchObject({ chargedMicros: 1_300_000, conflictCount: 1, conflictingMicros: [47_000] });
+    expect(smaller).toMatchObject({ chargedMicros: 1_300_000, conflictCount: 1 });
+    expect(smaller?.conflicts).toHaveLength(1);
+    expect(smaller?.conflicts?.[0]).toMatchObject({ chargedMicros: 47_000 });
     expect(await ledger.reserve({ reservationId: 'res-2', assignmentId: 'asg-wonce', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
 
-    // Different larger receipt records a conflict and uses the larger amount.
-    const larger = await ledger.settle('res-1', { chargedMicros: 1_600_000, costStatus: 'actual', estimated: false });
-    expect(larger).toMatchObject({ chargedMicros: 1_600_000, conflictCount: 2, overageMicros: 100_000 });
+    // Different larger receipt ($1.75) appends to conflicts WITHOUT overwriting the first receipt ($1.30);
+    // the amount that counts against the balance is the maximum ($1.75), derived on read.
+    const larger = await ledger.settle('res-1', { chargedMicros: 1_750_000, costStatus: 'upper-bound', estimated: true });
+    expect(larger).toMatchObject({ chargedMicros: 1_300_000, costStatus: 'actual', estimated: false, conflictCount: 2 });
+    expect(larger?.conflicts).toHaveLength(2);
+    expect(larger?.conflicts?.[1]).toMatchObject({ chargedMicros: 1_750_000, costStatus: 'upper-bound', estimated: true });
+    expect(ledger.assignmentSnapshot('asg-wonce')).toMatchObject({
+      settledMicros: 1_750_000,
+      remainingMicros: 250_000,
+    });
+
+    // Identical replay of the original $1.30 or any already-recorded conflict ($0.047, $1.75) is a no-op!
+    const replayOriginal = await ledger.settle('res-1', { chargedMicros: 1_300_000, costStatus: 'actual', estimated: false });
+    expect(replayOriginal?.conflictCount).toBe(2);
+    expect(replayOriginal?.conflicts).toHaveLength(2);
+    const replaySmaller = await ledger.settle('res-1', { chargedMicros: 47_000, costStatus: 'actual', estimated: false });
+    expect(replaySmaller?.conflictCount).toBe(2);
+    expect(replaySmaller?.conflicts).toHaveLength(2);
+    const replayLarger = await ledger.settle('res-1', { chargedMicros: 1_750_000, costStatus: 'upper-bound', estimated: true });
+    expect(replayLarger?.conflictCount).toBe(2);
+    expect(replayLarger?.conflicts).toHaveLength(2);
 
     // Receipt for an unknown id is recorded under unmatched and counted against the allowance.
     await ledger.settle('res-unknown-999', { chargedMicros: 250_000, costStatus: 'actual', estimated: false }, 'asg-wonce');
     const snap = ledger.assignmentSnapshot('asg-wonce');
     expect(snap.unmatchedMicros).toBe(250_000);
     expect(snap.unmatched).toHaveLength(1);
-    expect(snap.remainingMicros).toBe(2_000_000 - 1_600_000 - 250_000);
+    expect(snap.remainingMicros).toBe(2_000_000 - 1_750_000 - 250_000);
   });
 
   it('Ruling 6: lowering allowance takes effect immediately even below held, and malformed settle charges are refused', async () => {

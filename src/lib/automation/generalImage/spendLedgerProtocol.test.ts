@@ -87,6 +87,15 @@ describe('spendLedgerProtocol shared serializer and parser (Ruling 4)', () => {
         settledAt: 1_700_000_035_000,
         conflictCount: 1,
         conflictingMicros: [47_000],
+        conflicts: [
+          {
+            chargedMicros: 47_000,
+            costStatus: 'actual',
+            estimated: false,
+            usage: USAGE,
+            recordedAt: 1_700_000_036_000,
+          },
+        ],
       },
       // 5. Unconfirmed hold
       {

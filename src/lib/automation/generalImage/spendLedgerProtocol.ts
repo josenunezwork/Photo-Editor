@@ -7,6 +7,7 @@ import {
   type GeneralImageSetAllowanceResponse,
   type GeneralImageSpendCallEntry,
   type GeneralImageSpendCallStatus,
+  type GeneralImageSpendConflictReceipt,
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
@@ -19,6 +20,7 @@ export type {
   GeneralImageSetAllowanceResponse,
   GeneralImageSpendCallEntry,
   GeneralImageSpendCallStatus,
+  GeneralImageSpendConflictReceipt,
   GeneralImageSpendLedgerHealth,
   GeneralImageSpendLedgerSnapshot,
   GeneralImageSpendUnmatchedReceipt,
@@ -75,6 +77,79 @@ export function parseGeneralImageSpendUsage(value: unknown): GeneralImageImageUs
   });
 }
 
+/**
+ * Derives the amount that counts against the allowance for a settled call on read:
+ * the maximum across the immutable first receipt and every recorded conflict receipt.
+ */
+export function effectiveSpendCallChargedMicros(entry: GeneralImageSpendCallEntry): number {
+  let max = entry.chargedMicros ?? entry.reservedMicros;
+  if (entry.conflicts) {
+    for (const conflict of entry.conflicts) {
+      if (conflict.chargedMicros > max) max = conflict.chargedMicros;
+    }
+  }
+  if (entry.conflictingMicros) {
+    for (const micros of entry.conflictingMicros) {
+      if (micros > max) max = micros;
+    }
+  }
+  return max;
+}
+
+/** Derives overage micros for a settled call on read from its effective maximum charge. */
+export function effectiveSpendCallOverageMicros(entry: GeneralImageSpendCallEntry): number {
+  if (entry.status !== 'settled') return 0;
+  return Math.max(0, effectiveSpendCallChargedMicros(entry) - entry.reservedMicros);
+}
+
+export function serializeGeneralImageSpendConflictReceipt(
+  conflict: GeneralImageSpendConflictReceipt,
+): GeneralImageSpendConflictReceipt {
+  return Object.freeze({
+    chargedMicros: conflict.chargedMicros,
+    costStatus: conflict.costStatus,
+    estimated: conflict.estimated,
+    ...(conflict.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+    ...(conflict.usage ? { usage: Object.freeze({ ...conflict.usage }) } : {}),
+    ...(conflict.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    recordedAt: conflict.recordedAt,
+  });
+}
+
+export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralImageSpendConflictReceipt | null {
+  const v = readExactDataRecord(value, {
+    required: ['chargedMicros', 'costStatus', 'estimated', 'recordedAt'],
+    optional: ['invalidUsageFlag', 'usage', 'usageStatus'],
+  });
+  if (
+    !v
+    || !isSafeCount(v.chargedMicros) || v.chargedMicros > MAX_SANE_IMAGE_CHARGE_MICROS
+    || !(COST_STATUSES as readonly string[]).includes(String(v.costStatus))
+    || typeof v.estimated !== 'boolean'
+    || !isSafeCount(v.recordedAt)
+  ) {
+    return null;
+  }
+  if (v.invalidUsageFlag !== undefined && typeof v.invalidUsageFlag !== 'boolean') return null;
+  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
+  let usage: GeneralImageImageUsage | undefined;
+  if (v.usage !== undefined) {
+    const parsedUsage = parseGeneralImageSpendUsage(v.usage);
+    if (!parsedUsage) return null;
+    usage = parsedUsage;
+  }
+  if (v.usageStatus === 'unavailable' && usage !== undefined) return null;
+  return serializeGeneralImageSpendConflictReceipt({
+    chargedMicros: v.chargedMicros,
+    costStatus: v.costStatus as GeneralImageSpendConflictReceipt['costStatus'],
+    estimated: v.estimated,
+    ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+    ...(usage ? { usage } : {}),
+    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    recordedAt: v.recordedAt,
+  });
+}
+
 export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCallEntry): GeneralImageSpendCallEntry {
   return Object.freeze({
     reservationId: entry.reservationId,
@@ -96,6 +171,7 @@ export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCall
     ...(entry.settledAfterClear === true ? { settledAfterClear: true } : {}),
     ...(entry.conflictCount !== undefined && entry.conflictCount > 0 ? { conflictCount: entry.conflictCount } : {}),
     ...(entry.conflictingMicros && entry.conflictingMicros.length > 0 ? { conflictingMicros: Object.freeze([...entry.conflictingMicros]) } : {}),
+    ...(entry.conflicts && entry.conflicts.length > 0 ? { conflicts: Object.freeze(entry.conflicts.map(serializeGeneralImageSpendConflictReceipt)) } : {}),
   });
 }
 
@@ -116,6 +192,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
       'settledAfterClear',
       'conflictCount',
       'conflictingMicros',
+      'conflicts',
     ],
   });
   if (
@@ -146,6 +223,15 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     const rawConflicts = readDenseDataArray(v.conflictingMicros, 64);
     if (!rawConflicts || rawConflicts.some(item => !isSafeCount(item) || item > MAX_SANE_IMAGE_CHARGE_MICROS)) return null;
     conflictingMicros = Object.freeze([...(rawConflicts as number[])]);
+  }
+
+  let conflicts: readonly GeneralImageSpendConflictReceipt[] | undefined;
+  if (v.conflicts !== undefined) {
+    const rawConflictRecords = readDenseDataArray(v.conflicts, 64);
+    if (!rawConflictRecords) return null;
+    const parsedConflicts = rawConflictRecords.map(parseGeneralImageSpendConflictReceipt);
+    if (parsedConflicts.some(item => item === null)) return null;
+    conflicts = Object.freeze(parsedConflicts as GeneralImageSpendConflictReceipt[]);
   }
 
   let usage: GeneralImageImageUsage | undefined;
@@ -183,6 +269,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     ...(v.settledAfterClear === true ? { settledAfterClear: true } : {}),
     ...(typeof v.conflictCount === 'number' ? { conflictCount: v.conflictCount } : {}),
     ...(conflictingMicros ? { conflictingMicros } : {}),
+    ...(conflicts ? { conflicts } : {}),
   });
 }
 

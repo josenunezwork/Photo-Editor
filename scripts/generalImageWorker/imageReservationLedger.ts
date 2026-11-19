@@ -7,9 +7,11 @@ import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   SPEND_LEDGER_LOCKED_MESSAGE,
   SPEND_LEDGER_UNREADABLE_MESSAGE,
+  effectiveSpendCallChargedMicros,
   parseGeneralImageSpendCallEntry,
   parseGeneralImageSpendUnmatchedReceipt,
   serializeGeneralImageSpendCallEntry,
+  serializeGeneralImageSpendConflictReceipt,
   serializeGeneralImageSpendLedgerSnapshot,
   serializeGeneralImageSpendUnmatchedReceipt,
   type GeneralImageSpendCallEntry,
@@ -458,12 +460,29 @@ function isValidSettlementMicros(micros: unknown): micros is number {
     && micros <= MAX_SANE_IMAGE_CHARGE_MICROS;
 }
 
-function sameSettlement(existing: ImageReservationRecord, incoming: ImageSpendSettlement): boolean {
+function receiptMatchesSettlement(
+  existing: Readonly<{
+    chargedMicros?: number;
+    costStatus?: 'actual' | 'reported' | 'upper-bound';
+    estimated?: boolean;
+    invalidUsageFlag?: boolean;
+    usage?: GeneralImageImageUsage;
+    usageStatus?: 'unavailable';
+  }>,
+  incoming: ImageSpendSettlement,
+): boolean {
   if (existing.chargedMicros !== incoming.chargedMicros) return false;
   if (existing.costStatus !== incoming.costStatus) return false;
   if (Boolean(existing.estimated) !== incoming.estimated) return false;
+  if (Boolean(existing.invalidUsageFlag) !== Boolean(incoming.invalidUsageFlag)) return false;
   if (existing.usageStatus !== incoming.usageStatus) return false;
   return JSON.stringify(existing.usage ?? null) === JSON.stringify(incoming.usage ?? null);
+}
+
+function sameSettlementAlreadyStored(existing: ImageReservationRecord, incoming: ImageSpendSettlement): boolean {
+  if (receiptMatchesSettlement(existing, incoming)) return true;
+  if (existing.conflicts?.some(conflict => receiptMatchesSettlement(conflict, incoming))) return true;
+  return false;
 }
 
 function computeAssignmentSnapshot(state: LedgerDiskState, assignmentId: string): GeneralImageSpendLedgerSnapshot {
@@ -475,7 +494,7 @@ function computeAssignmentSnapshot(state: LedgerDiskState, assignmentId: string)
   for (const record of state.records.values()) {
     if (record.assignmentId !== assignmentId) continue;
     calls.push(record);
-    if (record.status === 'settled') settledMicros += record.chargedMicros ?? record.reservedMicros;
+    if (record.status === 'settled') settledMicros += effectiveSpendCallChargedMicros(record);
     else if (record.status === 'held') heldMicros += record.reservedMicros;
     else if (record.status === 'unconfirmed') unconfirmedMicros += record.reservedMicros;
   }
@@ -781,20 +800,26 @@ function buildLedger(
           }
 
           if (existing.status === 'settled') {
-            if (sameSettlement(existing, settlement)) {
+            if (sameSettlementAlreadyStored(existing, settlement)) {
               return { changed: false, result: existing };
             }
-            const previousCharged = existing.chargedMicros ?? existing.reservedMicros;
-            const largerCharged = Math.max(previousCharged, settlement.chargedMicros);
-            const overageMicros = Math.max(0, largerCharged - existing.reservedMicros);
-            const nextConflicts = [...(existing.conflictingMicros ?? []), settlement.chargedMicros].slice(-32);
+            const nextConflict = serializeGeneralImageSpendConflictReceipt({
+              chargedMicros: settlement.chargedMicros,
+              costStatus: settlement.costStatus,
+              estimated: settlement.estimated,
+              ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+              ...(settlement.usage ? { usage: settlement.usage } : {}),
+              ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+              recordedAt: Date.now(),
+            });
+            const nextConflicts = [...(existing.conflicts ?? []), nextConflict].slice(-32);
+            // Store the first receipt completely unchanged forever; append distinct later receipts to conflicts.
+            // The counting amount is the maximum across the first receipt and conflicts, derived on read.
             const updated = serializeGeneralImageSpendCallEntry({
               ...existing,
-              chargedMicros: largerCharged,
-              ...(overageMicros > 0 ? { overageMicros } : {}),
-              conflictCount: (existing.conflictCount ?? 0) + 1,
-              conflictingMicros: nextConflicts,
-              ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+              conflictCount: (existing.conflictCount ?? existing.conflicts?.length ?? 0) + 1,
+              conflictingMicros: nextConflicts.map(entry => entry.chargedMicros),
+              conflicts: nextConflicts,
             });
             state.records.set(reservationId, updated);
             return { changed: true, result: updated };
@@ -933,7 +958,7 @@ function buildLedger(
       let total = 0;
       for (const record of cache.records.values()) {
         if (record.taskId !== taskId) continue;
-        if (record.status === 'settled') total += record.chargedMicros ?? record.reservedMicros;
+        if (record.status === 'settled') total += effectiveSpendCallChargedMicros(record);
         else if (record.status === 'held' || record.status === 'unconfirmed') total += record.reservedMicros;
       }
       return total;
