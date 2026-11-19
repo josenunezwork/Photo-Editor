@@ -6,6 +6,7 @@ import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as gateV1, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as gateV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
@@ -134,6 +135,8 @@ it('carries a regional-edit identity-gate note from a mocked worker through the 
   fireEvent.click(imageServicesBox);
   const startBtn = await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.start });
   fireEvent.click(startBtn);
+  const wholePhotoBtn = await screen.findByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption });
+  fireEvent.click(wholePhotoBtn);
 
   const noteElement = await screen.findByText(GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_COPY);
   expect(noteElement).toBeTruthy();
