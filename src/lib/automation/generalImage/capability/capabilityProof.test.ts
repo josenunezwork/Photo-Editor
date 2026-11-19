@@ -1371,7 +1371,7 @@ describe('capabilityProof', () => {
 
     // Attach a non-empty protectedMask on every positive row (protecting the clear product box 2..22).
     const addProtectedToPositives = (rows: typeof samples) => rows.map((row) => {
-      if (row.expected.kind !== 'mask' || row.expected.expectEmpty) return row;
+      if (row.expected.kind !== 'mask' || ('expectEmpty' in row.expected && row.expected.expectEmpty)) return row;
       const prot = new Uint8Array(row.photo.width * row.photo.height);
       for (let y = 2; y < 22; y += 1) {
         for (let x = 2; x < 22; x += 1) {
