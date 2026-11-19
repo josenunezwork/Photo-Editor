@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -7,6 +9,7 @@ import {
   type GeneralImageCanvasPort,
   type GeneralImageModelRequest,
   type GeneralImagePace,
+  type GeneralImageServiceResult,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -34,6 +37,7 @@ function makeTaskFixture(options: Readonly<{
   criticVerdict: 'accept' | 'revise' | 'reject' | 'uncertain';
   pace?: GeneralImagePace;
   twoRequirements?: boolean;
+  stopSettlementTimeoutMs?: number;
 }>) {
   let editIndex = 0;
   let plannerStep = 0;
@@ -106,6 +110,7 @@ function makeTaskFixture(options: Readonly<{
   const controller = createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => `task-${++seq}`,
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    ...(options.stopSettlementTimeoutMs !== undefined ? { stopSettlementTimeoutMs: options.stopSettlementTimeoutMs } : {}),
   });
   if (options.pace) controller.setPace(options.pace);
   const start = () => controller.start({
@@ -235,5 +240,166 @@ describe('one paid draft per Start policy (no automatic paid repair loop)', () =
     } finally {
       controller.dispose();
     }
+  });
+});
+
+describe('Stop always settles in-flight paid reservations', () => {
+  it('settles reported $0.05 usage late after Stop, discards pixels, and leaves $0 held', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
+    let resolveEdit!: (result: GeneralImageServiceResult) => void;
+    let imageSignal!: AbortSignal;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
+      imageSignal = signal;
+      return new Promise(resolve => { resolveEdit = resolve; });
+    });
+    try {
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+      expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
+
+      f.controller.stop();
+      expect(f.worker.cancel).toHaveBeenCalledWith('task-1');
+      // Stop must not abort the settlement channel before the provider's usage arrives.
+      expect(imageSignal.aborted).toBe(false);
+      expect(f.controller.getSnapshot().phase).toBe('stopped');
+      expect(f.controller.getSnapshot().stopSettlement).toEqual({
+        status: 'settling',
+        heldMicros: 1_500_000,
+        timeoutMs: 5_000,
+      });
+
+      // Provider finishes in the background and reports $0.05 usage late.
+      resolveEdit({
+        pixels: editedPixels(30),
+        summary: 'Late Gemini draft',
+        measurements: {},
+        chargedMicros: 50_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+      });
+      await pending;
+
+      const settled = f.controller.getSnapshot();
+      expect(settled.phase).toBe('stopped');
+      expect(settled.imageHeldMicros).toBe(0);
+      expect(settled.imageCostMicros).toBe(50_000);
+      expect(settled.candidates).toEqual([]);
+      expect(settled.imageReceipts).toEqual([
+        expect.objectContaining({ chargedMicros: 50_000, costStatus: 'actual', reservedMicros: 1_500_000 }),
+      ]);
+      expect(settled.stopSettlement).toEqual({
+        status: 'settled',
+        spentMicros: 50_000,
+        totalSpentMicros: 50_000,
+      });
+      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toBe(
+        'Stopped. $0.05 spent on the image that was in progress; nothing else is held.',
+      );
+      expect(settled.journal.some(entry => entry.summary === 'Stopped. $0.05 spent on the image that was in progress; nothing else is held.')).toBe(true);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('settles via worker 422 receipt error after Stop and charges held cap when provider reports no usage', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
+    let rejectEdit!: (error: Error) => void;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectEdit = reject; }));
+    try {
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+
+      f.controller.stop();
+      rejectEdit(new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
+        chargedMicros: 1_500_000,
+        costStatus: 'upper-bound',
+        reservedMicros: 1_500_000,
+      }));
+      await pending;
+
+      const settled = f.controller.getSnapshot();
+      expect(settled.imageHeldMicros).toBe(0);
+      expect(settled.imageCostMicros).toBe(1_500_000);
+      expect(settled.stopSettlement).toEqual({
+        status: 'settled-cap',
+        spentMicros: 1_500_000,
+        totalSpentMicros: 1_500_000,
+      });
+      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('$1.50 charged');
+      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('did not report usage');
+      expect(generalImageStopSettlementCopy(settled.stopSettlement!)).toContain('nothing else is held.');
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('releases the hold after the stated timeout when the stub never returns after Stop and says so', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 40 });
+    let resolveLate!: (result: GeneralImageServiceResult) => void;
+    let imageSignal!: AbortSignal;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
+      imageSignal = signal;
+      return new Promise(resolve => { resolveLate = resolve; });
+    });
+    try {
+      const pending = f.start();
+      await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+
+      f.controller.stop();
+      expect(f.controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
+
+      await vi.waitFor(() => {
+        expect(f.controller.getSnapshot().stopSettlement?.status).toBe('released-timeout');
+      }, { timeout: 1_000 });
+
+      expect(imageSignal.aborted).toBe(true);
+      const released = f.controller.getSnapshot();
+      expect(released.imageHeldMicros).toBe(0);
+      expect(released.imageCostMicros).toBe(0);
+      expect(released.stopSettlement).toEqual({
+        status: 'released-timeout',
+        releasedMicros: 1_500_000,
+        timeoutMs: 40,
+        totalSpentMicros: 0,
+      });
+      const line = generalImageStopSettlementCopy(released.stopSettlement!);
+      expect(line).toContain('40ms');
+      expect(line).toContain('$1.50 hold was released');
+      expect(line).toContain('nothing else is held.');
+      expect(released.journal.some(entry => entry.summary === line)).toBe(true);
+
+      // A late arrival after timeout is ignored and never resurrects spend or candidates.
+      resolveLate({
+        pixels: editedPixels(40),
+        summary: 'Too late',
+        measurements: {},
+        chargedMicros: 50_000,
+        costStatus: 'actual',
+      });
+      await pending;
+      expect(f.controller.getSnapshot().imageHeldMicros).toBe(0);
+      expect(f.controller.getSnapshot().imageCostMicros).toBe(0);
+      expect(f.controller.getSnapshot().candidates).toEqual([]);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('aborts and cancels cleanly when disposed while a paid call is in flight', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted', stopSettlementTimeoutMs: 5_000 });
+    let imageSignal!: AbortSignal;
+    let rejectEdit!: (error: Error) => void;
+    vi.mocked(f.worker.imageEdit).mockImplementationOnce((_req, signal) => {
+      imageSignal = signal;
+      return new Promise((_resolve, reject) => { rejectEdit = reject; });
+    });
+    const pending = f.start();
+    await vi.waitFor(() => expect(f.worker.imageEdit).toHaveBeenCalledTimes(1));
+
+    f.controller.dispose();
+    expect(f.worker.cancel).toHaveBeenCalledWith('task-1');
+    expect(imageSignal.aborted).toBe(true);
+    rejectEdit(new Error('aborted'));
+    await pending;
   });
 });

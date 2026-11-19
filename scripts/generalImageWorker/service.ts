@@ -10,6 +10,7 @@ import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flat
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
+import { openImageReservationLedger, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
 // 2. Service state and lifecycle — task ownership and operation preparation
@@ -127,8 +128,8 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string }
-export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly imageCancelDrainTimeoutMs?: number }
+export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; releasedStrandedReservations?(): readonly ImageReservationRecord[] }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 32;
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
 const MAX_TASK_TOMBSTONES = 4096;
@@ -274,6 +275,8 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const deliveryGateCache = options.sam31 ? new GeneralImageDeliveryGateCache({ segmenter: options.sam31 }) : null;
+  const imageCancelDrainTimeoutMs = Math.max(10, Math.round(options.imageCancelDrainTimeoutMs ?? 20_000));
+  let reservationLedger: ImageReservationLedger | null = null;
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const taskRetirementIdentities=new WeakMap<TaskGrant,object>();
@@ -2032,6 +2035,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+      const reservationId = `img-${randomBytes(8).toString('hex')}`;
+      let reservationSettled = false;
+      const settleLedger = async (): Promise<void> => {
+        if (reservationSettled) return;
+        reservationSettled = true;
+        await reservationLedger?.settle(reservationId).catch(() => undefined);
+      };
+      await reservationLedger?.hold({ reservationId, taskId: parsed.taskId, reservedMicros: ceiling });
       const restoreMask=repairInput?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
@@ -2054,6 +2065,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (receipt.costStatus === 'actual') await reservation.settleImage(receipt);
           else await reservation.settle(receipt.chargedMicros);
         }
+        await settleLedger();
       };
       const sendImageOutcome = (statusCode: number, body: unknown): void => {
         if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
@@ -2073,21 +2085,87 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
       } : undefined;
       let rawResult: GeneralImageServiceResult;
-      try { rawResult = referenceCall ? await options.backend.imageEditWithOriginalReference!(outbound,controller.signal,referenceCall) : emitPartial ? await options.backend.imageEdit(outbound,controller.signal,emitPartial) : await options.backend.imageEdit(outbound,controller.signal); }
+      const DRAIN_TIMEOUT = Symbol('image-cancel-drain-timeout');
+      try {
+        const imageEditPromise = referenceCall
+          ? options.backend.imageEditWithOriginalReference!(outbound, controller.signal, referenceCall)
+          : emitPartial
+            ? options.backend.imageEdit(outbound, controller.signal, emitPartial)
+            : options.backend.imageEdit(outbound, controller.signal);
+        let drainTimer: ReturnType<typeof setTimeout> | null = null;
+        let onDrainAbort: (() => void) | null = null;
+        const settledCall = await new Promise<GeneralImageServiceResult | typeof DRAIN_TIMEOUT>((resolve, reject) => {
+          let done = false;
+          const finish = (complete: () => void) => {
+            if (done) return;
+            done = true;
+            if (drainTimer !== null) { clearTimeout(drainTimer); drainTimer = null; }
+            if (onDrainAbort !== null) { controller.signal.removeEventListener('abort', onDrainAbort); onDrainAbort = null; }
+            complete();
+          };
+          const armDrainTimer = () => {
+            if (done || drainTimer !== null) return;
+            drainTimer = setTimeout(() => {
+              void imageEditPromise.catch(() => undefined);
+              finish(() => resolve(DRAIN_TIMEOUT));
+            }, imageCancelDrainTimeoutMs);
+          };
+          onDrainAbort = armDrainTimer;
+          if (controller.signal.aborted) armDrainTimer();
+          else controller.signal.addEventListener('abort', onDrainAbort, { once: true });
+          imageEditPromise.then(
+            value => finish(() => resolve(value)),
+            error => finish(() => reject(error)),
+          );
+        });
+        if (settledCall === DRAIN_TIMEOUT) {
+          if (reservation) await reservation.settle(0).catch(() => undefined);
+          if (child) child.finish();
+          if (!child) grant.cost -= ceiling;
+          await settleLedger();
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'unknown', reason: 'cancel-timeout' });
+          return;
+        }
+        rawResult = settledCall;
+      }
       catch (error) {
         const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
         if (failure.receipt) await settleSpend(failure.receipt);
+        if (failure.reason === 'cancel-timeout' && !failure.receipt) {
+          if (reservation) await reservation.settle(0).catch(() => undefined);
+          if (child) child.finish();
+          if (!child) grant.cost -= ceiling;
+          await settleLedger();
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'unknown', reason: 'cancel-timeout' });
+          return;
+        }
         if (reservation) { if (!failure.receipt) await reservation.settle(ceiling).catch(() => undefined); if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block(); else if (child) child.finish(); }
         if ((parsed.workingInput||parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked=true;grant.working?.revoke(); }
         if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
+        await settleLedger();
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(failure.receipt ? { receipt: failure.receipt } : {}) });
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(failure.receipt ? { receipt: failure.receipt } : {}) });
+        } else if (failure.receipt) {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'sent', receipt: failure.receipt });
+        } else if (failure.dispatch === 'notSent') {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: 'notSent', ...(failure.reason ? { reason: failure.reason } : {}) });
+        }
         return;
       }
-      finally {if(referenceCall)referenceHost?.release(referenceCall);}
+      finally { if (referenceCall) referenceHost?.release(referenceCall); }
       const observedReceipt = isRecord(rawResult) ? parseGeneralImageImageReceipt(generalImageReceiptFromResult(rawResult)) : null;
       if (observedReceipt && (observedReceipt.costStatus === 'actual' || observedReceipt.chargedMicros <= ceiling)) await settleSpend(observedReceipt);
+      await settleLedger();
+      // Stopped or expired tasks still settle usage in the background, then discard the pixels so nothing revives.
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) {
+        if (reservation && !observedReceipt) await reservation.settle(ceiling).catch(() => undefined);
+        if (child) child.finish();
+        const stoppedReceipt: GeneralImageImageReceipt = observedReceipt ?? { chargedMicros: ceiling, costStatus: 'upper-bound', reservedMicros: ceiling };
+        sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'sent', receipt: stoppedReceipt });
+        return;
+      }
       try {
         const parsedResult = parseGeneralImageServiceResult(rawResult);
         const restoreOutside = (pixels: GeneralImagePixels): GeneralImagePixels | null => { const checked = restoreMask ? enforceEffectiveMask({kind:'candidate',pixels,report:{summary:'',measurements:{}}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null; return checked?.kind==='candidate' ? checked.pixels : null; };
@@ -2185,7 +2263,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 65_000; server.maxConnections = 64;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
-    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
+    releasedStrandedReservations: () => reservationLedger?.releasedOnStartup() ?? [],
+    listen: async () => {
+      reservationLedger = options.reservationLedgerPath ? await openImageReservationLedger(options.reservationLedgerPath) : null;
+      await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); });
+    },
     async close() {
       imageCache.clear();
       wholePhotoGrants.clear();
@@ -2198,6 +2280,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       for (const operation of activeOperations) operation.controller.abort();
       // Operation settlement includes retirement writes; closing rejects only after every journal producer drains.
       const cleanupResults = await Promise.allSettled(activeOperations.map(settleOperation));
+      await reservationLedger?.releaseAll().catch(() => undefined);
       await Promise.allSettled([...backgroundRetirements]);
       const collectionCleanup=await Promise.allSettled(collection?[collection.close()]:[]);
       if(collectionCleanup.some(result=>result.status==='rejected'))closing=true;

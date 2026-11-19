@@ -85,6 +85,8 @@ export interface GeminiImageServiceOptions {
    * mismatch is ignored and measured (taskRegionsMismatch).
    */
   readonly taskRegions?: GeminiTaskRegions | null;
+  /** Grace window after Stop to read upstream usage before aborting the in-flight HTTP request. */
+  readonly receiptSettleGraceMs?: number;
 }
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
 export interface GeminiTaskRegions {
@@ -386,6 +388,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const cap = options.maxCostMicrosPerCall;
   if (!key || !Number.isSafeInteger(cap) || cap < (lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS) || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
   const fetcher = options.fetcher ?? fetch;
+  const receiptSettleGraceMs = Math.max(10, Math.round(options.receiptSettleGraceMs ?? 20_000));
   // The opaque recipient instance expires with its immutable credential/transport closure.
   const recipientDigest = originalReferenceEnabled ? createHash('sha256').update(INTERACTIONS + '\n' + imageModel + '\n').update(randomBytes(32)).digest('hex') : null;
   const referenceCapability: GeneralImageOriginalReferenceCapability | null = recipientDigest ? Object.freeze({ version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS }) : null;
@@ -496,14 +499,45 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if ((selectedReference || originalReferenceEnabled) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
+      const upstreamAbort = new AbortController();
+      let graceTimer: ReturnType<typeof setTimeout> | null = null;
+      let cancelTimedOut = false;
+      const armReceiptGrace = () => {
+        if (graceTimer !== null) return;
+        graceTimer = setTimeout(() => {
+          cancelTimedOut = true;
+          upstreamAbort.abort();
+        }, receiptSettleGraceMs);
+      };
+      signal.addEventListener('abort', armReceiptGrace, { once: true });
       let response: Response;
-      try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal,
-        body }); }
-      catch { throw new ImageServiceFailure('unknown', 'unknown'); }
-      if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
-      const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
+      let payload: unknown;
+      try {
+        try {
+          response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal: upstreamAbort.signal,
+            body });
+        } catch {
+          if (cancelTimedOut) throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply within cancel timeout.', undefined, 'cancel-timeout');
+          throw new ImageServiceFailure('unknown', 'unknown');
+        }
+        if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
+        try {
+          payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, upstreamAbort.signal);
+        } catch (error) {
+          if (cancelTimedOut) throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply within cancel timeout.', undefined, 'cancel-timeout');
+          abortIfNeeded(signal);
+          throw error;
+        }
+      } finally {
+        signal.removeEventListener('abort', armReceiptGrace);
+        if (graceTimer !== null) clearTimeout(graceTimer);
+      }
       const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage, imageSize) : null;
       const receipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : undefined;
+      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or held cap) and discard pixels.
+      if (signal.aborted) {
+        throw new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt ?? { chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
+      }
       const bindingFailure = () => new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt);
       if (!stillBound()) throw bindingFailure();
       abortIfNeeded(signal);
