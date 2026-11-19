@@ -673,10 +673,10 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   roots.push(root);
   const input = join(root, 'in'), out = join(root, 'out');
   await mkdir(input);
-  const w = 400, h = 400;
+  const w = 600, h = 600;
   const rgba = new Uint8Array(w * h * 4).fill(255);
-  for (let y = 40; y < 300; y++) {
-    for (let x = 110; x < 290; x++) rgba.set([64, 82, 108, 255], (y * w + x) * 4);
+  for (let y = 60; y < 520; y++) {
+    for (let x = 160; x < 440; x++) rgba.set([64, 82, 108, 255], (y * w + x) * 4);
   }
   await writeFile(join(input, 'locker.png'), encodeRgba8Png({ width: w, height: h, data: rgba }));
 
