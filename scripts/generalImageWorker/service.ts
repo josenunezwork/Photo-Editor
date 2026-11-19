@@ -604,6 +604,131 @@ export function extendBadgeTaglineMask(alpha: Uint8Array, rgba: Uint8Array, widt
   return output;
 }
 
+/**
+ * Grows a badge/logo mask using the measured halo rule (tagline extension + growTextOverlayMask).
+ * When the badge sits on a predominantly light backdrop, any dark component in the dilated margin
+ * connected to pixels outside the dilated mask (such as an adjacent locker plinth) is excluded with
+ * a 1 px safety margin so nearby product edges are never bitten into.
+ */
+export function growBadgeOverlayMask(
+  alpha: Uint8Array,
+  rgba: Uint8Array | null,
+  width: number,
+  height: number,
+): Readonly<{ alpha: Uint8Array; radiusPx: number }> {
+  const count = width * height;
+  if (width < 1 || height < 1 || alpha.length !== count) return { alpha, radiusPx: 0 };
+  const hasRgba = rgba !== null && rgba.length === count * 4;
+  const extended = hasRgba ? extendBadgeTaglineMask(alpha, rgba, width, height) : alpha;
+  const { alpha: dilated, radiusPx } = growTextOverlayMask(extended, hasRgba ? rgba : null, width, height, { isBadge: true });
+  if (!hasRgba) return { alpha: dilated, radiusPx };
+
+  // Check whether the badge sits on a predominantly light backdrop using the exterior ring around `dilated`
+  // (immune to thick dark badge borders missed by a tight SAM mask).
+  let ringTotal = 0;
+  let ringLight = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (dilated[idx]! >= 128) continue;
+      let nearDilated = false;
+      for (let dy = -2; dy <= 2 && !nearDilated; dy += 2) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -2; dx <= 2; dx += 2) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && dilated[ny * width + nx]! >= 128) {
+            nearDilated = true;
+            break;
+          }
+        }
+      }
+      if (!nearDilated) continue;
+      ringTotal += 1;
+      const off = idx * 4;
+      const luma = (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
+      if (luma >= 0.85) ringLight += 1;
+    }
+  }
+  if (ringTotal === 0 || ringLight / ringTotal < 0.65) {
+    return { alpha: dilated, radiusPx };
+  }
+
+  const isNonBg = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const off = i * 4;
+    const luma = (0.2126 * rgba[off]! + 0.7152 * rgba[off + 1]! + 0.0722 * rgba[off + 2]!) / 255;
+    if (luma < 0.92) isNonBg[i] = 1;
+  }
+  const externalProduct = new Uint8Array(count);
+  const stack = new Int32Array(count);
+  let top = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (dilated[idx]! >= 128 || !isNonBg[idx]) continue;
+      let touchesDilated = false;
+      for (let dy = -1; dy <= 1 && !touchesDilated; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && dilated[ny * width + nx]! >= 128) {
+            touchesDilated = true;
+            break;
+          }
+        }
+      }
+      if (touchesDilated) {
+        externalProduct[idx] = 1;
+        stack[top++] = idx;
+      }
+    }
+  }
+  while (top > 0) {
+    const cur = stack[--top]!;
+    const cx = cur % width;
+    const cy = (cur - cx) / width;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const next = ny * width + nx;
+        if (externalProduct[next] || !isNonBg[next]) continue;
+        if (dilated[next]! >= 128 && extended[next]! < 128) {
+          externalProduct[next] = 1;
+          stack[top++] = next;
+        }
+      }
+    }
+  }
+
+  const guarded = new Uint8Array(dilated);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x;
+      if (guarded[idx]! < 128 || extended[idx]! >= 128) continue;
+      let nearProduct = false;
+      for (let dy = -1; dy <= 1 && !nearProduct; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < width && externalProduct[ny * width + nx]) {
+            nearProduct = true;
+            break;
+          }
+        }
+      }
+      if (nearProduct) guarded[idx] = 0;
+    }
+  }
+  return { alpha: guarded, radiusPx };
+}
+
 function maskBoundingBox(alpha: Uint8Array, width: number, height: number): Readonly<{ x: number; y: number; width: number; height: number }> | null {
   let x0 = width;
   let y0 = height;
@@ -1118,9 +1243,27 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const isPaneQuery = prompt.kind === 'text'
           && /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
           && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
-        if (prompt.kind === 'geometric' && prompt.label !== undefined && prompt.box && request.operation.kind === 'segment' && decoded.length > 0) {
-          const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
-          if (replacement) { answers = replacement; matchedCount = replacement.length; }
+        if (prompt.kind === 'geometric' && request.operation.kind === 'segment' && decoded.length > 0) {
+          if (prompt.label !== undefined && prompt.box) {
+            const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
+            if (replacement) { answers = replacement; matchedCount = replacement.length; }
+          }
+          const labelBadgeIntent = prompt.label !== undefined ? parseTextOrBadgePrompt(prompt.label) : null;
+          const goalBadgeIntent = prompt.label === undefined && grant.workingContext ? parseTextOrBadgePrompt(grant.workingContext.goal) : null;
+          const isExplicitGeometricBadge = labelBadgeIntent?.isBadge === true;
+          const isGoalGeometricBadge = goalBadgeIntent?.isBadge === true && !goalBadgeIntent.isText;
+          if (isExplicitGeometricBadge || isGoalGeometricBadge) {
+            const sourceRgba = decodeGeneralImagePixels(source);
+            const pixelCount = source.width * source.height;
+            answers = answers.map(answer => {
+              if (!isExplicitGeometricBadge) {
+                let area = 0;
+                for (let i = 0; i < pixelCount; i += 1) if (answer.alpha[i]! >= 128) area += 1;
+                if (area === 0 || area / pixelCount > 0.08) return answer;
+              }
+              return { ...answer, alpha: growBadgeOverlayMask(answer.alpha, sourceRgba, source.width, source.height).alpha };
+            });
+          }
         } else if (prompt.kind === 'text' && textBadgeIntent) {
           const queryAuxiliary = async (noun: string, suffix: string): Promise<Sam31Response | null> => {
             try {
@@ -1196,13 +1339,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 combinedScore = Math.max(combinedScore, cand.score);
               }
             }
-            if (hasMask && textBadgeIntent.isBadge && sourceRgba) {
-              combined = extendBadgeTaglineMask(combined, sourceRgba, source.width, source.height);
-            }
           }
 
           if (hasMask) {
-            const { alpha: dilated } = growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: textBadgeIntent.isBadge });
+            const { alpha: dilated } = textBadgeIntent.isBadge
+              ? growBadgeOverlayMask(combined, sourceRgba, source.width, source.height)
+              : growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: false });
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
               alpha: dilated,

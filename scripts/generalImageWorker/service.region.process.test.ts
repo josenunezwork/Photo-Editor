@@ -16,6 +16,7 @@ import {
   createGeneralImageWorkerService,
   extractChromaStrokeMask,
   extendBadgeTaglineMask,
+  growBadgeOverlayMask,
   inferRequestedTextBadgeColour,
   parseTextOrBadgePrompt,
   type GeneralImageComputeRunner,
@@ -581,5 +582,109 @@ describe('/v1/region text/badge chroma union and logo fallback', () => {
       expect(redCovered / redTotal).toBeGreaterThanOrEqual(0.98);
       expect(neutralTextAndLogoMasked).toBe(0);
     }
+  });
+
+  it('grows geometric badge masks (T8 scenario) by the measured halo rule without biting into an adjacent dark locker plinth', async () => {
+    const w = 160;
+    const h = 160;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRectRgba(rgba, w, 0, 0, w, h, [255, 255, 255, 255]);
+    // Dark wood/black locker plinth extending down to y=131 (just 3 px above the badge top-left corner at y=135!)
+    fillRectRgba(rgba, w, 20, 10, 108, 122, [20, 20, 22, 255]);
+    // Corner badge pill at x=122..156, y=135..149 with a 1-px outer border and a tagline at y=152..154.
+    fillRectRgba(rgba, w, 121, 134, 36, 17, [45, 55, 70, 255]);
+    fillRectRgba(rgba, w, 123, 136, 32, 13, [140, 165, 195, 255]);
+    fillRectRgba(rgba, w, 126, 152, 26, 2, [40, 40, 40, 255]);
+
+    const source = { id: 'source', name: 'WoodLocker', role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+    // Tight undilated SAM geometric mask (stops 1 px inside the border and misses the tagline, just like T8).
+    const tightBadge = makeAlphaRect(w, h, 123, 136, 32, 13);
+
+    const direct = growBadgeOverlayMask(tightBadge, rgba, w, h);
+    expect(direct.radiusPx).toBeGreaterThanOrEqual(4);
+    // Border (y=134) and tagline (y=153) are covered.
+    expect(direct.alpha[134 * w + 140]).toBe(255);
+    expect(direct.alpha[153 * w + 135]).toBe(255);
+    // Adjacent dark locker plinth (y=131, x=125 — 5 px above tightBadge) stays strictly excluded!
+    expect(direct.alpha[131 * w + 125]).toBe(0);
+    expect(direct.alpha[128 * w + 100]).toBe(0);
+
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'interactive') return samAnswer(request, [{ alpha: tightBadge, score: 0.92 }]);
+        return samAnswer(request, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 't8-badge-geom', intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Remove the old logo badge. Keep the locker exactly as it is.', assets: [{ id: 'source', name: 'WoodLocker', role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Remove badge', status: 'open' }], step: 1 };
+    expect((await call('turn', turnBody)).status).toBe(200);
+
+    const res = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 't8-badge-geom',
+      intentEpoch: 1,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'geometric', foreground: [[0.85, 0.89]], background: [], box: [[0.74, 0.83], [0.99, 0.99]], label: 'old logo badge' },
+      },
+    });
+    expect(res.status).toBe(200);
+    const parsed = parseGeneralImageRegionResult(await res.json());
+    expect(parsed!.regions).toHaveLength(1);
+    const alpha = Buffer.from(parsed!.regions[0]!.alpha8Base64, 'base64');
+    // Outer badge border and tagline are covered by the grown geometric badge mask.
+    expect(alpha[134 * w + 140]).toBe(255);
+    expect(alpha[153 * w + 135]).toBe(255);
+    // Dark locker plinth 3 px above the badge stays untouched.
+    expect(alpha[131 * w + 125]).toBe(0);
+  });
+
+  it.skipIf(!SMB_ROOT)('real T8 badge photo: growBadgeOverlayMask covers all badge ink and tagline with zero locker plinth pixels touched', () => {
+    const dec = jpeg.decode(new Uint8Array(readFileSync(join(SMB_ROOT!, 'lockers/65-18-43361RO_f.jpg'))), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100 });
+    const w = dec.width;
+    const h = dec.height;
+    const rgba = new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength);
+    // Tight interior badge mask (stopping 1 px inside the pill border and excluding tagline, matching T8's undilated SAM output).
+    const tight = makeAlphaRect(w, h, 252, 297, 64, 16);
+    const grown = growBadgeOverlayMask(tight, rgba, w, h);
+    expect(grown.radiusPx).toBe(5);
+    let missedBadgeInk = 0;
+    let lockerPlinthHit = 0;
+    for (let y = 285; y < h; y += 1) {
+      for (let x = 235; x < w; x += 1) {
+        const i = y * w + x;
+        const o = i * 4;
+        const lum = 0.2126 * rgba[o]! + 0.7152 * rgba[o + 1]! + 0.0722 * rgba[o + 2]!;
+        const inside = grown.alpha[i]! >= 128;
+        if (x <= 258 && y <= 293 && lum < 235 && inside) lockerPlinthHit += 1;
+        if (x >= 249 && y >= 295 && lum < 235 && !inside) missedBadgeInk += 1;
+      }
+    }
+    expect(missedBadgeInk).toBe(0);
+    expect(lockerPlinthHit).toBe(0);
   });
 });
