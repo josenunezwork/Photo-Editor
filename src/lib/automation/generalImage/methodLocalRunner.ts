@@ -3,9 +3,9 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { detectEdgeTextOrMarks, findRenderedDetachedIslands, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import type { LayoutTransform } from '@/lib/marketplace/layout';
+import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { frameSubjectOnBackground, parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -465,6 +465,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
+    const markCleared = verifiedPlainMark !== null && (logosPolicy === 'remove' || logosPolicy === 'replace');
     const keptMarkBox = logosPolicy === 'keep' && verifiedPlainMark ? keptMarkTargetBox(verifiedPlainMark, source, target) : null;
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
@@ -473,7 +474,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
       const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
-      if (admittedAlpha && verifiedPlainMark) clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark);
+      if (admittedAlpha && verifiedPlainMark) clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
       admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     }
     const requiresSubject = methodRequiresSubject(artifact);
@@ -488,11 +489,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
-    if (subject?.alpha && verifiedPlainMark) clearMarkFromAlpha(mask, source.width, verifiedPlainMark);
+    if (subject?.alpha && verifiedPlainMark) clearMarkFromAlpha(mask, source.width, verifiedPlainMark, markCleared);
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
-    const box = frame ? localMethodProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
+    const box = frame
+      ? (markCleared ? localMethodProductBounds(mask, cleanSource) : wholeProductBounds(mask, cleanSource))
+      : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
@@ -500,7 +503,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
     const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check'
-      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box }
+      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(markCleared && reservedMark ? { preferVerticalClearance: true } : {}) }
       : undefined;
     const transform = framingOptions
       ? planLocalMethodLayout(box, source, target, margin, clippedEdges, framingOptions)
@@ -569,7 +572,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('detached-ink-islands');
     }
 
-    const bounds = localMethodRenderedProductBounds(rendered.alpha, rendered, 0.12);
+    const bounds = markCleared
+      ? localMethodRenderedProductBounds(rendered.alpha, rendered, 0.12)
+      : alphaBoundingBox(rendered.alpha, rendered, 0.12);
     const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     const placement = bounds ? measureLocalMethodPlacement(bounds, target, margin, clippedEdges, framingOptions) : null;
     values.set('subject-position', placement?.positionError ?? null);

@@ -67,6 +67,8 @@ export interface LocalMethodFramingOptions {
   readonly whenTooSmall?: 'needs-check' | 'keep-size';
   /** Original subject bounds on the source grid, used by `measureLocalMethodPlacement` without reading `transform`. */
   readonly sourceBox?: Rect;
+  /** Prefer vertically clearing a reserved corner logo (keeping horizontal centring) only when a verified mark was cleared. */
+  readonly preferVerticalClearance?: boolean;
 }
 
 export function markClearanceZone(mark: Rect, canvas: Size) {
@@ -172,10 +174,15 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
       hPlaced = placed;
     }
   }
-  // Prefer vertical clearance (keeping horizontal centring) whenever it stays close in scale to a horizontal shift,
-  // so tall products lift slightly above a bottom logo instead of sliding off-centre.
+  // Prefer vertical clearance (keeping horizontal centring) only when a verified mark was actually cleared on this
+  // photo; looks without a cleared mark keep the exact scale-first band order.
   if (vPlaced && hPlaced) {
-    return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;
+    if (options?.preferVerticalClearance) {
+      return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;
+    }
+    const candidates = [vPlaced, hPlaced];
+    candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
+    return candidates[0]!;
   }
   return vPlaced ?? hPlaced ?? full;
 }

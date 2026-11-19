@@ -1102,6 +1102,150 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
+  it('keeps framing and output digests bit-identical to main whenever no verified mark is cleared', async () => {
+    // Synthetic check: when a tall product enters a reserved bottom-right logo zone and NO mark is cleared
+    // (logos absent, logos: keep, or logos: replace on an unmarked photo), framing follows main's scale-first
+    // band selection (hBand) rather than the cleared-mark vertical-clearance preference (vBand).
+    const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 84 + i * 6, y: 12 + i * 4, w: 120, h: 250, rgb: [58 + i * 28, 86, 118 - i * 18] },
+      withMark: true,
+    }));
+    const markSet = learnBrandMarks(samples);
+    expect(markSet.templates).toHaveLength(1);
+
+    const markedTall = studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 60, y: 16, w: 200, h: 264, rgb: [72, 88, 108] },
+      withMark: true,
+    });
+    const unmarkedTall = studioProductWithCornerMark({
+      width: 320, height: 320,
+      productBox: { x: 60, y: 16, w: 200, h: 264, rgb: [72, 88, 108] },
+      withMark: false,
+    });
+    const markEvidence = await buildLocalMethodMarkEvidence(markedTall, markSet);
+    expect(markEvidence?.mark?.onPlainBackground).toBe(true);
+
+    const logoRgba = new Uint8Array(80 * 20 * 4);
+    for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
+    const replacementMark = await encodeReplacementMarkPng({
+      width: 80, height: 20, rgba: logoRgba, corner: 'bottom-right', size: 0.25, insetX: 0.02, insetY: 0.02,
+    });
+    const base = await whiteMethod();
+    const mk = (logos?: { policy: 'keep' } | { policy: 'replace'; mark: typeof replacementMark }) => ({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 320, height: 320 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        ...(logos ? { logos } : {}),
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    });
+
+    // Under logos absent and logos: keep (no mark cleared), tall product uses main's hBand (larger scale, shifted left)
+    // and both recipes produce identical output digests.
+    const resAbsent = await runLocalMethod(mk(undefined), { ...markedTall, markEvidence });
+    const resKeep = await runLocalMethod(mk({ policy: 'keep' }), { ...markedTall, markEvidence });
+    expect(resAbsent.status).toBe('checks-passed');
+    expect(resKeep.status).toBe('checks-passed');
+    if (resAbsent.status === 'checks-passed' && resKeep.status === 'checks-passed') {
+      expect(resKeep.receipt.outputPixelDigest).toBe(resAbsent.receipt.outputPixelDigest);
+      const centerX = (resAbsent.candidate.transform.placedBox.left + resAbsent.candidate.transform.placedBox.right) / 2;
+      expect(centerX).toBeLessThan(150);
+    }
+
+    // Under logos: replace on an UNMARKED photo (no verified mark cleared), main's scale-first band still applies.
+    const resReplaceUnmarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), unmarkedTall);
+    expect(resReplaceUnmarked.status).toBe('checks-passed');
+    if (resReplaceUnmarked.status === 'checks-passed') {
+      const centerX = (resReplaceUnmarked.candidate.transform.placedBox.left + resReplaceUnmarked.candidate.transform.placedBox.right) / 2;
+      expect(centerX).toBeLessThan(150);
+    }
+
+    // Under logos: replace on a MARKED photo (verified mark actually cleared), vertical clearance keeps horizontal centring.
+    const resReplaceMarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...markedTall, markEvidence });
+    expect(resReplaceMarked.status).toBe('checks-passed');
+    if (resReplaceMarked.status === 'checks-passed') {
+      const centerX = (resReplaceMarked.candidate.transform.placedBox.left + resReplaceMarked.candidate.transform.placedBox.right) / 2;
+      expect(Math.abs(centerX - 160)).toBeLessThanOrEqual(1);
+    }
+
+    // Real-photo 9-digest parity check against main (be92075ab) for recipes with logos absent and logos: keep.
+    const lockersDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+    ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
+    const lockers1000Dir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000',
+    ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
+    if (lockersDir && lockers1000Dir) {
+      const expectedMainDigests: Readonly<Record<string, string>> = {
+        '01-61362GY-A_f1.jpg': '6a2db56020e2735bc7bf8cd2a454b616549664a6efb1c3adcd890121e2699420',
+        '06-66016TN-A_f.jpg': 'aaf1284a124d37e46a59fe1da20c8e375a532b3e192fe06383786cc9d5c990dd',
+        '10-54368TN-A_f.jpg': 'c0c32d233d99256c23569a1cf7195c0a96c5df248478a307c8be0699663d4552',
+        '17-72024BL-U_f1.jpg': '0054f30c2402a13c7aa4b92cb06e1d84fa39e6ac14542676209bc910789ac8bd',
+        '22-OpenAccess_G11.jpg': '358e08c5146d389315b54bd9838c4c900a5c1f0bda539a14a588954ed45ce7f2',
+        '29-41361SW_f.jpg': 'ee56593b1be9fd93a5e9b76ab45e25bc3aa30557224bf7e8063ec0dad6faa927',
+        '34-46368WF_f.jpg': '84e145708e6b07ba2dc2a663e7636404efa1a78da686986e7a9557903c3b5f36',
+        '78-66165gy-u_f.jpg': 'afb6ae5363e59d929a11db6d8dc03be44f1b6e91477a75e22d6f1b561842e93c',
+        '79-92368gy-u_f2.jpg': '15bef879ecfed90c778a1b05f217a3e206256238bbfeded844192ddb862c0632',
+      };
+      const decodePhoto = async (path: string) => {
+        const buf = await readFile(path);
+        if (path.endsWith('.png')) {
+          const p = await decodePngPixels(new Uint8Array(buf));
+          return { width: p.width, height: p.height, rgba: p.data };
+        }
+        const d = jpeg.decode(buf, { useTArray: true, maxResolutionInMP: 100 });
+        return { width: d.width, height: d.height, rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength) };
+      };
+      const allFiles = (await readdir(lockersDir)).filter(f => /\.(jpg|png)$/i.test(f)).sort();
+      const loaded = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
+      for (const f of allFiles) {
+        const upgraded = f !== '64-18-23364BLU_f.jpg' && existsSync(join(lockers1000Dir, f))
+          ? join(lockers1000Dir, f)
+          : join(lockersDir, f);
+        loaded.set(f, await decodePhoto(upgraded));
+      }
+      const catSet = learnBrandMarks([...loaded.values()]);
+      const mk1000 = (logos?: { policy: 'keep' }) => ({
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+          checks: [
+            ...base.artifact.checks.map(c =>
+              c.metric === 'subject-position' || c.metric === 'subject-fill' ? { ...c, tolerance: 0.05 }
+                : c.metric === 'background-evenness' ? { ...c, maximum: 6 } : c),
+          ],
+          ...(logos ? { logos } : {}),
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      });
+      const methodAbsent = mk1000(undefined);
+      const methodKeep = mk1000({ policy: 'keep' });
+      for (const [file, mainDigest] of Object.entries(expectedMainDigests)) {
+        const img = loaded.get(file)!;
+        const ev = await buildLocalMethodMarkEvidence(img, catSet);
+        const src: LocalMethodSource = {
+          ...img, identity: file, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb', markEvidence: ev,
+        };
+        const rA = await runLocalMethod(methodAbsent, src);
+        const rK = await runLocalMethod(methodKeep, src);
+        expect(rA.status, `${file} absent`).toBe('checks-passed');
+        expect(rK.status, `${file} keep`).toBe('checks-passed');
+        expect(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
+        expect(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
+      }
+    }
+  }, 60_000);
+
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
   it.todo(

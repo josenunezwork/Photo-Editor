@@ -144,11 +144,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
+  const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
+    && validatedMark.mark?.onPlainBackground === true;
   const outcome = (route: string, result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason'>) => {
     let alpha = result.alpha;
     if (alpha && validatedMark.mark?.onPlainBackground) {
       alpha = alpha.slice();
-      clearMarkFromAlpha(alpha, source.width, validatedMark.mark);
+      clearMarkFromAlpha(alpha, source.width, validatedMark.mark, markCleared);
     }
     return {
       evidence: { ...bound, ...result, ...(alpha ? { alpha } : {}), route },

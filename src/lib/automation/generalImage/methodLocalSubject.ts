@@ -653,7 +653,12 @@ export function validateLocalMethodMarkEvidence(
  * rim component left inside the cleared mark's box plus antialias fringe. Any pixel connected (8-way,
  * even softly) to the main product piece is never touched.
  */
-export function clearMarkFromAlpha(alpha: Uint8Array, sourceWidth: number, mark: ValidatedLocalMethodMark | null): void {
+export function clearMarkFromAlpha(
+  alpha: Uint8Array,
+  sourceWidth: number,
+  mark: ValidatedLocalMethodMark | null,
+  clearDetached = true,
+): void {
   if (!mark?.onPlainBackground) return;
   const sourceHeight = Math.floor(alpha.length / sourceWidth);
   if (sourceWidth < 1 || sourceHeight < 1 || sourceWidth * sourceHeight !== alpha.length) return;
@@ -661,6 +666,7 @@ export function clearMarkFromAlpha(alpha: Uint8Array, sourceWidth: number, mark:
   for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
     if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
   }
+  if (!clearDetached) return;
   const on = Uint8Array.from(alpha, v => (v > 0 ? 1 : 0));
   const { labels, components } = labelComponents(on, sourceWidth, sourceHeight, 8);
   if (components.length <= 1) return;
