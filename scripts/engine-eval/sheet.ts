@@ -71,9 +71,11 @@ const FONT_5X7: Readonly<Record<string, readonly number[]>> = {
   '+': [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
   '?': [0x0e, 0x11, 0x02, 0x04, 0x04, 0x00, 0x04],
   '!': [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+  '\'': [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
+  '×': [0x00, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x00],
 };
 
-function createCanvas(width: number, height: number, bg: readonly [number, number, number]): RgbaImage {
+export function createCanvas(width: number, height: number, bg: readonly [number, number, number]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
     const o = i * 4;
@@ -85,7 +87,7 @@ function createCanvas(width: number, height: number, bg: readonly [number, numbe
   return { width, height, data };
 }
 
-function fillRect(canvas: RgbaImage, x: number, y: number, w: number, h: number, rgb: readonly [number, number, number]): void {
+export function fillRect(canvas: RgbaImage, x: number, y: number, w: number, h: number, rgb: readonly [number, number, number]): void {
   const x0 = Math.max(0, x);
   const y0 = Math.max(0, y);
   const x1 = Math.min(canvas.width, x + w);
@@ -101,7 +103,7 @@ function fillRect(canvas: RgbaImage, x: number, y: number, w: number, h: number,
   }
 }
 
-function drawText(
+export function drawText(
   canvas: RgbaImage,
   text: string,
   x: number,
@@ -125,7 +127,7 @@ function drawText(
   }
 }
 
-function blit(canvas: RgbaImage, src: RgbaImage, dstX: number, dstY: number): void {
+export function blit(canvas: RgbaImage, src: RgbaImage, dstX: number, dstY: number): void {
   const copyW = Math.min(src.width, canvas.width - dstX);
   const copyH = Math.min(src.height, canvas.height - dstY);
   if (copyW <= 0 || copyH <= 0) return;
@@ -137,14 +139,14 @@ function blit(canvas: RgbaImage, src: RgbaImage, dstX: number, dstY: number): vo
   }
 }
 
-function fitImage(src: RgbaImage, maxW: number, maxH: number): RgbaImage {
+export function fitImage(src: RgbaImage, maxW: number, maxH: number): RgbaImage {
   const scale = Math.min(maxW / src.width, maxH / src.height, 1);
   const w = Math.max(1, Math.round(src.width * scale));
   const h = Math.max(1, Math.round(src.height * scale));
   return resizeRgbaBilinear(src, w, h);
 }
 
-function drawPanel(
+export function drawPanel(
   canvas: RgbaImage,
   x: number,
   y: number,
@@ -365,7 +367,17 @@ export async function buildAllSheetsAndSummary(options: {
   const sheetsDir = join(options.outRoot, 'sheets');
   await mkdir(sheetsDir, { recursive: true });
 
-  const entries = (await readdir(runsDir)).filter(name => name.endsWith('.json')).sort();
+  const taskOrder = new Map(taskFile.tasks.map((t, index) => [t.id, index] as const));
+  const entries = (await readdir(runsDir)).filter(name => name.endsWith('.json')).sort((a, b) => {
+    const ka = a.replace(/\.json$/, '');
+    const kb = b.replace(/\.json$/, '');
+    const [ta, tagA = ''] = ka.split('__');
+    const [tb, tagB = ''] = kb.split('__');
+    const oa = taskOrder.get(ta!) ?? 9999;
+    const ob = taskOrder.get(tb!) ?? 9999;
+    if (oa !== ob) return oa - ob;
+    return tagA.localeCompare(tagB);
+  });
   const rows: SummaryRow[] = [];
 
   for (const name of entries) {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,10 @@ import {
   EvalBudgetTracker,
   EvalTaskCallCapError,
 } from './budget';
+import { buildComparisonSheetsAndMetrics } from './compare';
+import { writePngRgba } from './imageIo';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
+import type { EvalTaskRunRecord } from './types';
 
 describe('EvalBudgetTracker', () => {
   it('blocks before a call whose hold would push settled + held over the hard cap', () => {
@@ -136,5 +139,204 @@ describe('parseEvalTaskFile', () => {
         tasks: [{ ...validTask, approvedArea: { kind: 'boxes', boxes: [{ x: -1, y: 0, width: 10, height: 10 }] } }],
       }),
     ).toThrow(/non-negative integer/);
+  });
+});
+
+describe('buildComparisonSheetsAndMetrics', () => {
+  it('computes time splits, target mask coverage, and builds side-by-side comparison PNGs', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-compare-'));
+    try {
+      const baseDir = join(root, 'base');
+      const combDir = join(root, 'comb');
+      const tasksPath = join(root, 'tasks.json');
+      await writeFile(
+        tasksPath,
+        JSON.stringify({
+          version: 1,
+          defaultPhotoRoot: root,
+          tasks: [
+            {
+              id: 'T1-demo',
+              category: 'glass',
+              photoPaths: ['a.png'],
+              prompt: "Don't change 1000 × 1000",
+              approvedArea: 'engine-finds-it',
+              evaluationTargetBoxes: [{ x: 0, y: 0, width: 4, height: 4 }],
+              cropBoxes: [{ label: 'roi', x: 0, y: 0, width: 4, height: 4 }],
+              paidCallCap: 3,
+              rubric: [
+                { id: 'c1', check: 'Check 1' },
+                { id: 'c2', check: 'Check 2' },
+                { id: 'c3', check: 'Check 3' },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+
+      const makeSolid = (r: number, g: number, b: number) => {
+        const data = new Uint8Array(8 * 8 * 4);
+        for (let i = 0; i < 64; i += 1) {
+          data[i * 4] = r;
+          data[i * 4 + 1] = g;
+          data[i * 4 + 2] = b;
+          data[i * 4 + 3] = 255;
+        }
+        return { width: 8, height: 8, data };
+      };
+      const makeHalfTargetMask = () => {
+        const data = new Uint8Array(8 * 8 * 4);
+        for (let y = 0; y < 4; y += 1) {
+          for (let x = 0; x < 2; x += 1) {
+            const o = (y * 8 + x) * 4;
+            data[o] = 255;
+            data[o + 1] = 255;
+            data[o + 2] = 255;
+            data[o + 3] = 255;
+          }
+        }
+        return { width: 8, height: 8, data };
+      };
+
+      const seedRun = async (dir: string, paidCalls: number, plannerMs: number) => {
+        await mkdir(join(dir, 'runs', 'T1-demo'), { recursive: true });
+        await writePngRgba(join(dir, 'runs/T1-demo/source.png'), makeSolid(100, 100, 100));
+        await writePngRgba(join(dir, 'runs/T1-demo/result.png'), makeSolid(110, 110, 110));
+        await writePngRgba(join(dir, 'runs/T1-demo/effective-mask.png'), makeHalfTargetMask());
+        const record: EvalTaskRunRecord = {
+          schemaVersion: 1,
+          runKey: 'T1-demo',
+          taskId: 'T1-demo',
+          runTag: null,
+          category: 'glass',
+          dryRun: false,
+          startedAt: '2026-11-19T00:00:00.000Z',
+          finishedAt: '2026-11-19T00:00:10.000Z',
+          sourcePhoto: join(root, 'a.png'),
+          sourceWidth: 8,
+          sourceHeight: 8,
+          workingWidth: 8,
+          workingHeight: 8,
+          prompt: "Don't change 1000 × 1000",
+          approvedArea: 'engine-finds-it',
+          paidCallCap: 3,
+          imageHoldMicrosPerCall: 1_500_000,
+          plannerProvider: 'codex-cli',
+          plannerModel: 'gpt-6.2-sol',
+          imageProvider: 'gemini',
+          imageModel: 'gemini-nano-banana-2.1',
+          finalPhase: 'ready',
+          terminalReason: 'accepted',
+          finalSummary: 'ok',
+          deliveryBasis: 'accepted',
+          selectedCandidateId: 'candidate-1',
+          resultFile: 'runs/T1-demo/result.png',
+          resultWidth: 8,
+          resultHeight: 8,
+          sourceFile: 'runs/T1-demo/source.png',
+          effectiveMaskFile: 'runs/T1-demo/effective-mask.png',
+          firstResultMs: 2_000,
+          totalMs: 10_000,
+          paidImageCalls: paidCalls,
+          settledImageMicros: paidCalls * 50_000,
+          heldImageMicros: 0,
+          modelCalls: 2,
+          experimentsCount: 0,
+          regionCallsCount: 1,
+          wholePhotoPauses: [],
+          autonomousAnswers: [],
+          cappedReason: null,
+          plannerTurns: [
+            {
+              turnIndex: 1,
+              role: 'planner',
+              route: 'routine',
+              startedAtMs: 0,
+              durationMs: plannerMs,
+              model: 'gpt-6.2-sol',
+              proposalKind: 'image-edit',
+              explanation: 'edit',
+              summary: null,
+              prompt: 'edit',
+              program: null,
+              verdict: null,
+              issues: [],
+              metRequirementIds: [],
+              unmetRequirementIds: [],
+              targetRegionId: null,
+              maskAssetId: null,
+              inspectViewsCount: 0,
+              error: null,
+            },
+            {
+              turnIndex: 2,
+              role: 'critic',
+              route: 'critic',
+              startedAtMs: plannerMs,
+              durationMs: 2_000,
+              model: 'gpt-6.2-sol',
+              proposalKind: 'critique',
+              explanation: null,
+              summary: 'good',
+              prompt: null,
+              program: null,
+              verdict: 'accept',
+              issues: [],
+              metRequirementIds: ['req-1'],
+              unmetRequirementIds: [],
+              targetRegionId: null,
+              maskAssetId: null,
+              inspectViewsCount: 0,
+              error: null,
+            },
+          ],
+          regions: [],
+          experiments: [],
+          imageEdits: [],
+          deliveryGateResults: [],
+          candidates: [],
+          outsideChange: null,
+          judge: {
+            model: 'gemini-4-carbon',
+            overallPass: true,
+            checks: [
+              { id: 'c1', pass: true, reason: 'ok' },
+              { id: 'c2', pass: true, reason: 'ok' },
+              { id: 'c3', pass: true, reason: 'ok' },
+            ],
+            summary: 'pass',
+            inputTokens: 100,
+            outputTokens: 20,
+            settledMicros: 15_000,
+            durationMs: 1_000,
+            error: null,
+          },
+          error: null,
+        };
+        await writeFile(join(dir, 'runs/T1-demo.json'), JSON.stringify(record), 'utf8');
+      };
+
+      await seedRun(baseDir, 2, 4_000);
+      await seedRun(combDir, 1, 3_000);
+
+      const entries = await buildComparisonSheetsAndMetrics({
+        baselineDir: baseDir,
+        combinedDir: combDir,
+        outRoot: combDir,
+        tasksPath,
+      });
+
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.baseline.paidCalls).toBe(2);
+      expect(entries[0]!.combined.paidCalls).toBe(1);
+      expect(entries[0]!.combined.timeSplitSec.planner).toBe(3);
+      expect(entries[0]!.combined.timeSplitSec.critic).toBe(2);
+      expect(entries[0]!.combined.unionMaskCoverage?.targetCovPct).toBe(50);
+      await access(join(combDir, 'sheets/T1-demo-compare.png'));
+      await access(join(combDir, 'sheets/compare.json'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
