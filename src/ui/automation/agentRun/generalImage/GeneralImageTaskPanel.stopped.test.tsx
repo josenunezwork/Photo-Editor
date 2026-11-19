@@ -606,7 +606,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     };
     const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
       status: vi.fn(async () => liveWorkerStatus),
-      propose: vi.fn(async req => {
+      propose: vi.fn(async (req: import('@/lib/automation/generalImage/types').GeneralImageModelRequest) => {
         if (req.assignmentId) taskAssignments.set(req.taskId, req.assignmentId);
         proposeCount += 1;
         if (proposeCount === 1) {
@@ -615,7 +615,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
           return generalImageTestTurn(req, {
             kind: 'image-edit',
             sourceAssetId: src.id,
-            ...(msk ? { maskAssetId: msk.id } : {}),
+            maskAssetId: msk?.id ?? null,
             prompt: 'Make the locker glass look real.',
             explanation: 'Paid image edit attempt.',
           });
@@ -755,7 +755,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
         taskId: 'task-1',
         assignmentId: 'asg-1',
         phase: 'failed',
-        terminalReason: 'model-refusal',
+        terminalReason: 'provider-unavailable',
         modelRefusalCause: 'provider-rate-limited',
         source: sourceAsset,
         goal: 'Make what you see through the locker glass look real.',
@@ -798,10 +798,10 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       };
       const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
         status: vi.fn(async () => liveWorkerStatus),
-        propose: vi.fn(async req => {
+        propose: vi.fn(async (req: import('@/lib/automation/generalImage/types').GeneralImageModelRequest) => {
           proposeCalls += 1;
           return generalImageTestTurn(req, {
-            kind: 'ask',
+            kind: 'question',
             question: 'Which area should change?',
             options: ['Whole photo'],
           });

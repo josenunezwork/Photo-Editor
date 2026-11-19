@@ -557,7 +557,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     let taskSeq = 0;
     const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
       status: vi.fn(async () => workerStatus),
-      propose: vi.fn(async req => {
+      propose: vi.fn(async (req: import('@/lib/automation/generalImage/types').GeneralImageModelRequest) => {
         plannerCalls += 1;
         lastPlannerReq = req;
         const src = req.assets.find(asset => asset.role === 'source')!;
@@ -565,7 +565,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         const turn = generalImageTestTurn(req, {
           kind: 'image-edit',
           sourceAssetId: src.id,
-          ...(msk ? { maskAssetId: msk.id } : {}),
+          maskAssetId: msk?.id ?? null,
           prompt: plannerCalls === 1 ? 'Initial dramatic sky' : 'Make it warmer at sunset',
           explanation: 'Three options.',
         });
