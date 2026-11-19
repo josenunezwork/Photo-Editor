@@ -45,7 +45,10 @@ import {
   isGeneralImageWholePhotoFlag,
   isWholePhotoEngineRegionCoverage,
   resolveGeneralImageAreaOrigin,
+  verifyGeneralImageLocalProgramKeepScope,
   type GeneralImageAreaOrigin,
+  type GeneralImageLocalProgramKeepConditions,
+  type GeneralImageLocalProgramKeepScope,
   type GeneralImageWholePhotoFlag,
 } from '@/lib/automation/generalImage/editScope';
 import {
@@ -584,6 +587,11 @@ type VerifiedKeepScope =
   | Readonly<{
       kind: 'whole-photo';
       wholePhotoScope: GeneralImageWholePhotoFlag;
+    }>
+  | Readonly<{
+      kind: 'keep-local-program';
+      localProgramScope: GeneralImageLocalProgramKeepScope;
+      localProgramKeep: GeneralImageLocalProgramKeepConditions;
     }>;
 
 type StagedComposition = Readonly<{
@@ -782,8 +790,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   );
   /**
    * Single internal commit boundary for every Keep path in this host.
-   * Requires a VerifiedKeepScope (verified canonical region OR recorded whole-photo scope);
-   * no third unscoped path can commit to the document or History.
+   * Requires a VerifiedKeepScope (verified canonical region, recorded whole-photo click,
+   * or re-verified on-device local-program Keep scope); no unscoped path can commit to
+   * the document or History.
    */
   const commitKeepDocument = (input: Readonly<{
     label: string;
@@ -806,6 +815,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         || verdict.canonicalRegionSha256 !== canonicalRegion.sha256
       ) {
         throw new Error('Keep refused: canonical region verdict is not verified.');
+      }
+    } else if (input.scope.kind === 'keep-local-program') {
+      if (!verifyGeneralImageLocalProgramKeepScope(input.scope.localProgramScope, input.scope.localProgramKeep)) {
+        throw new Error('Keep refused: local-program scope is not verified.');
       }
     } else if (!isGeneralImageWholePhotoFlag(input.scope.wholePhotoScope)) {
       throw new Error('Keep refused: whole-photo scope is not authorized.');
@@ -1539,7 +1552,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return storeCanonicalRegion(target.id, effectiveRegion, resolvedOrigin);
     },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, wholePhotoScope, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -1580,6 +1593,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || (scaled?.canonicalRegionKey ?? null) !== null;
         let activeCanonicalRegion: CanonicalApprovedRegion | null = null;
         let resolvedCanonicalKey: string | null = null;
+        let verifiedWholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
+        let verifiedLocalProgramScope: GeneralImageLocalProgramKeepScope | null = null;
         if (requiresCanonicalRegion) {
           const lookupKey =
             canonicalRegionKey !== undefined
@@ -1619,6 +1634,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           activeCanonicalRegion = stored.region;
           resolvedCanonicalKey = lookupKey;
+          // Any area or >= 90% engine region still requires a real 'user-click' grant, never 'keep-local-program'.
           if (canonicalRegionRequiresWholePhotoGrant(stored) && !isGeneralImageWholePhotoFlag(wholePhotoScope)) {
             return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
           }
@@ -1628,7 +1644,17 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               ...(explicitAreaKeep ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
             });
           }
-        } else if (!isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+        } else if (isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+          verifiedWholePhotoFlag = wholePhotoScope;
+        } else if (
+          !explicitAreaKeep
+          && bindingKey === null
+          && area === null
+          && (scaled?.canonicalRegionKey ?? null) === null
+          && verifyGeneralImageLocalProgramKeepScope(wholePhotoScope, localProgramKeep)
+        ) {
+          verifiedLocalProgramScope = wholePhotoScope;
+        } else {
           return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
         }
 
@@ -1929,10 +1955,16 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               canonicalRegion: activeCanonicalRegion,
               verdict: pixelLockVerdict,
             })
-          : Object.freeze({
-              kind: 'whole-photo' as const,
-              wholePhotoScope: wholePhotoScope!,
-            });
+          : verifiedWholePhotoFlag !== null
+            ? Object.freeze({
+                kind: 'whole-photo' as const,
+                wholePhotoScope: verifiedWholePhotoFlag,
+              })
+            : Object.freeze({
+                kind: 'keep-local-program' as const,
+                localProgramScope: verifiedLocalProgramScope!,
+                localProgramKeep: localProgramKeep!,
+              });
 
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return Object.freeze({ status: 'stale' as const });

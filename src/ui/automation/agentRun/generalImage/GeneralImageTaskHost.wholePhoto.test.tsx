@@ -244,6 +244,83 @@ describe('GeneralImageTaskHost whole-photo button wiring, grant retirement, and 
     expect(panelText).toMatch(/onClick=\{\(\) => void state\.controller\?\.authorizeWholePhoto\?\.\(\)\}/);
   });
 
+  it('source scan: user-click grants are created ONLY by the whole-photo click handler path and keep-local-program scopes ONLY by createGeneralImageLocalProgramKeepScope', () => {
+    const stripCommentsAndTypeLines = (source: string): string =>
+      source
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .split('\n')
+        .filter(line => !/^\s*\/\//.test(line) && !/\breadonly\s+grantedBy\s*:/.test(line) && !/\bReadonly<\{[^}]*grantedBy\s*:/.test(line))
+        .join('\n');
+
+    const userClickCreators: string[] = [];
+    const localProgramCreators: string[] = [];
+
+    for (const file of collectProdTsFiles(SRC_ROOT)) {
+      const rel = relative(REPO_ROOT, file);
+      const code = stripCommentsAndTypeLines(readFileSync(file, 'utf8'));
+      if (/\bgrantedBy\s*:\s*['"]user-click['"]/.test(code)) {
+        userClickCreators.push(rel);
+      }
+      if (/\bgrantedBy\s*:\s*['"]keep-local-program['"]/.test(code)) {
+        localProgramCreators.push(rel);
+      }
+    }
+
+    // 1) In all production code under src/, ONLY generalImageTaskController.ts creates a `grantedBy: 'user-click'` object,
+    //    and ONLY once — strictly inside `async authorizeWholePhoto()`.
+    expect(userClickCreators).toEqual([
+      'src/automationRuntime/generalImage/generalImageTaskController.ts',
+    ]);
+    const controllerText = readFileSync(
+      join(REPO_ROOT, 'src/automationRuntime/generalImage/generalImageTaskController.ts'),
+      'utf8',
+    );
+    const controllerCode = stripCommentsAndTypeLines(controllerText);
+    const userClickMatches = [...controllerCode.matchAll(/\bgrantedBy\s*:\s*['"]user-click['"]/g)];
+    expect(userClickMatches).toHaveLength(1);
+
+    const authorizeStart = controllerText.indexOf('async authorizeWholePhoto()');
+    const answerStart = controllerText.indexOf('async answer(', authorizeStart);
+    expect(authorizeStart).toBeGreaterThan(-1);
+    expect(answerStart).toBeGreaterThan(authorizeStart);
+    const authorizeBody = controllerText.slice(authorizeStart, answerStart);
+    expect(authorizeBody).toMatch(/\bgrantedBy\s*:\s*['"]user-click['"]/);
+
+    // Non-null assignment to wholePhotoFlag also occurs ONLY inside authorizeWholePhoto().
+    const nonNullFlagAssignments = [...controllerCode.matchAll(/\bwholePhotoFlag\s*(?<![!=])=(?!=)[ \t]*(?!null\b)(?=\S)[^\n;]+/g)];
+    expect(nonNullFlagAssignments).toHaveLength(1);
+    expect(authorizeBody).toContain(nonNullFlagAssignments[0]![0]);
+
+    // 2) In the local worker service, `grantedBy: 'user-click'` is created ONLY inside the dedicated
+    //    `/v1/edit-scope/whole-photo` route handler (never in image-edit or variant routes).
+    const serviceText = readFileSync(join(REPO_ROOT, 'scripts/generalImageWorker/service.ts'), 'utf8');
+    const serviceCode = stripCommentsAndTypeLines(serviceText);
+    const serviceRouteStart = serviceText.indexOf("if (path === '/v1/edit-scope/whole-photo')");
+    expect(serviceRouteStart).toBeGreaterThan(-1);
+    const serviceRouteEnd = serviceText.indexOf('\n      }\n', serviceRouteStart);
+    expect(serviceRouteEnd).toBeGreaterThan(serviceRouteStart);
+    const serviceRouteBody = serviceText.slice(serviceRouteStart, serviceRouteEnd);
+    const allServiceUserClicks = [...serviceCode.matchAll(/\bgrantedBy\s*:\s*['"]user-click['"]/g)];
+    const routeUserClicks = [...stripCommentsAndTypeLines(serviceRouteBody).matchAll(/\bgrantedBy\s*:\s*['"]user-click['"]/g)];
+    expect(allServiceUserClicks.length).toBeGreaterThan(0);
+    expect(allServiceUserClicks.length).toBe(routeUserClicks.length);
+
+    // 3) In all production code under src/, `grantedBy: 'keep-local-program'` is created ONLY once —
+    //    strictly inside `createGeneralImageLocalProgramKeepScope` in editScope.ts.
+    expect(localProgramCreators).toEqual([
+      'src/lib/automation/generalImage/editScope.ts',
+    ]);
+    const editScopeText = readFileSync(join(REPO_ROOT, 'src/lib/automation/generalImage/editScope.ts'), 'utf8');
+    const editScopeCode = stripCommentsAndTypeLines(editScopeText);
+    const localProgramMatches = [...editScopeCode.matchAll(/\bgrantedBy\s*:\s*['"]keep-local-program['"]/g)];
+    expect(localProgramMatches).toHaveLength(1);
+    const producerStart = editScopeText.indexOf('export function createGeneralImageLocalProgramKeepScope(');
+    const verifierStart = editScopeText.indexOf('export function verifyGeneralImageLocalProgramKeepScope(', producerStart);
+    expect(producerStart).toBeGreaterThan(-1);
+    expect(verifierStart).toBeGreaterThan(producerStart);
+    expect(editScopeText.slice(producerStart, verifierStart)).toMatch(/\bgrantedBy\s*:\s*['"]keep-local-program['"]/);
+  });
+
   it('Stop and Discard retire the task and whole-photo grant at the worker via worker.cancel', async () => {
     const { createGeneralImageFollowupController, generalImageFollowups } = await import('@/automationRuntime/generalImage/generalImageFollowupController');
     const { createGeneralImageTaskController } = await import('@/automationRuntime/generalImage/generalImageTaskController');

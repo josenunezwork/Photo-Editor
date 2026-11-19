@@ -19,6 +19,8 @@ import {
   generalImageResultScopeSentence,
 } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import * as editScopeModule from '@/lib/automation/generalImage/editScope';
+import type { GeneralImageLocalProgramKeepConditions, GeneralImageWholePhotoFlag } from '@/lib/automation/generalImage/editScope';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
@@ -840,7 +842,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     repairController.dispose();
   });
 
-  it('allows whole-photo local Python experiments and multi-step follow-ups to Keep through the real canvas host without an image-model whole-photo prompt', async () => {
+  it('keeps unmasked local Python experiments and multi-step follow-ups via the shared keep-local-program scope function (never minting user-click)', async () => {
     const docW = 32;
     const docH = 24;
     const base = makeRichPhoto(docW, docH);
@@ -880,8 +882,18 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
       cancel: vi.fn().mockResolvedValue(undefined),
     });
 
-    // 1) Direct task controller: unmasked local Python experiment Keeps cleanly through real canvas host.
-    const singleController = createGeneralImageTaskController(makeLocalWorker(), port, {
+    const createScopeSpy = vi.spyOn(editScopeModule, 'createGeneralImageLocalProgramKeepScope');
+    const publishCalls: Array<Parameters<GeneralImageCanvasPort['publish']>[0]> = [];
+    const spyingPort: GeneralImageCanvasPort = {
+      ...port,
+      publish: async (input) => {
+        publishCalls.push(input);
+        return port.publish(input);
+      },
+    };
+
+    // 1) Direct task controller: unmasked local Python experiment Keeps via createGeneralImageLocalProgramKeepScope.
+    const singleController = createGeneralImageTaskController(makeLocalWorker(), spyingPort, {
       createTaskId: () => 'task-local-single',
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
@@ -897,19 +909,36 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(singleController.getSnapshot().phase).toBe('ready');
     const singleKeep = await singleController.keep();
     expect(singleKeep.status).toBe('published');
+    expect(createScopeSpy).toHaveBeenCalledTimes(1);
+    expect(publishCalls[0]?.wholePhotoScope).toEqual({
+      taskId: 'task-local-single',
+      turnId: 0,
+      grantedBy: 'keep-local-program',
+    });
+    expect(publishCalls[0]?.localProgramKeep).toMatchObject({
+      hasComposition: false,
+      isPaidImageCandidate: false,
+      isGenerativeDerived: false,
+      editScope: undefined,
+      hasEffectiveMask: false,
+      taskId: 'task-local-single',
+      currentTaskId: 'task-local-single',
+      intentRevision: 0,
+      currentIntentRevision: 0,
+    });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     singleController.dispose();
 
-    // 2) Follow-up controller: multi-step local Python chain with strength adjustment Keeps cleanly through real canvas host.
+    // 2) Follow-up controller: multi-step local Python chain uses the exact same scope producer function.
     const freshCapture = await port.capture(signal, { selection: 'ignore' });
     expect(freshCapture).not.toBeNull();
     let seq = 0;
     const followupController = createGeneralImageFollowupController(
-      () => createGeneralImageTaskController(makeLocalWorker(), port, {
+      () => createGeneralImageTaskController(makeLocalWorker(), spyingPort, {
         createTaskId: () => `task-local-fu-${++seq}`,
         createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
       }),
-      port,
+      spyingPort,
     );
     await followupController.start({
       goal: 'Refine treatment.',
@@ -922,10 +951,178 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     });
     const fu = generalImageFollowups(followupController)!;
     await fu.send('Preserve fine detail');
+    const expectedFollowupTaskId = followupController.getSnapshot().taskId;
+    expect(expectedFollowupTaskId).toBeTruthy();
     fu.strength(0.5);
     const followupKeep = await followupController.keep('human');
     expect(followupKeep.status).toBe('published');
+    expect(createScopeSpy).toHaveBeenCalledTimes(2);
+    expect(publishCalls[1]?.wholePhotoScope).toEqual({
+      taskId: expectedFollowupTaskId,
+      turnId: 0,
+      grantedBy: 'keep-local-program',
+    });
+    expect(publishCalls[1]?.localProgramKeep).toMatchObject({
+      hasComposition: false,
+      isPaidImageCandidate: false,
+      isGenerativeDerived: false,
+      editScope: undefined,
+      hasEffectiveMask: false,
+      taskId: expectedFollowupTaskId,
+      currentTaskId: expectedFollowupTaskId,
+      intentRevision: 0,
+      currentIntentRevision: 0,
+    });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
     followupController.dispose();
+  });
+
+  it('refuses any image-model, generative-derived, forged, area, or staged-composition candidate presenting keep-local-program at commit', async () => {
+    const docW = 32;
+    const docH = 24;
+    const base = makeRichPhoto(docW, docH);
+    const { port, layerBuffers } = createTestHost(docW, docH, base);
+    const signal = new AbortController().signal;
+    const captured = await port.capture(signal, { selection: 'ignore' });
+    expect(captured).not.toBeNull();
+
+    const editedBytes = base.slice();
+    for (let i = 0; i < editedBytes.length; i += 4) editedBytes[i] = Math.min(255, editedBytes[i]! + 30);
+    const editedPixels = encodeGeneralImagePixels(docW, docH, editedBytes)!;
+
+    const validLocalConditions: GeneralImageLocalProgramKeepConditions = {
+      hasComposition: false,
+      isPaidImageCandidate: false,
+      isGenerativeDerived: false,
+      editScope: undefined,
+      hasEffectiveMask: false,
+      program: 'def edit(images, context): return images["source"]',
+      taskId: 'task-local-legit',
+      currentTaskId: 'task-local-legit',
+      intentRevision: 0,
+      currentIntentRevision: 0,
+    };
+    const genuineLocalScope = editScopeModule.createGeneralImageLocalProgramKeepScope(validLocalConditions)!;
+    expect(genuineLocalScope).not.toBeNull();
+
+    // 1) Forged plain literal with grantedBy: 'keep-local-program' and no conditions -> refused.
+    const forgedNoConditions = await port.publish({
+      binding: captured!.binding,
+      pixels: editedPixels,
+      name: 'Forged keep-local-program',
+      form: 'replacement',
+      wholePhotoScope: { taskId: 'task-img-1', turnId: 0, grantedBy: 'keep-local-program' },
+      signal,
+    });
+    expect(forgedNoConditions).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+
+    // 2) Forged plain literal even WITH valid-looking localProgramKeep -> refused (not minted by single producer).
+    const forgedWithConditions = await port.publish({
+      binding: captured!.binding,
+      pixels: editedPixels,
+      name: 'Forged keep-local-program with fake conditions',
+      form: 'replacement',
+      wholePhotoScope: { taskId: 'task-local-legit', turnId: 0, grantedBy: 'keep-local-program' },
+      localProgramKeep: validLocalConditions,
+      signal,
+    });
+    expect(forgedWithConditions).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+
+    // 3) Genuine keep-local-program scope re-presented WITHOUT conditions -> refused (never trust flag alone).
+    const genuineWithoutConditions = await port.publish({
+      binding: captured!.binding,
+      pixels: editedPixels,
+      name: 'Genuine scope without commit-time conditions',
+      form: 'replacement',
+      wholePhotoScope: genuineLocalScope,
+      signal,
+    });
+    expect(genuineWithoutConditions).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+
+    // 4) Genuine keep-local-program scope re-presented for an image-model / generative / masked / stale candidate -> refused.
+    const imageModelViolations: GeneralImageLocalProgramKeepConditions[] = [
+      { ...validLocalConditions, isPaidImageCandidate: true },
+      { ...validLocalConditions, isGenerativeDerived: true },
+      { ...validLocalConditions, editScope: { kind: 'whole-photo', taskId: 'task-local-legit', turnId: 0, grantedBy: 'user-click' } },
+      { ...validLocalConditions, editScope: { kind: 'region' } },
+      { ...validLocalConditions, program: null },
+      { ...validLocalConditions, hasComposition: true },
+      { ...validLocalConditions, hasEffectiveMask: true },
+      { ...validLocalConditions, currentTaskId: 'task-other' },
+      { ...validLocalConditions, currentIntentRevision: 1 },
+    ];
+    for (const violatingConditions of imageModelViolations) {
+      const refused = await port.publish({
+        binding: captured!.binding,
+        pixels: editedPixels,
+        name: 'Image-model candidate presenting keep-local-program',
+        form: 'replacement',
+        wholePhotoScope: genuineLocalScope,
+        localProgramKeep: violatingConditions,
+        signal,
+      });
+      expect(refused).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+    }
+
+    // 5) >= 90% engine canonical region presenting keep-local-program -> refused (requires real 'user-click').
+    const fullAlpha = new Uint8Array(docW * docH).fill(255);
+    const fullEngineCanonical = await createCanonicalApprovedRegion(fullAlpha, docW, docH);
+    const fullEngineKey = await port.registerCanonicalRegion!({
+      binding: captured!.binding,
+      region: fullEngineCanonical,
+      origin: 'engine',
+    });
+    expect(fullEngineKey).toBeTruthy();
+    const refusedEngineArea = await port.publish({
+      binding: captured!.binding,
+      pixels: editedPixels,
+      name: '90% engine area presenting keep-local-program',
+      form: 'replacement',
+      areaEdit: true,
+      canonicalRegionKey: fullEngineKey,
+      wholePhotoScope: genuineLocalScope,
+      localProgramKeep: validLocalConditions,
+      signal,
+    });
+    expect(refusedEngineArea).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
+
+    // 6) Staged composition (layer-transform) presenting keep-local-program -> refused.
+    const sourceSha256 = await digestGeneralImagePixelBytes(base);
+    const maskSha256 = await digestGeneralImagePixelBytes(fullAlpha);
+    const stagedRefused = await port.stageComposition!({
+      binding: captured!.binding,
+      source: captured!.asset,
+      plan: { kind: 'layer-transform', regionId: 'r-xform', x: 1, y: 1, scale: 1, rotation: 0, name: 'Transform' },
+      regions: [{
+        id: 'r-xform',
+        taskId: 'task-local-legit',
+        intentEpoch: 0,
+        sourceAssetId: captured!.asset.id,
+        sourceSha256,
+        maskSha256,
+        width: docW,
+        height: docH,
+        provenance: 'model',
+        modelId: 'sam31',
+        checkpointSha256: 'a'.repeat(64),
+        version: 1,
+        bounds: { x: 0, y: 0, width: docW, height: docH },
+        coverage: 1,
+        score: 0.95,
+        scoreKind: 'predicted-iou',
+        parentIds: [],
+        overlayPreviewId: null,
+        alpha8Base64: Buffer.from(fullAlpha).toString('base64'),
+      }],
+      protectionMask: null,
+      wholePhotoScope: genuineLocalScope as unknown as GeneralImageWholePhotoFlag,
+      signal,
+    });
+    expect(stagedRefused).toBeNull();
+
+    // Nothing was written to the document or History across every refusal above.
+    expect(layerBuffers.size).toBe(0);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });

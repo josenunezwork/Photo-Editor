@@ -50,3 +50,15 @@ eleven attempts, including staged results, follow-ups, variants, repairs and car
 - The "protected area" selection mode sends the rest of the photo as the person's own area; a
   rest of 90% or more is being brought under rule 2 in the spending round that follows.
 - A layer move inside an area the person drew is refused; it works with the whole-photo click.
+
+## Amendment — On-device local-program Keep scope
+
+An unmasked on-device Python program with no image-model lineage (no composition, no paid image-model
+call, not generative-derived, no `editScope`, no effective mask, and a program bound to the current
+task and intent revision) is kept on the person's Keep click without pausing for the image-model
+whole-photo prompt. Rather than fabricating a `'user-click'` grant—which would falsify the audit
+trail and widen what could pass rule 2—Keep uses a separate scope kind, `grantedBy: 'keep-local-program'`,
+produced only by `createGeneralImageLocalProgramKeepScope` and re-verified against those exact
+conditions at the single Keep commit boundary. Every image-model, generative-derived, staged
+composition, and area path continues to require a real `'user-click'` grant or a verified canonical
+area.
