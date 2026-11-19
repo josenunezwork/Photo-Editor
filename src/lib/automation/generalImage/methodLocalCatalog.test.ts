@@ -26,10 +26,13 @@ describe('installed local helper and check identities', () => {
       'src/lib/automation/generalImage/methodBrandMarks.ts',
       'src/lib/selection/subjectBackgroundFill.ts',
       'src/lib/automation/project/jobs/projectMethodCandidate.ts',
+      'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
       'src/lib/automation/project/jobs/projectMethodExecutor.ts',
       'src/lib/automation/project/jobs/projectMethodResources.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
       'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+      'src/lib/image/pngDecoder.ts',
       'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
       'scripts/catalogue/methodRun.ts',
     ]));
