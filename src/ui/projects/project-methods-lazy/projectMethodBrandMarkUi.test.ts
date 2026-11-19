@@ -7,6 +7,7 @@ import {
   decodeReplacementLogoFile,
   decodeReplacementMarkRgba,
   LOGO_FRAME_PREVIEW_EDGE,
+  logoFramePreviewKey,
   renderReplacementLogoFramePreview,
   replacementMarkPlacementBox,
   replacementMarkPlacementIssue,
@@ -366,5 +367,68 @@ describe('projectMethodBrandMarkUi', () => {
       overflow: [],
       details: [],
     });
+  });
+
+  it('changes logoFramePreviewKey whenever any frame-affecting setting, logo byte, or sample content version changes', () => {
+    const sampleA = {
+      id: 'sample-1',
+      title: 'Locker 1',
+      width: 1000,
+      height: 1000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'tile-v1' },
+    };
+    const markA = {
+      pngBase64: 'logo-bytes-A',
+      sha256: 'a'.repeat(64),
+      width: 120,
+      height: 30,
+      corner: 'bottom-right' as const,
+      size: 0.22,
+      inset: 0.02,
+    };
+    const markSetA = {
+      photos: 4,
+      distinctPhotos: 4,
+      templates: [{
+        id: 'tmpl-br',
+        corner: 'bottom-right' as const,
+        witnesses: 4,
+        members: 4,
+        patchRgba: new Uint8Array(4),
+        patchInk: new Uint8Array(1),
+        scaleAnchors: [],
+        sample: { width: 1, height: 1, rgba: new Uint8Array(4) },
+      }],
+    };
+    const base = {
+      target: { width: 1200, height: 1200 },
+      backgroundHex: '#ffffff',
+      margin: 0.08,
+      maxEnlargement: 1.25,
+      whenTooSmall: 'needs-check' as const,
+      mark: markA,
+      sample: sampleA,
+      markSet: markSetA,
+      hasLoadedSample: true,
+    };
+    const baseKey = logoFramePreviewKey(base);
+    expect(logoFramePreviewKey({ ...base })).toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, corner: 'top-left' } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, size: 0.28 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, inset: 0.05 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, target: { width: 1600, height: 2000 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, margin: 0.12 })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, backgroundHex: '#f2f2f2' })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, pngBase64: 'logo-bytes-B' } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, sample: { ...sampleA, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-v2' } } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, sample: { ...sampleA, revisionAtAdd: 2 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({
+      ...base,
+      markSet: { ...markSetA, templates: [{ ...markSetA.templates[0]!, id: 'tmpl-tl', corner: 'top-left' as const }] },
+    })).not.toBe(baseKey);
   });
 });

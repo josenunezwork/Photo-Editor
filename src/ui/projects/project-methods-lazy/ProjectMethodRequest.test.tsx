@@ -7,6 +7,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { ProjectMethodRequest } from './ProjectMethodRequest';
+import * as brandMarkUi from './projectMethodBrandMarkUi';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -144,7 +145,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getByText(/logo removed/)).toBeTruthy();
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
-  expect(group.getByText(COPY.logoSavedWithLook)).toBeTruthy();
+  expect(group.getByText('Saving this look also saves the logo.')).toBeTruthy();
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', true);
 
   const input = document.querySelector<HTMLInputElement>('[data-project-method-logo-file-input="true"]')!;
@@ -201,4 +202,68 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   if (built.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
   expect(built.definition.artifact.maxEnlargement).toBe(1.4);
   expect(built.definition.artifact.whenTooSmall).toBe('keep-size');
+});
+
+it('ignores a pending logo file decode that finishes after the person chose Keep or Remove, and reloads sample preview on content version change', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const loadSampleSpy = vi.spyOn(brandMarkUi, 'loadSampleFramePreviewSource').mockResolvedValue(null);
+
+  // 1) Pending decode resolving after switching to Keep must not switch back to Replace.
+  let resolveDecodeKeep!: (value: brandMarkUi.DecodeReplacementLogoResult) => void;
+  const decodeSpy = vi.spyOn(brandMarkUi, 'decodeReplacementLogoFile').mockImplementationOnce(
+    () => new Promise(resolve => { resolveDecodeKeep = resolve; }),
+  );
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Race test', request: '' };
+  const sampleV1: LibraryDocumentRef = {
+    id: 'sample-1',
+    title: 'Locker 1',
+    width: 1000,
+    height: 1000,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: 1,
+    revisionAtAdd: 1,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-v1' },
+  };
+  const view = render(<Request firstSample={sampleV1} initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  const input = document.querySelector<HTMLInputElement>('[data-project-method-logo-file-input="true"]')!;
+  fireEvent.change(input, { target: { files: [makePngFile(80, 20, 'slow.png')] } });
+  expect(decodeSpy).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoKeep }));
+  expect(latest.logos).toEqual({ policy: 'keep' });
+
+  const realResult = await brandMarkUi.decodeReplacementLogoFile(makePngFile(80, 20, 'real.png'));
+  expect(realResult.ok).toBe(true);
+  resolveDecodeKeep(realResult);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoKeep }).checked).toBe(true);
+  expect(latest.logos).toEqual({ policy: 'keep' });
+
+  // 2) Pending decode resolving after switching to Remove must not switch back to Replace either.
+  let resolveDecodeRemove!: (value: brandMarkUi.DecodeReplacementLogoResult) => void;
+  decodeSpy.mockImplementationOnce(() => new Promise(resolve => { resolveDecodeRemove = resolve; }));
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  fireEvent.change(input, { target: { files: [makePngFile(80, 20, 'slow-2.png')] } });
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
+  expect(latest.logos).toEqual({ policy: 'remove' });
+  resolveDecodeRemove(realResult);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoRemove }).checked).toBe(true);
+  expect(latest.logos).toEqual({ policy: 'remove' });
+
+  // 3) Changing sample content version (same id & null thumbnail, new tileDocumentId) reloads sample preview.
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  await waitFor(() => expect(loadSampleSpy).toHaveBeenCalled());
+  const callsAfterV1 = loadSampleSpy.mock.calls.length;
+  const sampleV2: LibraryDocumentRef = {
+    ...sampleV1,
+    revisionAtAdd: 2,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-v2' },
+  };
+  view.rerender(<Request firstSample={sampleV2} initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
+  await waitFor(() => expect(loadSampleSpy.mock.calls.length).toBeGreaterThan(callsAfterV1));
 });

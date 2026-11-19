@@ -17,7 +17,7 @@ import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { decodeProjectPhotoForBrandMarks } from './projectMethodBrandMarks';
+import { decodeProjectPhotoForBrandMarks, documentContentVersionKey } from './projectMethodBrandMarks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import type { RgbaPixels } from './RgbaView';
 
@@ -296,6 +296,54 @@ export async function decodeReplacementMarkRgba(mark: GeneralImageMethodReplacem
 }
 
 export const LOGO_FRAME_PREVIEW_EDGE = 220;
+
+/** Cache/invalidation key for loading one sample's cleaned frame preview source. */
+export function sampleFramePreviewSourceKey(
+  sample: LibraryDocumentRef | undefined,
+  markSet: BrandMarkSet | null | undefined,
+): string {
+  if (!sample) return '';
+  const markSig = markSet?.templates.map(t => `${t.id}@${t.corner}:${t.witnesses}:${t.members}`).join(',') ?? '';
+  return `${documentContentVersionKey(sample)}#marks:${markSig}`;
+}
+
+/**
+ * Invalidation key for the whole-frame logo placement preview covering every setting that changes the frame:
+ * corner, width, distance, result size, margin, background, enlargement/small-photo policy, logo bytes, and sample version.
+ */
+export function logoFramePreviewKey(input: {
+  readonly target: Size;
+  readonly backgroundHex: string;
+  readonly margin: number;
+  readonly maxEnlargement?: number;
+  readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
+  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'sha256' | 'pngBase64'>;
+  readonly sample?: LibraryDocumentRef;
+  readonly markSet?: BrandMarkSet | null;
+  readonly hasLoadedSample: boolean;
+}): string {
+  const inset = input.mark.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
+  const maxEnlargement = input.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
+  const whenTooSmall = input.whenTooSmall ?? 'needs-check';
+  const sampleKey = sampleFramePreviewSourceKey(input.sample, input.markSet);
+  return JSON.stringify([
+    input.mark.corner,
+    input.mark.size,
+    inset,
+    input.mark.width,
+    input.mark.height,
+    input.mark.sha256,
+    input.mark.pngBase64,
+    input.target.width,
+    input.target.height,
+    input.margin,
+    input.backgroundHex.toLowerCase(),
+    maxEnlargement,
+    whenTooSmall,
+    sampleKey,
+    input.hasLoadedSample,
+  ]);
+}
 
 export interface SampleFramePreviewSource {
   readonly pixels: RgbaPixels;

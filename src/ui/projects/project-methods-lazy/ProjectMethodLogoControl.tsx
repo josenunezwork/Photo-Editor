@@ -14,9 +14,11 @@ import {
   decodeReplacementLogoFile,
   decodeReplacementMarkRgba,
   loadSampleFramePreviewSource,
+  logoFramePreviewKey,
   readReplacementMarkInsets,
   renderReplacementLogoFramePreview,
   replacementMarkPlacementIssue,
+  sampleFramePreviewSourceKey,
   withReplacementMarkInset,
   type SampleFramePreviewSource,
 } from './projectMethodBrandMarkUi';
@@ -67,7 +69,7 @@ export function ProjectMethodLogoControl({
   const [savedMark, setSavedMark] = useState<GeneralImageMethodReplacementMark | null>(
     logos?.policy === 'replace' ? logos.mark : null,
   );
-  const [decoded, setDecoded] = useState<{ readonly sha256: string; readonly pixels: RgbaPixels } | null>(null);
+  const [decoded, setDecoded] = useState<{ readonly sha256: string; readonly pngBase64: string; readonly pixels: RgbaPixels } | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [samplePreview, setSamplePreview] = useState<{
@@ -79,6 +81,19 @@ export function ProjectMethodLogoControl({
   const effectivePolicy: 'keep' | 'remove' | 'replace' = replaceOpen || logos?.policy === 'replace'
     ? 'replace'
     : logos?.policy ?? 'keep';
+  const effectivePolicyRef = useRef(effectivePolicy);
+  effectivePolicyRef.current = effectivePolicy;
+  const filePickGenerationRef = useRef(0);
+
+  useEffect(() => {
+    if (effectivePolicy !== 'replace') {
+      filePickGenerationRef.current += 1;
+    }
+  }, [effectivePolicy]);
+
+  useEffect(() => () => {
+    filePickGenerationRef.current += 1;
+  }, []);
 
   useEffect(() => {
     if (activeMark) setSavedMark(activeMark);
@@ -87,15 +102,15 @@ export function ProjectMethodLogoControl({
   // Decode embedded replacement PNG bytes when editing or importing a look that already carries a logo.
   useEffect(() => {
     if (!activeMark) return;
-    if (decoded?.sha256 === activeMark.sha256) return;
+    if (decoded?.sha256 === activeMark.sha256 && decoded.pngBase64 === activeMark.pngBase64) return;
     let active = true;
     void decodeReplacementMarkRgba(activeMark).then(pixels => {
-      if (active && pixels) setDecoded({ sha256: activeMark.sha256, pixels });
+      if (active && pixels) setDecoded({ sha256: activeMark.sha256, pngBase64: activeMark.pngBase64, pixels });
     });
     return () => { active = false; };
-  }, [activeMark, decoded?.sha256]);
+  }, [activeMark, decoded?.pngBase64, decoded?.sha256]);
 
-  const sampleKey = firstSample ? `${firstSample.id}:${firstSample.thumbnail ?? ''}:${markSet?.templates.length ?? 0}` : '';
+  const sampleKey = sampleFramePreviewSourceKey(firstSample, markSet);
   useEffect(() => {
     if (effectivePolicy !== 'replace' || !firstSample) return;
     if (samplePreview?.key === sampleKey) return;
@@ -121,9 +136,23 @@ export function ProjectMethodLogoControl({
     onErrorIdChange?.(blockingError ? errorId : undefined);
   }, [blockingError, errorId, onErrorIdChange]);
 
-  const logoPixels = activeMark && decoded?.sha256 === activeMark.sha256 ? decoded.pixels : null;
+  const logoPixels = activeMark && decoded?.sha256 === activeMark.sha256 && decoded.pngBase64 === activeMark.pngBase64
+    ? decoded.pixels
+    : null;
+  const loadedSample = samplePreview?.key === sampleKey ? samplePreview.source : null;
+  const framePreviewKey = activeMark ? logoFramePreviewKey({
+    target: targetSize,
+    backgroundHex,
+    margin,
+    maxEnlargement,
+    whenTooSmall,
+    mark: activeMark,
+    sample: firstSample,
+    markSet,
+    hasLoadedSample: loadedSample !== null,
+  }) : '';
   const framePreview = useMemo(() => {
-    if (!activeMark || !logoPixels) return null;
+    if (!activeMark || !logoPixels || !framePreviewKey) return null;
     return renderReplacementLogoFramePreview({
       target: targetSize,
       backgroundHex,
@@ -132,9 +161,9 @@ export function ProjectMethodLogoControl({
       whenTooSmall,
       mark: activeMark,
       logoPixels,
-      sample: samplePreview?.key === sampleKey ? samplePreview.source : null,
+      sample: loadedSample,
     });
-  }, [activeMark, backgroundHex, logoPixels, margin, maxEnlargement, sampleKey, samplePreview, targetSize, whenTooSmall]);
+  }, [activeMark, backgroundHex, framePreviewKey, loadedSample, logoPixels, margin, maxEnlargement, targetSize, whenTooSmall]);
   const previewCaption = firstSample?.title ?? COPY.logoPreviewTitle;
 
   const openFilePicker = () => {
@@ -145,6 +174,7 @@ export function ProjectMethodLogoControl({
 
   const handleFilePicked = async (file: File | undefined) => {
     if (!file) return;
+    const generation = ++filePickGenerationRef.current;
     setFileError(null);
     const current = activeMark ?? savedMark;
     const result = await decodeReplacementLogoFile(file, {
@@ -152,12 +182,14 @@ export function ProjectMethodLogoControl({
       inset: current?.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
       targetSize,
     });
+    // Drop stale completions if the person switched to Keep/Remove, picked another file, or closed the panel.
+    if (generation !== filePickGenerationRef.current || effectivePolicyRef.current !== 'replace') return;
     if (!result.ok) {
       setFileError(result.message);
       return;
     }
     setFileName(file.name);
-    setDecoded({ sha256: result.mark.sha256, pixels: result.pixels });
+    setDecoded({ sha256: result.mark.sha256, pngBase64: result.mark.pngBase64, pixels: result.pixels });
     setSavedMark(result.mark);
     onReplaceOpenChange(true);
     onChange({ policy: 'replace', mark: result.mark });
@@ -165,6 +197,7 @@ export function ProjectMethodLogoControl({
 
   const selectPolicy = (policy: 'keep' | 'remove' | 'replace', openPicker = false) => {
     setFileError(null);
+    effectivePolicyRef.current = policy;
     if (policy === 'replace') {
       onReplaceOpenChange(true);
       if (savedMark) {
@@ -174,6 +207,7 @@ export function ProjectMethodLogoControl({
       }
       return;
     }
+    filePickGenerationRef.current += 1;
     onReplaceOpenChange(false);
     onChange({ policy });
   };

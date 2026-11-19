@@ -159,7 +159,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoReplace: 'Replace it with…',
   logoChooseFile: 'Choose Logo…',
   logoChangeFile: 'Change Logo…',
-  logoSavedWithLook: 'The logo is saved with this look.',
+  logoSavedWithLook: 'Saving this look also saves the logo.',
   logoCornerLabel: 'Corner',
   logoCorners: Object.freeze({
     'bottom-right': 'Bottom right',
