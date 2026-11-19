@@ -96,18 +96,54 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   decodeFailed: 'This image could not be decoded.',
 });
 
-function serviceReservation(service: GeneralImageWorkerStatus['imageService'], allowance: number): string {
-  return service ? ` ${service.provider} / ${service.model}: ${generalImageMoney(Math.min(service.maxCostMicrosPerCall, allowance))} reserved per image (your cap). The provider’s charge is calculated afterward and could exceed it; you’ll be told.` : '';
+export function generalImageServiceHoldCopy(
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  if (!service) return '';
+  const typical = typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0
+    ? ` (about ${generalImageMoney(typicalMicros)} so far)`
+    : '';
+  return `Up to ${generalImageMoney(service.maxCostMicrosPerCall)} is held for each image; you pay what the service reports${typical}.`;
 }
 
-export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
-  return `${generalImageMoney(micros)} total image-service allowance.${serviceReservation(service, micros)}`;
+export function generalImageAllowanceInsufficientReason(
+  remainingMicros: number,
+  allowanceMicros: number,
+  requiredHoldMicros: number,
+  count: 1 | 3 = 1,
+): string {
+  const left = generalImageMoney(Math.max(0, remainingMicros), 'left');
+  const total = generalImageMoney(Math.max(0, allowanceMicros));
+  const needed = generalImageMoney(Math.max(0, requiredHoldMicros));
+  const subject = count === 3 ? 'three images need' : 'one image needs';
+  return `${left} left of ${total}; ${subject} ${needed} held.`;
 }
 
-export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
+function serviceReservation(
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  return service ? ` ${service.provider} / ${service.model}: ${generalImageServiceHoldCopy(service, typicalMicros)}` : '';
+}
+
+export function generalImageCostDisclosure(
+  micros: number,
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  return `${generalImageMoney(micros)} total image-service allowance.${serviceReservation(service, typicalMicros)}`;
+}
+
+export function generalImageAssignmentCostDisclosure(
+  reservedMicros: number,
+  allowanceMicros: number,
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
   const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining, 'left')} remains.`;
-  return `${reservation}${serviceReservation(service, allowanceMicros)}`;
+  return `${reservation}${serviceReservation(service, typicalMicros)}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;

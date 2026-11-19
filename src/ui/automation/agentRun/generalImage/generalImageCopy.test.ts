@@ -9,11 +9,12 @@ describe('generalImageProgramFindingCopy', () => {
   });
 });
 
-it('discloses the per-image reservation and a possible provider overage',()=>{
- const text=generalImageCostDisclosure(500000,{provider:'openai',model:'image-model',maxCostMicrosPerCall:250000,executionRevision:'fixture'});
- expect(text).toContain('$0.25 reserved per image (your cap)');
- expect(text).toContain('could exceed it; you’ll be told');
- expect(text).not.toContain('up to');
+it('discloses the true per-image hold without clamping it to a smaller allowance and appends typical cost only when device receipts exist', () => {
+  const withoutReceipts = generalImageCostDisclosure(1_000_000, { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixture' });
+  expect(withoutReceipts).toContain('Up to $1.50 is held for each image; you pay what the service reports.');
+  expect(withoutReceipts).not.toContain('so far');
+  const withReceipts = generalImageCostDisclosure(2_000_000, { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixture' }, 47_000);
+  expect(withReceipts).toContain('Up to $1.50 is held for each image; you pay what the service reports (about $0.05 so far).');
 });
 
 it('limits the image-cap disclosure to requests with image sharing enabled',()=>{

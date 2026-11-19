@@ -1385,13 +1385,13 @@ describe('GeneralImageTaskPanel', () => {
       return Object.assign(task.controller, { setView: task.setView });
     }
 
-    it('remembers the image-service choice, its $1.00 first limit and the service it named (GIA-ASK decisions 1–2)', async () => {
+    it('remembers the image-service choice, its $2.00 first limit and the service it named', async () => {
       const task = await handStart(serviceWorker, () => {
         fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
-        expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('1');
+        expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
       });
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_000_000, originalReferenceSharing: referenceIntake.sentinel }));
-      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' })));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000, originalReferenceSharing: referenceIntake.sentinel }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / image-model' })));
     });
 
     it('remembers an edited image limit, and an unticked choice as off', async () => {
@@ -1447,7 +1447,7 @@ describe('GeneralImageTaskPanel', () => {
       expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
-      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,1000000));
+      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,2000000));
       // Once activity ends the status line is gone and the spend is inside Details.
       expect(screen.queryByLabelText(PROGRESS_COPY.progress)).toBeNull();
       expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line()[0]!)).toBe(true);
