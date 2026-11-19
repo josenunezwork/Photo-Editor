@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4649e0293e64ee071405400be1dc5d92bdf55325",
-  "editorRevision": "4649e0293e64ee071405400be1dc5d92bdf55325",
+  "qualifiedBase": "80521934e41b61860049fa9601dca68c2fc36c66",
+  "editorRevision": "80521934e41b61860049fa9601dca68c2fc36c66",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "7b217d8b4ea5d787a9020acf387035d842ccf55ff54b825d479209619e221882",
-      "bytes": 115914
+      "sha256": "bf88e0d7d6654c28937f065a9f23d6dee8a77c00ec570dc41008597ebfd067f9",
+      "bytes": 173475
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -906,8 +906,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "fc19da920649195e190c871a8172bc395dd1445132a786b380972c4336b6d463",
-      "bytes": 53260
+      "sha256": "59eda0ec81e71b6ef4275b6eb63ff043dbba333b8176fb77148016db5ac82445",
+      "bytes": 53319
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",

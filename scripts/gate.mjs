@@ -38,6 +38,7 @@ const editorScriptTests = new Set([
   'check-hosted-readiness.test.ts',
   'check-section-maps.test.ts',
   'check-segmentation-lazy-boundary.test.ts',
+  'check-startup-timing.test.ts',
   'check-ui-contract.test.ts',
   'check-vendor-bundle-digest.test.ts',
   'chunk-policy.test.ts',
@@ -805,7 +806,7 @@ export async function main(argv = process.argv.slice(2)) {
     env: step.name === 'ask-engine' ? { ...step.env, E2E_WORKERS: process.env.E2E_WORKERS || '2' } : step.env,
   }));
   const buildChecks = !options.only ? [
-    { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+    { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts', '--verify-baseline-pin'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
   ] : [];
   const steps = [
