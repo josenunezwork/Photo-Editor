@@ -556,5 +556,83 @@ describe('Keep full-resolution pixel lock (guard on what Keep writes)', () => {
       }
       expect(redInward).toBe(0);
     });
+
+    it('does not classify a band with a feature above noise (single bright marker pixel) as flat', () => {
+      const w = 96;
+      const h = 96;
+      const source = new Uint8Array(w * h * 4);
+      const mask = new Uint8Array(w * h * 4);
+      const edited = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const off = (y * w + x) * 4;
+          const isIn = x >= 24 && x < w - 24 && y >= 24 && y < h - 24;
+          if (isIn) {
+            source.set([30, 30, 30, 255], off);
+            mask.set([255, 255, 255, 255], off);
+            edited.set([10, 90, 180, 255], off);
+          } else {
+            source.set([120, 120, 120, 255], off);
+            edited.set([120, 120, 120, 255], off);
+          }
+        }
+      }
+      // Place a single bright red marker pixel immediately outside the left mask boundary at (23, 32).
+      source.set([255, 0, 0, 255], (32 * w + 23) * 4);
+      edited.set([255, 0, 0, 255], (32 * w + 23) * 4);
+
+      // 1-px rightward shift moves the bright marker pixel inward to (24, 32) unless detected and re-registered.
+      const shifted1 = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          shifted1.set(sampleNearest(edited, w, h, x - 1, y), (y * w + x) * 4);
+        }
+      }
+      const check1 = alignCandidateToSourceOutsideMask(source, shifted1, mask, w, h);
+      expect(check1.flatBand).toBe(false);
+      expect(check1.ok).toBe(true);
+      expect(check1.shiftX).toBe(1);
+      expect(check1.shiftY).toBe(0);
+      const locked1 = compositeWithInwardMaskLock(source, check1.pixels, mask, w, h);
+      expect(locked1.outsideAreaChangedPixels).toBe(0);
+      // Marker pixel stays outside: interior (24, 32) is NOT red.
+      expect(locked1.pixels[(32 * w + 24) * 4]!).toBeLessThan(50);
+
+      // 3-px rightward shift exceeds ±1 px and is rejected rather than classified as flat.
+      const shifted3 = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          shifted3.set(sampleNearest(edited, w, h, x - 3, y), (y * w + x) * 4);
+        }
+      }
+      const check3 = alignCandidateToSourceOutsideMask(source, shifted3, mask, w, h);
+      expect(check3.flatBand).toBe(false);
+      expect(check3.ok).toBe(false);
+      expect(check3.reason).toBe('misaligned');
+    });
+
+    it('documents known limit: mild scale drift within exterior-band tolerance passes registration while still locking 0 pixels outside the approved area', () => {
+      // Stated limit: inside the approved area the model may change anything, and a mild global scale
+      // drift whose exterior-band residual stays within tolerance passes registration. The outside pixel
+      // lock still guarantees 0 changed pixels outside the approved mask.
+      const w = 96;
+      const h = 96;
+      const { source, mask, edited } = buildTexturedMarkerScene(w, h);
+      const cx = (w - 1) / 2;
+      const cy = (h - 1) / 2;
+
+      // Mild 1.5% scale drift: small enough that the exterior band residual stays under tolerance.
+      const mildScaled = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          mildScaled.set(sampleNearest(edited, w, h, cx + (x - cx) / 1.015, cy + (y - cy) / 1.015), (y * w + x) * 4);
+        }
+      }
+      const check = alignCandidateToSourceOutsideMask(source, mildScaled, mask, w, h);
+      expect(check.ok).toBe(true);
+      const locked = compositeWithInwardMaskLock(source, check.pixels, mask, w, h);
+      expect(locked.outsideAreaChangedPixels).toBe(0);
+      expect(locked.insideAreaChangedPixels).toBeGreaterThan(0);
+    });
   });
 });

@@ -574,6 +574,7 @@ export function inwardFeatherWeightAt(
 export const REGISTRATION_MAX_SHIFT_PX = 1;
 export const REGISTRATION_BAND_OUTER_PX = 14;
 export const REGISTRATION_MIN_TEXTURE_GRADIENT = 12;
+export const REGISTRATION_FEATURE_GRADIENT = 24;
 export const REGISTRATION_MIN_TEXTURED_PIXELS = 16;
 export const REGISTRATION_MAX_MEAN_RESIDUAL = 14;
 export const REGISTRATION_MAX_TEXTURED_RESIDUAL = 18;
@@ -694,6 +695,7 @@ export function alignCandidateToSourceOutsideMask(
   // Collect registration band indices just outside the canonical region (d in [1, REGISTRATION_BAND_OUTER_PX]).
   const bandIndices: number[] = [];
   const texturedIndices: number[] = [];
+  let bandMaxGrad = 0;
   for (let y = 1; y < height - 1; y += 1) {
     const row = y * width;
     for (let x = 1; x < width - 1; x += 1) {
@@ -711,6 +713,7 @@ export function alignCandidateToSourceOutsideMask(
         const g = maxRgbDelta(sourceRgba, off, sourceRgba, nIdx * 4);
         if (g > maxGrad) maxGrad = g;
       }
+      if (maxGrad > bandMaxGrad) bandMaxGrad = maxGrad;
       if (maxGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) {
         texturedIndices.push(idx);
       }
@@ -758,8 +761,9 @@ export function alignCandidateToSourceOutsideMask(
 
   const zero = measureShift(0, 0);
 
-  // Flat exterior band: no texture to judge geometric alignment -> identity only, NO shift permitted.
-  if (texturedIndices.length < REGISTRATION_MIN_TEXTURED_PIXELS) {
+  // Flat exterior band: no texture and no isolated feature above noise to judge geometric alignment -> identity only, NO shift permitted.
+  const hasFeatureAboveNoise = texturedIndices.length > 0 && bandMaxGrad >= REGISTRATION_FEATURE_GRADIENT;
+  if (texturedIndices.length < REGISTRATION_MIN_TEXTURED_PIXELS && !hasFeatureAboveNoise) {
     return identityOk(true, zero.bandMean, 0);
   }
 
