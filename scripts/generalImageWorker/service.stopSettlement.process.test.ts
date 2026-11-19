@@ -691,17 +691,29 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       });
     }
     await Promise.all(fillerReqs);
-    await variantsReq;
+    const variantsRes = await variantsReq;
+    expect(variantsRes.status).toBe(200);
+    // Consume the full NDJSON stream so all queued variant options finish draining before checking the ledger.
+    const streamBody = await variantsRes.text();
+    const events = streamBody.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as {
+      result?: { outcomes?: { kind?: string; receipt?: { dispatch?: string }; failure?: { dispatch?: string } }[] };
+    });
+    const resultEvent = events.find(event => event.result !== undefined);
+    const outcomes = resultEvent?.result?.outcomes ?? [];
+    expect(outcomes).toHaveLength(3);
+    expect(outcomes.filter(o => o.receipt?.dispatch === 'sent')).toHaveLength(2);
+    expect(outcomes.filter(o => o.receipt?.dispatch === 'notSent' && o.failure?.dispatch === 'notSent')).toHaveLength(1);
 
-    // Queued options that no longer fit are released as notSent and never dispatch past the $6.00 allowance.
+    // After the first overage ($2.100001), releasing one $1.50 option brings the remaining two ($3.00) back within $6.00.
     const finalSnap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-queue')).json());
     const released = finalSnap?.assignment?.calls.filter(c => c.status === 'released') ?? [];
     const settled = finalSnap?.assignment?.calls.filter(c => c.status === 'settled') ?? [];
-    expect(released).toHaveLength(3);
-    expect(settled).toHaveLength(1);
-    expect(queueAssignmentDispatches).toBe(1);
-    expect(finalSnap?.assignment?.settledMicros).toBe(2_100_001);
+    expect(released).toHaveLength(1);
+    expect(settled).toHaveLength(3);
+    expect(queueAssignmentDispatches).toBe(3);
+    expect(finalSnap?.assignment?.settledMicros).toBe(5_100_001);
     expect(finalSnap?.assignment?.heldMicros).toBe(0);
+    expect(finalSnap?.assignment?.remainingMicros).toBe(899_999);
   });
 
   it('Ruling 5 & 6: requires exact assignmentId on clear-unconfirmed, refuses mismatched start allowances, and applies explicit allowance lowering immediately', async () => {

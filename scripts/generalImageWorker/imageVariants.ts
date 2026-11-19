@@ -95,7 +95,7 @@ export class ImageVariantsBatch {
         },
         failed: (ordinal, failure) => {
           this.#releaseReview(this.#arms[ordinal]!);
-          if (['auth', 'billing', 'model-unavailable'].includes(failure.kind)) this.budget.imageBlocked = true;
+          if (['auth', 'billing', 'model-unavailable'].includes(failure.kind) && failure.reason !== 'allowance-insufficient') this.budget.imageBlocked = true;
           if (failure.dispatch === 'notSent') this.budget.imageCalls--;
         },
       });
@@ -152,7 +152,8 @@ export class ImageVariantsBatch {
         } else if (callOutcome.kind === 'notSent') {
           this.budget.imageCalls--;
           dispatchedAt = null;
-          if (['auth', 'billing', 'model-unavailable'].includes(callOutcome.failure.kind)) this.budget.imageBlocked = true;
+          // Local allowance refusal releases only this option so remaining queued options that still fit can proceed.
+          if (['auth', 'billing', 'model-unavailable'].includes(callOutcome.failure.kind) && callOutcome.failure.reason !== 'allowance-insufficient') this.budget.imageBlocked = true;
           failure = { code: 'image-service-failed', kind: callOutcome.failure.kind, dispatch: 'notSent', ...(callOutcome.failure.reason ? { reason: callOutcome.failure.reason } : {}) };
         } else if (callOutcome.kind === 'failed-settled') {
           spend = callOutcome.receipt;
