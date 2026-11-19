@@ -81,6 +81,37 @@ describe('general image canvas host', () => {
     const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 2 });
     const capture = await port.capture(new AbortController().signal, { selection: 'protected' });
     expect(decodeGeneralImagePixels(capture!.selectionMask!)).toEqual(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+    expect(capture?.areaOrigin).toBe('person');
+  });
+
+  it('requires whole-photo origin when protected-area selection leaves 90% or more editable (full-res and area crop)', async () => {
+    // 20x20 = 400 px; protecting 16 px (4%) leaves 96% editable -> must NOT count as person-drawn whole-photo area.
+    const smallProtected = new Float32Array(20 * 20);
+    for (let i = 0; i < 16; i += 1) smallProtected[i] = 1;
+    const doc = setDocumentSelection(createDocument({
+      id: 'protected-complement-96', name: 'Source', width: 20, height: 20,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 20, height: 20 })], activeLayerId: 'base',
+    }), createSelectionFromMask(20, 20, smallProtected));
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(20, 20, new Uint8Array(20 * 20 * 4).fill(255));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 2 });
+
+    const protectedCapture = await port.capture(new AbortController().signal, { selection: 'protected' });
+    expect(protectedCapture?.areaOrigin).toBe('engine');
+
+    const protectedAreaCrop = await port.capture(new AbortController().signal, { selection: 'protected', areaEdit: true });
+    expect(protectedAreaCrop?.areaOrigin).toBe('engine');
+
+    // Contrast: when the person explicitly marks 96% as editable, areaOrigin stays 'person'.
+    const editable96 = new Float32Array(20 * 20).fill(1);
+    for (let i = 0; i < 16; i += 1) editable96[i] = 0;
+    useEditorStore.getState().setDocument(setDocumentSelection(createDocument({
+      id: 'editable-96', name: 'Source', width: 20, height: 20,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 20, height: 20 })], activeLayerId: 'base',
+    }), createSelectionFromMask(20, 20, editable96)));
+    const editableCapture = await port.capture(new AbortController().signal, { selection: 'editable' });
+    expect(editableCapture?.areaOrigin).toBe('person');
   });
 
   it.each<readonly [GeneralImageCompositionPlan, boolean]>([

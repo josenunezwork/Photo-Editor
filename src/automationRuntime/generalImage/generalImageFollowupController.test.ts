@@ -260,3 +260,57 @@ it('retains the source-changed cause when keeping a strength-adjusted follow-up 
   await expect(controller.keep('human')).resolves.toEqual({ status: 'stale' });
   expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'source-changed' });
 });
+
+it('shows the whole-photo question instead of "couldn’t make that change" while a follow-up pass is waiting on it', async () => {
+  const sourceBytes = new Uint8Array(2 * 4);
+  for (let offset = 0; offset < sourceBytes.length; offset += 4) sourceBytes.set([10, 20, 30, 255], offset);
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(2, 1, sourceBytes)! };
+  const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixed' };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
+    propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'critic'
+      ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }
+      : { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: request.goal, explanation: 'Edit photo.' })),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(async request => {
+      const bytes = new Uint8Array(decodeGeneralImagePixels(request.source)!);
+      bytes[0] = Math.min(255, bytes[0]! + 30);
+      return { pixels: encodeGeneralImagePixels(request.source.width, request.source.height, bytes)!, summary: 'Edited.', measurements: {}, chargedMicros: 50_000, costStatus: 'actual' as const };
+    }),
+    authorizeWholePhoto: vi.fn(async request => ({ version: request.version, taskId: request.taskId, turnId: request.turnId, grantedBy: 'user-click' as const, expiresAt: Date.now() + 60_000 })),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(),
+    publish: vi.fn(async publication => ({ status: 'published' as const, historyEntryId: 'h-1', layerId: 'l-1', form: publication.form, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1' })),
+  };
+  let task = 0;
+  const controller = createGeneralImageFollowupController(
+    () => createGeneralImageTaskController(worker, canvas, { createTaskId: () => `task-${++task}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
+    canvas,
+    GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
+  );
+  const session = generalImageFollowups(controller)!;
+
+  // First turn: authorize whole photo and complete Step 1.
+  await controller.start({ goal: 'Warm the scene', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
+  expect(controller.getSnapshot().phase).toBe('needs-input');
+  expect(controller.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
+  await controller.authorizeWholePhoto!();
+  expect(controller.getSnapshot().phase).toBe('ready');
+  expect(session.snapshot().count).toBe(1);
+
+  // Follow-up pass: inner pass pauses on whole-photo question -> wrapper must show the question, NOT COPY.unsupported!
+  await session.send('make it warmer still');
+  const waiting = controller.getSnapshot();
+  expect(waiting.phase).toBe('needs-input');
+  expect(waiting.question?.canAuthorizeWholePhoto).toBe(true);
+  expect(session.snapshot().notice).toBeNull();
+
+  // Clicking whole-photo completes Step 2 cleanly.
+  await controller.authorizeWholePhoto!();
+  expect(controller.getSnapshot().phase).toBe('ready');
+  expect(session.snapshot().count).toBe(2);
+  expect(session.snapshot().notice).toBeNull();
+  controller.dispose();
+});

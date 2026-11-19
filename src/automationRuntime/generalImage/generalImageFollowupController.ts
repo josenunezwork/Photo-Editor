@@ -125,12 +125,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
     const step = chosen();
     const activeRefreshing = step?.owner === active && ['planning', 'experimenting', 'reviewing'].includes(view.phase) && !view.selectedCandidateId;
-    const fallback = !activeRefreshing && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
+    const waitingForInput = !pending && !publishing && !kept && view.phase === 'needs-input' && view.question !== null;
+    const activeWorking = !kept && !stoppedByKeep && ['planning', 'experimenting', 'reviewing'].includes(view.phase);
+    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
     const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
     const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);
-    const settled = !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
+    const settled = !waitingForInput && !activeWorking && !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
     return { ...view, ...(showing ? {
       candidates: activeOwnsCandidates ? view.candidates.map(item => item.id === showing.id ? showing : item) : [showing],
       selectedCandidateId: showing.id,
@@ -223,7 +225,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       });
       if (disposed || ticket !== generation) return;
       const next = pass.getSnapshot();
-      if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
+      if (next.phase === 'needs-input' && next.question !== null) notice = null;
+      else if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
     } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
@@ -336,7 +339,25 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },
-    authorizeWholePhoto: () => active.authorizeWholePhoto?.() ?? Promise.resolve(),
+    async authorizeWholePhoto() {
+      const pass = active;
+      if (disposed || !pass.authorizeWholePhoto) return;
+      notice = null;
+      const ticket = ++generation;
+      emit();
+      try {
+        await pass.authorizeWholePhoto();
+        if (disposed || ticket !== generation || pass !== active) return;
+        const next = pass.getSnapshot();
+        if (next.phase !== 'needs-input' && next.phase !== 'stopped' && !next.candidates.some(item => item.hardChecks === 'passed')) {
+          notice = COPY.unsupported;
+        }
+      } catch {
+        if (!disposed && ticket === generation && pass === active) notice = COPY.unsupported;
+      } finally {
+        if (!disposed && ticket === generation && pass === active) emit();
+      }
+    },
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     answer: (text, references) => {
