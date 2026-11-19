@@ -68,8 +68,8 @@ async function setup(proposal: GeneralImageRegionChainProposal) {
     segment: vi.fn<Sam31WorkerRunner['segment']>(async request => ({
       version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: 8, height: 8,
       modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text',
-      masks: [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }],
-      detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+      masks: request.mode === 'text' && request.text === 'person' ? [] : [{ alpha8Base64: Buffer.from(alpha).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' }],
+      detectedCount: request.mode === 'text' && request.text === 'person' ? 0 : 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
     })),
   };
   service = createGeneralImageWorkerService({

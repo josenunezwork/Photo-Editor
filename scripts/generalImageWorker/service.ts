@@ -127,7 +127,7 @@ const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_P
 const MAX_TASK_TOMBSTONES = 4096;
 interface VariantRequestRecord { readonly taskId: string; readonly intentEpoch: number; readonly requestId: string; readonly controller: AbortController; readonly pending: Set<Promise<void>>; generationAttached: boolean; generationAdmitted: boolean; batch: ImageVariantsBatch | null; revoked: boolean; failedCleanup: boolean; drain: Promise<GeneralImageImageVariantsRevokeResult | null> | null; result: GeneralImageImageVariantsRevokeResult | null }
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -475,7 +475,44 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         // Every returned mask is cleaned already; reliability, unions and digests are measured on those bytes.
         type Answer = Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion }>;
         const decoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
+        const PERSON_REGION_CLASS_RE = /\b(person|people|worker|workers|man|men|woman|women|boy|boys|girl|girls|child|children|baby|babies|human|humans|face|faces|head|heads|body|bodies|portrait|portraits|bride|groom|customer|customers|employee|employees|staff|player|players|runner|runners|dancer|dancers|singer|singers|rider|riders|driver|drivers|doctor|nurse|chef|soldier|guard|pedestrian|crowd|family|couple|friend|friends|hand|hands|arm|arms|leg|legs|skin|hair|eyes|smile|sleeve|sleeves|shirt|jacket|coat|dress|suit)\b/i;
+        const isPersonRegionClass = prompt.kind === 'text'
+          ? PERSON_REGION_CLASS_RE.test(prompt.text)
+          : prompt.label !== undefined && PERSON_REGION_CLASS_RE.test(prompt.label);
+        const queryPersonMasks = async (): Promise<readonly Uint8Array[]> => {
+          if (isPersonRegionClass || strictCensus || !options.sam31 || signal.aborted) return [];
+          const cached = grant.personMasksBySource?.get(sourceSha256);
+          if (cached) return cached;
+          try {
+            const status = await options.sam31.status(signal);
+            if (status.state !== 'ready' || !status.capabilities.includes('text') || signal.aborted) return [];
+            const occ = cleanSam31ResponseMasks(await options.sam31.segment({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_occ_person`, source: input, mode: 'text', text: 'person' }, signal));
+            if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) return [];
+            const rawMasks = occ.acceptedUnion
+              ? [new Uint8Array(Buffer.from(occ.acceptedUnion.alpha8Base64, 'base64'))]
+              : occ.masks.map(item => new Uint8Array(Buffer.from(item.alpha8Base64, 'base64')));
+            const nonEmpty = rawMasks.filter(mask => mask.some(value => value > 0));
+            grant.personMasksBySource ??= new Map();
+            grant.personMasksBySource.set(sourceSha256, nonEmpty);
+            return nonEmpty;
+          } catch {
+            return [];
+          }
+        };
+        const subtractPeopleFromAnswers = (items: readonly Answer[], personMasks: readonly Uint8Array[]): readonly Answer[] => {
+          if (personMasks.length === 0) return items;
+          const kept: Answer[] = [];
+          for (const item of items) {
+            const subtracted = samMaskSubtract(item.alpha, personMasks, source.width, source.height, 2);
+            if (subtracted.some(value => value > 0)) {
+              kept.push({ ...item, alpha: subtracted });
+            }
+          }
+          return kept;
+        };
         let answers: readonly Answer[] = decoded; let matchedCount = discovered.detectedCount ?? decoded.length;
+        let peopleSubtractedInPaneBank = false;
+        const personMasks = await queryPersonMasks();
         if (prompt.kind === 'geometric' && prompt.label !== undefined && prompt.box && request.operation.kind === 'segment' && decoded.length > 0) {
           const replacement = await nameCrossCheck(decoded, prompt.label, prompt.box, input, `region_${grant.regionCalls}_name`, signal);
           if (replacement) { answers = replacement; matchedCount = replacement.length; }
@@ -491,7 +528,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             unionInstances = response.acceptedUnion.instances;
             unionScore = response.acceptedUnion.minScore;
             if (response.acceptedBoxes.length >= 6) {
-              const queryOccluders = async (label: string, maxSelfIou: number): Promise<Uint8Array[]> => {
+              const queryHardware = async (label: string, maxSelfIou: number): Promise<Uint8Array[]> => {
                 try {
                   const occ = cleanSam31ResponseMasks(await options.sam31!.segment({ version: SAM31_VERSION, requestId: `region_${grant.regionCalls}_occ_${label}`, source: input, mode: 'text', text: label }, signal));
                   if (occ.sourceSha256 !== sourceSha256 || occ.width !== source.width || occ.height !== source.height) return [];
@@ -503,11 +540,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                   return [];
                 }
               };
-              const isPersonQuery = /\b(person|people|worker|man|woman|human|face|body|sleeve|shirt|hand)\b/i.test(prompt.text);
               const isPaneQuery = /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
                 && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
-              const personMasks = isPersonQuery ? [] : await queryOccluders('person', 0.7);
-              const hardwareMasks = isPaneQuery ? await queryOccluders('keypad', 0.5) : [];
+              const hardwareMasks = isPaneQuery ? await queryHardware('keypad', 0.5) : [];
               const sourceRgba = decodeGeneralImagePixels(source);
               const filtered = filterRepeatedPaneBank({
                 unionAlpha,
@@ -520,6 +555,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               });
               if (filtered.alpha.some(value => value > 0)) {
                 unionAlpha = filtered.alpha;
+                peopleSubtractedInPaneBank = true;
                 if (filtered.applied) {
                   unionInstances = filtered.keptPanes.length;
                   const inferredRects = filtered.inferredPanes.map(pane => ({
@@ -536,7 +572,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 }
               } else if (personMasks.length > 0 || hardwareMasks.length > 0) {
                 const subtracted = samMaskSubtract(unionAlpha, [...personMasks, ...hardwareMasks], source.width, source.height, 2);
-                if (subtracted.some(value => value > 0)) unionAlpha = subtracted;
+                if (subtracted.some(value => value > 0)) {
+                  unionAlpha = subtracted;
+                  peopleSubtractedInPaneBank = true;
+                }
               }
             }
           } else {
@@ -546,7 +585,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             unionInstances = union.instances;
             unionScore = union.score;
           }
-          answers = [{ alpha: unionAlpha, score: unionScore, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: unionInstances, ...(unionProvenance ?? { detectedCount: unionInstances, inferredCount: 0 }) } }, ...decoded.slice(0, maxNativeInstances - 1)];
+          const extraAnswers = subtractPeopleFromAnswers(decoded.slice(0, maxNativeInstances - 1), personMasks);
+          const unionEntry: Answer = { alpha: unionAlpha, score: unionScore, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: unionInstances, ...(unionProvenance ?? { detectedCount: unionInstances, inferredCount: 0 }) } };
+          const filteredUnion = peopleSubtractedInPaneBank ? [unionEntry] : subtractPeopleFromAnswers([unionEntry], personMasks);
+          answers = [...filteredUnion, ...extraAnswers];
+        }
+        // Every engine-derived non-person segmentation result subtracts detected people (not only the pane-bank path).
+        if (!peopleSubtractedInPaneBank && personMasks.length > 0 && answers.length > 0 && !(prompt.kind === 'text' && !strictCensus && decoded.length > maxNativeInstances)) {
+          answers = subtractPeopleFromAnswers(answers, personMasks);
+          if (answers.length === 0) matchedCount = 0;
         }
         resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
         outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };

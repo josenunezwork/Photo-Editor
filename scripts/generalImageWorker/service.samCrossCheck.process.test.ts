@@ -48,6 +48,7 @@ async function fixture(options: { box?: Masks; text?: Masks | Error; textDetecte
     status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: options.capabilities ?? ['interactive', 'text'] })),
     segment: vi.fn<Sam31WorkerRunner['segment']>(async request => {
       if (request.mode === 'interactive') return answer(request, options.box ?? [{ alpha: backdrop, score: 0.95 }, { alpha: lid, score: 0.7 }, { alpha: pot, score: 0.6 }]);
+      if (request.text === 'person') return answer(request, [], 0);
       if (options.text instanceof Error) throw options.text;
       return answer(request, options.text ?? [{ alpha: pot, score: 0.92 }], options.textDetected);
     }),
@@ -77,7 +78,7 @@ describe('the name cross-check on a labelled box', () => {
     expect(rest.map(item => item.alpha8Base64)).toEqual([b64(lid), b64(pot)]);
     expect(rest.every(item => item.detectionUnion === undefined && item.scoreKind === 'predicted-iou')).toBe(true);
     expect(result.body.outcome).toEqual({ kind: 'alternatives', matchedCount: 3, returnedCount: 3, hasMore: false });
-    expect(sam.segment.mock.calls.map(([request]) => request.mode === 'text' ? ['text', request.text] : ['interactive'])).toEqual([['interactive'], ['text', 'pressure cooker']]);
+    expect(sam.segment.mock.calls.map(([request]) => request.mode === 'text' ? ['text', request.text] : ['interactive'])).toEqual([['interactive'], ['text', 'person'], ['text', 'pressure cooker']]);
   });
   it('keeps the box answer exactly when the name agrees, and the same answer an unlabelled box gets', async () => {
     const agreeing: Masks = [{ alpha: pot, score: 0.95 }, { alpha: lid, score: 0.7 }];
@@ -110,7 +111,8 @@ describe('the name cross-check on a labelled box', () => {
     const { sam, region } = await fixture();
     for (let call = 0; call < 8; call += 1) expect((await region(call % 2 ? labelled : unlabelled)).status).toBe(200);
     expect((await region(labelled)).status).toBe(409);
-    expect(sam.segment).toHaveBeenCalledTimes(12);
+    // 8 primary calls + 4 name cross-checks + 1 cached per-source person check.
+    expect(sam.segment).toHaveBeenCalledTimes(13);
   });
 });
 
