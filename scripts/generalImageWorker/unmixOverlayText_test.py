@@ -4,6 +4,7 @@ Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/unmix
 """
 import math
 import os
+import tracemalloc
 import unittest
 
 import numpy as np
@@ -142,6 +143,31 @@ class UnmixOverlayTextTests(unittest.TestCase):
             unmix(composited, stroke, mode="bogus")
         with self.assertRaises(ValueError):
             unmix(composited, stroke[:10, :10])
+
+    def test_stays_well_within_docker_memory_budget_at_one_megapixel(self):
+        unmix = load_helper()
+        h, w = 1000, 1000
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        clean[150:850, 200:800, :3] = (188, 188, 190)
+        clean[380:430, 650:710, :3] = (246, 246, 246)
+        for gx in range(656, 704, 6):
+            clean[392:418, gx:gx + 3, :3] = (20, 20, 22)
+        stroke = np.zeros((h, w), dtype=bool)
+        stroke[350:550, 150:850] = True
+        comp = clean.astype(np.float32)
+        o = np.array([205.0, 68.0, 48.0], dtype=np.float32)
+        comp[stroke, :3] = 0.64 * o + 0.36 * comp[stroke, :3]
+        comp_u8 = np.round(np.clip(comp, 0, 255)).astype(np.uint8)
+        comp_u8[..., 3] = 255
+        del clean, comp
+
+        tracemalloc.start()
+        res = unmix(comp_u8, stroke, mode="auto")
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        self.assertEqual(res["measurements"]["isTranslucent"], 1)
+        # Must stay well under 90 MB at 1 MP so the 512 MiB Docker sandbox never trips runtime:resource-limit.
+        self.assertLess(peak, 90_000_000)
 
 
 if __name__ == "__main__":
