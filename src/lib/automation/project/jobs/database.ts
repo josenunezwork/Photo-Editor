@@ -1390,6 +1390,16 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, { reviewFailure }, candidate);
   }
 
+  async updateReviewedMethodFailure(
+    jobId: string,
+    ordinal: number,
+    expectedFailureJson: string,
+    nextFailureJson: string,
+    nextReason: string,
+  ): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).updateReviewedMethodFailure(jobId, ordinal, expectedFailureJson, nextFailureJson, nextReason);
+  }
+
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
     return (await this.loadMethodStorage()).readMethodCandidate(jobId, ordinal);
   }

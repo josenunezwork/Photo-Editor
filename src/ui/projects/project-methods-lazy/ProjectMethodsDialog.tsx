@@ -1474,7 +1474,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
         onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+        onLookSaved={() => { onLooksChanged?.(); void rereadSaved(true); }}
         onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
+        savedMethod={reviewedMethod ?? null}
         staleLookUnavailable={saved !== null && !reviewedVersion}
         onSelectInProject={selectSmaller}
         onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { BUTTON } from './projectMethodsStyles';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import {
   PROJECT_METHODS_COPY as COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
@@ -288,5 +288,69 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const smallGroupEl = container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]');
     expect(smallGroupEl).not.toBeNull();
     expect(within(smallGroupEl!).getByText(COPY.needCheckGroupHeading('Too small for this size', 1))).toBeTruthy();
+  });
+
+  it('offers Leave Out the Text in These N on margin-text, Find Larger Originals… on would-enlarge, and Keep at Their Own Size only when eligible', () => {
+    const project = makeProject(['m1', 'm2', 'tiny1', 'tiny2', 'mb1', 'mb2']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'm1', { failure: { failures: ['margin-text'] } }),
+      row(1, 'm2', { failure: { failures: ['margin-text'] } }),
+      row(2, 'tiny1', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 }, keepSizeEligible: false } }),
+      row(3, 'tiny2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 }, keepSizeEligible: false } }),
+      row(4, 'mb1', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
+      row(5, 'mb2', { failure: { failures: ['source-enlargement-required'], sourceSize: { width: 1000, height: 1000 }, keepSizeEligible: true } }),
+    ];
+    const onLeaveOutMarginText = vi.fn();
+    const onFindLargerOriginals = vi.fn();
+    const onKeepOwnSize = vi.fn();
+
+    const { container, rerender } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-actions"
+        onFindLargerOriginals={onFindLargerOriginals}
+        onKeepOwnSize={onKeepOwnSize}
+        onLeaveOutMarginText={onLeaveOutMarginText}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const marginGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="margin-text"]')!);
+    const leaveOutBtn = marginGroup.getByRole('button', { name: COPY.leaveOutMarginText(2) });
+    expect(leaveOutBtn.className).toBe(PRIMARY);
+    fireEvent.click(leaveOutBtn);
+    expect(onLeaveOutMarginText).toHaveBeenCalledExactlyOnceWith([0, 1]);
+
+    const smallGroup = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
+    const findLargerBtn = smallGroup.getByRole('button', { name: COPY.findLargerOriginals });
+    expect(findLargerBtn.className).toBe(PRIMARY);
+    fireEvent.click(findLargerBtn);
+    expect(onFindLargerOriginals).toHaveBeenCalledTimes(1);
+
+    const keepOwnBtn = smallGroup.getByRole('button', { name: COPY.keepOwnSize(2) });
+    expect(keepOwnBtn.className).toBe(BUTTON);
+    fireEvent.click(keepOwnBtn);
+    expect(onKeepOwnSize).toHaveBeenCalledExactlyOnceWith([4, 5]);
+
+    // When NO photo in would-enlarge is eligible for keep-size (e.g. 25 320x320 lockers), Keep at Their Own Size is hidden.
+    rerender(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-actions"
+        onFindLargerOriginals={onFindLargerOriginals}
+        onKeepOwnSize={onKeepOwnSize}
+        onLeaveOutMarginText={onLeaveOutMarginText}
+        project={project}
+        rows={rows.slice(2, 4)}
+        terminal
+      />,
+    );
+    const tinyOnly = within(container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]')!);
+    expect(tinyOnly.getByRole('button', { name: COPY.findLargerOriginals })).toBeTruthy();
+    expect(tinyOnly.queryByRole('button', { name: /Keep at .*Own Size/i })).toBeNull();
   });
 });

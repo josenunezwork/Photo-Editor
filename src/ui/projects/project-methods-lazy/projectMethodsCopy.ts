@@ -309,6 +309,32 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
   selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
   tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
+  leaveOutMarginText: (count: number) => count === 1 ? 'Leave Out the Text in This Photo' : `Leave Out the Text in These ${count}`,
+  leavingOutMarginText: (done: number, total: number) => `Leaving out text beside the product… ${done} of ${total}`,
+  marginTextResolvedSummary: (promoted: number, total: number) => promoted === total
+    ? `Left out text beside the product in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
+    : promoted > 0
+      ? `Left out text beside the product in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
+      : 'None of these photos could safely leave out the text beside the product.',
+  useMarginTextForLook: 'Use this for the look from now on',
+  savingMarginTextForLook: 'Saving to the look…',
+  savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out margin text.`,
+  saveMarginTextForLookFailed: 'Couldn’t save this setting to the look right now. You can still keep the results above.',
+  findLargerOriginals: 'Find Larger Originals…',
+  findLargerOriginalsTitle: 'Find Larger Originals',
+  findLargerOriginalsBody: 'Drop larger versions of these files on the project and they replace the small ones; this look then runs on them.',
+  copyList: 'Copy List',
+  saveAsCsv: 'Save as .csv',
+  largerOriginalsCopied: (count: number) => `Copied ${countNoun(count, 'file name')}.`,
+  largerOriginalsCopyFailed: 'Couldn’t copy to the clipboard. Use Save as .csv instead.',
+  largerOriginalsSavedCsv: (fileName: string) => `Saved ${fileName}.`,
+  keepOwnSize: (count: number) => count === 1 ? 'Keep at Its Own Size (1)' : `Keep at Their Own Size (${count})`,
+  keepingOwnSize: (done: number, total: number) => `Preparing at their own size… ${done} of ${total}`,
+  keepOwnSizeSummary: (promoted: number, total: number) => promoted === total
+    ? `Prepared ${countNoun(promoted, 'photo')} at their own size. Nothing changes until you keep them.`
+    : promoted > 0
+      ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
+      : 'None of these photos could be kept at their own size.',
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',

@@ -17,13 +17,18 @@ import { useEditorStore } from '@/state/editorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
 import { isProjectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
-import type { ProjectMethodRekeepEditorRefusal } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import type { ProjectMethodRekeepEditorRefusal, ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
+import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
-import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow } from './projectMethodFlow';
+import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
+import { resolveNeedCheckGroupInReview, saveMarginTextLeaveOutToLook } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
@@ -52,6 +57,8 @@ interface ProjectMethodReviewProps {
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
+  readonly savedMethod?: SavedProjectMethod | null;
+  readonly onLookSaved?: () => void;
   readonly staleLookUnavailable?: boolean;
 }
 
@@ -70,13 +77,29 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
-  const [activity, setActivity] = useState<{ kind: 'keep' | 'undo-all'; done: number; total: number } | { kind: 'undo' } | null>(null);
+  const [activity, setActivity] = useState<
+    | { kind: 'keep' | 'undo-all'; done: number; total: number }
+    | { kind: 'undo' }
+    | { kind: 'group-resolve'; override: ProjectMethodReviewOverride; done: number; total: number }
+    | { kind: 'save-look' }
+    | null
+  >(null);
   const [proofSheetOpen, setProofSheetOpen] = useState(false);
+  const [largerOriginalsFiles, setLargerOriginalsFiles] = useState<readonly LargerOriginalFileItem[] | null>(null);
+  const [groupResolveNotice, setGroupResolveNotice] = useState<{
+    readonly override: ProjectMethodReviewOverride;
+    readonly promoted: number;
+    readonly total: number;
+    readonly saveState: 'idle' | 'saving' | 'saved' | 'failed';
+    readonly savedName?: string;
+    readonly savedVersion?: number;
+  } | null>(null);
+  const groupResolveAbort = useRef<AbortController | null>(null);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const stopUndoAll = useRef(false);
@@ -84,7 +107,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => { stopUndoAll.current = true; }, []);
+  useEffect(() => () => { stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -369,6 +392,82 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       setActivity(null);
     }
   };
+  const resolveGroup = async (override: ProjectMethodReviewOverride, ordinals: readonly number[]) => {
+    if (busy || !terminal || !ordinals.length) return;
+    groupResolveAbort.current?.abort();
+    const controller = new AbortController();
+    groupResolveAbort.current = controller;
+    setGroupResolveNotice(null);
+    setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
+    try {
+      const outcome = await resolveNeedCheckGroupInReview({
+        jobId,
+        ordinals,
+        override,
+        project,
+        database: automationJobsDatabase,
+        readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
+        subjectEvidence: browserProjectMethodSubjectEvidence,
+        signal: controller.signal,
+        onProgress: (done, total) => setActivity({ kind: 'group-resolve', override, done, total }),
+      });
+      if (!controller.signal.aborted) {
+        setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total, saveState: 'idle' });
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setGroupResolveNotice({ override, promoted: 0, total: ordinals.length, saveState: 'idle' });
+      }
+    } finally {
+      if (groupResolveAbort.current === controller) groupResolveAbort.current = null;
+      await refresh(true);
+      await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+      setActivity(null);
+    }
+  };
+  const saveMarginTextToLook = async () => {
+    if (busy || !savedMethod) return;
+    setActivity({ kind: 'save-look' });
+    setGroupResolveNotice(current => current ? { ...current, saveState: 'saving' } : current);
+    try {
+      const persistedMarkSet = await automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
+      const markSet = persistedMarkSet ? deserializeBrandMarkSet(persistedMarkSet) : undefined;
+      const outcome = await saveMarginTextLeaveOutToLook({
+        project,
+        savedMethod,
+        readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
+        subjectEvidence: browserProjectMethodSubjectEvidence,
+        markSet: markSet ?? undefined,
+      });
+      if (outcome.status === 'saved') {
+        setGroupResolveNotice(current => current
+          ? { ...current, saveState: 'saved', savedName: outcome.name, savedVersion: outcome.version }
+          : current);
+        onLookSaved?.();
+      } else if (outcome.status === 'already-set') {
+        const latest = savedMethod.versions.at(-1);
+        setGroupResolveNotice(current => current
+          ? { ...current, saveState: 'saved', savedName: savedMethod.name, savedVersion: latest?.version.version ?? 1 }
+          : current);
+      } else {
+        setGroupResolveNotice(current => current ? { ...current, saveState: 'failed' } : current);
+      }
+    } catch {
+      setGroupResolveNotice(current => current ? { ...current, saveState: 'failed' } : current);
+    } finally {
+      setActivity(null);
+    }
+  };
+  const latestSavedArtifact = savedMethod?.versions.at(-1)?.version.definition.schema === 'general-image-method-v6'
+    ? savedMethod.versions.at(-1)!.version.definition.artifact
+    : null;
+  const canSaveMarginTextToLook = Boolean(
+    groupResolveNotice?.override === 'margin-text-leave-out'
+    && groupResolveNotice.promoted > 0
+    && savedMethod
+    && latestSavedArtifact
+    && latestSavedArtifact.marginText !== 'leave-out',
+  );
   const prepared = rows.filter(isPrepared);
   const kept = prepared.filter(row => row.state === 'kept').length;
   const keptOrdinals = prepared.filter(row => row.state === 'kept').map(row => row.ordinal);
@@ -464,6 +563,33 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </div>
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
+    {groupResolveNotice ? (
+      <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status">
+        <span className="text-primary">
+          {groupResolveNotice.override === 'margin-text-leave-out'
+            ? COPY.marginTextResolvedSummary(groupResolveNotice.promoted, groupResolveNotice.total)
+            : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
+        </span>
+        {canSaveMarginTextToLook && groupResolveNotice.saveState === 'idle' ? (
+          <button
+            className={BUTTON}
+            data-project-method-save-margin-text="true"
+            disabled={busy}
+            onClick={() => void saveMarginTextToLook()}
+            type="button"
+          >
+            {COPY.useMarginTextForLook}
+          </button>
+        ) : null}
+        {groupResolveNotice.saveState === 'saving' ? (
+          <span className="text-secondary">{COPY.savingMarginTextForLook}</span>
+        ) : groupResolveNotice.saveState === 'saved' && groupResolveNotice.savedName && groupResolveNotice.savedVersion ? (
+          <span className="text-secondary">{COPY.savedMarginTextForLook(groupResolveNotice.savedName, groupResolveNotice.savedVersion)}</span>
+        ) : groupResolveNotice.saveState === 'failed' ? (
+          <span className="text-secondary">{COPY.saveMarginTextForLookFailed}</span>
+        ) : null}
+      </div>
+    ) : null}
     {staleLook ? <div className="flex flex-wrap items-center gap-2" ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined} tabIndex={-1}>
       <p className="text-[12px] text-secondary" role="status">{COPY.staleLook}</p>
       {onRetryStaleLook ? <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
@@ -545,6 +671,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         connected={connected}
         jobId={jobId}
         lookDefinition={lookDefinition}
+        onFindLargerOriginals={groupRows => {
+          setLargerOriginalsFiles(groupRows.map(item => {
+            const ref = refs.get(item.documentRefId);
+            const width = item.failure?.sourceSize?.width ?? ref?.width ?? 0;
+            const height = item.failure?.sourceSize?.height ?? ref?.height ?? 0;
+            return { id: item.documentRefId, title: ref?.title ?? item.documentRefId, width, height };
+          }));
+        }}
+        onKeepOwnSize={ordinals => void resolveGroup('keep-size', ordinals)}
+        onLeaveOutMarginText={ordinals => void resolveGroup('margin-text-leave-out', ordinals)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
         onSelectInProject={onSelectInProject}
@@ -564,7 +700,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>
         </div> : null}
         {activity ? <span className="text-[12px] text-secondary" data-project-method-activity={activity.kind} role="status">{activity.kind === 'undo'
-          ? COPY.undoing : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
+          ? COPY.undoing
+          : activity.kind === 'save-look' ? COPY.savingMarginTextForLook
+          : activity.kind === 'group-resolve'
+            ? (activity.override === 'margin-text-leave-out'
+              ? COPY.leavingOutMarginText(activity.done, activity.total)
+              : COPY.keepingOwnSize(activity.done, activity.total))
+          : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
             : activity.total === 1 ? COPY.keeping : COPY.keepProgress(activity.done, activity.total)}</span> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -597,6 +739,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         onClose={() => setProofSheetOpen(false)}
         project={project}
         source={{ kind: 'job', jobId }}
+      />
+    ) : null}
+    {largerOriginalsFiles ? (
+      <FindLargerOriginalsDialog
+        files={largerOriginalsFiles}
+        onClose={() => setLargerOriginalsFiles(null)}
+        open
+        projectName={project.name}
       />
     ) : null}
   </section>;

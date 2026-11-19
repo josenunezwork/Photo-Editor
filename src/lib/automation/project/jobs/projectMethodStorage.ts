@@ -14,6 +14,7 @@ import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
   methodProductPointDigest,
+  methodReviewFailureDigest,
   PROJECT_METHOD_JOB_KIND,
   type ProjectMethodCandidateRecord,
   type ProjectMethodKeepJournal,
@@ -83,24 +84,30 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const bytes = methodCandidateByteLength(candidate);
       if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
       const planJson = canonicalJson(checked.job.plan);
-      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const now = ports.now();
         const reviewing = 'reviewFailure' in authority;
-        if (!record || (reviewing ? record.lease || record.status !== 'succeeded' : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
+        if (!record || (reviewing ? record.lease || !['succeeded', 'interrupted', 'cancelled'].includes(record.status) : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
         if (canonicalJson(record.plan) !== planJson || !summary || !item
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
         if (reviewing) {
-          // The user can settle only the same ambiguous row they saw. A competing click or rerun cannot replace it.
+          // The user can settle only the same held row they saw. A competing click or rerun cannot replace it.
           if (item.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== authority.reviewFailure
-            || summary.activeOrdinal !== null || summary.completed !== summary.total || summary.skipped < 1 || !summary.needsCheck
-            || candidate.receipt.subject?.route !== 'product-click') return { status: 'invalid-transition' };
-          if (methodProductPointDigest(authority.reviewFailure) !== candidate.receipt.pixelDigest) return { status: 'invalid-transition' };
+            || summary.activeOrdinal !== null || summary.skipped < 1 || !summary.needsCheck) return { status: 'invalid-transition' };
+          const allowedReviewPromotion = candidate.reviewOverride === 'margin-text-leave-out'
+            ? methodReviewFailureDigest(authority.reviewFailure, 'margin-text') === candidate.receipt.pixelDigest
+              && candidate.receipt.derived?.marginTextLeftOut === true
+            : candidate.reviewOverride === 'keep-size'
+              ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
+              : candidate.receipt.subject?.route === 'product-click'
+                && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
+          if (!allowedReviewPromotion) return { status: 'invalid-transition' };
         } else if (summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') return { status: 'invalid-transition' };
         const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
         const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
@@ -122,6 +129,45 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
+      if (result.status === 'updated' && 'reviewFailure' in authority) {
+        publishLibraryChange({ kind: 'look-results-changed', jobId });
+      }
+      return result;
+    },
+
+    /** Updates a still-held row's failure receipt after a scoped review action removes one cause (e.g. margin text) and reveals another. */
+    async updateReviewedMethodFailure(
+      jobId: string,
+      ordinal: number,
+      expectedFailureJson: string,
+      nextFailureJson: string,
+      nextReason: string,
+    ): Promise<AutomationJobMutationResult> {
+      const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const now = ports.now();
+        if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
+          || !['succeeded', 'interrupted', 'cancelled'].includes(record.status)) return { status: 'fenced' };
+        const summary = record.batchSummary;
+        const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+        if (!summary || summary.activeOrdinal !== null || !item || item.status !== 'skipped'
+          || !item.needsCheck || item.methodFailureJson !== expectedFailureJson) return { status: 'invalid-transition' };
+        const nextItem: AutomationJobItem = {
+          ...item,
+          endedAt: now,
+          skipReason: nextReason,
+          methodFailureJson: nextFailureJson,
+        };
+        if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now) });
+        await requestResult(items.put(nextItem));
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
+      if (result.status === 'updated') publishLibraryChange({ kind: 'look-results-changed', jobId });
+      return result;
     },
 
     async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {

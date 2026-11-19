@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -22,7 +23,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON } from './projectMethodsStyles';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -67,6 +68,37 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
+  readonly onLeaveOutMarginText?: (ordinals: readonly number[]) => void;
+  readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
+  readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
+}
+
+function isRowKeepSizeEligible(
+  row: ProjectMethodResultRow,
+  lookDefinition: GeneralImageMethodDefinition | null | undefined,
+  parameters: Readonly<Record<string, number | boolean | string>> | undefined,
+  photoSizes: ReadonlyMap<string, { readonly width: number; readonly height: number }>,
+): boolean {
+  if (typeof row.failure?.keepSizeEligible === 'boolean') return row.failure.keepSizeEligible;
+  if (!lookDefinition || lookDefinition.schema !== 'general-image-method-v6') return false;
+  const source = row.failure?.sourceSize ?? photoSizes.get(row.documentRefId);
+  if (!source || source.width < 1 || source.height < 1) return false;
+  const target = lookDefinition.artifact.targetProfile;
+  const frame = lookDefinition.artifact.helpers.find(h => h.op === 'frame-subject');
+  let margin = 0;
+  if (frame) {
+    if (typeof frame.margin === 'number') {
+      margin = frame.margin;
+    } else {
+      const param = parameters?.[frame.margin.parameter]
+        ?? lookDefinition.parameters.find(p => p.name === frame.margin.parameter)?.default;
+      if (typeof param === 'number' && Number.isFinite(param)) margin = param;
+    }
+  }
+  const bandW = Math.max(1, target.width * (1 - 2 * margin));
+  const bandH = Math.max(1, target.height * (1 - 2 * margin));
+  const minFill = lookDefinition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
+  return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
 
 export function ProjectMethodNeedCheckGroups({
@@ -84,6 +116,9 @@ export function ProjectMethodNeedCheckGroups({
   onOpenInAsk,
   onTryGroupAgain,
   onSelectInProject,
+  onLeaveOutMarginText,
+  onFindLargerOriginals,
+  onKeepOwnSize,
 }: ProjectMethodNeedCheckGroupsProps) {
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
 
@@ -213,6 +248,19 @@ export function ProjectMethodNeedCheckGroups({
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
         )];
+        const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
+        const marginTextOrdinals = group.kind === 'margin-text' && v6Artifact?.marginText !== 'leave-out'
+          ? group.rows.filter(row => eligiblePhotoIds.has(row.documentRefId)).map(row => row.ordinal)
+          : [];
+        const canLeaveOutMarginText = terminal && Boolean(onLeaveOutMarginText) && marginTextOrdinals.length > 0;
+        const canFindLargerOriginals = terminal && Boolean(onFindLargerOriginals)
+          && group.kind === 'would-enlarge' && group.rows.length > 0;
+        const keepSizeEligibleOrdinals = group.kind === 'would-enlarge' && v6Artifact?.whenTooSmall !== 'keep-size'
+          ? group.rows
+            .filter(row => eligiblePhotoIds.has(row.documentRefId) && isRowKeepSizeEligible(row, lookDefinition, parameters, photoSizes))
+            .map(row => row.ordinal)
+          : [];
+        const canKeepOwnSize = terminal && Boolean(onKeepOwnSize) && keepSizeEligibleOrdinals.length > 0;
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
@@ -236,8 +284,41 @@ export function ProjectMethodNeedCheckGroups({
               <span className="text-[12px] text-secondary">{group.fix}</span>
             </summary>
             <div className="grid gap-2.5 pt-2.5">
-              {canTrySettings || canSelectInProject || showTooFewNote ? (
+              {canLeaveOutMarginText || canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {canLeaveOutMarginText ? (
+                    <button
+                      className={PRIMARY}
+                      data-project-method-group-action="leave-out-margin-text"
+                      disabled={busy}
+                      onClick={() => onLeaveOutMarginText?.(marginTextOrdinals)}
+                      type="button"
+                    >
+                      {COPY.leaveOutMarginText(marginTextOrdinals.length)}
+                    </button>
+                  ) : null}
+                  {canFindLargerOriginals ? (
+                    <button
+                      className={PRIMARY}
+                      data-project-method-group-action="find-larger-originals"
+                      disabled={busy}
+                      onClick={() => onFindLargerOriginals?.(group.rows)}
+                      type="button"
+                    >
+                      {COPY.findLargerOriginals}
+                    </button>
+                  ) : null}
+                  {canKeepOwnSize ? (
+                    <button
+                      className={BUTTON}
+                      data-project-method-group-action="keep-own-size"
+                      disabled={busy}
+                      onClick={() => onKeepOwnSize?.(keepSizeEligibleOrdinals)}
+                      type="button"
+                    >
+                      {COPY.keepOwnSize(keepSizeEligibleOrdinals.length)}
+                    </button>
+                  ) : null}
                   {canTrySettings ? (
                     <button
                       className={BUTTON}

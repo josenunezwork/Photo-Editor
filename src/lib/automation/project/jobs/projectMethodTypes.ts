@@ -15,6 +15,22 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
       && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
   } catch { return null; }
 }
+
+/** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
+export type ProjectMethodReviewOverride = 'margin-text-leave-out' | 'keep-size';
+
+export function methodReviewFailureDigest(
+  receipt: string | undefined,
+  expectedToken: 'margin-text' | 'source-enlargement-required',
+): string | null {
+  if (!receipt) return null;
+  try {
+    const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
+    if (!Array.isArray(failures) || typeof pixelDigest !== 'string' || !/^[0-9a-f]{64}$/.test(pixelDigest)) return null;
+    const matched = failures.some(entry => typeof entry === 'string' && entry.split('; ').includes(expectedToken));
+    return matched ? pixelDigest : null;
+  } catch { return null; }
+}
 /** Thrown only when nothing was published and this Keep's own History command was compensated. */
 export type ProjectMethodRekeepEditorRefusal = 'rekeep-fresh' | 'redone-undo-first';
 
@@ -93,6 +109,8 @@ export interface ProjectMethodCandidateRecord {
   readonly nativePixels: ProjectMethodNativePixels;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
+  /** Present only when promoted from Need a check via a bounded review group action. */
+  readonly reviewOverride?: ProjectMethodReviewOverride;
 }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
