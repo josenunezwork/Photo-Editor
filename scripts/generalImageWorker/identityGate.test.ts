@@ -378,4 +378,87 @@ describe('identity gate', () => {
     expect(subtleRes.pass).toBe(true);
     expect(subtleRes.failures).toEqual([]);
   });
+
+  it('passes uniform whole-photo edits (B&W, warm, cool, brighten, contrast) derived from scene pixels and fails when local person damage or edge smear is added on top', () => {
+    const pw = 180, ph = 200, pn = pw * ph;
+    const base = new Uint8Array(pn * 4);
+    const mask = new Uint8Array(pn);
+    // Rich multi-colour scene background (walls, coloured props, floor) + person at x=[60..120), y=[24..184).
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 165, g = 172, b = 178;
+      if (y < 60 && x < 50) { r = 195; g = 88; b = 62; }        // warm red/orange crate
+      else if (y < 60 && x >= 130) { r = 68; g = 115; b = 186; } // blue wall sign
+      else if (y >= 60 && y < 130 && x < 50) { r = 78; g = 148; b = 82; } // green foliage/bin
+      else if (y >= 60 && y < 130 && x >= 130) { r = 212; g = 186; b = 74; } // yellow helmet/bin
+      else if (y >= 130) { r = 118 + (x % 20); g = 122 + (x % 15); b = 128 + (x % 12); } // concrete floor
+      if (x >= 60 && x < 120 && y >= 24 && y < 184) {
+        mask[i] = 1;
+        if (y < 36) { r = 46; g = 36; b = 30; }
+        else if (y < 70) {
+          r = 218; g = 174; b = 144;
+          if (((x >= 72 && x <= 80) || (x >= 100 && x <= 108)) && y >= 46 && y <= 51) { r = 42; g = 34; b = 30; }
+        } else if (y < 132) { r = 196; g = 178; b = 118; }
+        else { r = 44; g = 62; b = 96; }
+      }
+      base.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [{ kind: 'person', mask, id: 'person-0' }];
+    const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    const transformFrame = (fn: (r: number, g: number, b: number) => readonly [number, number, number]) => {
+      const out = new Uint8Array(base.length);
+      for (let i = 0; i < pn; i++) {
+        const p = i * 4;
+        const [r, g, b] = fn(base[p]!, base[p + 1]!, base[p + 2]!);
+        out.set([clamp8(r), clamp8(g), clamp8(b), 255], p);
+      }
+      return out;
+    };
+    const addAttemptBDamage = (img: Uint8Array) => {
+      const out = new Uint8Array(img);
+      for (let y = 24; y < 184; y++) for (let x = 60; x < 120; x++) {
+        const p = (y * pw + x) * 4;
+        const r = out[p]!, g = out[p + 1]!, b = out[p + 2]!;
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        out[p] = clamp8(r * 0.6 + lum * 0.4 - 14);
+        out[p + 1] = clamp8(g * 0.6 + lum * 0.4 - 4);
+        out[p + 2] = clamp8(b * 0.6 + lum * 0.4 + 12);
+      }
+      return out;
+    };
+
+    const globals: readonly (readonly [string, (r: number, g: number, b: number) => readonly [number, number, number]])[] = [
+      ['black-and-white', (r, g, b) => { const y = 0.299 * r + 0.587 * g + 0.114 * b; return [y, y, y]; }],
+      ['warm', (r, g, b) => [r + 12, g + 3, b - 10]],
+      ['cool', (r, g, b) => [r - 12, g - 3, b + 10]],
+      ['brighten', (r, g, b) => [r + 22, g + 22, b + 22]],
+      ['contrast', (r, g, b) => [(r - 128) * 1.25 + 128, (g - 128) * 1.25 + 128, (b - 128) * 1.25 + 128]],
+    ];
+
+    for (const [name, fn] of globals) {
+      const uniform = transformFrame(fn);
+      const passRes = evaluateIdentityGate({ source: base, candidate: uniform, width: pw, height: ph, instances: inst });
+      expect(passRes.pass, `uniform ${name} must pass`).toBe(true);
+      expect(passRes.failures, `uniform ${name} must have no failures`).toEqual([]);
+
+      const damaged = addAttemptBDamage(uniform);
+      const failRes = evaluateIdentityGate({ source: base, candidate: damaged, width: pw, height: ph, instances: inst });
+      expect(failRes.pass, `${name} + Attempt B local damage must fail`).toBe(false);
+      expect(failRes.failures, `${name} + Attempt B local damage must fail person-identity`).toContain('person-identity');
+    }
+
+    // Uniform B&W + 6px edge smear on the person -> must fail on residual edge smear.
+    const bwSmeared = transformFrame((r, g, b) => { const y = 0.299 * r + 0.587 * g + 0.114 * b; return [y, y, y]; });
+    for (let y = 24; y < 184; y++) for (let x = 60; x < 120; x++) {
+      const distEdge = Math.min(x - 60, 119 - x, y - 24, 183 - y);
+      if (distEdge < 6) {
+        const p = (y * pw + x) * 4;
+        const v = clamp8(bwSmeared[p]! * 0.25 + 170 * 0.75);
+        bwSmeared.set([v, v, v, 255], p);
+      }
+    }
+    const bwSmearRes = evaluateIdentityGate({ source: base, candidate: bwSmeared, width: pw, height: ph, instances: inst });
+    expect(bwSmearRes.pass).toBe(false);
+    expect(bwSmearRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesSmeared);
+  });
 });

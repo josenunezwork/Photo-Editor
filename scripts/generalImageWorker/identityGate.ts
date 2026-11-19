@@ -140,6 +140,7 @@ export interface IdentityPersonSafetyMetrics {
   readonly edge_band_severe_frac: number;
   readonly face_ssim: number | null;
   readonly face_edge_f1: number | null;
+  readonly global_transform_applied: boolean;
   readonly reasons: readonly string[];
 }
 export interface IdentityGateMetrics {
@@ -361,6 +362,168 @@ function wrapAngle180(deg: number): number {
   return Math.abs(d);
 }
 
+/** Solves A (4x4) * X (4x3) = B (4x3) via Gaussian elimination with partial pivoting; returns null if singular. */
+function solve4x4Multi3(A: Float64Array, B: Float64Array): Float64Array | null {
+  const m = new Float64Array(4 * 7);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) m[r * 7 + c] = A[r * 4 + c]!;
+    for (let c = 0; c < 3; c++) m[r * 7 + 4 + c] = B[r * 3 + c]!;
+  }
+  for (let col = 0; col < 4; col++) {
+    let pivot = col, best = Math.abs(m[col * 7 + col]!);
+    for (let r = col + 1; r < 4; r++) {
+      const v = Math.abs(m[r * 7 + col]!);
+      if (v > best) { best = v; pivot = r; }
+    }
+    if (!(best > 1e-12)) return null;
+    if (pivot !== col) {
+      for (let c = col; c < 7; c++) {
+        const tmp = m[col * 7 + c]!; m[col * 7 + c] = m[pivot * 7 + c]!; m[pivot * 7 + c] = tmp;
+      }
+    }
+    const inv = 1 / m[col * 7 + col]!;
+    for (let c = col; c < 7; c++) m[col * 7 + c]! *= inv;
+    for (let r = 0; r < 4; r++) {
+      if (r === col) continue;
+      const f = m[r * 7 + col]!;
+      if (f === 0) continue;
+      for (let c = col; c < 7; c++) m[r * 7 + c]! -= f * m[col * 7 + c]!;
+    }
+  }
+  const out = new Float64Array(12);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) out[r * 3 + c] = m[r * 7 + 4 + c]!;
+  return out;
+}
+
+/**
+ * Robustly estimates a global sRGB 3x3+bias affine colour transform from non-person (and non-target) scene pixels via
+ * IRLS with Cauchy weights and gentle ridge regularization toward identity. Returns the scene-predicted RGBA buffer
+ * `expected`, or null when the scene itself did not materially change (meaning identity is the global transform).
+ */
+function estimateGlobalSceneExpected(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  w: number,
+  h: number,
+  personMasks: readonly Uint8Array[],
+  targetMasks: readonly Uint8Array[],
+): Uint8Array | null {
+  const N = w * h;
+  const personUnion = unionMask(personMasks, N);
+  const excluded = personUnion ? dilate(personUnion, w, h, 4) : new Uint8Array(N);
+  const targetUnion = unionMask(targetMasks, N);
+  if (targetUnion) for (let i = 0; i < N; i++) if (targetUnion[i]) excluded[i] = 1;
+
+  let nonExcluded = 0;
+  for (let i = 0; i < N; i++) if (!excluded[i]) nonExcluded++;
+  if (nonExcluded < 64) return null;
+
+  const stride = Math.max(1, Math.floor(Math.sqrt(nonExcluded / 8000)));
+  const allIndices: number[] = [];
+  const diffs: number[] = [];
+  for (let y = 0; y < h; y += stride) {
+    const row = y * w;
+    for (let x = 0; x < w; x += stride) {
+      const i = row + x;
+      if (excluded[i]) continue;
+      const p = i * 4;
+      const d = Math.max(
+        Math.abs(candidate[p]! - source[p]!),
+        Math.abs(candidate[p + 1]! - source[p + 1]!),
+        Math.abs(candidate[p + 2]! - source[p + 2]!),
+      );
+      allIndices.push(i);
+      diffs.push(d);
+    }
+  }
+  if (allIndices.length < 64) return null;
+  if (sortedPercentile(Float64Array.from(diffs).sort(), 95) < 0.5) return null;
+
+  // Exclude clipped candidate highlights/shadows when plenty of unclipped samples exist so contrast/brighten slopes fit cleanly.
+  const unclipped: number[] = [];
+  for (const i of allIndices) {
+    const p = i * 4;
+    const r = candidate[p]!, g = candidate[p + 1]!, b = candidate[p + 2]!;
+    if (r > 2 && g > 2 && b > 2 && r < 253 && g < 253 && b < 253) unclipped.push(i);
+  }
+  const samples = unclipped.length >= 256 ? unclipped : allIndices;
+  const M = samples.length;
+  const sx = new Float64Array(M * 3), cy = new Float64Array(M * 3);
+  for (let k = 0; k < M; k++) {
+    const p = samples[k]! * 4;
+    sx[k * 3] = source[p]! / 255; sx[k * 3 + 1] = source[p + 1]! / 255; sx[k * 3 + 2] = source[p + 2]! / 255;
+    cy[k * 3] = candidate[p]! / 255; cy[k * 3 + 1] = candidate[p + 1]! / 255; cy[k * 3 + 2] = candidate[p + 2]! / 255;
+  }
+
+  const weights = new Float64Array(M).fill(1);
+  const residuals = new Float64Array(M);
+  const A = new Float64Array(16), B = new Float64Array(12);
+  let theta: Float64Array | null = null;
+
+  for (let iter = 0; iter < 8; iter++) {
+    A.fill(0); B.fill(0);
+    let sw = 0;
+    for (let k = 0; k < M; k++) {
+      const wt = weights[k]!;
+      sw += wt;
+      const x0 = sx[k * 3]!, x1 = sx[k * 3 + 1]!, x2 = sx[k * 3 + 2]!;
+      const y0 = cy[k * 3]!, y1 = cy[k * 3 + 1]!, y2 = cy[k * 3 + 2]!;
+      const wx0 = wt * x0, wx1 = wt * x1, wx2 = wt * x2;
+      A[0]! += wx0 * x0; A[1]! += wx0 * x1; A[2]! += wx0 * x2; A[3]! += wx0;
+      A[5]! += wx1 * x1; A[6]! += wx1 * x2; A[7]! += wx1;
+      A[10]! += wx2 * x2; A[11]! += wx2;
+      A[15]! += wt;
+      B[0]! += wx0 * y0; B[1]! += wx0 * y1; B[2]! += wx0 * y2;
+      B[3]! += wx1 * y0; B[4]! += wx1 * y1; B[5]! += wx1 * y2;
+      B[6]! += wx2 * y0; B[7]! += wx2 * y1; B[8]! += wx2 * y2;
+      B[9]! += wt * y0;  B[10]! += wt * y1; B[11]! += wt * y2;
+    }
+    A[4] = A[1]!; A[8] = A[2]!; A[9] = A[6]!; A[12] = A[3]!; A[13] = A[7]!; A[14] = A[11]!;
+    // Gentle ridge toward identity so rank-deficient (solid/grey) scenes stay well-posed without pulling away from B&W.
+    const rMat = 1e-5 * Math.max(1, sw), rBias = 1e-8 * Math.max(1, sw);
+    A[0]! += rMat; A[5]! += rMat; A[10]! += rMat; A[15]! += rBias;
+    B[0]! += rMat; B[4]! += rMat; B[8]! += rMat;
+
+    const solved = solve4x4Multi3(A, B);
+    if (!solved) return null;
+    theta = solved;
+
+    for (let k = 0; k < M; k++) {
+      const x0 = sx[k * 3]!, x1 = sx[k * 3 + 1]!, x2 = sx[k * 3 + 2]!;
+      const p0 = Math.max(0, Math.min(1, x0 * theta[0]! + x1 * theta[3]! + x2 * theta[6]! + theta[9]!));
+      const p1 = Math.max(0, Math.min(1, x0 * theta[1]! + x1 * theta[4]! + x2 * theta[7]! + theta[10]!));
+      const p2 = Math.max(0, Math.min(1, x0 * theta[2]! + x1 * theta[5]! + x2 * theta[8]! + theta[11]!));
+      residuals[k] = Math.hypot((cy[k * 3]! - p0) * 255, (cy[k * 3 + 1]! - p1) * 255, (cy[k * 3 + 2]! - p2) * 255);
+    }
+    const med = sortedPercentile(Float64Array.from(residuals).sort(), 50);
+    const scale = Math.max(1.5, 1.4826 * med);
+    const inv2s = 1 / (2 * scale);
+    for (let k = 0; k < M; k++) {
+      const u = residuals[k]! * inv2s;
+      weights[k] = 1 / (1 + u * u);
+    }
+  }
+  if (!theta) return null;
+  // Require a coherent whole-scene global transform: at least 90% of sampled non-person pixels must obey the fitted
+  // affine transform within 10 RGB units. Local background/product edits (bimodal scene changes) are not global edits.
+  if (sortedPercentile(Float64Array.from(residuals).sort(), 90) > 10.0) return null;
+
+  const expected = new Uint8Array(source.length);
+  const t00 = theta[0]!, t01 = theta[1]!, t02 = theta[2]!;
+  const t10 = theta[3]!, t11 = theta[4]!, t12 = theta[5]!;
+  const t20 = theta[6]!, t21 = theta[7]!, t22 = theta[8]!;
+  const b0 = theta[9]!, b1 = theta[10]!, b2 = theta[11]!;
+  for (let i = 0; i < N; i++) {
+    const p = i * 4;
+    const x0 = source[p]! / 255, x1 = source[p + 1]! / 255, x2 = source[p + 2]! / 255;
+    expected[p] = Math.max(0, Math.min(255, Math.round((x0 * t00 + x1 * t10 + x2 * t20 + b0) * 255)));
+    expected[p + 1] = Math.max(0, Math.min(255, Math.round((x0 * t01 + x1 * t11 + x2 * t21 + b1) * 255)));
+    expected[p + 2] = Math.max(0, Math.min(255, Math.round((x0 * t02 + x1 * t12 + x2 * t22 + b2) * 255)));
+    expected[p + 3] = source[p + 3]!;
+  }
+  return expected;
+}
+
 interface BandTileSummary {
   readonly abMax: number;
   readonly abP95: number;
@@ -451,6 +614,7 @@ function evaluatePersonSafety(
   frame: Frame,
   personInstances: readonly IdentityInstance[],
   thresholds: IdentityGateThresholds,
+  globalTransformApplied: boolean,
 ): IdentityPersonSafetyMetrics {
   const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
   const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
@@ -726,6 +890,7 @@ function evaluatePersonSafety(
     edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
     face_ssim: worstFaceSsim === null ? null : round(worstFaceSsim, 4),
     face_edge_f1: worstFaceEdgeF1 === null ? null : round(worstFaceEdgeF1, 4),
+    global_transform_applied: globalTransformApplied,
     reasons,
   };
 }
@@ -757,6 +922,7 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const nonEmpty = (region: Uint8Array | null) => !!region && region.some(Boolean);
 
   let products: IdentityRegionMetrics | null = null, lettering: IdentityTextProxy | null = null, people: IdentityRegionMetrics | null = null;
+  let residualPeople: IdentityRegionMetrics | null = null;
   let personSafety: IdentityPersonSafetyMetrics | null = null;
   let frameP95: number | null = null, frameMedian: number | null = null;
   if (nonEmpty(hueRegion) || nonEmpty(letteringRegion) || nonEmpty(peopleRegion)) {
@@ -770,7 +936,29 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
     if (peopleRegion) {
       people = regionMetrics(frame, peopleRegion);
-      if (people) personSafety = evaluatePersonSafety(frame, protectedPeopleInstances, thresholds);
+      if (people) {
+        const rawSafety = evaluatePersonSafety(frame, protectedPeopleInstances, thresholds, false);
+        const rawWholeBodyFailed = people.ssim < thresholds.personSsim || people.de_p95 >= thresholds.personDeP95;
+        if (!rawWholeBodyFailed && rawSafety.reasons.length === 0) {
+          residualPeople = people;
+          personSafety = rawSafety;
+        } else {
+          const allPersonMasks = instances.filter(instance => instance.kind === 'person').map(instance => instance.mask);
+          const targetMasks = instances.filter(isTarget).map(instance => instance.mask);
+          const expected = estimateGlobalSceneExpected(source, candidate, W, H, allPersonMasks, targetMasks);
+          if (expected) {
+            const labE = blurredLab(expected, W, H), deRes = new Float32Array(N);
+            for (let i = 0; i < N; i++) deRes[i] = ciede2000(labE[i * 3]!, labE[i * 3 + 1]!, labE[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
+            const Le = lightnessPlane(expected, N);
+            const personFrame: Frame = { w: W, h: H, labS: labE, labC, de: deRes, ssim: ssimMap(Le, Lc, W, H), edgesS: skimageCanny(Le, W, H), edgesC: frame.edgesC };
+            residualPeople = regionMetrics(personFrame, peopleRegion);
+            personSafety = evaluatePersonSafety(personFrame, protectedPeopleInstances, thresholds, true);
+          } else {
+            residualPeople = people;
+            personSafety = rawSafety;
+          }
+        }
+      }
     }
   }
 
@@ -785,7 +973,8 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   } else unmeasured['product-lettering'] = !letteringRegion ? 'no product mask' : !nonEmpty(letteringRegion) ? 'product region is empty after erosion' : 'no text tile';
   if (people) {
     measured.push('person-identity');
-    const wholeBodyFailed = people.ssim < thresholds.personSsim || people.de_p95 >= thresholds.personDeP95;
+    const bodyCheck = residualPeople ?? people;
+    const wholeBodyFailed = bodyCheck.ssim < thresholds.personSsim || bodyCheck.de_p95 >= thresholds.personDeP95;
     const safetyReasons = personSafety?.reasons ?? [];
     if (hard.personIdentity && (wholeBodyFailed || safetyReasons.length > 0)) {
       failures.push('person-identity');
