@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   compositeWithInwardMaskLock,
   alignCandidateToSourceOutsideMask,
+  enforceServiceCandidatePixelLock,
   PIXEL_LOCK_INWARD_FEATHER_PX,
 } from './pixelLock';
+import { encodeGeneralImagePixels } from './pixels';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import {
   compositeLockedRegionFullBuffer,
@@ -316,15 +318,18 @@ describe('Keep full-resolution pixel lock (guard on what Keep writes)', () => {
     const mask = new Uint8Array(width * height * 4);
     const inside = (x: number, y: number) => x >= 16 && x < 48 && y >= 16 && y < 48;
 
-    // Red [255, 0, 0] strictly outside the mask; dark [0, 0, 0] inside the mask (reviewer's 85/255 construction).
+    // Textured exterior with a red [255, 0, 0] marker right outside the mask; dark [0, 0, 0] inside the mask.
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
         const off = (y * width + x) * 4;
         if (inside(x, y)) {
           source.set([0, 0, 0, 255], off);
           mask.set([255, 255, 255, 255], off);
-        } else {
+        } else if (x >= 13 && x < 16 && y >= 16 && y < 48) {
           source.set([255, 0, 0, 255], off);
+        } else {
+          const v = ((x >> 2) + (y >> 2)) % 2 === 0 ? 150 : 70;
+          source.set([v, v, v, 255], off);
         }
       }
     }
@@ -385,5 +390,171 @@ describe('Keep full-resolution pixel lock (guard on what Keep writes)', () => {
     expect(check.ok).toBe(false);
     expect(check.outsideChangedPixels).toBe(1);
     expect(check.reason).toBe(PIXEL_LOCK_COPY.keepOutsideViolation);
+  });
+
+  describe('outside-mask registration check (no re-registration by guess)', () => {
+    function buildTexturedMarkerScene(width: number, height: number) {
+      const source = new Uint8Array(width * height * 4);
+      const mask = new Uint8Array(width * height * 4);
+      const inside = (x: number, y: number) => x >= 24 && x < width - 24 && y >= 24 && y < height - 24;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const off = (y * width + x) * 4;
+          if (inside(x, y)) {
+            source.set([20, 30, 40, 255], off);
+            mask.set([255, 255, 255, 255], off);
+          } else {
+            // High-contrast exterior texture (checker/stripe frame) + bright red marker stripe outside left edge.
+            const isMarker = x >= 21 && x < 24 && y >= 24 && y < 38;
+            if (isMarker) {
+              source.set([255, 0, 0, 255], off);
+            } else {
+              const v = ((x >> 2) + (y >> 2)) % 2 === 0 ? 150 : 60;
+              source.set([v, v - 10, v - 20, 255], off);
+            }
+          }
+        }
+      }
+      const edited = source.slice();
+      for (let y = 24; y < height - 24; y += 1) {
+        for (let x = 24; x < width - 24; x += 1) {
+          edited.set([10, 80, 190, 255], (y * width + x) * 4);
+        }
+      }
+      return { source, mask, edited, inside };
+    }
+
+    function sampleNearest(buf: Uint8Array, w: number, h: number, sx: number, sy: number): readonly [number, number, number, number] {
+      const ix = Math.max(0, Math.min(w - 1, Math.round(sx)));
+      const iy = Math.max(0, Math.min(h - 1, Math.round(sy)));
+      const off = (iy * w + ix) * 4;
+      return [buf[off]!, buf[off + 1]!, buf[off + 2]!, buf[off + 3]!];
+    }
+
+    it('rejects a 3-px shift, rotation, and scale drift with plain misalignment reason instead of guessing', () => {
+      const w = 96;
+      const h = 96;
+      const { source, mask, edited } = buildTexturedMarkerScene(w, h);
+      const cx = (w - 1) / 2;
+      const cy = (h - 1) / 2;
+
+      // 1) 3-px horizontal shift
+      const shifted3 = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          shifted3.set(sampleNearest(edited, w, h, x - 3, y), (y * w + x) * 4);
+        }
+      }
+      const r3 = alignCandidateToSourceOutsideMask(source, shifted3, mask, w, h);
+      expect(r3.ok).toBe(false);
+      expect(r3.reason).toBe('misaligned');
+      expect(r3.message).toBe(PIXEL_LOCK_COPY.misalignedCandidate);
+      const enforced3 = enforceServiceCandidatePixelLock(
+        encodeGeneralImagePixels(w, h, source)!,
+        encodeGeneralImagePixels(w, h, shifted3)!,
+        encodeGeneralImagePixels(w, h, mask)!,
+      );
+      expect(enforced3).toEqual({
+        ok: false,
+        reason: 'misaligned-candidate',
+        message: PIXEL_LOCK_COPY.misalignedCandidate,
+      });
+
+      // 2) Rotation (4 degrees)
+      const rotated = new Uint8Array(w * h * 4);
+      const rad = (4 * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const dx = x - cx;
+          const dy = y - cy;
+          rotated.set(sampleNearest(edited, w, h, cx + dx * cos - dy * sin, cy + dx * sin + dy * cos), (y * w + x) * 4);
+        }
+      }
+      const rRot = alignCandidateToSourceOutsideMask(source, rotated, mask, w, h);
+      expect(rRot.ok).toBe(false);
+      expect(rRot.reason).toBe('misaligned');
+      expect(rRot.message).toBe(PIXEL_LOCK_COPY.misalignedCandidate);
+
+      // 3) Scale drift (6% zoom)
+      const scaled = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          scaled.set(sampleNearest(edited, w, h, cx + (x - cx) / 1.06, cy + (y - cy) / 1.06), (y * w + x) * 4);
+        }
+      }
+      const rScale = alignCandidateToSourceOutsideMask(source, scaled, mask, w, h);
+      expect(rScale.ok).toBe(false);
+      expect(rScale.reason).toBe('misaligned');
+      expect(rScale.message).toBe(PIXEL_LOCK_COPY.misalignedCandidate);
+    });
+
+    it('permits NO shift (identity only) on a flat exterior band and aligns a true 1-px shift on a textured band', () => {
+      const w = 96;
+      const h = 96;
+      // Flat exterior: uniform gray outside, dark inside.
+      const flatSource = new Uint8Array(w * h * 4);
+      const flatMask = new Uint8Array(w * h * 4);
+      const flatEdited = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const off = (y * w + x) * 4;
+          const isIn = x >= 24 && x < w - 24 && y >= 24 && y < h - 24;
+          if (isIn) {
+            flatSource.set([30, 30, 30, 255], off);
+            flatMask.set([255, 255, 255, 255], off);
+            flatEdited.set([10, 90, 180, 255], off);
+          } else {
+            flatSource.set([120, 120, 120, 255], off);
+            flatEdited.set([120, 120, 120, 255], off);
+          }
+        }
+      }
+      // Clean flat candidate -> identity only (no shift).
+      const flatClean = alignCandidateToSourceOutsideMask(flatSource, flatEdited, flatMask, w, h);
+      expect(flatClean.ok).toBe(true);
+      expect(flatClean.flatBand).toBe(true);
+      expect(flatClean.shiftX).toBe(0);
+      expect(flatClean.shiftY).toBe(0);
+      expect(flatClean.reRegistered).toBe(false);
+
+      // Shifted flat candidate -> must NOT guess a shift; flat band permits identity only.
+      const flatShifted = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          flatShifted.set(sampleNearest(flatEdited, w, h, x - 1, y), (y * w + x) * 4);
+        }
+      }
+      const flatShiftCheck = alignCandidateToSourceOutsideMask(flatSource, flatShifted, flatMask, w, h);
+      expect(flatShiftCheck.flatBand).toBe(true);
+      expect(flatShiftCheck.shiftX).toBe(0);
+      expect(flatShiftCheck.shiftY).toBe(0);
+      expect(flatShiftCheck.reRegistered).toBe(false);
+
+      // True 1-px shift on textured scene -> aligned cleanly, 0 red marker pixels moved inward.
+      const { source, mask, edited } = buildTexturedMarkerScene(w, h);
+      const shifted1 = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          shifted1.set(sampleNearest(edited, w, h, x - 1, y), (y * w + x) * 4);
+        }
+      }
+      const aligned = alignCandidateToSourceOutsideMask(source, shifted1, mask, w, h);
+      expect(aligned.ok).toBe(true);
+      expect(aligned.flatBand).toBe(false);
+      expect(aligned.shiftX).toBe(1);
+      expect(aligned.shiftY).toBe(0);
+      expect(aligned.reRegistered).toBe(true);
+      const locked = compositeWithInwardMaskLock(source, aligned.pixels, mask, w, h);
+      expect(locked.outsideAreaChangedPixels).toBe(0);
+      // Verify 0 red marker pixels moved into x=24 (left interior edge).
+      let redInward = 0;
+      for (let y = 24; y < 38; y += 1) {
+        const off = (y * w + 24) * 4;
+        if (locked.pixels[off]! > 50) redInward += 1;
+      }
+      expect(redInward).toBe(0);
+    });
   });
 });

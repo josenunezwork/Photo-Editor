@@ -112,6 +112,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
+  'misaligned-candidate': 'The result did not line up with your photo.',
 });
 export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;
 export function isGeneralImageServiceFailureReason(value: unknown): value is GeneralImageServiceFailureReason {

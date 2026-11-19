@@ -5,6 +5,7 @@ import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type Origin
 import { prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
 import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, type GeminiFocusWindow } from './geminiFrameMapping';
 import { alignCandidateToSourceOutsideMask, detectBoundarySpillDiscontinuity, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { correctGenerativeDrift } from './generativeDriftCorrection';
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
@@ -274,7 +275,10 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
     const registration = target.mask !== null
       ? alignCandidateToSourceOutsideMask(target.source, drift.pixels, target.mask, target.width, target.height)
-      : { pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false };
+      : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
+    if (!registration.ok) {
+      throw new ImageServiceFailure('invalid', 'sent', registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
+    }
     alignedPixels = registration.reRegistered ? registration.pixels : null;
     // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
     // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.

@@ -6,6 +6,7 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   zeroOutsideSentence: 'Only the marked area was changed. 0 pixels changed outside it.',
   wholePhotoChoiceSentence: 'The whole photo was open to change — your choice',
   boundarySpillRejected: 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
+  misalignedCandidate: 'The result did not line up with your photo.',
   outsideViolation: 'This draft changed pixels outside the locked area and was blocked.',
   keepOutsideViolation: 'Keep was blocked because pixels outside the marked area would have changed.',
 });

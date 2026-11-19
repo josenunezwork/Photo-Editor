@@ -571,18 +571,38 @@ export function inwardFeatherWeightAt(
   return minSq >= reach * reach ? 1 : Math.sqrt(minSq) / reach;
 }
 
+export const REGISTRATION_MAX_SHIFT_PX = 1;
+export const REGISTRATION_BAND_OUTER_PX = 14;
+export const REGISTRATION_MIN_TEXTURE_GRADIENT = 12;
+export const REGISTRATION_MIN_TEXTURED_PIXELS = 16;
+export const REGISTRATION_MAX_MEAN_RESIDUAL = 14;
+export const REGISTRATION_MAX_TEXTURED_RESIDUAL = 18;
+export const REGISTRATION_PIXEL_ERROR_THRESHOLD = 28;
+export const REGISTRATION_MAX_TEXTURED_HIGH_ERROR_FRACTION = 0.25;
+
 export interface MaskRegistrationAlignment {
+  readonly ok: boolean;
   readonly pixels: Uint8Array;
   readonly shiftX: number;
   readonly shiftY: number;
   readonly reRegistered: boolean;
+  readonly flatBand: boolean;
+  readonly bandMeanResidual: number;
+  readonly texturedMeanResidual: number;
+  readonly reason: 'misaligned' | null;
+  readonly message: string | null;
 }
 
 /**
- * Detects a small global integer misregistration (up to `maxShiftPx`, default 2 px) on the raw
- * model output by comparing pixels strictly outside the permission mask against `sourceRgba`.
- * When a shift cuts total outside-mask RGB L1 error by more than 55%, re-registers the candidate
- * back onto source coordinates so exterior content cannot cross inward over the mask boundary.
+ * Checks whether a candidate lines up with `sourceRgba` in a band just outside the canonical mask,
+ * where the model was told to change nothing.
+ *
+ * Rules:
+ * - Evaluates at most an integer shift of ±1 px in x and y (never warps).
+ * - A flat exterior band (insufficient outside-to-outside texture to judge alignment) permits NO shift
+ *   (identity `(0, 0)` only).
+ * - If the post-shift band residual still exceeds the stated tolerance (larger shift, rotation, scale),
+ *   rejects the candidate with `"The result did not line up with your photo."`.
  */
 export function alignCandidateToSourceOutsideMask(
   sourceRgba: Uint8Array,
@@ -590,89 +610,208 @@ export function alignCandidateToSourceOutsideMask(
   mask: Uint8Array,
   width: number,
   height: number,
-  maxShiftPx = 2,
+  maxShiftPx = REGISTRATION_MAX_SHIFT_PX,
 ): MaskRegistrationAlignment {
   const count = width * height;
   const isRgba = mask.length === count * 4;
+  const effectiveMaxShift = Math.min(REGISTRATION_MAX_SHIFT_PX, Math.max(0, Math.trunc(maxShiftPx)));
+  const identityOk = (flatBand: boolean, bandMeanResidual = 0, texturedMeanResidual = 0): MaskRegistrationAlignment =>
+    Object.freeze({
+      ok: true,
+      pixels: rawCandidateRgba,
+      shiftX: 0,
+      shiftY: 0,
+      reRegistered: false,
+      flatBand,
+      bandMeanResidual,
+      texturedMeanResidual,
+      reason: null,
+      message: null,
+    });
+  const rejectMisaligned = (flatBand: boolean, bandMeanResidual: number, texturedMeanResidual: number): MaskRegistrationAlignment =>
+    Object.freeze({
+      ok: false,
+      pixels: rawCandidateRgba,
+      shiftX: 0,
+      shiftY: 0,
+      reRegistered: false,
+      flatBand,
+      bandMeanResidual,
+      texturedMeanResidual,
+      reason: 'misaligned' as const,
+      message: PIXEL_LOCK_COPY.misalignedCandidate,
+    });
+
   if (
     !Number.isSafeInteger(width)
     || !Number.isSafeInteger(height)
-    || width <= maxShiftPx * 2
-    || height <= maxShiftPx * 2
+    || width <= 2
+    || height <= 2
     || sourceRgba.length !== count * 4
     || rawCandidateRgba.length !== count * 4
     || (!isRgba && mask.length !== count)
-    || !Number.isSafeInteger(maxShiftPx)
-    || maxShiftPx < 1
   ) {
-    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+    return identityOk(true);
   }
 
-  let zeroSum = 0;
-  let zeroChangedPixels = 0;
-  let evaluatedOutside = 0;
-  for (let y = maxShiftPx; y < height - maxShiftPx; y += 1) {
+  // Two-pass Chebyshev distance outside the mask, capped at REGISTRATION_BAND_OUTER_PX + 1.
+  const inf = REGISTRATION_BAND_OUTER_PX + 1;
+  const dist = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    dist[i] = maskAlphaAt(mask, i, isRgba) > 0 ? 0 : inf;
+  }
+  for (let y = 0; y < height; y += 1) {
     const row = y * width;
-    for (let x = maxShiftPx; x < width - maxShiftPx; x += 1) {
-      const idx = row + x;
-      if (maskAlphaAt(mask, idx, isRgba) !== 0) continue;
-      const off = idx * 4;
-      if (sourceRgba[off + 3]! === 0) continue;
-      evaluatedOutside += 1;
-      const dr = Math.abs(rawCandidateRgba[off]! - sourceRgba[off]!);
-      const dg = Math.abs(rawCandidateRgba[off + 1]! - sourceRgba[off + 1]!);
-      const db = Math.abs(rawCandidateRgba[off + 2]! - sourceRgba[off + 2]!);
-      zeroSum += dr + dg + db;
-      if (Math.max(dr, dg, db) >= 8) zeroChangedPixels += 1;
+    for (let x = 0; x < width; x += 1) {
+      let d = dist[row + x]!;
+      if (d === 0) continue;
+      if (x > 0 && dist[row + x - 1]! + 1 < d) d = dist[row + x - 1]! + 1;
+      if (y > 0) {
+        const up = row - width + x;
+        if (dist[up]! + 1 < d) d = dist[up]! + 1;
+        if (x > 0 && dist[up - 1]! + 1 < d) d = dist[up - 1]! + 1;
+        if (x + 1 < width && dist[up + 1]! + 1 < d) d = dist[up + 1]! + 1;
+      }
+      dist[row + x] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    const row = y * width;
+    for (let x = width - 1; x >= 0; x -= 1) {
+      let d = dist[row + x]!;
+      if (d === 0) continue;
+      if (x + 1 < width && dist[row + x + 1]! + 1 < d) d = dist[row + x + 1]! + 1;
+      if (y + 1 < height) {
+        const dn = row + width + x;
+        if (dist[dn]! + 1 < d) d = dist[dn]! + 1;
+        if (x > 0 && dist[dn - 1]! + 1 < d) d = dist[dn - 1]! + 1;
+        if (x + 1 < width && dist[dn + 1]! + 1 < d) d = dist[dn + 1]! + 1;
+      }
+      dist[row + x] = d;
     }
   }
 
-  if (evaluatedOutside < 16 || zeroChangedPixels < 8 || zeroSum === 0) {
-    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+  // Collect registration band indices just outside the canonical region (d in [1, REGISTRATION_BAND_OUTER_PX]).
+  const bandIndices: number[] = [];
+  const texturedIndices: number[] = [];
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const idx = row + x;
+      const d = dist[idx]!;
+      if (d < 1 || d > REGISTRATION_BAND_OUTER_PX) continue;
+      const off = idx * 4;
+      if (sourceRgba[off + 3]! === 0) continue;
+      bandIndices.push(idx);
+      // Measure outside-to-outside spatial gradient only so the mask boundary itself never fakes texture on a flat exterior.
+      let maxGrad = 0;
+      const neighbors = [idx - 1, idx + 1, idx - width, idx + width];
+      for (const nIdx of neighbors) {
+        if (dist[nIdx]! === 0 || sourceRgba[nIdx * 4 + 3]! === 0) continue;
+        const g = maxRgbDelta(sourceRgba, off, sourceRgba, nIdx * 4);
+        if (g > maxGrad) maxGrad = g;
+      }
+      if (maxGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) {
+        texturedIndices.push(idx);
+      }
+    }
+  }
+
+  if (bandIndices.length < 8) {
+    return identityOk(true);
+  }
+
+  const measureShift = (dx: number, dy: number) => {
+    const shiftOffset = dy * width + dx;
+    let bandL1Sum = 0;
+    for (let i = 0; i < bandIndices.length; i += 1) {
+      const sOff = bandIndices[i]! * 4;
+      const cOff = (bandIndices[i]! + shiftOffset) * 4;
+      bandL1Sum += Math.abs(rawCandidateRgba[cOff]! - sourceRgba[sOff]!)
+        + Math.abs(rawCandidateRgba[cOff + 1]! - sourceRgba[sOff + 1]!)
+        + Math.abs(rawCandidateRgba[cOff + 2]! - sourceRgba[sOff + 2]!);
+    }
+    const bandMean = bandL1Sum / (bandIndices.length * 3);
+
+    if (texturedIndices.length === 0) {
+      return { bandMean, texturedMean: 0, texturedHighFrac: 0 };
+    }
+    let texL1Sum = 0;
+    let texHighCount = 0;
+    for (let i = 0; i < texturedIndices.length; i += 1) {
+      const sOff = texturedIndices[i]! * 4;
+      const cOff = (texturedIndices[i]! + shiftOffset) * 4;
+      const dr = Math.abs(rawCandidateRgba[cOff]! - sourceRgba[sOff]!);
+      const dg = Math.abs(rawCandidateRgba[cOff + 1]! - sourceRgba[sOff + 1]!);
+      const db = Math.abs(rawCandidateRgba[cOff + 2]! - sourceRgba[sOff + 2]!);
+      texL1Sum += dr + dg + db;
+      if (Math.max(dr, dg, db) >= REGISTRATION_PIXEL_ERROR_THRESHOLD) {
+        texHighCount += 1;
+      }
+    }
+    return {
+      bandMean,
+      texturedMean: texL1Sum / (texturedIndices.length * 3),
+      texturedHighFrac: texHighCount / texturedIndices.length,
+    };
+  };
+
+  const zero = measureShift(0, 0);
+
+  // Flat exterior band: no texture to judge geometric alignment -> identity only, NO shift permitted.
+  if (texturedIndices.length < REGISTRATION_MIN_TEXTURED_PIXELS) {
+    return identityOk(true, zero.bandMean, 0);
   }
 
   let bestDx = 0;
   let bestDy = 0;
-  let bestSum = zeroSum;
-  for (let dy = -maxShiftPx; dy <= maxShiftPx; dy += 1) {
-    for (let dx = -maxShiftPx; dx <= maxShiftPx; dx += 1) {
-      if (dx === 0 && dy === 0) continue;
-      let sum = 0;
-      for (let y = maxShiftPx; y < height - maxShiftPx; y += 1) {
-        const srcRow = y * width;
-        const candRow = (y + dy) * width;
-        for (let x = maxShiftPx; x < width - maxShiftPx; x += 1) {
-          const idx = srcRow + x;
-          if (maskAlphaAt(mask, idx, isRgba) !== 0) continue;
-          const sOff = idx * 4;
-          if (sourceRgba[sOff + 3]! === 0) continue;
-          const cOff = (candRow + x + dx) * 4;
-          sum += Math.abs(rawCandidateRgba[cOff]! - sourceRgba[sOff]!)
-            + Math.abs(rawCandidateRgba[cOff + 1]! - sourceRgba[sOff + 1]!)
-            + Math.abs(rawCandidateRgba[cOff + 2]! - sourceRgba[sOff + 2]!);
-          if (sum >= bestSum) break;
+  let best = zero;
+  let bestScore = zero.bandMean + zero.texturedMean;
+
+  if (effectiveMaxShift >= 1) {
+    for (let dy = -effectiveMaxShift; dy <= effectiveMaxShift; dy += 1) {
+      for (let dx = -effectiveMaxShift; dx <= effectiveMaxShift; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const m = measureShift(dx, dy);
+        const score = m.bandMean + m.texturedMean;
+        if (score < bestScore) {
+          bestScore = score;
+          bestDx = dx;
+          bestDy = dy;
+          best = m;
         }
-        if (sum >= bestSum) break;
-      }
-      if (sum < bestSum) {
-        bestSum = sum;
-        bestDx = dx;
-        bestDy = dy;
       }
     }
   }
 
-  if ((bestDx === 0 && bestDy === 0) || bestSum >= zeroSum * 0.45) {
-    return { pixels: rawCandidateRgba, shiftX: 0, shiftY: 0, reRegistered: false };
+  // Only adopt a non-zero ±1 px shift when it meaningfully improves a genuinely misaligned textured band.
+  const zeroScore = zero.bandMean + zero.texturedMean;
+  const adoptsShift = (bestDx !== 0 || bestDy !== 0)
+    && zero.texturedMean > 2
+    && bestScore < zeroScore * 0.75;
+  const chosenDx = adoptsShift ? bestDx : 0;
+  const chosenDy = adoptsShift ? bestDy : 0;
+  const chosen = adoptsShift ? best : zero;
+
+  if (
+    chosen.bandMean > REGISTRATION_MAX_MEAN_RESIDUAL
+    || chosen.texturedMean > REGISTRATION_MAX_TEXTURED_RESIDUAL
+    || chosen.texturedHighFrac > REGISTRATION_MAX_TEXTURED_HIGH_ERROR_FRACTION
+  ) {
+    return rejectMisaligned(false, chosen.bandMean, chosen.texturedMean);
+  }
+
+  if (chosenDx === 0 && chosenDy === 0) {
+    return identityOk(false, chosen.bandMean, chosen.texturedMean);
   }
 
   const shifted = new Uint8Array(rawCandidateRgba.length);
   for (let y = 0; y < height; y += 1) {
-    const sy = Math.max(0, Math.min(height - 1, y + bestDy));
+    const sy = Math.max(0, Math.min(height - 1, y + chosenDy));
     const dstRow = y * width;
     const srcRow = sy * width;
     for (let x = 0; x < width; x += 1) {
-      const sx = Math.max(0, Math.min(width - 1, x + bestDx));
+      const sx = Math.max(0, Math.min(width - 1, x + chosenDx));
       const dOff = (dstRow + x) * 4;
       const sOff = (srcRow + sx) * 4;
       shifted[dOff] = rawCandidateRgba[sOff]!;
@@ -681,7 +820,18 @@ export function alignCandidateToSourceOutsideMask(
       shifted[dOff + 3] = rawCandidateRgba[sOff + 3]!;
     }
   }
-  return { pixels: shifted, shiftX: bestDx, shiftY: bestDy, reRegistered: true };
+  return Object.freeze({
+    ok: true,
+    pixels: shifted,
+    shiftX: chosenDx,
+    shiftY: chosenDy,
+    reRegistered: true,
+    flatBand: false,
+    bandMeanResidual: chosen.bandMean,
+    texturedMeanResidual: chosen.texturedMean,
+    reason: null,
+    message: null,
+  });
 }
 
 /**
@@ -925,12 +1075,12 @@ export function compositeWithInwardMaskLock(
 
 export type ServiceCandidatePixelLockOutcome =
   | Readonly<{ ok: true; pixels: GeneralImagePixels; composite: PixelLockCompositeResult }>
-  | Readonly<{ ok: false; reason: 'boundary-spill-rejected' | 'outside-violation' | 'invalid-pixels'; message: string }>;
+  | Readonly<{ ok: false; reason: 'boundary-spill-rejected' | 'misaligned-candidate' | 'outside-violation' | 'invalid-pixels'; message: string }>;
 
 /**
- * Enforces boundary-spill rejection, 2 px inward feathered compositing, and bit-exact outside-mask
- * verification on an image-service candidate before it can be offered. When `mutate` is false (e.g.
- * a digest-bound worker output), verifies `outsideFeatherMaxDelta === 0` without re-encoding.
+ * Enforces outside-band registration, boundary-spill rejection, 2 px inward feathered compositing,
+ * and bit-exact outside-mask verification on an image-service candidate before it can be offered.
+ * When `mutate` is false (e.g. a digest-bound worker output), verifies `outsideFeatherMaxDelta === 0` without re-encoding.
  */
 export function enforceServiceCandidatePixelLock(
   source: GeneralImagePixels,
@@ -954,8 +1104,11 @@ export function enforceServiceCandidatePixelLock(
   }
   const featherPx = options.inwardFeatherPx ?? (source.width < 6 || source.height < 6 ? 0 : PIXEL_LOCK_INWARD_FEATHER_PX);
   const aligned = options.mutate === false
-    ? { pixels: candidateBytes, shiftX: 0, shiftY: 0, reRegistered: false }
+    ? { ok: true as const, pixels: candidateBytes, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null }
     : alignCandidateToSourceOutsideMask(sourceBytes, candidateBytes, maskBytes, source.width, source.height);
+  if (!aligned.ok) {
+    return { ok: false, reason: 'misaligned-candidate', message: aligned.message ?? PIXEL_LOCK_COPY.misalignedCandidate };
+  }
   if (options.mutate === false) {
     const weights = inwardFeatherWeights(maskBytes, source.width, source.height, featherPx);
     try {
