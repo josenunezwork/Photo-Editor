@@ -94,6 +94,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
   copyMatchNote: 'Named as a copy: check it is the same photo',
   differentPictureNote: 'Looks like a different picture',
+  uncomparedPictureNote: 'Couldn’t compare these pictures',
   hasEditsNote: 'Has edits. They stay in Versions; the new photo starts without them.',
   selectedWithEditsCount: (count: number): string =>
     count === 1 ? '1 photo has edits' : `${count.toLocaleString()} photos have edits`,

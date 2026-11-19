@@ -239,6 +239,13 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                       >
                         {COPY.differentPictureNote}
                       </p>
+                    ) : pair.comparisonUnavailable ? (
+                      <p
+                        data-import-upgrade-uncompared-picture
+                        className="mt-2.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                      >
+                        {COPY.uncomparedPictureNote}
+                      </p>
                     ) : null}
                     {pair.matchedAsCopy ? (
                       <p

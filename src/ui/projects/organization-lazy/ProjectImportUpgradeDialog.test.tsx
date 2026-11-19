@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
+import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
 import { PROJECT_IMPORT_UPGRADE_COPY as UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -22,6 +23,16 @@ vi.mock('@/lib/library/projectDocuments', async (importOriginal) => {
   return {
     ...actual,
     loadProjectDocumentSnapshotHeader: vi.fn(async () => ({ document: { id: 'doc', width: 1200, height: 1200 } })),
+  };
+});
+
+vi.mock('@/lib/library/organization-lazy/projectImportUpgradeVisual', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/library/organization-lazy/projectImportUpgradeVisual')>();
+  return {
+    ...actual,
+    compareThumbnailsLookDifferent: vi.fn(async (pairs: readonly { existingId: string }[]) => (
+      new Map(pairs.map(pair => [pair.existingId, false]))
+    )),
   };
 });
 
@@ -75,6 +86,9 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     vi.mocked(loadProjectDocumentSnapshotHeader).mockImplementation(async () => ({
       document: { id: 'doc', width: 1200, height: 1200 },
     }) as unknown as Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>);
+    vi.mocked(compareThumbnailsLookDifferent).mockImplementation(async pairs => (
+      new Map(pairs.map(pair => [pair.existingId, false]))
+    ));
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     useEditorStore.setState({ hubOpen: true });
@@ -362,6 +376,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
               sizeChange: 'larger',
               matchedAsCopy: false,
               looksDifferent: true,
+              comparisonUnavailable: false,
               hasEdits: false,
               warning: null,
               defaultSelected: false,
@@ -506,5 +521,88 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
       useEditorStore.setState({ document: null });
       forgetProjectDocumentLink(openDocId);
     }
+  });
+
+  it('lists pairs unticked with Couldn’t compare these pictures and excludes them from Select All Safe Matches when picture comparison fails', async () => {
+    const existing = [
+      makeDoc('ex-uncompared', 'SKU-UNCOMP-1', 320, 320, THUMB_A),
+      makeDoc('ex-no-thumb', 'SKU-UNCOMP-2', 320, 320, null as unknown as string),
+    ];
+    const incoming = [
+      makeDoc('in-uncompared', 'SKU-UNCOMP-1', 1000, 1000, THUMB_B),
+      makeDoc('in-no-thumb', 'SKU-UNCOMP-2', 1000, 1000, THUMB_B),
+    ];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: [...existing, ...incoming] });
+    useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+    // Simulate a browser whose createImageBitmap rejects (corrupt/unreadable thumbnail decode)
+    // using the real visual comparator.
+    const realVisual = await vi.importActual<typeof import('@/lib/library/organization-lazy/projectImportUpgradeVisual')>(
+      '@/lib/library/organization-lazy/projectImportUpgradeVisual',
+    );
+    vi.mocked(compareThumbnailsLookDifferent).mockImplementation(realVisual.compareThumbnailsLookDifferent);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => {
+      throw new DOMException('Decode failed', 'EncodingError');
+    }));
+
+    const { detectImportUpgradeState } = await import('./projectImportUpgradeFlow');
+    const upgradeState = await detectImportUpgradeState({
+      documents: (await loadProjectStrict('p1'))!.documents,
+      priorDocumentIds: new Set(['ex-uncompared', 'ex-no-thumb']),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      signal: new AbortController().signal,
+    });
+    expect(upgradeState?.phase).toBe('available');
+    if (upgradeState?.phase !== 'available') return;
+    expect(upgradeState.pairs.every(pair => !pair.defaultSelected && pair.comparisonUnavailable)).toBe(true);
+
+    const { ProjectImportUpgradeDialog } = await import('./ProjectImportUpgradeDialog');
+    const review = {
+      id: 2,
+      mode: 'upgrade' as const,
+      projectId: 'p1',
+      opener: new WeakRef(document.createElement('button')),
+      fallback: null,
+      phase: 'ready' as const,
+      Body: null,
+    };
+    render(
+      <ProjectImportUpgradeDialog
+        result={{
+          id: 2,
+          projectId: 'p1',
+          projectCreatedAt: 1,
+          projectName: { text: 'Lockers', truncated: false },
+          route: 'detail-drop',
+          kind: 'returned',
+          stopped: false,
+          resolvedTotal: 2,
+          reportedAdded: 2,
+          skipped: 0,
+          unattempted: 0,
+          rows: [],
+          omittedSkipped: 0,
+          omittedUnattempted: 0,
+          truncatedFields: 0,
+          scanLimitReached: false,
+          failure: null,
+          upgrade: upgradeState,
+        }}
+        review={review}
+        workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn(), startUpgrade: vi.fn() }}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
+    expect(checkboxes).toHaveLength(2);
+    expect(checkboxes.every(box => !box.checked)).toBe(true);
+    expect(within(dialog).getAllByText(UPGRADE_COPY.uncomparedPictureNote)).toHaveLength(2);
+    expect(UPGRADE_COPY.uncomparedPictureNote).toBe('Couldn’t compare these pictures');
+
+    const selectSafeBtn = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.selectAll });
+    expect(selectSafeBtn.disabled).toBe(true);
+    fireEvent.click(selectSafeBtn);
+    expect(checkboxes.every(box => !box.checked)).toBe(true);
   });
 });

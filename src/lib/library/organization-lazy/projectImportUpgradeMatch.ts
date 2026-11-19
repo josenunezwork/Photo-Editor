@@ -26,6 +26,7 @@ export interface ImportUpgradeMatchPair {
   readonly sizeChange: 'larger' | 'same' | 'smaller';
   readonly matchedAsCopy: boolean;
   readonly looksDifferent: boolean;
+  readonly comparisonUnavailable: boolean;
   readonly hasEdits: boolean;
   readonly warning: ImportUpgradePairWarning | null;
   readonly defaultSelected: boolean;
@@ -284,7 +285,7 @@ export async function findImportUpgradeMatches(
     else incomingByStem.set(stem, [entry]);
   }
 
-  const pairs: ImportUpgradeMatchPair[] = [];
+  const candidates: { readonly pair: ImportUpgradeMatchPair; readonly canAutoSelect: boolean }[] = [];
   for (const [stem, incomingBucket] of incomingByStem) {
     if (incomingBucket.length !== 1) continue;
     if ((attemptedStemCounts.get(stem) ?? 1) > 1) continue;
@@ -306,37 +307,71 @@ export async function findImportUpgradeMatches(
     // are skipped at ingest) is kept as a normal import rather than offered as a replace.
     if (classification.sizeChange === 'same') continue;
     const matchedAsCopy = existing.exactStem !== incoming.exactStem;
-    pairs.push({
-      stem,
-      existingId: existing.ref.id,
-      incomingId: incoming.ref.id,
-      title: existing.ref.title,
-      incomingFileName: incoming.fileName,
-      existingWidth: existing.ref.width,
-      existingHeight: existing.ref.height,
-      incomingWidth: incoming.ref.width,
-      incomingHeight: incoming.ref.height,
-      existingHead,
-      incomingHead,
-      sizeChange: classification.sizeChange,
-      matchedAsCopy,
+    const canAutoSelect = classification.defaultSelected && !matchedAsCopy;
+    candidates.push({
+      canAutoSelect,
+      pair: {
+        stem,
+        existingId: existing.ref.id,
+        incomingId: incoming.ref.id,
+        title: existing.ref.title,
+        incomingFileName: incoming.fileName,
+        existingWidth: existing.ref.width,
+        existingHeight: existing.ref.height,
+        incomingWidth: incoming.ref.width,
+        incomingHeight: incoming.ref.height,
+        existingHead,
+        incomingHead,
+        sizeChange: classification.sizeChange,
+        matchedAsCopy,
+        looksDifferent: false,
+        // Fail closed: a pair stays unticked until picture comparison explicitly passes.
+        comparisonUnavailable: true,
+        hasEdits: photoHasKeptEdits(existing.ref),
+        warning: classification.warning,
+        defaultSelected: false,
+      },
+    });
+  }
+
+  if (candidates.length === 0) return [];
+  if (!input.evaluateVisualMismatches) {
+    return candidates.map(entry => entry.pair);
+  }
+
+  signal?.throwIfAborted();
+  let mismatches: ReadonlyMap<string, boolean> | null = null;
+  try {
+    mismatches = await input.evaluateVisualMismatches(candidates.map(entry => entry.pair));
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    mismatches = null;
+  }
+  signal?.throwIfAborted();
+
+  return candidates.map(({ pair, canAutoSelect }) => {
+    const verdict = mismatches?.get(pair.existingId);
+    if (verdict === false) {
+      return {
+        ...pair,
+        looksDifferent: false,
+        comparisonUnavailable: false,
+        defaultSelected: canAutoSelect,
+      };
+    }
+    if (verdict === true) {
+      return {
+        ...pair,
+        looksDifferent: true,
+        comparisonUnavailable: false,
+        defaultSelected: false,
+      };
+    }
+    return {
+      ...pair,
       looksDifferent: false,
-      hasEdits: photoHasKeptEdits(existing.ref),
-      warning: classification.warning,
-      defaultSelected: classification.defaultSelected && !matchedAsCopy,
-    });
-  }
-
-  if (pairs.length > 0 && input.evaluateVisualMismatches) {
-    signal?.throwIfAborted();
-    const mismatches = await input.evaluateVisualMismatches(pairs);
-    signal?.throwIfAborted();
-    return pairs.map(pair => {
-      const looksDifferent = mismatches.get(pair.existingId) === true;
-      if (!looksDifferent) return pair;
-      return { ...pair, looksDifferent: true, defaultSelected: false };
-    });
-  }
-
-  return pairs;
+      comparisonUnavailable: true,
+      defaultSelected: false,
+    };
+  });
 }

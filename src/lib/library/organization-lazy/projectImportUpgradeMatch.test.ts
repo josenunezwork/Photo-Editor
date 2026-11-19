@@ -129,6 +129,7 @@ describe('findImportUpgradeMatches', () => {
       documents: [...existing, ...incoming],
       priorDocumentIds,
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
     expect(matches.map(pair => [pair.existingId, pair.incomingId, pair.stem, pair.matchedAsCopy, pair.defaultSelected])).toEqual([
@@ -184,6 +185,7 @@ describe('findImportUpgradeMatches', () => {
       documents: [...existing, ...incoming],
       priorDocumentIds: new Set(existing.map(doc => doc.id)),
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
     expect(pairs.map(pair => ({
@@ -211,6 +213,7 @@ describe('findImportUpgradeMatches', () => {
       documents: [...existing, ...incoming],
       priorDocumentIds: new Set(existing.map(doc => doc.id)),
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
     expect(pairs.map(pair => pair.existingId)).toEqual(['ex-larger']);
@@ -287,6 +290,7 @@ describe('findImportUpgradeMatches', () => {
       documents: [...existing, ...incoming],
       priorDocumentIds: new Set(existing.map(doc => doc.id)),
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
     expect(pairs.map(pair => [pair.existingId, pair.hasEdits])).toEqual([
@@ -310,6 +314,7 @@ describe('findImportUpgradeMatches', () => {
       documents: [...existing, ...incoming],
       priorDocumentIds: new Set(existing.map(doc => doc.id)),
       written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
     const summary = summarizeImportUpgradeMatches(pairs);
     expect(COPY.matchNotice(pairs.length, summary)).toBe('2 of these match photos already here (larger: 320–420 px → 1000 px)');
@@ -317,5 +322,47 @@ describe('findImportUpgradeMatches', () => {
     const refusalSummary = COPY.replacedSummary(0, [{ title: '01-61362GY-A_f1', reason: COPY.refusal.openInEditor }], false);
     expect(refusalSummary).not.toContain('..');
     expect(refusalSummary).not.toContain('.).');
+  });
+
+  it('leaves a pair unticked and marked uncompared whenever picture comparison does not return an explicit pass', async () => {
+    const existing = [
+      makePhoto('ex-pass', 'SKU-901', 320, 320),
+      makePhoto('ex-diff', 'SKU-902', 320, 320),
+      makePhoto('ex-missing-verdict', 'SKU-903', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-pass', 'SKU-901', 1000, 1000),
+      makePhoto('in-diff', 'SKU-902', 1000, 1000),
+      makePhoto('in-missing-verdict', 'SKU-903', 1000, 1000),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      evaluateVisualMismatches: async () => new Map([
+        ['ex-pass', false],
+        ['ex-diff', true],
+        // ex-missing-verdict omitted (e.g. missing thumbnail, rejected decode, or unavailable API)
+      ]),
+    });
+
+    expect(pairs.map(pair => ({
+      existingId: pair.existingId,
+      looksDifferent: pair.looksDifferent,
+      comparisonUnavailable: pair.comparisonUnavailable,
+      defaultSelected: pair.defaultSelected,
+    }))).toEqual([
+      { existingId: 'ex-pass', looksDifferent: false, comparisonUnavailable: false, defaultSelected: true },
+      { existingId: 'ex-diff', looksDifferent: true, comparisonUnavailable: false, defaultSelected: false },
+      { existingId: 'ex-missing-verdict', looksDifferent: false, comparisonUnavailable: true, defaultSelected: false },
+    ]);
+
+    // When no visual evaluator runs at all, no pair may default to ticked.
+    const uncomparedPairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+    expect(uncomparedPairs.every(pair => pair.defaultSelected === false && pair.comparisonUnavailable === true)).toBe(true);
   });
 });
