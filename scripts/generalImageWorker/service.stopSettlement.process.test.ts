@@ -11,6 +11,7 @@ import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/im
 import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { deriveSpendLedgerLockPort, resolveSpendLedgerRealPath } from './imageReservationLedger';
+import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -1263,6 +1264,98 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       ctrl2.dispose();
       vi.unstubAllGlobals();
       (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = prevAgentic;
+    }
+  });
+
+  it('preserves adapter invalidUsageFlag through variant pixel clamping for both native-three and per-option variants', async () => {
+    const f = await startFixture({ allowanceMicros: 10_000_000, skipInitialTask: true });
+    const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', width: 1, height: 1, rgbaBase64: '/////w==' };
+    const ctx = makeContext('task-flag', 'asg-flag', 10_000_000, 10_000_000);
+    expect((await f.call('turn', {
+      ...ctx,
+      assets: [
+        ...ctx.assets,
+        { id: mask.id, name: mask.name, role: mask.role, width: mask.width, height: mask.height },
+      ],
+    })).status).toBe(200);
+    const makeFlaggedResult = (summary: string): GeneralImageServiceResult => attachAdapterSettlementEvidence(
+      {
+        pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
+        summary,
+        measurements: {},
+        chargedMicros: 221_435,
+        costStatus: 'upper-bound',
+        reservedMicros: 1_500_000,
+      },
+      {
+        quoteMicros: 221_435,
+        invalidUsageFlag: true,
+      },
+    );
+
+    // 1. Native-three batch via imageEditMany (masked -> clampVariantResult returns a copied object).
+    f.backend.imageEditMany = vi.fn(async () => [
+      makeFlaggedResult('Native opt 1'),
+      makeFlaggedResult('Native opt 2'),
+      makeFlaggedResult('Native opt 3'),
+    ]);
+    const resMany = await f.call('image-variants', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-flag',
+      intentEpoch: 0,
+      requestId: 'req-flag-many',
+      humanSelection: true,
+      source,
+      mask,
+      maskOrigin: 'person',
+      variants: [
+        { prompt: 'Option 1', explanation: 'Opt 1' },
+        { prompt: 'Option 2', explanation: 'Opt 2' },
+        { prompt: 'Option 3', explanation: 'Opt 3' },
+      ],
+      imageService: descriptor,
+      maxCostMicrosPerCall: 1_500_000,
+      reviewCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
+      selectorCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
+    });
+    expect(resMany.status).toBe(200);
+    await resMany.text();
+
+    // 2. Single-option retry via imageEdit on a second task in the same assignment (masked -> clampVariantResult returns a copied object).
+    const ctx2 = makeContext('task-flag-single', 'asg-flag', 10_000_000, 10_000_000);
+    expect((await f.call('turn', {
+      ...ctx2,
+      assets: [
+        ...ctx2.assets,
+        { id: mask.id, name: mask.name, role: mask.role, width: mask.width, height: mask.height },
+      ],
+    })).status).toBe(200);
+    vi.mocked(f.backend.imageEdit).mockImplementationOnce(async () => makeFlaggedResult('Single opt'));
+    const resSingle = await f.call('image-variants', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-flag-single',
+      intentEpoch: 0,
+      requestId: 'req-flag-single',
+      humanSelection: true,
+      source,
+      mask,
+      maskOrigin: 'person',
+      variants: [{ prompt: 'Retry 1', explanation: 'Retry 1' }],
+      imageService: descriptor,
+      maxCostMicrosPerCall: 1_500_000,
+      reviewCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
+      selectorCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
+    });
+    expect(resSingle.status).toBe(200);
+    await resSingle.text();
+
+    const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-flag')).json());
+    expect(snap?.assignment?.calls).toHaveLength(4);
+    for (const call of snap?.assignment?.calls ?? []) {
+      expect(call.status).toBe('settled');
+      expect(call.chargedMicros).toBe(221_435);
+      expect(call.estimated).toBe(true);
+      expect(call.invalidUsageFlag).toBe(true);
     }
   });
 });

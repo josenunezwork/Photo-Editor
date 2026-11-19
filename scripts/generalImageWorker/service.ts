@@ -10,7 +10,7 @@ import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, 
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
-import { createPaidImageCallRunner } from './paidImageCall';
+import { carryAdapterSettlementEvidence, createPaidImageCallRunner } from './paidImageCall';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   serializeGeneralImageClearUnconfirmedHoldResponse,
@@ -1581,13 +1581,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             const parsedResult = parseGeneralImageServiceResult(raw);
             if (!parsedResult) return raw;
             // Each option gets the same outside-region restore as a single edit; a padded-looking option is never cropped here,
-            // since this path does not say whether framing was asked for.
+            // since this path does not say whether framing was asked for. Carry adapter settlement evidence across any copy
+            // so flags such as invalidUsageFlag survive into ledger settlement and Details.
             const mask = effectiveVariantMask;
             const critic = runGeneralImageLocalCritic({ source: generated.source, result: parsedResult.pixels, mask, ...(mask ? { restore: (pixels: GeneralImagePixels) => { const checked = enforceEffectiveMask({ kind: 'candidate', pixels, report: { summary: '', measurements: {} } }, regions.sourceAsset(), mask); return checked?.kind === 'candidate' ? checked.pixels : null; } } : {}) });
-            if (critic) return { ...parsedResult, pixels: critic.pixels };
+            if (critic) return carryAdapterSettlementEvidence(raw, { ...parsedResult, pixels: critic.pixels });
             if (!effectiveVariantMask) return raw;
             const checked = enforceEffectiveMask({ kind: 'candidate', pixels: parsedResult.pixels, report: { summary: parsedResult.summary, measurements: parsedResult.measurements } }, regions.sourceAsset(), effectiveVariantMask);
-            return checked?.kind === 'candidate' ? { ...parsedResult, pixels: checked.pixels } : raw;
+            return checked?.kind === 'candidate' ? carryAdapterSettlementEvidence(raw, { ...parsedResult, pixels: checked.pixels }) : raw;
           };
           const outboundVariantRequest = (request: GeneralImageServiceRequest): GeneralImageServiceRequest => ({ ...request, mask: effectiveVariantMask });
           const result=await batch.generate({

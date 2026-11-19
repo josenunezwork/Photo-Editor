@@ -59,6 +59,16 @@ export function getAdapterBatchSettlementEvidence(target: unknown): readonly Ada
   return target !== null && typeof target === 'object' ? batchSettlementEvidence.get(target) ?? null : null;
 }
 
+/** Copies out-of-band adapter settlement evidence across pixel-clamping/copy transforms before ledger settlement. */
+export function carryAdapterSettlementEvidence<T extends object>(from: unknown, to: T): T {
+  if (from === to) return to;
+  const single = getAdapterSettlementEvidence(from);
+  if (single) attachAdapterSettlementEvidence(to, single);
+  const batch = getAdapterBatchSettlementEvidence(from);
+  if (batch) attachAdapterBatchSettlementEvidence(to, batch);
+  return to;
+}
+
 export type PaidImageCallOutcome =
   | Readonly<{
       kind: 'ok';
