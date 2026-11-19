@@ -548,10 +548,10 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
                     const mapped = mapGeminiFullFrame(partialDecoded.data, focus.mapping);
                     const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
                     mapped.fill(0);
-                    const restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt));
+                    const restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
                     return pasteGeminiFocusWindow(restored.pixels, sourcePixels, localMask!, focus);
                   })()
-                : restoreGenerativeDetail(sourcePixels, cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt)).pixels;
+                : restoreGenerativeDetail(sourcePixels, cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt }).pixels;
               const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, partialRgba);
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
@@ -612,12 +612,12 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           const mapped = mapGeminiFullFrame(decoded.data, focus.mapping);
           const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
           mapped.fill(0);
-          restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt));
-          guarded = guardGenerativeDetail(windowSource, restored.pixels, focus.width, focus.height);
+          restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
+          guarded = guardGenerativeDetail(windowSource, restored.pixels, focus.width, focus.height, { prompt: request.prompt, mask: windowMask });
           finalPixels = pasteGeminiFocusWindow(guarded.pixels, sourcePixels, localMask!, focus);
         } else {
-          restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
-          guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
+          restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
+          guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height, { prompt: request.prompt, mask: localMask });
           finalPixels = guarded.pixels;
         }
         const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, finalPixels);

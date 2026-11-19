@@ -2645,8 +2645,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         const result = parseGeneralImageExperimentOutcome(rawExperiment);
         const preserved = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
-        // Local programs restore lost input texture under their edit; methods and children keep their reviewed program output.
-        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset()) : preserved;
+        // Local programs restore lost input texture under their edit, except inside the target mask on removal, uniform fill, or recolour intents.
+        const localGuardMaskAsset = currentRegion?.effectiveMask ?? localRepair?.effectiveMask ?? targetMask ?? parsed.assets.find(asset => asset.role === 'mask') ?? null;
+        const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
+        const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
+        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset(), { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) }) : preserved;
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {
