@@ -72,4 +72,34 @@ describe('closed local method operations', () => {
     const sparse = artifact();
     expect(parseGeneralImageMethodRecipeArtifact({ ...sparse, helpers: new Array(2) }, parameters)).toBeNull();
   });
+  it('roundtrips additive logos, maxEnlargement and whenTooSmall fields and enforces both sides of each threshold', () => {
+    const validate = new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
+    const base = artifact();
+    const mark = {
+      pngBase64: 'A'.repeat(64),
+      sha256: hash,
+      width: 120,
+      height: 40,
+      corner: 'bottom-right' as const,
+      size: 0.22,
+      inset: 0.02,
+    };
+    for (const logos of [{ policy: 'keep' as const }, { policy: 'remove' as const }, { policy: 'replace' as const, mark }]) {
+      const candidate = { ...base, logos, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const };
+      expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+      expect(parseGeneralImageMethodRecipeArtifact(candidate, parameters)).toEqual(candidate);
+    }
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 1 }, parameters)?.maxEnlargement).toBe(1);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 1.5 }, parameters)?.maxEnlargement).toBe(1.5);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 0.99 }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 1.51 }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'stretch' }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'keep', mark } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace' } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.049 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.351 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, inset: 0.16 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, width: 1025 } } }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(43696) } } }, parameters)).toBeNull();
+  });
 });

@@ -5,6 +5,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { applyProjectMethodCandidate, projectMethodResultDocument } from './projectMethodResources';
+import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import * as snapshots from '@/lib/library/projectDocuments';
 
 const initial = useEditorStore.getState();
@@ -76,12 +77,39 @@ it.each([[8495, 5663], [5792, 8688]])('fits an editable shadow result on a %i ×
   const sizes = { width, height };
   const original = createRasterLayer({ name: 'Original', ...sizes });
   const before = createDocument({ name: 'Photo', ...sizes, layers: [original] });
-  const result = projectMethodResultDocument(before, { width: 1200, height: 1200, source: sizes, hasShadow: true });
+  const result = projectMethodResultDocument(before, {
+    width: 1200,
+    height: 1200,
+    source: sizes,
+    hasShadow: true,
+    logo: { width: 240, height: 64, box: { x: 936, y: 1112, width: 240, height: 64 } },
+  });
   expect(result.document.layers[0]).toEqual({ ...original, visible: false });
   expect(result.subject.sourceSize).toEqual({ w: width, h: height });
   expect(result.shadow?.sourceSize).toEqual({ w: 1200, h: 1200 });
   expect(result.shadow?.hasMask).toBe(true);
+  expect(result.logo?.sourceSize).toEqual({ w: 240, h: 64 });
+  expect(result.document.layers.at(-1)).toBe(result.logo);
   expect(snapshots.estimateProjectSnapshotBytes(result.document, 'editable')).toBeLessThan(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+});
+
+it('keeps a corner Logo as its own editable layer in one History command with exact Undo and Redo', async () => {
+  const { before, c, renderer, pixels } = await setup();
+  const logoRgba = new Uint8Array(24 * 10 * 4);
+  for (let i = 0; i < 24 * 10; i++) logoRgba.set([20, 70, 140, 255], i * 4);
+  const logo = { width: 24, height: 10, rgba: logoRgba, box: { x: c.width - 28, y: c.height - 14, width: 24, height: 10 } };
+  const kept = applyProjectMethodCandidate({ ...c, logo }, before, renderer)!;
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  const logoLayer = kept.after.layers.at(-1)!;
+  expect(logoLayer.name).toBe('Logo');
+  expect(logoLayer.offset).toEqual({ x: logo.box.x, y: logo.box.y });
+  expect(pixels.get(logoLayer.id)).toEqual(logoRgba);
+  logoRgba.fill(0);
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(pixels.size).toBe(0);
+  useEditorStore.getState().redo();
+  expect(pixels.get(logoLayer.id)?.slice(0, 4)).toEqual(new Uint8Array([20, 70, 140, 255]));
 });
 
 it('samples the compact editable shadow at output pixel centers with the framing translation', async () => {
@@ -99,4 +127,75 @@ it('samples the compact editable shadow at output pixel centers with the framing
     expect(mask[0]).toBe(0);
     expect(mask[1]).toBeCloseTo((64 + 128 + 255) / (4 * 255), 6);
   } finally { budget.mockRestore(); }
+});
+
+it('falls back to an output-size Shadow layer while preserving native Subject and topmost Logo under the 48 MP budget', async () => {
+  // Verify the real 48 MP (8000 × 6000) snapshot budget triggers `shadowAtOutputSize` with a Logo layer present.
+  const size48Mp = { width: 8000, height: 6000 };
+  const original48 = createRasterLayer({ name: 'Original', ...size48Mp });
+  const before48 = createDocument({ name: 'Camera48MP', ...size48Mp, layers: [original48] });
+  const layout48 = projectMethodResultDocument(before48, {
+    width: 1200,
+    height: 1200,
+    source: size48Mp,
+    hasShadow: true,
+    logo: { width: 226, height: 52, box: { x: 954, y: 1128, width: 226, height: 52 } },
+  });
+  expect(layout48.shadowAtOutputSize).toBe(true);
+  expect(layout48.shadow?.sourceSize).toEqual({ w: 1200, h: 1200 });
+  expect(layout48.subject.sourceSize).toEqual({ w: 8000, h: 6000 });
+  expect(layout48.logo?.sourceSize).toEqual({ w: 226, h: 52 });
+  expect(layout48.document.activeLayerId).toBe(layout48.subject.id);
+  expect(layout48.document.layers.map(l => l.name)).toEqual(['Original', COPY.background, COPY.shadow, COPY.subject, COPY.logo]);
+  expect(snapshots.estimateProjectSnapshotBytes(layout48.document, 'editable')).toBeLessThan(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
+
+  // Also run `applyProjectMethodCandidate` end-to-end through the compact shadow fallback with a Logo layer present,
+  // verifying layer order, uploaded resource dimensions, single History command, Undo disposal, and Redo restoration.
+  const { before, c, renderer, pixels, masks } = await setup();
+  const realEstimate = snapshots.estimateProjectSnapshotBytes;
+  const budget = vi.spyOn(snapshots, 'estimateProjectSnapshotBytes').mockImplementationOnce(() => snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES + 1)
+    .mockImplementation(realEstimate);
+  const shadowAlpha = new Uint8Array(c.source.width * c.source.height);
+  shadowAlpha.set([0, 64]);
+  shadowAlpha.set([128, 255], c.source.width);
+  const logoRgba = new Uint8Array(12 * 6 * 4);
+  for (let i = 0; i < 12 * 6; i++) logoRgba.set([28, 64, 124, 255], i * 4);
+  const logo = { width: 12, height: 6, rgba: logoRgba, box: { x: 16, y: 22, width: 12, height: 6 } };
+  try {
+    const outW = c.source.width - 2, outH = c.source.height - 2;
+    const kept = applyProjectMethodCandidate({
+      ...c,
+      width: outW,
+      height: outH,
+      shadowAlpha,
+      logo,
+      transform: { ...c.transform, scale: 0.5, translateX: 1, translateY: 0 },
+    }, before, renderer)!;
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    const { after } = kept;
+    expect(after.layers.map(l => l.name)).toEqual(['Original', COPY.background, COPY.shadow, COPY.subject, COPY.logo]);
+    const shadowLayer = after.layers.at(-3)!;
+    const subjectLayer = after.layers.at(-2)!;
+    const logoLayer = after.layers.at(-1)!;
+    expect(after.activeLayerId).toBe(subjectLayer.id);
+    expect(shadowLayer.sourceSize).toEqual({ w: outW, h: outH });
+    expect(subjectLayer.sourceSize).toEqual({ w: c.source.width, h: c.source.height });
+    expect(logoLayer.offset).toEqual({ x: 16, y: 22 });
+    const shadowMask = masks.get(shadowLayer.id)!;
+    expect(shadowMask).toHaveLength(outW * outH);
+    expect(shadowMask[1]).toBeCloseTo((64 + 128 + 255) / (4 * 255), 6);
+    expect(pixels.get(logoLayer.id)).toEqual(logoRgba);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(pixels.size).toBe(0);
+    expect(masks.size).toBe(0);
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers.map(l => l.name)).toEqual(['Original', COPY.background, COPY.shadow, COPY.subject, COPY.logo]);
+    expect(masks.get(shadowLayer.id)).toHaveLength(outW * outH);
+    expect(pixels.get(logoLayer.id)?.slice(0, 4)).toEqual(new Uint8Array([28, 64, 124, 255]));
+  } finally {
+    budget.mockRestore();
+  }
 });

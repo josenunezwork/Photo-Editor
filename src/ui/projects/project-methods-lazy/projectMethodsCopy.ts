@@ -189,6 +189,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   noSampleResult: 'No result for this photo',
   largerThanOriginal: (width: number, height: number) => `Larger than the original (${dimensionText(width, height)}).`,
   largerCanvasPadding: 'The background fills the extra space.',
+  productEnlarged: (factor: string) => `Product enlarged ${factor}`,
+  keptOriginalSize: (marginPercent: number) => `Kept at original size (${marginPercent}% margin)`,
+  logoKept: 'Corner logo kept',
+  logoRemoved: 'Corner logo removed',
+  logoReplaced: 'Corner logo replaced',
+  logoNotChecked: 'Corner logos not checked (needs 3 distinct photos)',
   acceptedCount: (count: number, total: number) => `${count} of ${total} accepted`,
   acceptRemaining: 'Accept All Remaining',
   acceptRemainingHelp: 'Accepts only samples that passed and are still undecided.',
@@ -332,6 +338,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
+  importedEnlargementDefault: 'Small products may be enlarged up to 1.25× (default for looks without an enlargement limit).',
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',
   lookFileSaved: (fileName: string) => `Saved look file ${fileName}.`,
@@ -363,6 +370,40 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   busy: 'The background is too busy.',
 });
 
+export function formatMethodResultCardNotes(notes: {
+  readonly enlargementLabel?: string | null;
+  readonly marginAdjusted?: boolean;
+  readonly effectiveMargin?: number | null;
+  readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
+}): string | null {
+  const parts: string[] = [];
+  if (notes.enlargementLabel) parts.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel));
+  if (notes.marginAdjusted) {
+    const percent = typeof notes.effectiveMargin === 'number' ? Math.round(notes.effectiveMargin * 1000) / 10 : 0;
+    parts.push(PROJECT_METHODS_COPY.keptOriginalSize(percent));
+  }
+  if (notes.markAction === 'kept') parts.push(PROJECT_METHODS_COPY.logoKept);
+  else if (notes.markAction === 'removed') parts.push(PROJECT_METHODS_COPY.logoRemoved);
+  else if (notes.markAction === 'replaced') parts.push(PROJECT_METHODS_COPY.logoReplaced);
+  else if (notes.markAction === 'not-checked') parts.push(PROJECT_METHODS_COPY.logoNotChecked);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+export const PROJECT_METHOD_MARK_REASONS = Object.freeze({
+  overlap: 'The product would overlap the logo.',
+  overlayText: 'Text over the product.',
+  possibleOverlayText: 'Possible text over the product.',
+  edgeTextOrMarks: 'Text or marks at the edge of the photo.',
+  adjacentTextOrMarks: 'Text or marks beside the product.',
+  detachedInkIslands: 'Extra marks or fragments remain outside the product.',
+  markNotFound: 'The logo could not be found on this photo.',
+  notPlainBackground: 'The corner logo does not sit on a plain background.',
+  notVisible: 'The corner logo would not show against this background.',
+  invalidReplacement: 'The replacement logo image could not be read.',
+  staleEvidence: 'The photo changed while its corner logo was being checked.',
+  markCheckFailed: 'Logos could not be checked for this run.',
+});
+
 const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-sample': 'This photo changed after you reviewed its preview. Choose the samples again.',
   'no-subject': 'The product could not be found.',
@@ -385,6 +426,19 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'subject-prompt-not-found': 'The product could not be found.',
   'edge-disagreement': 'The product outline is uncertain.',
   'model-unsure': 'The product outline is uncertain.',
+  'mark-overlap': PROJECT_METHOD_MARK_REASONS.overlap,
+  'overlay-text': PROJECT_METHOD_MARK_REASONS.overlayText,
+  'possible-overlay-text': PROJECT_METHOD_MARK_REASONS.possibleOverlayText,
+  'edge-text-or-marks': PROJECT_METHOD_MARK_REASONS.edgeTextOrMarks,
+  'adjacent-text-or-marks': PROJECT_METHOD_MARK_REASONS.adjacentTextOrMarks,
+  'detached-ink-islands': PROJECT_METHOD_MARK_REASONS.detachedInkIslands,
+  'mark-not-found': PROJECT_METHOD_MARK_REASONS.markNotFound,
+  'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
+  'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
+  'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
+  'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
+  'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
+  'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,
 });
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
 export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {
@@ -446,6 +500,30 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'person-or-animal': {
     title: 'Person or animal in the photo',
     fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+  },
+  'logo-overlap': {
+    title: 'The product would overlap the logo',
+    fix: 'Remove or replace the corner logo in the look settings, or use a wider margin.',
+  },
+  'overlay-text': {
+    title: 'Text over the product',
+    fix: 'Open in the editor or Ask to clean up text over the product, or select in the project to set aside.',
+  },
+  'possible-overlay-text': {
+    title: 'Possible text over the product',
+    fix: 'Open in the editor to check whether text was laid over the product, or select in the project to set aside.',
+  },
+  'edge-text-or-marks': {
+    title: 'Text or marks at the edge of the photo',
+    fix: 'Open in the editor to crop or clean up text or marks at the edge, or select in the project to set aside.',
+  },
+  'adjacent-text-or-marks': {
+    title: 'Text or marks beside the product',
+    fix: 'Open in the editor to clean up text or marks beside the product, or select in the project to set aside.',
+  },
+  'logo-check': {
+    title: 'Corner logo needs a check',
+    fix: 'Change the corner logo or background setting, or open the photo in the editor.',
   },
   'source-changed': {
     title: 'Photo changed during the run',

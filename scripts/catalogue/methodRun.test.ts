@@ -12,6 +12,8 @@ import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
@@ -113,7 +115,11 @@ it('refuses unavailable capabilities and invalid parameters before creating a de
   await expect(runMethodFiles({ ...fixture, parameters: { margin: 3 } })).rejects.toThrow('parameter-out-of-range');
   const method = structuredClone(fixture.method);
   (method.artifact.helpers[0] as { digest: string }).digest = '0'.repeat(64);
-  await expect(runMethodFiles({ ...fixture, method })).rejects.toThrow(/try the look on samples again.*updated method file/i);
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...fixture, method, execute })).rejects.toThrow(
+    /made with an earlier version of the editor.*Make These Consistent.*try the look on samples again.*updated method file/i,
+  );
+  expect(execute).not.toHaveBeenCalled();
   expect(await readdir(fixture.root)).toEqual(['in']);
 });
 
@@ -367,4 +373,297 @@ it('lists every unmatched subject-map key before dispatching work or writing out
   );
   expect(execute).not.toHaveBeenCalled();
   await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto and off --brand-marks while rejecting supplied files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-marks-'));
+  roots.push(root);
+  const input = join(root, 'in'), outAuto = join(root, 'out-auto');
+  await mkdir(input);
+  const rasters: Array<{ width: number; height: number; rgba: Uint8Array }> = [];
+  const specs = [
+    { name: 'a.png', px: 56, py: 44, pw: 92, ph: 112, rgb: [55, 75, 105] },
+    { name: 'b.png', px: 76, py: 54, pw: 72, ph: 96, rgb: [125, 65, 55] },
+    { name: 'c.png', px: 48, py: 68, pw: 110, ph: 72, rgb: [45, 105, 70] },
+  ] as const;
+  for (const s of specs) {
+    const width = 220, height = 220, rgba = new Uint8Array(width * height * 4).fill(255);
+    for (let y = s.py; y < s.py + s.ph; y++) {
+      for (let x = s.px; x < s.px + s.pw; x++) rgba.set([s.rgb[0], s.rgb[1], s.rgb[2], 255], (y * width + x) * 4);
+    }
+    const mx = width - 54, my = height - 20, mw = 46, mh = 15;
+    for (let y = my; y < my + mh; y++) {
+      for (let x = mx; x < mx + mw; x++) {
+        const inner = y >= my + 5 && y < my + 10 && x >= mx + 8 && x < mx + mw - 8 && ((x - mx) % 6) < 4;
+        rgba.set(inner ? [255, 255, 255, 255] : [18, 72, 138, 255], (y * width + x) * 4);
+      }
+    }
+    rasters.push({ width, height, rgba });
+    await writeFile(join(input, s.name), encodeRgba8Png({ width, height, data: rgba }));
+  }
+
+  const baseMethod = await localMethodFixture();
+  const methodWithNewFields = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+      logos: { policy: 'remove' as const },
+      maxEnlargement: 1.25,
+      whenTooSmall: 'keep-size' as const,
+    },
+  };
+  const methodPath = join(root, 'look.json');
+  await writeFile(methodPath, JSON.stringify(methodWithNewFields, null, 2));
+  const roundTripped = JSON.parse(await readFile(methodPath, 'utf8'));
+
+  // Auto-learns across --in because marks are always learned from the input set unless opted out.
+  const autoReceipt = await runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork });
+  expect(autoReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0 });
+  const runBinding = JSON.parse(await readFile(join(outAuto, 'run.json'), 'utf8')) as { brandMarksDigest?: string };
+  expect(runBinding.brandMarksDigest).toMatch(/^[a-f0-9]{64}$/);
+  const outPng = await decodeRgba8Png(await readFile(join(outAuto, '0001-a.png-result.png')));
+  // Old bottom-right corner mark was cleanly removed on the output canvas.
+  const checkOffset = ((240 - 12) * 240 + (240 - 24)) * 4;
+  expect(Array.from(outPng.data.slice(checkOffset, checkOffset + 4))).toEqual([255, 255, 255, 255]);
+
+  // Resume with a different --brand-marks setting fails the binding check.
+  await expect(runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
+    .rejects.toThrow('existing-output-hash-mismatch');
+
+  // Supplied template files are rejected: marks are only learned from the run's own photos, never read from an external file.
+  expect('parseBrandMarkSet' in methodBrandMarksModule).toBe(false);
+  const marksFile = join(root, 'marks.json');
+  await writeFile(marksFile, serializeBrandMarkSet(learnBrandMarks(rasters)));
+  await expect(runMethodFiles({
+    method: roundTripped,
+    input,
+    out: join(root, 'out-file'),
+    jobs: 1,
+    execute: executeMethodWork,
+    brandMarks: marksFile as 'auto' | 'off',
+  })).rejects.toThrow(/--brand-marks.*auto.*off/i);
+
+  // CLI help documents auto|off only and notes that marks are learned from the input set (at least three different photos).
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  const helpResult = await execFileAsync(process.execPath, [
+    './node_modules/vite-node/vite-node.mjs',
+    'scripts/method.ts',
+    '--help',
+  ], { cwd: process.cwd() });
+  expect(helpResult.stdout).toContain('--brand-marks auto|off]');
+  expect(helpResult.stdout).not.toContain('auto|off|FILE');
+  expect(helpResult.stdout).toMatch(/at least three different photos/i);
+
+  // A look WITHOUT a `logos` field still learns marks by default on the CLI (`keep` behaviour), while `--brand-marks off` opts out and records `off` in receipt.json.
+  const outDefaultNoLogos = join(root, 'out-default-no-logos'), outOptedOut = join(root, 'out-off');
+  const methodWithoutLogos = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240 },
+      maxEnlargement: 1.25,
+      whenTooSmall: 'keep-size' as const,
+    },
+  };
+  expect(methodWithoutLogos.artifact).not.toHaveProperty('logos');
+  const defaultNoLogosReceipt = await runMethodFiles({ method: methodWithoutLogos, input, out: outDefaultNoLogos, jobs: 1, execute: executeMethodWork });
+  expect(defaultNoLogosReceipt).toMatchObject({
+    count: 3,
+    written: 3,
+    needsCheck: 0,
+    brandMarks: { mode: 'auto', photos: 3, templates: 1 },
+  });
+  const firstExecution = defaultNoLogosReceipt.rows[0]!.execution as { derived?: { markAction?: string } };
+  expect(firstExecution.derived?.markAction).toBe('kept');
+
+  const offReceipt = await runMethodFiles({ method: methodWithoutLogos, input, out: outOptedOut, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
+  expect(offReceipt.brandMarks).toBe('off');
+  expect(JSON.parse(await readFile(join(outOptedOut, 'receipt.json'), 'utf8')).brandMarks).toBe('off');
+  // Without mark learning, the detached corner badge triggers more-than-one-product rather than sneaking into the matte.
+  expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
+  expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
+});
+
+it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  const fixture = await setup();
+  const staleMethod = structuredClone(fixture.method);
+  const PRIOR_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
+  (staleMethod.artifact.helpers[0] as { digest: string }).digest = PRIOR_DIGEST;
+  const stalePath = join(fixture.root, 'old.look.json');
+  await writeFile(stalePath, JSON.stringify(staleMethod, null, 2));
+
+  let exitCode = 0;
+  let stderr = '';
+  let stdout = '';
+  try {
+    await execFileAsync(process.execPath, [
+      './node_modules/vite-node/vite-node.mjs',
+      'scripts/method.ts',
+      'run',
+      '--method',
+      stalePath,
+      '--in',
+      fixture.input,
+      '--out',
+      fixture.out,
+    ], { cwd: process.cwd() });
+  } catch (error) {
+    const failed = error as { code?: number; stderr?: string; stdout?: string };
+    exitCode = failed.code ?? 1;
+    stderr = failed.stderr ?? '';
+    stdout = failed.stdout ?? '';
+  }
+  expect(exitCode).toBe(1);
+  expect(stdout.trim()).toBe('');
+  expect(stderr).not.toContain('local-capability-mismatch');
+  expect(stderr).toMatch(/made with an earlier version of the editor/i);
+  expect(stderr).toMatch(/Make These Consistent.*try the look on samples again.*updated method file/i);
+  expect(await readdir(fixture.root)).toEqual(['in', 'old.look.json']);
+});
+
+it('auto-learns brand marks on large images one at a time without retaining decoded full-resolution buffers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-mem-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 1600, h = 1200; // 7.68 MB RGBA each; 8 files = 61.44 MB decoded if kept in an array
+  for (let i = 0; i < 8; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    const px = 320 + i * 28, py = 160 + i * 10, pw = 620, ph = 680;
+    const r = 45 + i * 22, g = 80 + (i % 3) * 35, b = 150 - i * 10;
+    for (let y = py; y < py + ph; y++) {
+      for (let x = px; x < px + pw; x++) rgba.set([r, g, b, 255], (y * w + x) * 4);
+    }
+    const mx = w - 340, my = h - 110, mw = 300, mh = 84;
+    for (let y = my; y < my + mh; y++) {
+      for (let x = mx; x < mx + mw; x++) {
+        const inner = y >= my + 24 && y < my + 56 && x >= mx + 40 && x < mx + mw - 40 && ((x - mx) % 36) < 22;
+        rgba.set(inner ? [255, 255, 255, 255] : [18, 72, 138, 255], (y * w + x) * 4);
+      }
+    }
+    await writeFile(join(input, `large-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+
+  let capturedMarkSet: { photos: number; templates: readonly { sample: { width: number; height: number } }[] } | undefined;
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    capturedMarkSet ??= work.markSet;
+    return { status: 'needs-check' as const, receipt: { originalByteDigest: '0'.repeat(64), failures: ['probe'] }, outputs: [] };
+  });
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute });
+  expect(receipt.brandMarks).toEqual({ mode: 'auto', photos: 8, templates: 1 });
+  expect(capturedMarkSet?.templates).toHaveLength(1);
+  // Sample was cropped from the bounded downscaled copy (<= 768 px long edge), never the 1600 px full raster.
+  expect(capturedMarkSet!.templates[0]!.sample.width).toBeLessThan(200);
+});
+
+it('counts unreadable photos during CLI auto brand-mark learning and records marks as not checked when fewer than 3 remain learnable', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-unreadable-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 240, h = 240;
+  for (let i = 0; i < 2; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    const r = 40 + i * 50, g = 90 + i * 25, b = 150 - i * 30;
+    for (let y = 30; y < 210; y++) {
+      for (let x = 35; x < 205; x++) rgba.set([r, g, b, 255], (y * w + x) * 4);
+    }
+    await writeFile(join(input, `good-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+  // Two corrupt PNG files that cannot be decoded during learning.
+  await writeFile(join(input, 'corrupt-0.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+  await writeFile(join(input, 'corrupt-1.png'), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork });
+  expect(receipt.brandMarks).toEqual({
+    mode: 'auto',
+    photos: 2,
+    distinctPhotos: 2,
+    unreadablePhotos: 2,
+    templates: 0,
+    checked: false,
+    notCheckedReason: 'too-few-photos',
+  });
+  const goodRows = receipt.rows.filter(r => r.source.startsWith('good-'));
+  expect(goodRows).toHaveLength(2);
+  for (const row of goodRows) {
+    const exec = row.execution as { derived?: { markAction?: string; markNotCheckedReason?: string } };
+    expect(exec.derived?.markAction).toBe('not-checked');
+    expect(exec.derived?.markNotCheckedReason).toBe('too-few-photos');
+  }
+});
+
+it('counts unreadable files in the under-three-photos CLI brand-mark tally', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-under3-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 240, h = 240;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let y = 30; y < 210; y++) {
+    for (let x = 35; x < 205; x++) rgba.set([60, 95, 130, 255], (y * w + x) * 4);
+  }
+  await writeFile(join(input, 'good-0.png'), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  await writeFile(join(input, 'corrupt-0.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork });
+  expect(receipt.brandMarks).toEqual({
+    mode: 'auto',
+    photos: 1,
+    distinctPhotos: 1,
+    unreadablePhotos: 1,
+    templates: 0,
+    checked: false,
+    notCheckedReason: 'too-few-photos',
+  });
+});
+
+it('writes a receipt and readable error instead of leaving a missing output directory when CLI preparation fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-preperr-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 220, h = 220;
+  for (let i = 0; i < 3; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 30; y < 190; y++) {
+      for (let x = 30; x < 190; x++) rgba.set([50 + i * 30, 90, 130, 255], (y * w + x) * 4);
+    }
+    await writeFile(join(input, `p-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+
+  const baseMethod = await localMethodFixture();
+  const spy = vi.spyOn(methodBrandMarksModule, 'createBrandMarkLearner').mockImplementation(() => {
+    throw new Error('learner crashed during preparation');
+  });
+  try {
+    await expect(runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork }))
+      .rejects.toThrow(/learner crashed during preparation/i);
+  } finally {
+    spy.mockRestore();
+  }
+
+  const files = await readdir(out);
+  expect(files).toEqual(expect.arrayContaining(['receipt.json', 'exceptions.json', 'needs-check.html']));
+  const receipt = JSON.parse(await readFile(join(out, 'receipt.json'), 'utf8')) as {
+    written: number;
+    needsCheck: number;
+    preparationError?: string;
+    brandMarks: { mode: string; status?: string; error?: string };
+    rows: Array<{ status: string; failures: string[] }>;
+  };
+  expect(receipt.written).toBe(0);
+  expect(receipt.needsCheck).toBe(3);
+  expect(receipt.preparationError).toContain('learner crashed during preparation');
+  expect(receipt.brandMarks).toMatchObject({ mode: 'auto', status: 'failed', error: 'learner crashed during preparation' });
+  expect(receipt.rows.every(r => r.status === 'needs-check' && r.failures.includes('mark-check-failed'))).toBe(true);
 });

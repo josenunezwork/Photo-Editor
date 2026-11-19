@@ -42,6 +42,7 @@ export function clearLastProjectMethodRun(projectId: string, runId: string): voi
 }
 
 export async function createPairedProjectMethodAuthoringClient() {
+  if (!__AGENTIC_PROVIDERS__) return null;
   const setup = generalImageSessionSetup.get();
   const offer = generalImageSessionSetup.getOffer();
   const address = setup?.pairingAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);

@@ -26,6 +26,37 @@ export type GeneralImageMethodRecipeTone = Readonly<{ mode: 'preserve' }> | Read
   mode: 'reference'; evidence: 'same-product' | 'neutral-reference';
   linearRgb: readonly [number, number, number]; luminance: number;
 }>;
+export type GeneralImageMethodLogoCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export const GENERAL_IMAGE_METHOD_MARK_LIMITS = Object.freeze({
+  maxPngBytes: 32768,
+  maxPngBase64Length: 43692,
+  maxDimension: 1024,
+  minSizeFraction: 0.05,
+  maxSizeFraction: 0.35,
+  defaultSizeFraction: 0.22,
+  maxInsetFraction: 0.15,
+  defaultInsetFraction: 0.02,
+  minEnlargement: 1,
+  maxEnlargement: 1.5,
+  defaultEnlargement: 1.25,
+});
+export interface GeneralImageMethodReplacementMark {
+  /** Base64-encoded straight-alpha RGBA8/sRGB PNG, capped at `GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes` raw bytes. */
+  readonly pngBase64: string;
+  readonly sha256: string;
+  readonly width: number;
+  readonly height: number;
+  readonly corner: GeneralImageMethodLogoCorner;
+  /** Placed mark width as a share of the output width (`0.05..0.35`). */
+  readonly size: number;
+  /** Corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`, default `0.02`). */
+  readonly inset?: number;
+}
+export type GeneralImageMethodLogos =
+  | Readonly<{ policy: 'keep' }>
+  | Readonly<{ policy: 'remove' }>
+  | Readonly<{ policy: 'replace'; mark: GeneralImageMethodReplacementMark }>;
+export type GeneralImageMethodWhenTooSmall = 'needs-check' | 'keep-size';
 export interface GeneralImageMethodRecipeArtifact {
   readonly kind: 'recipe';
   readonly execution: 'device-local';
@@ -43,4 +74,10 @@ export interface GeneralImageMethodRecipeArtifact {
    * the local segmenter looks for this noun; a person or animal noun is never accepted.
    */
   readonly subjectPrompt?: string;
+  /** Corner brand-mark treatment; omitted on older looks and defaults to keeping a detected mark in its corner. */
+  readonly logos?: GeneralImageMethodLogos;
+  /** Upper bound on uniform product scale (`1.0..1.5`); defaults to `1.25` when omitted; set `1` to forbid enlargement. */
+  readonly maxEnlargement?: number;
+  /** What to do when reaching the look's margin would exceed `maxEnlargement`; defaults to `'needs-check'`. */
+  readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
 }

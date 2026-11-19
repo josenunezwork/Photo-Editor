@@ -138,6 +138,19 @@ describe('projectMethodNeedCheckModel', () => {
     expect(groups.map(group => group.kind)).toEqual(['cropped-at-edge', 'other-check']);
     expect(groups[0]!.rows.map(row => row.documentRefId)).toEqual(['clipped-light', 'clipped-heavy']);
     expect(groups[1]!.title).toBe(PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].title);
+
+    const markAndOverlayGroups = groupNeedCheckRows([
+      checkRow(0, 'high-text', { failure: { failures: ['overlay-text'] } }),
+      checkRow(1, 'low-text', { failure: { failures: ['possible-overlay-text'] } }),
+      checkRow(2, 'edge-text', { failure: { failures: ['edge-text-or-marks'] } }),
+      checkRow(3, 'missing-logo', { failure: { failures: ['mark-not-found'] } }),
+    ]);
+    expect(markAndOverlayGroups.map(g => ({ kind: g.kind, title: g.title, canRetry: g.canRetryWithSettings }))).toEqual([
+      { kind: 'overlay-text', title: PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title, canRetry: false },
+      { kind: 'possible-overlay-text', title: PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title, canRetry: false },
+      { kind: 'edge-text-or-marks', title: PROJECT_METHOD_NEED_CHECK_GROUPS['edge-text-or-marks'].title, canRetry: false },
+      { kind: 'logo-check', title: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, canRetry: true },
+    ]);
   });
 
   it('uses plain shop-owner words without technical jargon in every group title and fix', () => {

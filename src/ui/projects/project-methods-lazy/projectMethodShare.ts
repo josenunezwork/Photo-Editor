@@ -14,7 +14,7 @@ import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';
 import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
 
@@ -58,6 +58,8 @@ export interface ImportedProjectLook {
   readonly settings: HandBuiltMethodSettings;
   readonly next: GeneralImageMethodVersion | null;
   readonly sourceProjectName?: string;
+  /** True when the imported look omitted `maxEnlargement` and received the 1.25x default on import. */
+  readonly maxEnlargementDefaulted?: boolean;
 }
 
 export async function prepareImportedProjectLook(
@@ -83,8 +85,11 @@ export async function prepareImportedProjectLook(
   };
   const rawSettings = handBuiltSettingsOf(placeholderVersion);
   if (!rawSettings) return null;
+  const maxEnlargementDefaulted = definition.artifact.maxEnlargement === undefined;
   const settings: HandBuiltMethodSettings = {
     ...rawSettings,
+    logos: rawSettings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+    maxEnlargement: rawSettings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
     name: resolvedName,
     request: projectMethodSettingsSummary(rawSettings),
   };
@@ -101,7 +106,13 @@ export async function prepareImportedProjectLook(
     && helpers.every(Boolean) && checks.every(Boolean)) {
     const invocation = await resolveLocalMethodInvocation({
       ...updated,
-      artifact: { ...artifact, helpers, checks },
+      artifact: {
+        ...artifact,
+        helpers,
+        checks,
+        logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+        maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      },
     }).catch(() => null);
     if (invocation) {
       next = await newProjectMethodVersion(invocation.method, options.model === 'on-device' || !options.model ? 'on-device' : options.model);
@@ -117,6 +128,7 @@ export async function prepareImportedProjectLook(
     settings,
     next,
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
+    ...(maxEnlargementDefaulted ? { maxEnlargementDefaulted: true } : {}),
   };
 }
 
@@ -152,7 +164,12 @@ function otherProjectLookFromMethod(
     version: latest.version,
     proof: latest.proof,
     stale: false,
-    settings: { ...settings, name: method.name },
+    settings: {
+      ...settings,
+      logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+      maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      name: method.name,
+    },
     settingsSummary: projectMethodSettingsSummary(settings),
     samplePreviewDataUrl,
   };
@@ -271,6 +288,9 @@ export async function serializeProjectLookFile(
           checks,
           onCheckFailure: 'needs-check',
           ...(artifact.subjectPrompt ? { subjectPrompt: artifact.subjectPrompt } : {}),
+          ...(artifact.logos !== undefined ? { logos: artifact.logos } : {}),
+          maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+          ...(artifact.whenTooSmall !== undefined ? { whenTooSmall: artifact.whenTooSmall } : {}),
         },
       });
       const validated = sanitized ? await resolveLocalMethodInvocation(sanitized).catch(() => null) : null;

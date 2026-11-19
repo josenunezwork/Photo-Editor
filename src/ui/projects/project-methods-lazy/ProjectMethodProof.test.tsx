@@ -106,3 +106,63 @@ it('says when a sample result is much smaller than its original and stays quiet 
   renderSample({ refId: 'Locker', witness: { ...trial.sample, width: 420, height: 420 }, trial, reason: null }, { width: 320, height: 320 });
   expect(screen.queryByText(/Smaller than the original/)).toBeNull();
 });
+
+it('shows enlargement, kept-original-size margin, and corner-logo treatment notes on passing cards and stays quiet for plain 1x results', async () => {
+  const { trial, result } = await passedSample();
+  renderSample({ refId: 'Plain', witness: trial.sample, trial, reason: null });
+  expect(screen.queryByText(/Product enlarged|Kept at original size|Corner logo/)).toBeNull();
+
+  cleanup();
+  renderSample({
+    refId: 'Enlarged',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          derived: { ...result.receipt.derived!, enlargement: 1.2, markAction: 'kept' },
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(screen.getByText(`${COPY.productEnlarged('1.2x')} · ${COPY.logoKept}`)).toBeTruthy();
+
+  cleanup();
+  renderSample({
+    refId: 'KeepSize',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          derived: { ...result.receipt.derived!, enlargement: 1, marginAdjusted: true, effectiveMargin: 0.3, markAction: 'removed' },
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(screen.getByText(`${COPY.keptOriginalSize(30)} · ${COPY.logoRemoved}`)).toBeTruthy();
+
+  cleanup();
+  renderSample({
+    refId: 'SmallProject',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          derived: { ...result.receipt.derived!, enlargement: 1, marginAdjusted: false, markAction: 'not-checked', markNotCheckedReason: 'too-few-photos' },
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(screen.getByText(COPY.logoNotChecked)).toBeTruthy();
+});

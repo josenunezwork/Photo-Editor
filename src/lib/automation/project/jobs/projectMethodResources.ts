@@ -16,6 +16,11 @@ interface ResultLayout {
   readonly height: number;
   readonly hasShadow: boolean;
   readonly source: { readonly width: number; readonly height: number };
+  readonly logo?: {
+    readonly width: number;
+    readonly height: number;
+    readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  } | null;
 }
 
 export function projectMethodResultDocument(before: Document, layout: ResultLayout,
@@ -28,9 +33,15 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   if (transform) subject.size = { w: source.width * transform.scale, h: source.height * transform.scale };
   let shadow = hasShadow ? createRasterLayer({ name: COPY.shadow, width: source.width, height: source.height, offset, hasMask: true }) : null;
   if (shadow) shadow.size = { ...subject.size };
+  const logo = layout.logo
+    ? createRasterLayer({ name: COPY.logo, width: layout.logo.width, height: layout.logo.height, offset: { x: layout.logo.box.x, y: layout.logo.box.y } })
+    : null;
+  if (logo && layout.logo && (layout.logo.box.width !== layout.logo.width || layout.logo.box.height !== layout.logo.height)) {
+    logo.size = { w: layout.logo.box.width, h: layout.logo.box.height };
+  }
   const hidden = before.layers.map(layer => ({ ...layer, visible: false }));
   const document: Document = { ...before, width, height, activeLayerId: subject.id,
-    layers: [...hidden, background, ...(shadow ? [shadow] : []), subject] };
+    layers: [...hidden, background, ...(shadow ? [shadow] : []), subject, ...(logo ? [logo] : [])] };
   let shadowAtOutputSize = false;
   // Two native-size planes for a black shadow can put an otherwise editable camera photo over the limit.
   // Its visible coverage can live on the output grid while the subject and original stay at native size.
@@ -38,9 +49,9 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
     && estimateProjectSnapshotBytes(document, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
     shadowAtOutputSize = true;
     shadow = createRasterLayer({ name: COPY.shadow, width, height, hasMask: true });
-    document.layers = [...hidden, background, shadow, subject];
+    document.layers = [...hidden, background, shadow, subject, ...(logo ? [logo] : [])];
   }
-  return { document, background, subject, shadow, shadowAtOutputSize };
+  return { document, background, subject, shadow, logo, shadowAtOutputSize };
 }
 
 /** Sample the translated, linearly filtered mask at the same output pixel centers as the compositor. */
@@ -74,13 +85,20 @@ export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, bef
   const width = c.width, height = c.height, sourceWidth = c.source.width, sourceHeight = c.source.height;
   if (c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== n
     || !Number.isSafeInteger(c.width) || !Number.isSafeInteger(c.height) || c.width < 1 || c.height < 1
-    || !Number.isFinite(c.transform.scale) || c.transform.scale <= 0 || !c.background) throw new Error(COPY.invalidResources);
-  const { document: after, background, subject, shadow, shadowAtOutputSize } =
+    || !Number.isFinite(c.transform.scale) || c.transform.scale <= 0 || !c.background
+    || (c.logo && (!Number.isSafeInteger(c.logo.width) || !Number.isSafeInteger(c.logo.height) || c.logo.width < 1 || c.logo.height < 1
+      || c.logo.rgba.length !== c.logo.width * c.logo.height * 4
+      || !c.logo.box || c.logo.box.width !== c.logo.width || c.logo.box.height !== c.logo.height
+      || !Number.isFinite(c.logo.box.x) || !Number.isFinite(c.logo.box.y)
+      || c.logo.box.x < 0 || c.logo.box.y < 0 || c.logo.box.x + c.logo.width > c.width || c.logo.box.y + c.logo.height > c.height))) {
+    throw new Error(COPY.invalidResources);
+  }
+  const { document: after, background, subject, shadow, logo, shadowAtOutputSize } =
     projectMethodResultDocument(before, { ...c, hasShadow: c.shadowAlpha !== null }, c.transform, c.effects);
   const shadowWidth = shadowAtOutputSize ? width : sourceWidth;
   const shadowHeight = shadowAtOutputSize ? height : sourceHeight;
-  const ids = [background.id, ...(shadow ? [shadow.id] : []), subject.id];
-  let retained: { background: Uint8Array; source: Uint8Array; mask: Float32Array; shadowPixels: Uint8Array | null; shadowMask: Float32Array | null } | null;
+  const ids = [background.id, ...(shadow ? [shadow.id] : []), subject.id, ...(logo ? [logo.id] : [])];
+  let retained: { background: Uint8Array; source: Uint8Array; mask: Float32Array; shadowPixels: Uint8Array | null; shadowMask: Float32Array | null; logoPixels: Uint8Array | null } | null;
   const backgroundPixels = new Uint8Array(c.width * c.height * 4);
   const backgroundRgba = new Uint8Array([...c.background, 255]);
   for (let i = 0; i < c.width * c.height; i++) backgroundPixels.set(backgroundRgba, i * 4);
@@ -90,7 +108,8 @@ export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, bef
   retained = { background: backgroundPixels, source: native.foreground.slice(), mask: native.alpha.slice(),
     shadowPixels, shadowMask: c.shadowAlpha
       ? shadowAtOutputSize ? renderShadowMask(c.shadowAlpha, c) : Float32Array.from(c.shadowAlpha, v => v / 255)
-      : null };
+      : null,
+    logoPixels: c.logo ? c.logo.rgba.slice() : null };
   const dispose = () => { for (const id of ids) renderer.disposeLayerResource(id); renderer.invalidate(); };
   const upload = () => {
     if (!retained) throw new Error(COPY.retiredResources);
@@ -101,10 +120,13 @@ export function applyProjectMethodCandidate(candidate: LocalMethodCandidate, bef
       if (!renderer.uploadAndVerifyPixelsToLayerChecked(shadow.id, shadowWidth, shadowHeight, retained.shadowPixels)) throw new Error(COPY.shadowUnverified);
       renderer.uploadMaskDataTopDown(shadow.id, shadowWidth, shadowHeight, retained.shadowMask);
     }
+    if (logo && retained.logoPixels) {
+      if (!renderer.uploadAndVerifyPixelsToLayerChecked(logo.id, c.logo!.width, c.logo!.height, retained.logoPixels)) throw new Error(COPY.pixelsUnverified);
+    }
     renderer.invalidate();
   };
   const memoryBytes = retained.background.byteLength + retained.source.byteLength + retained.mask.byteLength
-    + (retained.shadowPixels?.byteLength ?? 0) + (retained.shadowMask?.byteLength ?? 0);
+    + (retained.shadowPixels?.byteLength ?? 0) + (retained.shadowMask?.byteLength ?? 0) + (retained.logoPixels?.byteLength ?? 0);
   try {
     upload();
     const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(COPY.keep, before, after, upload, dispose, [], memoryBytes,

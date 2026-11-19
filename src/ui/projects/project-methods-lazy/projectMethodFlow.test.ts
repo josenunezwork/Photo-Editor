@@ -22,11 +22,11 @@ import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixtu
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
-import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_SUBJECT_REASONS } from './projectMethodsCopy';
 
 async function provenOnSamples() {
   const sources = await sampleTestSources(3);
@@ -176,7 +176,7 @@ describe('project method proof and Save', () => {
     const retry = await prepareProjectLookReproof(method, method.versions[0]!);
     const next = retry?.next;
     expect(next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: stale.version.contentDigest,
-      definition: version.definition, provenance: version.provenance });
+      definition: { ...version.definition, artifact: { ...version.definition.artifact, logos: HAND_BUILT_LOGOS_DEFAULT } }, provenance: version.provenance });
     const trials = await tryProjectMethodOnSamples(project, next!, {}, ids, source);
     for (const trial of trials) expect(await acceptProjectSample(trial)).toBe(true);
     const accepted = (await proveProjectMethod(next!, {}, trials))!;
@@ -204,7 +204,7 @@ describe('project method proof and Save', () => {
     const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
     const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
     const retry = await prepareProjectLookReproof(method, stale);
-    expect(retry?.settings).toEqual({ ...settings, margin: 0.16 });
+    expect(retry?.settings).toEqual({ ...settings, margin: 0.16, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
     expect(handBuiltSettingsOf(retry!.next!)).toEqual(retry?.settings);
     const definition = structuredClone(stale.version.definition);
     if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
@@ -409,16 +409,19 @@ describe('project method runs', () => {
 });
 
 describe('hand-built methods and copy', () => {
-  it('builds a valid device-local method and reads its settings back', async () => {
+  it('builds a valid device-local method with logos=keep by default and reads its settings back', async () => {
     const version = await handBuiltMethodVersion({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove' });
     expect(version.definition.schema).toBe('general-image-method-v6');
+    if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
+    expect(version.definition.artifact.logos).toEqual(HAND_BUILT_LOGOS_DEFAULT);
+    expect(version.definition.artifact.maxEnlargement).toBe(HAND_BUILT_MAX_ENLARGEMENT_DEFAULT);
     expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove',
-      size: { width: 1200, height: 1200 } });
+      size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
   });
   it('freezes and reads back an explicit flush-edge preference', async () => {
     const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
     const version = await handBuiltMethodVersion(settings);
-    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 } });
+    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
     expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
   it('distinguishes a found product, a blank preview, and an unreadable preview', () => {
@@ -450,7 +453,74 @@ describe('hand-built methods and copy', () => {
     expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
     expect(projectMethodReasonText(['not-separated'], 'contrast')).not.toBe(PROJECT_METHOD_SUBJECT_REASONS.busy);
     expect(projectMethodReasonText(['mask covers 0.9000 of the frame (> 0.85)'])).toMatch(/too small or too large/);
+    expect(projectMethodReasonText(['mark-overlap'])).toBe(PROJECT_METHOD_MARK_REASONS.overlap);
+    expect(projectMethodReasonText(['overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.overlayText);
+    expect(projectMethodReasonText(['possible-overlay-text'])).toBe(PROJECT_METHOD_MARK_REASONS.possibleOverlayText);
+    expect(projectMethodReasonText(['mark-not-found'])).toBe(PROJECT_METHOD_MARK_REASONS.markNotFound);
+    expect(projectMethodReasonText(['mark-not-on-plain-background'])).toBe(PROJECT_METHOD_MARK_REASONS.notPlainBackground);
     expect(projectMethodReasonText(['something-new'])).toBe('A required check did not pass.');
+  });
+
+  it('detects a look saved with the prior implementation digest as an earlier-version look and retries it cleanly', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+    try {
+      const PRIOR_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
+      const { LOCAL_METHOD_CHECK_DESCRIPTIONS, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+      expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
+
+      const { context, proof, project, sources, version } = await provenOnSamples();
+      expect(await saveProvenProjectMethod(project.id, context, proof)).toBe('saved');
+
+      const priorDigestFor = async (name: string, semantics: string) =>
+        sha256Text(canonicalStableJson({ revision: `${name}-v1`, semantics, implementationDigest: PRIOR_IMPLEMENTATION_DIGEST, runner: 'local-method-runner-v1' },
+          { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }));
+      const oldDefinition = structuredClone(version.definition);
+      if (oldDefinition.schema !== 'general-image-method-v6') throw new Error('Expected v6 definition');
+      for (const h of oldDefinition.artifact.helpers) {
+        Object.assign(h, { digest: await priorDigestFor(h.op, LOCAL_METHOD_HELPER_DESCRIPTIONS[h.op]) });
+      }
+      for (const c of oldDefinition.artifact.checks) {
+        Object.assign(c, { digest: await priorDigestFor(c.metric, LOCAL_METHOD_CHECK_DESCRIPTIONS[c.metric]) });
+      }
+      const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+      const oldContentDigest = await digestGeneralImageMethodDefinition(oldDefinition);
+      const oldVersion = { ...version, definition: oldDefinition, contentDigest: oldContentDigest };
+      const oldProof = { ...proof, methodContentDigest: oldContentDigest, catalogDigest: '9'.repeat(64) };
+      const budget = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
+      const stored = (await rows()).find(row => typeof row === 'object' && row !== null && 'evidence' in row) as {
+        id: string; evidence: { basis: string; requirementCount: number };
+      };
+      const evidence = { ...stored.evidence, sampleProof: oldProof };
+      const oldRow = {
+        ...stored,
+        version: oldVersion,
+        evidence,
+        id: JSON.stringify(['image-method', project.id, oldVersion.methodId, oldVersion.contentDigest]),
+        evidenceDigest: await sha256Text(canonicalStableJson([oldVersion.methodId, oldVersion.contentDigest, evidence.basis,
+          evidence.requirementCount, oldProof], budget), { domain: 'general-image-method-evidence-v5' }),
+      };
+      await runImageMethodTransaction(project.id, 'readwrite', (_incarnation, _rows, store) => {
+        store.delete(stored.id);
+        store.put(oldRow);
+      });
+
+      const saved = (await readSavedProjectMethods(project.id))!.methods[0]!;
+      expect(saved.versions[0]!.stale).toBe(true);
+      const retry = await prepareProjectLookReproof(saved, saved.versions[0]!);
+      expect(retry?.next).toMatchObject({ methodId: version.methodId, version: 2, parentDigest: oldContentDigest });
+      const ids = sources.map(photo => photo.identity);
+      const readSource = async (_proj: LibraryProject, id: string) => sources.find(photo => photo.identity === id)!;
+      const retriedTrials = await tryProjectMethodOnSamples(project, retry!.next!, {}, ids, readSource);
+      for (const trial of retriedTrials) expect(await acceptProjectSample(trial)).toBe(true);
+      const reproven = (await proveProjectMethod(retry!.next!, {}, retriedTrials))!;
+      expect(await saveProvenProjectMethod(project.id, reproven.context, reproven.proof)).toBe('saved');
+      const afterSave = (await readSavedProjectMethods(project.id))!.methods[0]!;
+      expect(afterSave.versions.map(v => v.stale)).toEqual([true, false]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -539,4 +609,81 @@ it('leaves an eligible photo unmarked even with a local model available for the 
     await projectMethodSubjectEvidence(version.definition, source);
     expect(model).toHaveBeenCalledOnce();
   } finally { model.mockRestore(); }
+});
+
+it('learns brand marks once before any sample, fails closed across all samples on learning error, caches with AbortSignal, and counts unreadable photos', async () => {
+  const brandMarksMod = await import('./projectMethodBrandMarks');
+  const sources = await sampleTestSources(4);
+  const project: LibraryProject = {
+    id: 'project-fail-closed-marks',
+    name: 'Project',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((s, i) => ({
+      id: s.identity,
+      title: `Photo ${i}`,
+      width: s.width,
+      height: s.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}` },
+    })),
+  };
+  const version = await sampleTestVersion();
+  const readSource = vi.fn(async (_project: LibraryProject, id: string) => sources.find(s => s.identity === id)!);
+
+  // 1) A throw during sample-path mark learning must run once before any sample and fail closed on every sample.
+  const learnSpy = vi.spyOn(brandMarksMod, 'learnProjectBrandMarks').mockRejectedValue(new Error('learning crashed'));
+  try {
+    const failedTrials = await tryProjectMethodOnSamples(
+      project,
+      version,
+      {},
+      sources.slice(0, 3).map(s => s.identity),
+      readSource,
+    );
+    expect(learnSpy).toHaveBeenCalledOnce();
+    expect(readSource).not.toHaveBeenCalled();
+    expect(failedTrials).toHaveLength(3);
+    expect(failedTrials.every(t => t.trial === null && t.reason === PROJECT_METHOD_MARK_REASONS.markCheckFailed)).toBe(true);
+  } finally {
+    learnSpy.mockRestore();
+  }
+
+  // 2) Caching works even when an AbortSignal is supplied, and unreadable photos are counted so < 3 distinct records not-checked.
+  const partialReader = vi.fn(async (_project: LibraryProject, id: string) => {
+    if (id === sources[2]!.identity || id === sources[3]!.identity) throw new Error('disk read error');
+    return sources.find(s => s.identity === id)!;
+  });
+  const ac = new AbortController();
+  const digest = 'a'.repeat(64);
+  const first = await brandMarksMod.learnProjectBrandMarks(project, partialReader, ac.signal, digest);
+  expect(first.unreadablePhotos).toBe(2);
+  expect(first.distinctPhotos).toBe(2);
+  expect(first.templates).toHaveLength(0);
+  expect(partialReader).toHaveBeenCalledTimes(4);
+
+  // Second call with same digest and a fresh AbortSignal hits the cache without re-reading any photo.
+  const second = await brandMarksMod.learnProjectBrandMarks(project, partialReader, new AbortController().signal, digest);
+  expect(second).toEqual(first);
+  expect(partialReader).toHaveBeenCalledTimes(4);
+
+  // Running samples against that partially-unreadable set records markAction 'not-checked' / 'too-few-photos'.
+  const trials = await tryProjectMethodOnSamples(
+    project,
+    version,
+    {},
+    sources.slice(0, 2).map(s => s.identity),
+    readSource,
+    undefined,
+    undefined,
+    undefined,
+    first,
+  );
+  expect(trials).toHaveLength(2);
+  for (const trial of trials) {
+    expect(trial.trial?.result.receipt.derived?.markAction).toBe('not-checked');
+    expect(trial.trial?.result.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+  }
 });

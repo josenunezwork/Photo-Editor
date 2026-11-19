@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Make These Consistent** recognises shared corner logos across a photo set on this device so a look can keep, remove, or replace them, and puts the logo on its own editable **Logo** layer when you **Keep** a result.
+- On-device look settings support modest enlargement up to a cap and a **keep at its own size** option for smaller photos.
 - **Group by product** in project **View** arranges product angles and detail shots into product rows on this device, flags rows whose photos are framed differently, starts **Make These Consistent…** for one product, and lets you drag photos between rows or adjust grouping from each photo’s **More** menu (**Not This Product**, **Move to…**, and **Group Automatically**) with **Undo**.
 - **Options → Match to a Product List…** matches project photos on this device to SKUs and product titles from a shop CSV with a tickable preview and **Undo**, shows SKUs on tiles and in search, adds **Clear Product Details** in **Selection Actions**, and lets **Export Selected** name files by SKU and include an `export-list.csv` manifest.
 - **Replace N with the New Files…** after importing matching files replaces existing project photos in place while keeping ratings, flags, product details, and the earlier file in **Versions**, with a reviewed pair list, unticked warnings on smaller or reshaped files, and **Undo Replace**.
@@ -43,6 +45,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- On-device looks send photos with overlay text, clipped captions at the frame edge, or stray fragments to **Need a check**, and older saved looks are retried on samples before applying.
 - Each saved look row has one **Apply…** button that opens the scope step with the most useful scope preselected, an **Apply to N New Photos** shortcut when newly added or replaced photos need that look, and secondary look actions under **More**.
 - **Need a check** in look review groups photos by plain-word reason with the closest misses first, labels originals when no draft was prepared, and offers group actions to try again with other settings or select those photos in the project.
 - The **Automation** panel, the **Clear History** confirmation, and the project save-conflict controls load when first used instead of during initial installation, reducing the offline install download.

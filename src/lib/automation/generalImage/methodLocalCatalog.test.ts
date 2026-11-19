@@ -22,5 +22,20 @@ describe('installed local helper and check identities', () => {
     const budget = AUTOMATION_CORE_BUDGETS.parser;
     expect(await digestCanonicalJson(first, budget)).toBe(await digestCanonicalJson(second, budget));
     await expect(digestCanonicalJson([first, second], budget)).resolves.toMatch(/^[a-f0-9]{64}$/);
+    expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toEqual(expect.arrayContaining([
+      'src/lib/automation/generalImage/methodBrandMarks.ts',
+      'src/lib/selection/subjectBackgroundFill.ts',
+      'src/lib/automation/project/jobs/projectMethodCandidate.ts',
+      'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
+      'src/lib/automation/project/jobs/projectMethodExecutor.ts',
+      'src/lib/automation/project/jobs/projectMethodResources.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
+      'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+      'src/lib/image/pngDecoder.ts',
+      'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
+      'scripts/catalogue/methodRun.ts',
+    ]));
+    expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe('2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb');
   });
 });

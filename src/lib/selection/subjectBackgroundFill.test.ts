@@ -1,4 +1,12 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
+import { askSetFrameLayout } from '@/lib/automation/generalImage/methodLocalFraming';
+import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
+import { deriveLocalSubjectEvidence, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName } from './subjectBackgroundColours';
@@ -239,4 +247,315 @@ describe('subjectBackgroundFill', () => {
     expect(nearestBackgroundColourLabel(254, 254, 254, false)).toBe('White');
     expect(nearestBackgroundColourLabel(0, 0, 0, true)).toBe('Transparent');
   });
+
+  it('never copies grey text as studio shadow above the product, against its base, or bridged by shadow, and flags adjacent stroke structure', () => {
+    const FONT: Record<string, readonly number[]> = {
+      ' ': [0, 0, 0, 0, 0, 0, 0],
+      A: [14, 17, 17, 31, 17, 17, 17],
+      E: [31, 16, 16, 30, 16, 16, 31],
+      L: [16, 16, 16, 16, 16, 16, 31],
+      N: [17, 25, 21, 19, 17, 17, 17],
+      O: [14, 17, 17, 17, 17, 17, 14],
+      S: [15, 16, 16, 14, 1, 1, 30],
+      W: [17, 17, 17, 21, 21, 27, 17],
+    };
+    const paintText = (rgba: Uint8Array, w: number, h: number, x0: number, y0: number, text: string, grey: number, scale = 2) => {
+      let cx = x0;
+      for (const ch of text) {
+        const glyph = FONT[ch] ?? FONT[' ']!;
+        for (let gy = 0; gy < 7; gy++) {
+          for (let gx = 0; gx < 5; gx++) {
+            if ((glyph[gy]! & (1 << (4 - gx))) === 0) continue;
+            for (let sy = 0; sy < scale; sy++) {
+              for (let sx = 0; sx < scale; sx++) {
+                const px = cx + gx * scale + sx;
+                const py = y0 + gy * scale + sy;
+                if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                const p = (py * w + px) * 4;
+                rgba[p] = grey;
+                rgba[p + 1] = grey;
+                rgba[p + 2] = grey;
+                rgba[p + 3] = 255;
+              }
+            }
+          }
+        }
+        cx += 6 * scale;
+      }
+    };
+
+    const buildScene = (placement: 'above' | 'base' | 'bridged-bottom') => {
+      const width = 320, height = 320;
+      const rgba = new Uint8Array(width * height * 4);
+      const subjectAlpha = new Uint8Array(width * height);
+      const bg = 248;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x, p = i * 4;
+          const inProd = x >= 88 && x < 232 && y >= 56 && y < 252;
+          if (inProd) {
+            rgba.set([76, 108, 142, 255], p);
+            subjectAlpha[i] = 255;
+          } else {
+            // Smooth grounded studio shadow beneath the base (y=252..276).
+            const shadowRamp = placement === 'bridged-bottom' && y >= 252 && y <= 278 && x >= 76 && x <= 244
+              ? Math.round(24 * Math.max(0, 1 - (y - 252) / 28) * Math.max(0, 1 - Math.abs(x - 160) / 110))
+              : 0;
+            const v = bg - shadowRamp;
+            rgba.set([v, v, v, 255], p);
+          }
+        }
+      }
+      // Paint neutral grey "SALE NOW" (width ~94px, height 14px) within `maxReach` (~13px of product).
+      if (placement === 'above') {
+        paintText(rgba, width, height, 112, 41, 'SALE NOW', 188, 2);
+      } else if (placement === 'base') {
+        paintText(rgba, width, height, 112, 252, 'SALE NOW', 184, 2);
+      } else {
+        paintText(rgba, width, height, 112, 256, 'SALE NOW', 176, 2);
+      }
+      const sweep = estimateStudioSweepField({ width, height, data: rgba });
+      return { width, height, rgba, subjectAlpha, sweep };
+    };
+
+    for (const placement of ['above', 'base', 'bridged-bottom'] as const) {
+      const scene = buildScene(placement);
+      expect(scene.sweep).not.toBeNull();
+      const framed = frameSubjectOnBackground({
+        width: scene.width,
+        height: scene.height,
+        rgba: scene.rgba,
+        subjectAlpha: scene.subjectAlpha,
+        sweep: scene.sweep,
+        targetSize: { width: scene.width, height: scene.height },
+        targetFill: 0.85,
+        shadow: 'keep',
+        filterStudioShadowStrokes: true,
+      });
+      const replaced = replaceSubjectBackground({
+        width: scene.width,
+        height: scene.height,
+        rgba: scene.rgba,
+        subjectAlpha: scene.subjectAlpha,
+        sweep: scene.sweep,
+        shadow: 'keep',
+        filterStudioShadowStrokes: true,
+      });
+      const defaultReplaced = replaceSubjectBackground({
+        width: scene.width,
+        height: scene.height,
+        rgba: scene.rgba,
+        subjectAlpha: scene.subjectAlpha,
+        sweep: scene.sweep,
+        shadow: 'keep',
+      });
+      // Opt-in stroke filtering flags the adjacent stroke structure; default callers leave stroke filtering off.
+      expect(framed.shadowStrokeDetected, `framed ${placement}`).toBe(true);
+      expect(replaced.shadowStrokeDetected, `replaced ${placement}`).toBe(true);
+      expect(defaultReplaced.shadowStrokeDetected, `default replaced ${placement}`).toBeUndefined();
+      if (placement === 'above') {
+        // Above the product's top: zero shadow pixels copied above placedBox.top.
+        let aboveShadow = 0;
+        for (let y = 0; y < Math.floor(framed.transform.placedBox.top); y++) {
+          for (let x = 0; x < framed.width; x++) {
+            if (framed.shadowFootprint[y * framed.width + x]) aboveShadow++;
+          }
+        }
+        expect(aboveShadow).toBe(0);
+      }
+    }
+  });
+
+  it('does not alter glass contours or refuse on scattered tiny specks or grounded refractive caustics', () => {
+    // 1) A product on a studio sweep with a sharp vertical contour edge (refraction rim) and 4 tiny 2x2 shadow-edge specks
+    //    must NOT be mistaken for text-like glyphs along a baseline, and alpha > 0 pixels must stay untouched.
+    const width = 400, height = 400;
+    const rgba = new Uint8Array(width * height * 4);
+    const subjectAlpha = new Uint8Array(width * height);
+    const bg = 248;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x, p = i * 4;
+        const inCore = x >= 140 && x < 260 && y >= 50 && y < 340;
+        const inSoftRim = !inCore && x >= 137 && x < 263 && y >= 50 && y < 340;
+        const inOuterEdge = !inCore && !inSoftRim && (x === 134 || x === 135 || x === 264 || x === 265) && y >= 60 && y < 330;
+        if (inCore) {
+          rgba.set([185, 185, 185, 255], p);
+          subjectAlpha[i] = 255;
+        } else if (inSoftRim) {
+          rgba.set([152, 152, 152, 255], p);
+          subjectAlpha[i] = 24; // low-alpha refractive glass contour (< 0.15)
+        } else if (inOuterEdge) {
+          rgba.set([186, 186, 186, 255], p); // sharp dark glass refraction edge beside silhouette
+        } else {
+          const shadow = y >= 332 && y <= 354 && x >= 128 && x <= 272
+            ? Math.round(24 * Math.max(0, 1 - (y - 332) / 26))
+            : 0;
+          const v = bg - shadow;
+          rgba.set([v, v, v, 255], p);
+        }
+      }
+    }
+    // Add 4 tiny 2x2 shadow-edge specks (like mailboxes/15 or smirnoff at native size).
+    for (const [sx, sy] of [[150, 344], [180, 346], [210, 345], [240, 348]] as const) {
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+        rgba.set([192, 192, 192, 255], ((sy + dy) * width + (sx + dx)) * 4);
+      }
+    }
+    const sweep = estimateStudioSweepField({ width, height, data: rgba });
+    expect(sweep).not.toBeNull();
+
+    const replaced = replaceSubjectBackground({ width, height, rgba, subjectAlpha, sweep, shadow: 'keep', filterStudioShadowStrokes: true });
+    expect(replaced.shadowStrokeDetected).toBeFalsy();
+    // Soft rim (alpha > 0) along the glass contour must keep its darkened contour instead of being wiped out.
+    const rimIdx = 200 * width + 138;
+    expect(replaced.alpha[rimIdx]).toBeGreaterThan(0);
+    expect(replaced.rgba[rimIdx * 4]!).toBeLessThan(240);
+
+    const framed = frameSubjectOnBackground({
+      width, height, rgba, subjectAlpha, sweep, targetSize: { width, height }, targetFill: 0.85, shadow: 'keep',
+      filterStudioShadowStrokes: true,
+    });
+    expect(framed.shadowStrokeDetected).toBeFalsy();
+
+    // 2) With refractiveTrimap: true, sharp refraction caustic ridges inside the grounded glass base region
+    //    must NEVER trigger shadowStrokeDetected in either frameSubjectOnBackground or replaceSubjectBackground.
+    const glassRgba = rgba.slice();
+    // Paint sharp caustic ridges right inside the grounded foot band (bottom 8% of bottle, y=316..350).
+    for (let k = 0; k < 5; k++) {
+      for (let dy = 0; dy < 10; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const px = 148 + k * 20 + dx;
+          const py = 342 + dy;
+          glassRgba.set([172, 172, 172, 255], (py * width + px) * 4);
+        }
+      }
+    }
+    const glassSweep = estimateStudioSweepField({ width, height, data: glassRgba });
+    expect(glassSweep).not.toBeNull();
+    const glassFramed = frameSubjectOnBackground({
+      width, height, rgba: glassRgba, subjectAlpha, sweep: glassSweep, refractiveTrimap: true,
+      targetSize: { width, height }, targetFill: 0.85, shadow: 'keep', filterStudioShadowStrokes: true,
+    });
+    const glassReplaced = replaceSubjectBackground({
+      width, height, rgba: glassRgba, subjectAlpha, sweep: glassSweep, refractiveTrimap: true, shadow: 'keep',
+      filterStudioShadowStrokes: true,
+    });
+    expect(glassFramed.shadowStrokeDetected).toBeFalsy();
+    expect(glassReplaced.shadowStrokeDetected).toBeFalsy();
+  });
+
+  it('keeps non-look callers (Ask replace/frame and direct background fill) bit-identical to merge base on six real photos including full-res Smirnoff', async () => {
+    const photoRoot = [
+      resolve(process.cwd(), 'tests/fixtures/photos'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos',
+    ].find(dir => existsSync(join(dir, 'open/product/smirnoff-vodka-bottle-front.jpg'))
+      && existsSync(join(dir, 'smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg'))
+      && existsSync(join(dir, 'smb/lockers/01-61362GY-A_f1.jpg')));
+    if (!photoRoot) return;
+
+    const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+    // Expected SHA-256 digests produced directly from merge-base commit 80521934e41b61860049fa9601dca68c2fc36c66
+    // (`git show 80521934e41b61860049fa9601dca68c2fc36c66:src/lib/selection/subjectBackgroundFill.ts`) on
+    // `localMethodWorkingSource` of each photo (plus full-resolution 3352x5363 Smirnoff below) with
+    // `deriveLocalSubjectEvidence`, `estimateStudioSweepField`, `shadow: 'keep'`, white background, and
+    // `askSetFrameLayout(..., margin: 0.08)` without `filterStudioShadowStrokes`.
+    const expected = [
+      {
+        rel: 'open/product/smirnoff-vodka-bottle-front.jpg',
+        repRgba: '07fcb200617d896464c144b1664d3a9e7ac7d300f07c139a11e7924c10921bb1',
+        repShadow: '55e996363e50173cf66273638fb7ae0b0f7b27a3f5824250320f9ffc358eeaf1',
+        frmRgba: '0bca7edf860babd05d83c7376158a2d52d9fce14b34c549fc98125e4b28bb741',
+        frmShadow: 'e35bebc594a822be65c15f7e2abd14f948cf1d8a287cab4cf75f63a096cda6a9',
+      },
+      {
+        rel: 'open/product/bottle-of-emros-groundnuts-from-nigeria.jpg',
+        repRgba: 'af7ace7f8400f37d1a2d072b92c79cf40ee2692eefc436d90aa76b9b4bd0dc26',
+        repShadow: '8bb371f989cbf11d1e260835b8aa4f9d230441b944e39607ba48a2bf57d3715c',
+        frmRgba: '19f2cc32fb904767a195ccb0e493117ba7a3f214a03c35de56c92884c5e9142b',
+        frmShadow: '1b839dc4dd3930af44ffa8564f77503f36b32258e489fac6f3f2a312cce686f3',
+      },
+      {
+        rel: 'open/product/chaussure-moisie-1.jpg',
+        repRgba: '9c94e7f8ba84de005d5249c389dfca4829668b65a9736032e9b6634a1e81191f',
+        repShadow: '0b37a63e54aec8245a5da61a87a8e877dfc715afbe03b0169444dd1df5ff1128',
+        frmRgba: '8aa4b36edf163ed4e776e3e11a81bc2a6e16b3d9222f16d68f351a7694211e06',
+        frmShadow: '8dd666f53bd369ee3557551818f40233d60d35474138356cc88ad0f5f49e75ec',
+      },
+      {
+        rel: 'smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg',
+        repRgba: 'd75cfbd5aa235edf62e7e82b701987239422362954e989a1209c219a91a0731a',
+        repShadow: '48e8ee009709612cd8fb46bedf7a283af3330f561566fb6fd4550702e4275300',
+        frmRgba: 'a90452b0054a381eb229a8f8bce2f5cd92ce2982a3ae2f782c03e8409e1917b7',
+        frmShadow: 'd42b65b26f534ea3ec06e757fbbedd2251cebb31b471d43b63038c83ddfe50e7',
+      },
+      {
+        rel: 'smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg',
+        repRgba: 'af7ab4707b889c29766726825c972005db403c8399ded28096283afaa2efdfec',
+        repShadow: '43c3213f3974428337815847ffcd3738d6c69cb60e41c9167c3712f2d27b4b6d',
+        frmRgba: '0c3d892b863bcff01e288aaef0779a8385cb21f57d4dc9a1324095a43260e6d7',
+        frmShadow: '0a0668f944715c7a21e966e9fb8323a104dedddfecaba45044679e8699fb919d',
+      },
+      {
+        rel: 'smb/lockers/01-61362GY-A_f1.jpg',
+        repRgba: '0dc32d00ff5d41598b6f3b7659932285233e258c346736e2756305fafd382480',
+        repShadow: '7c0af2ea06ec19c9fd1045738c34349da1549c8b11103cd85477cd8c6c582517',
+        frmRgba: 'e2d0fe1477cceecb1425e6124315ae92f6b70d2894f105eee05d568e8621efd0',
+        frmShadow: 'dffd55043030dba083ee9ad8e4e758e2a9b226b269d74e6fe9bd0b200053275e',
+      },
+    ] as const;
+
+    const bg: [number, number, number] = [255, 255, 255];
+    const fill = { rgb: bg, hex: '#ffffff', label: 'White', transparent: false, frameSubject: true, margin: 0.08, shadow: 'keep' as const };
+    for (const item of expected) {
+      const buf = await readFile(join(photoRoot, item.rel));
+      const decoded = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 1024, maxResolutionInMP: 100 });
+      const raw = { width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength) };
+      const ws = localMethodWorkingSource(raw);
+      const src = { width: ws.width, height: ws.height, rgba: ws.data };
+      const subj = deriveLocalSubjectEvidence(src, undefined, false);
+      expect(subj.alpha, item.rel).not.toBeNull();
+      const sweep = estimateStudioSweepField(ws);
+      const refractiveTrimap = subj.route === STUDIO_GLASS_SUBJECT_ROUTE;
+
+      // Direct replaceSubjectBackground and Ask unframed renderLocalBackground
+      const rep = replaceSubjectBackground({ width: src.width, height: src.height, rgba: src.rgba, subjectAlpha: subj.alpha!, refractiveTrimap, background: bg, shadow: 'keep', sweep });
+      expect(sha256(rep.rgba), `${item.rel} replace rgba`).toBe(item.repRgba);
+      expect(sha256(rep.shadowFootprint), `${item.rel} replace shadow`).toBe(item.repShadow);
+      expect(rep.shadowStrokeDetected).toBeUndefined();
+
+      const askUnframed = await renderLocalBackground({
+        width: src.width, height: src.height, rgba: src.rgba, subjectAlpha: subj.alpha!, refractiveTrimap, sweep,
+        fill: { ...fill, frameSubject: false }, hasFace: false, sourceBorderContact: subj.borderContact, matteConfidence: 'high',
+      });
+      expect(sha256(askUnframed.rgba), `${item.rel} ask unframed rgba`).toBe(item.repRgba);
+
+      // Direct frameSubjectOnBackground (catalogue/export caller) and Ask framed renderLocalBackground
+      const layout = askSetFrameLayout(src.width, src.height, fill, subj.alpha!);
+      const frm = frameSubjectOnBackground({ width: src.width, height: src.height, rgba: src.rgba, subjectAlpha: subj.alpha!, refractiveTrimap, background: bg, shadow: 'keep', sweep, ...layout });
+      expect(sha256(frm.rgba), `${item.rel} frame rgba`).toBe(item.frmRgba);
+      expect(sha256(frm.shadowFootprint), `${item.rel} frame shadow`).toBe(item.frmShadow);
+      expect(frm.shadowStrokeDetected).toBeUndefined();
+
+      const askFramed = await renderLocalBackground({
+        width: src.width, height: src.height, rgba: src.rgba, subjectAlpha: subj.alpha!, refractiveTrimap, sweep,
+        fill, hasFace: false, sourceBorderContact: subj.borderContact, matteConfidence: 'high',
+      });
+      expect(sha256(askFramed.rgba), `${item.rel} ask framed rgba`).toBe(item.frmRgba);
+
+      // Full-resolution Smirnoff (3352x5363) through Ask's unframed replace path must match merge-base bit-for-bit.
+      if (item.rel === 'open/product/smirnoff-vodka-bottle-front.jpg') {
+        const fullSubj = deriveLocalSubjectEvidence(raw, undefined, false);
+        expect(fullSubj.alpha).not.toBeNull();
+        const fullAsk = await renderLocalBackground({
+          width: raw.width, height: raw.height, rgba: raw.rgba, subjectAlpha: fullSubj.alpha!,
+          refractiveTrimap: fullSubj.route === STUDIO_GLASS_SUBJECT_ROUTE, sweep,
+          fill: { ...fill, frameSubject: false }, hasFace: false, sourceBorderContact: fullSubj.borderContact, matteConfidence: 'high',
+        });
+        expect(sha256(fullAsk.rgba), 'full-res Smirnoff Ask replace rgba').toBe('e73ac5e5da1077aba9affeaa2d69d3adb8f05f7908fca7d7cbdbf9522997fa64');
+        expect('shadowFootprint' in fullAsk ? sha256(fullAsk.shadowFootprint) : '', 'full-res Smirnoff shadow').toBe('a300a578b9571fedf9583526cbf56f86e09eb33a23a4d657fef245d5117deae3');
+      }
+    }
+  }, 30_000);
 });

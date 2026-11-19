@@ -38,6 +38,8 @@ const SETTINGS_RETRYABLE_GROUPS = new Set<ProjectMethodNeedCheckGroupKind>([
   'background-check',
   'tone-check',
   'output-size-check',
+  'logo-overlap',
+  'logo-check',
   'source-changed',
   'not-processed',
   'other-check',
@@ -104,6 +106,35 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
     ]),
     'person-or-animal': new Set([
       projectMethodReasonText(['person-or-animal']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'logo-overlap': new Set([
+      projectMethodReasonText(['mark-overlap']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'overlay-text': new Set([
+      projectMethodReasonText(['overlay-text']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'possible-overlay-text': new Set([
+      projectMethodReasonText(['possible-overlay-text']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'edge-text-or-marks': new Set([
+      projectMethodReasonText(['edge-text-or-marks']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'adjacent-text-or-marks': new Set([
+      projectMethodReasonText(['adjacent-text-or-marks']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'logo-check': new Set([
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
@@ -224,10 +255,21 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'cropped-at-source-frame') return 'cropped-at-edge';
       if (token === 'more-than-one-product' || token === 'incomplete-pair') return 'multiple-products';
       if (token === 'person-or-animal') return 'person-or-animal';
+      if (token === 'mark-overlap') return 'logo-overlap';
+      if (token === 'overlay-text') return 'overlay-text';
+      if (token === 'possible-overlay-text') return 'possible-overlay-text';
+      if (token === 'edge-text-or-marks') return 'edge-text-or-marks';
+      if (token === 'adjacent-text-or-marks') return 'adjacent-text-or-marks';
+      if (token === 'detached-ink-islands') return 'background-check';
+      if (token === 'mark-not-found' || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark' || token === 'mark-check-failed') {
+        return 'logo-check';
+      }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';
       if (token === 'not-separated' && subjectRoute === 'busy-scene') return 'busy-background';
       if (OUTLINE_UNCERTAIN_TOKENS.has(token)) return 'outline-uncertain';
-      if (token === 'stale-sample' || token === 'stale-subject-evidence') return 'source-changed';
+      if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence') {
+        return 'source-changed';
+      }
       if (UNREADABLE_TOKENS.has(token)) return 'source-unreadable';
       if (TONE_TOKENS.has(token)) return 'tone-check';
     }
@@ -243,6 +285,7 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
   }
 
   if (row.reason === PROJECT_METHOD_COPY.staleSource) return 'source-changed';
+  if (row.reason === PROJECT_METHOD_COPY.markCheckFailed) return 'logo-check';
   if (row.reason === PROJECT_METHOD_COPY.unavailableSource || row.reason === PROJECT_METHOD_COPY.storageRefused) {
     return 'source-unreadable';
   }

@@ -1,5 +1,5 @@
 import { AUTOMATION_RECIPE_SCHEMA } from '@/lib/automation/recipe/recipeSchemas';
-import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT } from './methodRecipeTypes';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS as MARK, GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT } from './methodRecipeTypes';
 
 const { $schema: _recipeDialect, ...recipeSchema } = AUTOMATION_RECIPE_SCHEMA;
 const object = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -49,13 +49,40 @@ const REQUIRED_ARTIFACT_SCHEMA = object({
 /** The product noun for the local segmenter. Optional in storage, so methods saved before it existed keep their shape and digest. */
 export const METHOD_SUBJECT_PROMPT_SCHEMA = { type: 'string', pattern: '^[A-Za-z][A-Za-z -]{0,59}$' };
 export const METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA = { ...REQUIRED_ARTIFACT_SCHEMA, properties: { ...REQUIRED_ARTIFACT_SCHEMA.properties, subjectPrompt: METHOD_SUBJECT_PROMPT_SCHEMA } };
+const replacementMarkSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'],
+  properties: {
+    pngBase64: { type: 'string', minLength: 44, maxLength: MARK.maxPngBase64Length, pattern: '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$' },
+    sha256: hash,
+    width: integer(MARK.maxDimension),
+    height: integer(MARK.maxDimension),
+    corner: enumeration('top-left', 'top-right', 'bottom-left', 'bottom-right'),
+    size: { type: 'number', minimum: MARK.minSizeFraction, maximum: MARK.maxSizeFraction },
+    inset: { type: 'number', minimum: 0, maximum: MARK.maxInsetFraction },
+  },
+};
+const logosSchema = {
+  anyOf: [
+    object({ policy: enumeration('keep', 'remove') }),
+    object({ policy: enumeration('replace'), mark: replacementMarkSchema }),
+  ],
+};
+
 export const GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA = {
   ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA,
-  properties: { ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA.properties, helpers: {
-    ...helperList,
-    items: { anyOf: helperVariants.map(variant => variant === frame ? {
-      ...frame, properties: { ...frame.properties, edgeClipped: enumeration('needs-check', 'anchor-flush') },
-    } : variant) },
-  } },
+  properties: {
+    ...METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA.properties,
+    helpers: {
+      ...helperList,
+      items: { anyOf: helperVariants.map(variant => variant === frame ? {
+        ...frame, properties: { ...frame.properties, edgeClipped: enumeration('needs-check', 'anchor-flush') },
+      } : variant) },
+    },
+    logos: logosSchema,
+    maxEnlargement: { type: 'number', minimum: MARK.minEnlargement, maximum: MARK.maxEnlargement },
+    whenTooSmall: enumeration('needs-check', 'keep-size'),
+  },
 };
 

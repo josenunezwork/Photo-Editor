@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_NEED_CHECK_GROUPS } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { PROJECT_CARD_COPY as WAITING } from '@/ui/projects/projectCardCopy';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
@@ -222,6 +222,10 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   const footer = dialog.locator('[data-project-method-review-footer]');
   await expect(readySection.locator('[data-project-method-result]')).toHaveCount(5);
   await expect(checksSection.locator('[data-project-method-result]')).toHaveCount(3);
+  await expect(checksSection.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title)).toHaveCount(0);
+  await expect(checksSection.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title)).toHaveCount(0);
+  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['cropped-at-edge'].title, 1))).toBeVisible();
+  await expect(checksSection.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['multiple-products'].title, 1))).toBeVisible();
   await expect(checksSection.getByRole('button', { name: COPY.openInEditor })).toHaveCount(3);
   await expect(dialog.getByRole('button', { name: COPY.openInAsk })).toHaveCount(0);
   await expect(footer.getByText(COPY.keptCount(0, 5))).toBeVisible();
