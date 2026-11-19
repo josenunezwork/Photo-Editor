@@ -1,7 +1,7 @@
 import { sha256Text } from '@/lib/automation/core/digest';
-import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { buildLocalMethodMarkEvidence, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { projectMethodSource } from './projectMethodTypes';
+import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
@@ -12,6 +12,20 @@ import { readProjectMethodPlan, projectMethodTargetCurrent, methodJobJson, requi
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+
+const MARK_SET_CACHE_LIMIT = 8;
+const NONE_MARK_SET_DIGEST = '0'.repeat(64);
+const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
+const learnedMarkSetCache = new Map<string, BrandMarkSet | null>();
+
+function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
+  if (learnedMarkSetCache.has(key)) learnedMarkSetCache.delete(key);
+  while (learnedMarkSetCache.size >= MARK_SET_CACHE_LIMIT) {
+    const oldest = learnedMarkSetCache.keys().next().value;
+    if (oldest !== undefined) learnedMarkSetCache.delete(oldest);
+  }
+  learnedMarkSetCache.set(key, value);
+}
 
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
@@ -25,8 +39,9 @@ export interface ProjectMethodExecutionPorts {
     signal?: AbortSignal,
   ) => Promise<BrandMarkSet | null | undefined>;
 }
-function requireWrite(result: AutomationJobMutationResult): void {
+function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
+  return result.job;
 }
 function formatMarkCheckError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -38,6 +53,22 @@ function formatMarkCheckError(error: unknown): string {
     .trim();
   if (!cleaned) return 'Unexpected error';
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}…` : cleaned;
+}
+async function computePhotoSetDigest(
+  projectId: string,
+  scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
+  project: LibraryProject | null,
+): Promise<string> {
+  return sha256Text(methodJobJson({
+    projectId,
+    targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
+    projectDocuments: (project?.documents ?? []).slice(0, MAX_PROJECT_METHOD_TARGETS).map(doc => ({
+      id: doc.id,
+      tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
+      revisionAtAdd: doc.revisionAtAdd ?? null,
+      versionCount: doc.versions?.length ?? 0,
+    })),
+  }));
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
@@ -51,47 +82,80 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   if (ledger.corruptCount || ledger.items.length !== scope.targets.length || !fresh.batchSummary || fresh.batchSummary.resumeSafety !== 'safe'
     || ledger.items.some((item, i) => (item.status === 'succeeded' && !item.methodResult) || item.ordinal !== i || item.documentRefId !== scope.targets[i]?.documentRefId
       || (i < fresh!.batchSummary!.nextOrdinal ? !['succeeded', 'skipped'].includes(item.status) : item.status !== 'pending'))) throw new Error(COPY.ledgerCheck);
-  if (fresh.steps[0]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));
-  // Restore any prior run-level mark-check failure from the durable ledger so resuming never clears the fail-closed latch.
-  let markCheckError: string | null = null;
-  for (const item of ledger.items) {
-    if (item.status === 'skipped' && item.skipReason === COPY.markCheckFailed) {
-      markCheckError = COPY.markCheckFailed;
-      break;
-    }
-    if (item.methodFailureJson) {
-      try {
-        const parsed = JSON.parse(item.methodFailureJson) as { failures?: readonly string[] };
-        if (Array.isArray(parsed.failures) && parsed.failures.includes('mark-check-failed')) {
-          markCheckError = COPY.markCheckFailed;
-          break;
+  if (fresh.steps[0]?.status === 'pending') fresh = requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'running' }));
+  // Restore any durable run-level mark-learning outcome before touching any photo.
+  const recordedOutcome = fresh.methodMarkLearning;
+  let markCheckError: string | null = recordedOutcome?.status === 'failed' ? recordedOutcome.error : null;
+  if (markCheckError === null && !recordedOutcome) {
+    for (const item of ledger.items) {
+      if (item.status === 'skipped' && item.skipReason === COPY.markCheckFailed) {
+        markCheckError = COPY.markCheckFailed;
+        break;
+      }
+      if (item.methodFailureJson) {
+        try {
+          const parsed = JSON.parse(item.methodFailureJson) as { failures?: readonly string[] };
+          if (Array.isArray(parsed.failures) && parsed.failures.includes('mark-check-failed')) {
+            markCheckError = COPY.markCheckFailed;
+            break;
+          }
+        } catch {
+          // Ignore malformed failure JSON when inspecting prior items.
         }
-      } catch {
-        // Ignore malformed failure JSON when inspecting prior items.
       }
     }
   }
-  // Learn brand marks ONCE per run before any photo is processed so a learning error stages zero Ready candidates.
+  // Persist the run's mark-learning outcome before any photo is processed so pause/resume never drops protection.
   let learnedMarkSet: BrandMarkSet | null | undefined;
-  if (markCheckError === null && fresh.batchSummary.nextOrdinal < scope.targets.length
-    && ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6') {
+  let photoSetDigest = recordedOutcome?.photoSetDigest ?? NONE_MARK_SET_DIGEST;
+  if (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
+    && fresh.batchSummary && fresh.batchSummary.nextOrdinal < scope.targets.length) {
     await guard.checkpoint?.(); guard.assertActive();
     const project = await getProject(projectId);
     guard.assertActive();
-    if (project) {
-      const photoSetDigest = await sha256Text(methodJobJson({
-        projectId,
-        targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
-      }));
-      try {
-        learnedMarkSet = await ports.learnBrandMarks(project, version.definition, photoSetDigest, guard.signal);
-      } catch (error) {
-        guard.assertActive();
-        markCheckError = formatMarkCheckError(error);
+    photoSetDigest = await computePhotoSetDigest(projectId, scope, project);
+    if (markCheckError !== null) {
+      // Ensure any previously staged candidates are withdrawn and the failure is latched durably.
+      const hasStaged = ledger.items.some(item => item.status === 'succeeded');
+      if (hasStaged || recordedOutcome?.status !== 'failed') {
+        fresh = requireWrite(await database.failProjectMethodMarkLearning(
+          job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+        ));
+      }
+    } else if (project) {
+      const recordedOk = recordedOutcome?.status === 'ok' ? recordedOutcome : null;
+      const samePhotoSet = recordedOk !== null && recordedOk.photoSetDigest === photoSetDigest;
+      const cacheKey = recordedOk ? `${job.id}:${photoSetDigest}:${recordedOk.markSetDigest}` : '';
+      if (samePhotoSet && recordedOk.markSetDigest === NONE_MARK_SET_DIGEST) {
+        learnedMarkSet = null;
+      } else if (samePhotoSet && learnedMarkSetCache.has(cacheKey)) {
+        learnedMarkSet = learnedMarkSetCache.get(cacheKey);
+      } else {
+        let learnedOk = false;
+        try {
+          learnedMarkSet = await ports.learnBrandMarks(project, version.definition, photoSetDigest, guard.signal);
+          guard.assertActive();
+          learnedOk = true;
+        } catch (error) {
+          guard.assertActive();
+          markCheckError = formatMarkCheckError(error);
+          fresh = requireWrite(await database.failProjectMethodMarkLearning(
+            job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+          ));
+        }
+        if (learnedOk) {
+          const markSetDigest = learnedMarkSet ? await sha256Text(serializeBrandMarkSet(learnedMarkSet)) : NONE_MARK_SET_DIGEST;
+          const discardStaged = recordedOk !== null && recordedOk.markSetDigest !== markSetDigest;
+          fresh = requireWrite(await database.recordProjectMethodMarkLearning(
+            job.id, fence, { status: 'ok', photoSetDigest, markSetDigest }, discardStaged,
+          ));
+          rememberLearnedMarkSet(`${job.id}:${photoSetDigest}:${markSetDigest}`, learnedMarkSet ?? null);
+        }
       }
     }
   }
-  for (let ordinal = fresh.batchSummary.nextOrdinal; ordinal < scope.targets.length; ordinal++) {
+  const startOrdinal = fresh.batchSummary?.nextOrdinal ?? 0;
+  for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
     await guard.checkpoint?.(); guard.assertActive();
     fresh = (await database.load(job.id)).job;
     if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
@@ -99,13 +163,13 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
     requireWrite(await database.beginItem(job.id, fence, ordinal));
     if (markCheckError !== null) {
-      requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, methodJobJson({ failures: ['mark-check-failed'] })));
+      requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
       continue;
     }
     const target = scope.targets[ordinal]!;
     let result: Awaited<ReturnType<typeof runLocalMethod>> | null = null;
     let reason: string = COPY.unavailableSource;
-    let failureJson: string | undefined;
+    let evidenceError: string | null = null;
     try {
       const project = await getProject(projectId);
       if (!projectMethodTargetCurrent(project, scope, target)) reason = COPY.staleSource;
@@ -121,12 +185,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
               markEvidence = await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest);
             } catch (error) {
               guard.assertActive();
-              markCheckError = formatMarkCheckError(error);
-              reason = COPY.markCheckFailed;
-              failureJson = methodJobJson({ failures: ['mark-check-failed'] });
+              evidenceError = formatMarkCheckError(error);
             }
           }
-          if (markCheckError === null) {
+          if (evidenceError === null) {
             guard.assertActive();
             const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
             const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
@@ -138,8 +200,15 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       }
     } catch { guard.assertActive(); }
     await guard.checkpoint?.(); guard.assertActive();
+    if (evidenceError !== null) {
+      markCheckError = evidenceError;
+      fresh = requireWrite(await database.failProjectMethodMarkLearning(
+        job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+      ));
+      continue;
+    }
     if (!result || result.status === 'needs-check') {
-      requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : failureJson));
+      requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : undefined));
       continue;
     }
     let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;

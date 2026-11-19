@@ -11,7 +11,14 @@ import {
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodPublicationId } from './projectMethodTypes';
-import { methodProductPointDigest, PROJECT_METHOD_JOB_KIND, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
+import {
+  decodeProjectMethodMarkLearningOutcome,
+  methodProductPointDigest,
+  PROJECT_METHOD_JOB_KIND,
+  type ProjectMethodCandidateRecord,
+  type ProjectMethodKeepJournal,
+  type ProjectMethodMarkLearningOutcome,
+} from './projectMethodTypes';
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 
@@ -187,6 +194,192 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         publishLibraryChange({ kind: 'look-results-changed', jobId });
       }
       return result;
+    },
+
+    /**
+     * Persists a successful mark-learning outcome before any photo runs. When a resume re-learns a different
+     * mark set, atomically discards unkept candidates staged under the prior set and rewinds those items to pending.
+     */
+    async recordProjectMethodMarkLearning(
+      jobId: string,
+      fence: AutomationJobFence,
+      outcome: Extract<ProjectMethodMarkLearningOutcome, { readonly status: 'ok' }>,
+      discardStaged: boolean,
+    ): Promise<AutomationJobMutationResult> {
+      const parsed = decodeProjectMethodMarkLearningOutcome(outcome);
+      if (!parsed || parsed.status !== 'ok') return { status: 'invalid-transition' };
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const now = ports.now();
+        if (!record) return { status: 'missing' };
+        if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+        const summary = record.batchSummary;
+        if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || !summary || summary.resumeSafety !== 'safe' || summary.activeOrdinal !== null) {
+          return { status: 'invalid-transition' };
+        }
+        let nextSummary = summary;
+        if (discardStaged && summary.nextOrdinal > 0) {
+          const allItems: AutomationJobItem[] = [];
+          for (let i = 0; i < summary.total; i += 1) {
+            const item = decodeAutomationJobItem(await requestResult(items.get([jobId, i])));
+            if (!item) return { status: 'invalid-transition' };
+            allItems.push(item);
+          }
+          // Find the last ordinal that has an active keep/publication journal; items after it reset to pending.
+          let lastKeptOrdinal = -1;
+          for (let i = 0; i < summary.nextOrdinal; i += 1) {
+            const keep = allItems[i]!.methodKeep;
+            if (keep && keep.state !== 'undone') lastKeptOrdinal = i;
+          }
+          for (let i = 0; i < summary.nextOrdinal; i += 1) {
+            const item = allItems[i]!;
+            const keep = item.methodKeep;
+            if (keep && keep.state !== 'undone') continue;
+            if (item.methodResult) await requestResult(candidates.delete(item.methodResult.candidateId));
+            const reset: AutomationJobItem = i > lastKeptOrdinal
+              ? {
+                  jobId,
+                  ordinal: i,
+                  attachmentId: item.attachmentId,
+                  documentRefId: item.documentRefId,
+                  status: 'pending',
+                  startedAt: null,
+                  endedAt: null,
+                  exportCount: 0,
+                  skipReason: null,
+                }
+              : {
+                  jobId,
+                  ordinal: i,
+                  attachmentId: item.attachmentId,
+                  documentRefId: item.documentRefId,
+                  status: 'skipped',
+                  startedAt: item.startedAt ?? now,
+                  endedAt: now,
+                  exportCount: 0,
+                  skipReason: 'Marks changed after resume.',
+                  needsCheck: true,
+                };
+            allItems[i] = reset;
+            await requestResult(items.put(reset));
+          }
+          let processed = 0, skipped = 0, needsCheck = 0;
+          let nextOrdinal = summary.total;
+          for (let i = 0; i < allItems.length; i += 1) {
+            const item = allItems[i]!;
+            if (item.status === 'succeeded') processed += 1;
+            else if (item.status === 'skipped') { skipped += 1; if (item.needsCheck) needsCheck += 1; }
+            else if (item.status === 'pending' && nextOrdinal === summary.total) nextOrdinal = i;
+          }
+          nextSummary = {
+            ...summary,
+            completed: processed + skipped,
+            processed,
+            skipped,
+            ...(needsCheck > 0 ? { needsCheck } : {}),
+            nextOrdinal,
+            activeOrdinal: null,
+            activeTimeMs: null,
+          };
+        }
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: parsed, batchSummary: nextSummary });
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
+    },
+
+    /**
+     * Durably latches mark-learning failure on the job and atomically withdraws every unkept Ready candidate
+     * already staged by this run (and settles any running item) as Need a check.
+     */
+    async failProjectMethodMarkLearning(
+      jobId: string,
+      fence: AutomationJobFence,
+      photoSetDigest: string,
+      error: string,
+      skipReason: string,
+      methodFailureJson: string,
+    ): Promise<AutomationJobMutationResult> {
+      const outcome = decodeProjectMethodMarkLearningOutcome({ status: 'failed', photoSetDigest, error });
+      if (!outcome || outcome.status !== 'failed') return { status: 'invalid-transition' };
+      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+        const jobs = store(AUTOMATION_JOBS_STORE);
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
+        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+        const now = ports.now();
+        if (!record) return { status: 'missing' };
+        if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+        const summary = record.batchSummary;
+        if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || !summary || summary.resumeSafety !== 'safe') {
+          return { status: 'invalid-transition' };
+        }
+        let processed = 0, skipped = 0, needsCheck = 0;
+        let nextOrdinal = summary.activeOrdinal !== null ? summary.activeOrdinal + 1 : summary.nextOrdinal;
+        for (let i = 0; i < summary.total; i += 1) {
+          const item = decodeAutomationJobItem(await requestResult(items.get([jobId, i])));
+          if (!item) return { status: 'invalid-transition' };
+          const keep = item.methodKeep;
+          if (item.status === 'succeeded' && (!keep || keep.state === 'undone')) {
+            if (item.methodResult) await requestResult(candidates.delete(item.methodResult.candidateId));
+            const withdrawn: AutomationJobItem = {
+              jobId,
+              ordinal: i,
+              attachmentId: item.attachmentId,
+              documentRefId: item.documentRefId,
+              status: 'skipped',
+              startedAt: item.startedAt ?? now,
+              endedAt: now,
+              exportCount: 0,
+              skipReason,
+              needsCheck: true,
+              methodFailureJson,
+            };
+            await requestResult(items.put(withdrawn));
+            skipped += 1;
+            needsCheck += 1;
+          } else if (item.status === 'running') {
+            const settled: AutomationJobItem = {
+              jobId,
+              ordinal: i,
+              attachmentId: item.attachmentId,
+              documentRefId: item.documentRefId,
+              status: 'skipped',
+              startedAt: item.startedAt ?? now,
+              endedAt: now,
+              exportCount: 0,
+              skipReason,
+              needsCheck: true,
+              methodFailureJson,
+            };
+            await requestResult(items.put(settled));
+            skipped += 1;
+            needsCheck += 1;
+            nextOrdinal = Math.max(nextOrdinal, i + 1);
+          } else if (item.status === 'succeeded') {
+            processed += 1;
+          } else if (item.status === 'skipped') {
+            skipped += 1;
+            if (item.needsCheck) needsCheck += 1;
+          }
+        }
+        const nextSummary = {
+          ...summary,
+          completed: processed + skipped,
+          processed,
+          skipped,
+          ...(needsCheck > 0 ? { needsCheck } : {}),
+          nextOrdinal,
+          activeOrdinal: null,
+          activeTimeMs: null,
+        };
+        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now), methodMarkLearning: outcome, batchSummary: nextSummary });
+        await requestResult(jobs.put(next));
+        return { status: 'updated', job: next };
+      });
     },
   };
 }

@@ -1,4 +1,4 @@
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, decodeProjectMethodMarkLearningOutcome, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
@@ -475,6 +475,8 @@ interface AutomationJobBase {
   nextEventSequence: number;
   fencingEpoch: number;
   batchSummary?: AutomationJobBatchSummary;
+  /** Durable run-level mark-learning outcome for project-method jobs; written before photo 0. */
+  methodMarkLearning?: ProjectMethodMarkLearningOutcome;
 }
 
 export type AutomationJobRecord =
@@ -1257,7 +1259,7 @@ function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSumm
 }
 
 export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'status', 'lease', 'outcome'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'status', 'lease', 'outcome'])) return null;
   if (value.schemaVersion !== 1 || !isNonEmptyString(value.id) || !isNonEmptyString(value.dedupeKey) || !isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt) || typeof value.pinned !== 'boolean' || !isNonEmptyString(value.status, 30) || !STATUS_VALUES.has(value.status as AutomationJobStatus) || !isNonNegativeInteger(value.nextEventSequence) || !isNonNegativeInteger(value.fencingEpoch)) return null;
   const plan = decodeAutomationJobPlan(value.plan);
   if (!plan || !Array.isArray(value.attempts) || !Array.isArray(value.steps) || !Array.isArray(value.artifacts)) return null;
@@ -1276,6 +1278,8 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
   const outcome = value.outcome === null ? null : decodeOutcome(value.outcome);
   const batchSummary = value.batchSummary === undefined ? undefined : decodeAutomationJobBatchSummary(value.batchSummary);
   if (value.batchSummary !== undefined && !batchSummary) return null;
+  const methodMarkLearning = value.methodMarkLearning === undefined ? undefined : decodeProjectMethodMarkLearningOutcome(value.methodMarkLearning);
+  if (value.methodMarkLearning !== undefined && (!methodMarkLearning || plan.kind !== PROJECT_METHOD_JOB_KIND)) return null;
   if (plan.kind === PROJECT_METHOD_JOB_KIND && (!batchSummary || batchSummary.total !== plan.projectMethod?.targets.length)) return null;
   if (status === 'running') {
     if (!lease || outcome !== null) return null;
@@ -1301,7 +1305,7 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       || (status === 'interrupted' && steps[0]?.status !== 'uncertain')) return null;
   }
   try { assertDurableAutomationMetadataSafe(value); } catch { return null; }
-  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}) } as AutomationJobRecord;
+  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
 }
 
 export function decodeAutomationJobEvent(value: unknown): AutomationJobEventRecord | null {

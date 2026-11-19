@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import * as methodBrandMarks from '@/lib/automation/generalImage/methodBrandMarks';
 import { pairedProjectMethodSam, projectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -262,7 +263,290 @@ it('learns brand marks once before any photo, fails closed with zero staged cand
   expect(report?.kind).toBe('report');
   if (report?.kind === 'report') {
     expect(report.summary).toContain(COPY.markCheckFailed);
+    expect(report.summary).toContain('thumbnail decoder crashed during mark learning');
+    expect(report.metrics?.skippedReasons?.[0]).toContain('thumbnail decoder crashed during mark learning');
   }
+});
+
+it('persists mark-learning failure before item 0 so pausing before the first skip never lets resume stage Ready candidates', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  let attempt = 0;
+  const learnBrandMarks = vi.fn(async () => {
+    attempt += 1;
+    if (attempt === 1) throw new Error('initial mark learning failure');
+    return { templates: [], photos: 3, distinctPhotos: 3 };
+  });
+  const readSource = vi.fn(s.publication.readSource);
+
+  // Trigger pause on the second checkpoint (after learning has completed and been persisted, right before item 0 begins).
+  let checkpoints = 0;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      checkpoints += 1;
+      if (checkpoints === 2) {
+        await s.database.requestControl('method-job', 'pause', 'operator');
+      }
+    },
+  });
+
+  const pausedJob = (await s.database.load('method-job')).job;
+  expect(pausedJob?.status).toBe('paused');
+  expect(pausedJob?.batchSummary?.nextOrdinal).toBe(0);
+  expect((await s.database.listItems('method-job')).items.every(item => item.status === 'pending')).toBe(true);
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  const { items } = await s.database.listItems('method-job');
+  expect(items.length).toBeGreaterThanOrEqual(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(readSource).not.toHaveBeenCalled();
+
+  const loaded = (await s.database.load('method-job')).job;
+  const report = loaded?.artifacts.find(a => a.kind === 'report');
+  expect(report?.kind).toBe('report');
+  if (report?.kind === 'report') {
+    expect(report.summary).toContain(COPY.markCheckFailed);
+    expect(report.summary).toContain('initial mark learning failure');
+    expect(report.metrics?.skippedReasons?.[0]).toContain('initial mark learning failure');
+  }
+});
+
+it('withdraws previously staged Ready candidates when mark learning fails on resume', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  let learnCalls = 0;
+  const learnBrandMarks = vi.fn(async () => {
+    learnCalls += 1;
+    if (learnCalls === 1) return { templates: [], photos: 3, distinctPhotos: 3 };
+    throw new Error('mark learning failed on resume');
+  });
+
+  // Pause right after item 0 succeeds and stages a Ready candidate.
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+
+  expect((await s.database.load('method-job')).job?.status).toBe('paused');
+  expect((await s.database.listItems('method-job')).items[0]?.status).toBe('succeeded');
+  expect(await s.database.readMethodCandidate('method-job', 0)).not.toBeNull();
+
+  // Project photo set changes before resume, requiring re-learning which fails.
+  const updatedProject = {
+    ...s.project,
+    documents: [...s.project.documents, { ...s.project.documents[0]!, id: 'added-photo-ref' }],
+  };
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => updatedProject, { assertActive() {} });
+
+  const { items } = await s.database.listItems('method-job');
+  expect(learnBrandMarks).toHaveBeenCalledTimes(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+
+  const loaded = (await s.database.load('method-job')).job;
+  expect(loaded?.batchSummary).toMatchObject({ processed: 0, skipped: items.length, needsCheck: items.length });
+  const report = loaded?.artifacts.find(a => a.kind === 'report');
+  expect(report?.kind).toBe('report');
+  if (report?.kind === 'report') {
+    expect(report.summary).toContain('mark learning failed on resume');
+    expect(report.metrics?.skippedReasons?.[0]).toContain('mark learning failed on resume');
+  }
+});
+
+it('re-learns on resume when the photo set digest changes and discards candidates staged under a different learned set', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  let learnCalls = 0;
+  const learnBrandMarks = vi.fn(async () => {
+    learnCalls += 1;
+    return learnCalls === 1
+      ? { templates: [], photos: 3, distinctPhotos: 3 }
+      : { templates: [], photos: 2, distinctPhotos: 2 };
+  });
+  const readSource = vi.fn(s.publication.readSource);
+
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+
+  expect(readSource).toHaveBeenCalledTimes(1);
+  const firstCandidate = await s.database.readMethodCandidate('method-job', 0);
+  expect(firstCandidate).not.toBeNull();
+  const firstExec = JSON.parse(JSON.stringify(firstCandidate!.receipt)) as { derived?: { markAction?: string } };
+  expect(firstExec.derived?.markAction).not.toBe('not-checked');
+
+  const updatedProject = {
+    ...s.project,
+    documents: [...s.project.documents, { ...s.project.documents[0]!, id: 'added-photo-ref' }],
+  };
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => updatedProject, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledTimes(2);
+  // Photo 0 was discarded and re-processed under the new learned mark set (photos: 2 -> markAction: 'not-checked').
+  expect(readSource.mock.calls.length).toBeGreaterThanOrEqual(3);
+  const secondCandidate = await s.database.readMethodCandidate('method-job', 0);
+  expect(secondCandidate).not.toBeNull();
+  const secondExec = JSON.parse(JSON.stringify(secondCandidate!.receipt)) as { derived?: { markAction?: string } };
+  expect(secondExec.derived?.markAction).toBe('not-checked');
+});
+
+it('does not re-learn brand marks on resume when the durable outcome is ok and the photo set digest is unchanged', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const learnBrandMarks = vi.fn(async () => ({ templates: [], photos: 3, distinctPhotos: 3 }));
+
+  let pauseRequested = false;
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      if (!pauseRequested) {
+        const { items } = await s.database.listItems('method-job');
+        if (items[0]?.status === 'succeeded') {
+          pauseRequested = true;
+          await s.database.requestControl('method-job', 'pause', 'operator');
+        }
+      }
+    },
+  });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  await s.database.requestControl('method-job', 'resume', 'operator');
+  const resumed = await s.database.claim('method-job', 'tab-2', 100_000);
+  if (resumed.status !== 'claimed') throw new Error('Could not reclaim paused job');
+  await runProjectMethodJob(resumed.job, resumed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
+});
+
+it('withdraws photo 1 when mark evidence throws on photo 2 and marks every photo Need a check', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const learnBrandMarks = vi.fn(async () => ({ templates: [], photos: 3, distinctPhotos: 3 }));
+  let evidenceCalls = 0;
+  const origBuild = methodBrandMarks.buildLocalMethodMarkEvidence;
+  const evidenceSpy = vi.spyOn(methodBrandMarks, 'buildLocalMethodMarkEvidence').mockImplementation(async (...args) => {
+    evidenceCalls += 1;
+    if (evidenceCalls === 2) throw new Error('mark evidence crashed on photo two');
+    return origBuild(...args);
+  });
+  try {
+    await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+      readSource: s.publication.readSource,
+      learnBrandMarks,
+    }, async () => s.project, { assertActive() {} });
+  } finally {
+    evidenceSpy.mockRestore();
+  }
+
+  const { items } = await s.database.listItems('method-job');
+  expect(items.length).toBeGreaterThanOrEqual(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(items.every(item => item.methodFailureJson?.includes('mark-check-failed'))).toBe(true);
+  expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+
+  const loaded = (await s.database.load('method-job')).job;
+  expect(loaded?.batchSummary).toMatchObject({ processed: 0, skipped: items.length, needsCheck: items.length });
+  const report = loaded?.artifacts.find(a => a.kind === 'report');
+  expect(report?.kind).toBe('report');
+  if (report?.kind === 'report') {
+    expect(report.summary).toContain(COPY.markCheckFailed);
+    expect(report.summary).toContain('mark evidence crashed on photo two');
+    expect(report.metrics?.skippedReasons?.[0]).toContain('mark evidence crashed on photo two');
+  }
+});
+
+it('propagates abort during mark learning without recording a mark-learning failure', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  const controller = new AbortController();
+  const abortError = new DOMException('Aborted', 'AbortError');
+  const learnBrandMarks = vi.fn(async (_project, _def, _digest, signal?: AbortSignal) => {
+    controller.abort(abortError);
+    signal?.throwIfAborted();
+    return { templates: [], photos: 3, distinctPhotos: 3 };
+  });
+
+  await expect(runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => s.project, {
+    signal: controller.signal,
+    assertActive() { if (controller.signal.aborted) throw controller.signal.reason; },
+  })).rejects.toBe(abortError);
+
+  const loaded = (await s.database.load('method-job')).job;
+  expect(loaded?.status).toBe('running');
+  expect(loaded?.methodMarkLearning).toBeUndefined();
+  expect((await s.database.listItems('method-job')).items.every(item => item.status === 'pending')).toBe(true);
 });
 
 it('learns brand marks once before photo 0 on a passing run and records not-checked when fewer than 3 photos are readable', async () => {

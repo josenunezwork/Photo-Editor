@@ -68,6 +68,18 @@ export interface ProjectMethodKeepJournal {
   /** Null identifies a first Keep. Absence leaves older interrupted attempts fenced. */
   readonly retryFrom?: ProjectMethodPublicationReceipt | null;
 }
+/** Durable run-level mark-learning outcome stored on a project-method job before any photo runs. */
+export type ProjectMethodMarkLearningOutcome =
+  | {
+      readonly status: 'ok';
+      readonly photoSetDigest: string;
+      readonly markSetDigest: string;
+    }
+  | {
+      readonly status: 'failed';
+      readonly photoSetDigest: string;
+      readonly error: string;
+    };
 /** Pixels reside only in this detached store, never the plan or item ledger. */
 export interface ProjectMethodCandidateRecord {
   readonly id: string;
@@ -138,6 +150,18 @@ export function decodeProjectMethodKeep(value: unknown): ProjectMethodKeepJourna
     }
   }
   return v as unknown as ProjectMethodKeepJournal;
+}
+
+export function decodeProjectMethodMarkLearningOutcome(value: unknown): ProjectMethodMarkLearningOutcome | null {
+  const ok = readExactDataRecord(value, { required: ['status', 'photoSetDigest', 'markSetDigest'] });
+  if (ok && ok.status === 'ok' && hash(ok.photoSetDigest) && hash(ok.markSetDigest)) {
+    return { status: 'ok', photoSetDigest: ok.photoSetDigest, markSetDigest: ok.markSetDigest };
+  }
+  const failed = readExactDataRecord(value, { required: ['status', 'photoSetDigest', 'error'] });
+  if (failed && failed.status === 'failed' && hash(failed.photoSetDigest) && jsonText(failed.error, 320)) {
+    return { status: 'failed', photoSetDigest: failed.photoSetDigest, error: failed.error };
+  }
+  return null;
 }
 
 export function projectMethodSource(target: ProjectMethodTarget): MethodSampleWitness { return JSON.parse(target.sourceJson) as MethodSampleWitness; }
