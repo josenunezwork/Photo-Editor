@@ -6,7 +6,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
-import { matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
+import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, ProjectSnapshotCapacityError,
   type AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -218,13 +218,15 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               const currentRef = uniqueRef(fresh, ref.id);
               if (!currentRef || rowJson(currentRef) !== preimage) return null;
               if (currentRef?.source.kind === 'handle' && originalSnapshot) {
-                const nextRef: LibraryDocumentRef = { ...currentRef, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
+                const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...currentBase } = currentRef;
+                const nextRef: LibraryDocumentRef = { ...currentBase, ...(thumbnail ? { thumbnail } : {}), originalHandle: currentRef.source.handle,
                   source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' },
                   storageBytes: saved.estimatedBytes, width: applied.after.width, height: applied.after.height,
                   layerCount: applied.after.layers.length, revisionAtAdd: applied.after.revision,
                   versions: [...(currentRef.versions ?? []), { id: request.operationId, tileDocumentId: priorHeadTileDocumentId, savedAt: now,
                     estimatedBytes: originalSnapshot.estimatedBytes, fidelity: 'editable', revisionAtSave: context.document.revision,
-                    title: currentRef.title, width: currentRef.width, height: currentRef.height, layerCount: currentRef.layerCount }] };
+                    title: currentRef.title, width: currentRef.width, height: currentRef.height, layerCount: currentRef.layerCount,
+                    ...(currentRef.sourceByteHash !== undefined ? { sourceByteHash: currentRef.sourceByteHash } : {}) }] };
                 return { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(row => row.id === ref.id ? nextRef : row) };
               }
               const planned = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, { ...saved, title: ref.title, width: applied.after.width,
@@ -315,12 +317,25 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
               || host.cloudBackupEnabled(request.projectId)) return null;
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
-            const expectedCurrent = { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
+            // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
+            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = data.priorRef;
+            const expectedCurrent = { ...priorWithoutProvenance, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,
               storageBytes: ref.storageBytes, revisionAtAdd: ref.revisionAtAdd, versions: ref.versions };
             if (methodJobJson(JSON.parse(JSON.stringify(ref))) !== methodJobJson(JSON.parse(JSON.stringify(expectedCurrent)))) return null;
             if (data.priorSourceKind === 'handle' && !ref.originalHandle) return null;
-            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...data.priorRef, source: { kind: 'handle', handle: ref.originalHandle! } }
-              : { ...data.priorRef, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
+            const keepsImportedSnapshot = data.priorSourceKind === 'snapshot'
+              && data.priorRef.source.kind === 'snapshot'
+              && isValidImportedSnapshotProvenance(data.priorRef.importedSnapshot)
+              && data.priorRef.importedSnapshot.tileDocumentId === data.priorRef.source.tileDocumentId
+              && data.priorRef.importedSnapshot.revision === data.priorRef.revisionAtAdd
+              && (data.priorRef.versions === undefined || data.priorRef.versions.length === 0)
+              && data.priorRef.replacedSource === undefined
+              && data.priorRef.layerCount === 1
+              && ref.originalHandle === undefined;
+            const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = data.priorRef;
+            const restoredBase = keepsImportedSnapshot ? data.priorRef : priorWithoutImportedSnapshot;
+            const restoredRef: LibraryDocumentRef = data.priorSourceKind === 'handle' ? { ...restoredBase, source: { kind: 'handle', handle: ref.originalHandle! } }
+              : { ...restoredBase, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}) };
             const photo = open();
             const denied = undoRefusal(request, photo, isolation);
             if (denied) { refusal = denied; return null; }

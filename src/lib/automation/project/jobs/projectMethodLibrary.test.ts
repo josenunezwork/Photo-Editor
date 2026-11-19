@@ -957,3 +957,140 @@ it('keeps the no-replay fence when the Library write outcome is ambiguous', asyn
   spy.mockRestore();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['uncertain']);
 });
+
+it('clears import provenance on Keep and restores the exact untouched snapshot provenance on Undo and repeat Keep/Undo', async () => {
+  const s = await setup(false, true);
+  const sourceByteHash = 'a'.repeat(64);
+  const importedSnapshot = {
+    tileDocumentId: 'head-0',
+    revision: 1,
+    sourceByteHash,
+    byteLength: 4096,
+    compositeHash: 'b'.repeat(64),
+  };
+  await mutateProject(s.project.id, project => ({
+    ...project,
+    updatedAt: project.updatedAt + 1,
+    documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash, importedSnapshot } : ref),
+  }));
+  const before = structuredClone((await loadProject(s.project.id))!.documents[0]!);
+  const beforeThumbnail = await libraryThumbnailDataUrl(before.thumbnail);
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+    const kept = (await loadProject(s.project.id))!.documents[0]!;
+    expect(kept.sourceByteHash).toBeUndefined();
+    expect(kept.importedSnapshot).toBeUndefined();
+    expect(kept.versions).toHaveLength(1);
+    expect(kept.versions![0]!.sourceByteHash).toBe(sourceByteHash);
+
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+    const restored = (await loadProject(s.project.id))!.documents[0]!;
+    expect({ ...restored, thumbnail: await libraryThumbnailDataUrl(restored.thumbnail) }).toEqual({
+      ...before,
+      thumbnail: beforeThumbnail,
+    });
+    expect(restored.sourceByteHash).toBe(sourceByteHash);
+    expect(restored.importedSnapshot).toEqual(importedSnapshot);
+    expect(useEditorStore.getState().document).toBe(s.before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  }
+});
+
+it('clears sourceByteHash when Keep promotes a handle-backed photo and restores it on Undo', async () => {
+  const s = await setup(true);
+  const sourceByteHash = 'c'.repeat(64);
+  await mutateProject(s.project.id, project => ({
+    ...project,
+    updatedAt: project.updatedAt + 1,
+    documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash } : ref),
+  }));
+  const before = structuredClone((await loadProject(s.project.id))!.documents[0]!);
+
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const kept = (await loadProject(s.project.id))!.documents[0]!;
+  expect(kept.source.kind).toBe('snapshot');
+  expect(kept.sourceByteHash).toBeUndefined();
+  expect(kept.importedSnapshot).toBeUndefined();
+  expect(kept.versions).toHaveLength(1);
+  expect(kept.versions![0]!.sourceByteHash).toBe(sourceByteHash);
+
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const restored = (await loadProject(s.project.id))!.documents[0]!;
+  expect(restored).toEqual(before);
+  expect(restored.source.kind).toBe('handle');
+  expect(restored.sourceByteHash).toBe(sourceByteHash);
+  expect(useEditorStore.getState().document).toBe(s.before);
+});
+
+it.each(['rating', 'title', 'sourceByteHash', 'importedSnapshot'] as const)(
+  'refuses Undo when %s changes on the kept photo after Keep',
+  async change => {
+    const s = await setup();
+    const sourceByteHash = 'd'.repeat(64);
+    const importedSnapshot = {
+      tileDocumentId: 'head-0',
+      revision: 1,
+      sourceByteHash,
+      byteLength: 2048,
+      compositeHash: 'e'.repeat(64),
+    };
+    await mutateProject(s.project.id, project => ({
+      ...project,
+      updatedAt: project.updatedAt + 1,
+      documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash, importedSnapshot } : ref),
+    }));
+    expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+    const keptBeforeMutation = (await loadProject(s.project.id))!.documents[0]!;
+    expect(keptBeforeMutation.source.kind).toBe('snapshot');
+
+    await mutateProject(s.project.id, project => ({
+      ...project,
+      updatedAt: project.updatedAt + 1,
+      documents: project.documents.map((ref, index) => {
+        if (index !== 0) return ref;
+        if (change === 'rating') return { ...ref, rating: 5 };
+        if (change === 'title') return { ...ref, title: 'Renamed after Keep' };
+        if (change === 'sourceByteHash') return { ...ref, sourceByteHash: 'f'.repeat(64) };
+        return {
+          ...ref,
+          importedSnapshot: {
+            ...importedSnapshot,
+            tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'head-0',
+            revision: ref.revisionAtAdd ?? 1,
+          },
+        };
+      }),
+    }));
+    const mutated = (await loadProject(s.project.id))!.documents[0]!;
+    const editorDocument = useEditorStore.getState().document;
+
+    expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('unavailable');
+    expect((await loadProject(s.project.id))!.documents[0]).toEqual(mutated);
+    expect((await s.database.listItems('method-job')).items[0]?.methodKeep?.state).toBe('kept');
+    expect(useEditorStore.getState().document).toBe(editorDocument);
+  },
+);
+
+it('does not retain a mismatched importedSnapshot provenance on Undo', async () => {
+  const s = await setup();
+  const sourceByteHash = 'a'.repeat(64);
+  const mismatchedImportedSnapshot = {
+    tileDocumentId: 'different-head',
+    revision: 1,
+    sourceByteHash,
+    byteLength: 1024,
+    compositeHash: 'b'.repeat(64),
+  };
+  await mutateProject(s.project.id, project => ({
+    ...project,
+    updatedAt: project.updatedAt + 1,
+    documents: project.documents.map((ref, index) => index === 0
+      ? { ...ref, sourceByteHash, importedSnapshot: mismatchedImportedSnapshot }
+      : ref),
+  }));
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const restored = (await loadProject(s.project.id))!.documents[0]!;
+  expect(restored.importedSnapshot).toBeUndefined();
+});
