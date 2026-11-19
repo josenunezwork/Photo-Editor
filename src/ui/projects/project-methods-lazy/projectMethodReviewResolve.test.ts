@@ -4,8 +4,12 @@ import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation
 import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { readProjectMethodCoverage, readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
+import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
+import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { resolveNeedCheckGroupInReview } from './projectMethodReviewResolve';
 
 function paintRect(rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) {
@@ -311,5 +315,54 @@ describe('resolveNeedCheckGroupInReview', () => {
     const afterItems = (await s.database.listItems('method-job')).items;
     expect(afterItems[ord]).toEqual(beforeItem);
     expect(afterJob.updatedAt).toBe(beforeJob.updatedAt);
+  });
+
+  it('D3 records sourceHead on staged candidates and derives staleness across Review, waiting line, coverage, badges, and Keep even after a post-stage head mutation', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-derived-stale', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-derived-stale');
+    expect(ord).toBeGreaterThanOrEqual(0);
+
+    // Promote via keep-size while head matches; verify sourceHead is recorded on both item receipt and candidate record.
+    const promoted = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(promoted).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    const stagedItem = (await s.database.listItems('method-job')).items[ord]!;
+    const stagedCandidate = await s.database.readMethodCandidate('method-job', ord);
+    expect(stagedItem.methodResult?.sourceHead).toBeDefined();
+    expect(stagedCandidate?.sourceHead).toEqual(stagedItem.methodResult?.sourceHead);
+
+    // Mutate the photo's Library head after staging (simulating a write race or later edit).
+    const job = (await s.database.load('method-job')).job!;
+    const ref = s.project.documents.find(d => d.id === 'small-derived-stale')!;
+    ref.source = { kind: 'snapshot', tileDocumentId: 'mutated-after-stage', fidelity: 'editable' };
+
+    const rows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(rows[ord]!.state).toBe('stale');
+    expect(rows[ord]!.reason).toBe(PROJECT_METHODS_COPY.stalePhoto);
+    expect(passingOrdinals(rows)).not.toContain(ord);
+
+    const waiting = projectMethodWaiting(job, (await s.database.listItems('method-job')).items, undefined, s.project);
+    expect(waiting?.label).not.toBe(`${rows.length} ready to keep`);
+    const states = await readProjectPhotoLookStates(s.project, s.database);
+    expect(states.get('small-derived-stale')).toBeUndefined();
+    const coverage = await readProjectMethodCoverage(s.project, [s.version.methodId], s.database);
+    expect(coverage.get(s.version.methodId)?.newPhotoIds).toContain('small-derived-stale');
+
+    // Keep refuses the stale staged candidate without mutating the photo.
+    expect(await keepProjectMethodResults('method-job', [ord], { database: s.database, ...s.publication })).toEqual(['stale-source']);
+    expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'mutated-after-stage', fidelity: 'editable' });
   });
 });

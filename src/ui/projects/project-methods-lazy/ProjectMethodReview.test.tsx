@@ -787,3 +787,62 @@ it('says once at the top when a remove or replace run learned no shared logo, an
   await screen.findByText('Photo a');
   expect(screen.queryByText(COPY.reviewNoSharedLogoLearned)).toBeNull();
 });
+
+it('derives staged results as stale when their recorded head no longer matches or the photo is gone, hiding Keep and excluding them from counts and Keep All', async () => {
+  const version = await sampleTestVersion();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  // Photo a matches its recorded head; Photo b has a newer tileDocumentId; Photo c was removed from the project.
+  const liveProject: LibraryProject = {
+    ...project,
+    documents: [
+      { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 't-a' }, revisionAtAdd: 1, versions: [] },
+      { ...project.documents[1]!, source: { kind: 'snapshot', tileDocumentId: 't-b-edited' }, revisionAtAdd: 2, versions: [] },
+    ],
+  };
+  items.value = [
+    item(0, 'succeeded', { methodResult: { sourceHead: { headTileDocumentId: 't-a', revisionAtAdd: 1, versionCount: 0 } } }),
+    item(1, 'succeeded', { methodResult: { sourceHead: { headTileDocumentId: 't-b', revisionAtAdd: 1, versionCount: 0 } } }),
+    item(2, 'succeeded', { methodResult: { sourceHead: { headTileDocumentId: 't-c', revisionAtAdd: 1, versionCount: 0 } } }),
+  ];
+  const job = {
+    ...completedJob('job'),
+    plan: {
+      projectMethod: {
+        projectCreatedAt: liveProject.createdAt,
+        versionJson: JSON.stringify(version),
+        targets: [
+          { documentRefId: 'a', headTileDocumentId: 't-a', revisionAtAdd: 1, versionCount: 0 },
+          { documentRefId: 'b', headTileDocumentId: 't-b', revisionAtAdd: 1, versionCount: 0 },
+          { documentRefId: 'c', headTileDocumentId: 't-c', revisionAtAdd: 1, versionCount: 0 },
+        ],
+      },
+    },
+  } as unknown as AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [job] });
+  const footer = renderReview({ project: liveProject });
+
+  // Only Photo a is Ready (1 of 3); Keep All Ready says 1; kept count says 0 of 1.
+  expect(await screen.findByText(COPY.readySection(1))).toBeTruthy();
+  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(1) });
+  expect(keepAll).toBeTruthy();
+  expect(footer.getByText(COPY.keptCount(0, 1))).toBeTruthy();
+
+  // Photo b (edited) and Photo c (removed) both show "This photo changed. Run the look again." and have NO Keep button.
+  const staleMessages = await screen.findAllByText('This photo changed. Run the look again.');
+  expect(staleMessages).toHaveLength(2);
+  const cardB = within(screen.getByRole('heading', { name: 'Photo b' }).closest('li')!);
+  expect(cardB.queryByRole('button', { name: COPY.keep })).toBeNull();
+  const cardC = within(screen.getByRole('heading', { name: 'c' }).closest('li')!);
+  expect(cardC.queryByRole('button', { name: COPY.keep })).toBeNull();
+
+  // Waiting line also counts only the 1 fresh Ready photo.
+  const waiting = projectMethodWaiting(job, items.value as AutomationJobItem[], undefined, liveProject);
+  expect(waiting?.label).toBe(PROJECT_CARD_COPY.ready(1));
+
+  // Coverage counts only the 1 fresh prepared photo.
+  const coverage = await readProjectMethodCoverage(liveProject, ['method-1'], {
+    list: async () => ({ jobs: [{ ...job, plan: { ...job.plan, kind: PROJECT_METHOD_JOB_KIND, recipeId: 'method-1', target: { kind: 'project', projectId: liveProject.id } } } as unknown as AutomationJobRecord], corruptCount: 0 }),
+    listItems: async () => ({ items: items.value as AutomationJobItem[], corruptCount: 0 }),
+  });
+  expect(coverage.get('method-1')?.prepared).toBe(1);
+});

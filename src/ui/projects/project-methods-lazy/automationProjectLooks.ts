@@ -46,7 +46,11 @@ async function readLookResults(project: LibraryProject, jobs: readonly Automatio
       || items.some((item, ordinal) => item.ordinal !== ordinal || item.documentRefId !== targets[ordinal]?.documentRefId)) {
       throw new Error(JOB_COPY.ledgerCheck);
     }
-    const rows = await projectMethodRowsFromItems(items, { finishedTargets: targets });
+    const rows = await projectMethodRowsFromItems(items, {
+      finishedTargets: targets,
+      project,
+      projectCreatedAt: job.plan.projectMethod?.projectCreatedAt,
+    });
     const live = projectMethodReviewIsLive(job);
     const stale = job.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook;
     const results = byLook.get(job.plan.recipeId) ?? new Map<string, ProjectLookPhoto>();

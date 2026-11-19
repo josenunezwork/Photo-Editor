@@ -13,7 +13,7 @@ import {
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { projectMethodTargetCurrent } from './projectMethodPlan';
+import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
@@ -112,8 +112,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (!record || (reviewing ? record.lease || !['succeeded', 'interrupted', 'cancelled'].includes(record.status) : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
-        if (canonicalJson(record.plan) !== planJson || !summary || !item
+        const liveTarget = record.plan.projectMethod?.targets[candidate.ordinal];
+        if (canonicalJson(record.plan) !== planJson || !summary || !item || !liveTarget
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
+        const recordedHead = projectMethodTargetHead(liveTarget);
+        if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, recordedHead)) {
+          return { status: 'invalid-transition' };
+        }
         if (reviewing) {
           // The user can settle only the same held row they saw. A competing click or rerun cannot replace it.
           if (item.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== authority.reviewFailure
@@ -133,7 +138,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
         const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
         if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
-        const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
+        const methodResult = {
+          candidateId: candidate.id,
+          payloadDigest: candidate.payloadDigest,
+          storageBytes: bytes,
+          executionJson: canonicalJson(candidate.receipt),
+          sourceHead: candidate.sourceHead ?? recordedHead,
+        };
         const { methodFailureJson: _failure, needsCheck: _needsCheck, ...previous } = item;
         const nextItem = { ...previous, status: 'succeeded' as const, endedAt: now, skipReason: null, methodResult };
         if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
@@ -194,6 +205,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         return { status: 'invalid-transition' };
       }
       const planJson = canonicalJson(checked.job.plan);
+      const expectedHead = projectMethodTargetHead(target);
       const locked = await withProjectPhotoWrite<AutomationJobMutationResult>(projectId, target.documentRefId, async () => {
         const currentProject = await readProject(projectId);
         if (!projectMethodTargetCurrent(currentProject, scope, target)) return { status: 'invalid-transition' };
@@ -205,8 +217,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
             || !['succeeded', 'interrupted', 'cancelled'].includes(record.status)) return { status: 'fenced' };
           const summary = record.batchSummary;
+          const liveTarget = record.plan.projectMethod?.targets[ordinal];
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
-          if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== null || !item || item.status !== 'skipped'
+          if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== null || !liveTarget
+            || !sameProjectMethodSourceHead(projectMethodTargetHead(liveTarget), expectedHead)
+            || !item || item.status !== 'skipped' || item.methodResult || item.methodKeep
             || !item.needsCheck || item.methodFailureJson !== expectedFailureJson) return { status: 'invalid-transition' };
           const nextItem: AutomationJobItem = {
             ...item,
@@ -235,7 +250,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const { job, item, candidate } = snapshot;
       if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
         || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
-        || item.methodResult.executionJson !== canonicalJson(candidate.receipt)) return null;
+        || item.methodResult.executionJson !== canonicalJson(candidate.receipt)
+        || (item.methodResult.sourceHead && candidate.sourceHead
+          && !sameProjectMethodSourceHead(item.methodResult.sourceHead, candidate.sourceHead))) return null;
       return await validateMethodCandidate(job.plan, candidate) ? candidate : null;
     },
 

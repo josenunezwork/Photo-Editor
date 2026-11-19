@@ -208,6 +208,8 @@ export async function loadProofSheetDataset(
     const finished = job ? !projectMethodReviewIsLive(job) : true;
     const rows = await projectMethodResultRows(database as AutomationJobsDatabase, source.jobId, {
       finishedTargets: finished ? job?.plan.projectMethod?.targets : undefined,
+      project,
+      projectCreatedAt: job?.plan.projectMethod?.projectCreatedAt,
     });
     const entries = rows
       .map((row) => mapResultRowToEntry(source.jobId, row, refsById))
@@ -233,6 +235,8 @@ export async function loadProofSheetDataset(
     if (jobVersion) latestVersion = jobVersion;
     const rows = await projectMethodResultRows(database as AutomationJobsDatabase, job.id, {
       finishedTargets: job.plan.projectMethod?.targets,
+      project,
+      projectCreatedAt: job.plan.projectMethod?.projectCreatedAt,
     });
     for (const row of rows) {
       if (row.missing) continue;

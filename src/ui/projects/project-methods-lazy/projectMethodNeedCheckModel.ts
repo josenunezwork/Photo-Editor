@@ -192,6 +192,7 @@ export function needCheckCardDetail(
   group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>,
   terminal: boolean,
 ): string | null {
+  if (row.state === 'stale') return PROJECT_METHODS_COPY.stalePhoto;
   const reason = row.peerBusy ? PROJECT_METHODS_COPY.peerBusy : row.missing ? PROJECT_METHODS_COPY.noResult
     : row.state === 'uncertain' ? PROJECT_METHODS_COPY.uncertain
       : row.state === 'needs-check' ? row.reason ?? PROJECT_METHODS_COPY.checkFailed
@@ -245,6 +246,7 @@ const TONE_TOKENS = new Set([
 
 export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethodNeedCheckGroupKind {
   if (row.peerBusy) return 'peer-busy';
+  if (row.state === 'stale') return 'source-changed';
   if (row.state === 'uncertain') return 'uncertain';
   if (row.missing) return 'source-unreadable';
   if (row.state === 'pending' || row.state === 'running') return 'not-processed';

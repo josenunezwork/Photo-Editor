@@ -10,7 +10,7 @@ import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
-import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from './projectMethodPlan';
+import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 
@@ -86,6 +86,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     const item = ledger.items.find(row => row.ordinal === ordinal);
     const target = scope.targets[ordinal];
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
+    const methodResult = item.methodResult;
     const previous = item.methodKeep ?? null;
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
     if (previous && readyOnly) return 'unavailable';
@@ -96,11 +97,14 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       try {
         const project = await ports.getProject(projectId);
         if (!projectMethodTargetCurrent(project, scope, target)) return 'stale-source';
+        const expectedHead = projectMethodTargetHead(target);
+        if (methodResult.sourceHead && !sameProjectMethodSourceHead(methodResult.sourceHead, expectedHead)) return 'stale-source';
         if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
         const refusal = await ports.refusePublication?.(project!, target, version.definition.artifact.targetProfile, previous !== null);
         if (refusal) return refusal;
         const candidate = await ports.database.readMethodCandidate(jobId, ordinal);
         if (!candidate) return 'storage-refused';
+        if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, expectedHead)) return 'stale-source';
         if (!await projectMethodSourceMatches(project!, target, ports.readSource)) return 'stale-source';
         const latest = await ports.getProject(projectId);
         if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';

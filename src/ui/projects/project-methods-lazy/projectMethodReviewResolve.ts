@@ -10,7 +10,7 @@ import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/datab
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { methodReviewFailureDigest, projectMethodSource, type ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { learnProjectBrandMarks } from './projectMethodBrandMarks';
@@ -117,7 +117,7 @@ export async function resolveNeedCheckGroupInReview(input: {
         proof.parameters,
       );
       if (result.status === 'checks-passed') {
-        const record = await createMethodCandidateRecord(jobId, ordinal, result, override);
+        const record = await createMethodCandidateRecord(jobId, ordinal, result, override, projectMethodTargetHead(target));
         const stored = await database.stageReviewedMethodCandidate(jobId, item.methodFailureJson, record);
         if (stored.status === 'updated') promoted++;
         else stillNeedsCheck++;

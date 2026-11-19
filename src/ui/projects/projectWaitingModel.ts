@@ -136,9 +136,12 @@ export function projectMethodWaiting(
       done++;
       continue;
     }
-    const targetStale = !!ref && target.headTileDocumentId !== undefined
-      && (!matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
-        || (target.versionCount !== undefined && (ref.versions?.length ?? 0) !== target.versionCount))
+    const recordedHead = item?.methodResult?.sourceHead ?? (target.headTileDocumentId !== undefined
+      ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd, versionCount: target.versionCount }
+      : undefined);
+    const targetStale = !!ref && recordedHead !== undefined
+      && (!matchesProjectPhotoHead(ref, { tileDocumentId: recordedHead.headTileDocumentId, revisionAtAdd: recordedHead.revisionAtAdd })
+        || (recordedHead.versionCount !== undefined && (ref.versions?.length ?? 0) !== recordedHead.versionCount))
       && !(item?.methodKeep?.publication && matchesProjectPhotoHead(ref, {
         tileDocumentId: item.methodKeep.publication.headTileDocumentId,
         revisionAtAdd: item.methodKeep.publication.documentRevision,

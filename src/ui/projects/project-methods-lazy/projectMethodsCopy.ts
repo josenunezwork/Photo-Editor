@@ -363,7 +363,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  stalePhoto: 'This photo changed since this result was made.',
+  stalePhoto: 'This photo changed. Run the look again.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',

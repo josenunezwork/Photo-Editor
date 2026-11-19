@@ -65,11 +65,18 @@ export interface ProjectMethodScope {
   /** Present when at least one shared corner logo was learned while proving this look. */
   readonly provedWithLearnedMarks?: true;
 }
+export interface ProjectMethodSourceHead {
+  readonly headTileDocumentId: string | null;
+  readonly revisionAtAdd: number | null;
+  readonly versionCount: number;
+}
 export interface ProjectMethodResultReceipt {
   readonly candidateId: string;
   readonly payloadDigest: string;
   readonly storageBytes: number;
   readonly executionJson: string;
+  /** Photo head this staged result was computed from; readiness is derived against the live photo head on every read. */
+  readonly sourceHead?: ProjectMethodSourceHead;
 }
 export interface ProjectMethodPublicationReceipt {
   readonly operationId: string;
@@ -108,6 +115,8 @@ export interface ProjectMethodCandidateRecord {
   readonly nativePixels: ProjectMethodNativePixels;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
+  /** Exact photo head this candidate was computed from; readiness is derived from this head on every read. */
+  readonly sourceHead?: ProjectMethodSourceHead;
   /** Present only when promoted from Need a check via a bounded review group action. */
   readonly reviewOverride?: ProjectMethodReviewOverride;
 }
@@ -163,9 +172,29 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(v.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) };
 }
+export function decodeProjectMethodSourceHead(value: unknown): ProjectMethodSourceHead | null {
+  const h = readExactDataRecord(value, { required: ['headTileDocumentId', 'revisionAtAdd', 'versionCount'] });
+  return h
+    && (h.headTileDocumentId === null || id(h.headTileDocumentId))
+    && (h.revisionAtAdd === null || integer(h.revisionAtAdd))
+    && integer(h.versionCount)
+    ? { headTileDocumentId: h.headTileDocumentId, revisionAtAdd: h.revisionAtAdd, versionCount: h.versionCount }
+    : null;
+}
 export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
-  const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
-  return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
+  const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'], optional: ['sourceHead'] });
+  if (!v || !id(v.candidateId) || !hash(v.payloadDigest) || !integer(v.storageBytes) || v.storageBytes > 1024 * 1024 * 1024 || !jsonText(v.executionJson, 32768)) {
+    return null;
+  }
+  const sourceHead = v.sourceHead === undefined ? undefined : decodeProjectMethodSourceHead(v.sourceHead);
+  if (v.sourceHead !== undefined && !sourceHead) return null;
+  return {
+    candidateId: v.candidateId,
+    payloadDigest: v.payloadDigest,
+    storageBytes: v.storageBytes,
+    executionJson: v.executionJson,
+    ...(sourceHead ? { sourceHead } : {}),
+  };
 }
 function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
   const p = readExactDataRecord(value, {

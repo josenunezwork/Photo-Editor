@@ -14,7 +14,7 @@ import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
-import { readProjectMethodPlan, projectMethodTargetCurrent, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
+import { readProjectMethodPlan, projectMethodTargetCurrent, projectMethodTargetHead, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -413,7 +413,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       continue;
     }
     let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-    try { record = await createMethodCandidateRecord(job.id, ordinal, result); }
+    try { record = await createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target)); }
     catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
     try {
       const stored = await database.stageMethodCandidate(job.id, fence, record);

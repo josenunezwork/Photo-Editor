@@ -26,7 +26,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
 import { FindLargerOriginalsDialog, type LargerOriginalFileItem } from './FindLargerOriginalsDialog';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
-import { passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
+import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { resolveNeedCheckGroupInReview, saveMarginTextLeaveOutToLook } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -80,7 +80,7 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
-  const [rows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
+  const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
   const [activity, setActivity] = useState<
     | { kind: 'keep' | 'undo-all'; done: number; total: number }
@@ -129,6 +129,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const focusedSection = useRef(false);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
+  const rows = useMemo(() => deriveProjectMethodRowFreshness(rawRows, project, scope), [rawRows, project, scope]);
   const versionJson = job?.plan.projectMethod?.versionJson;
   const proofJson = job?.plan.projectMethod?.proofJson;
   const projectId = project.id;
@@ -175,12 +176,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     try {
       const next = await projectMethodResultRows(automationJobsDatabase, jobId, {
         finishedTargets: finished ? latest.plan.projectMethod?.targets : undefined,
+        project,
+        projectCreatedAt: latest?.plan.projectMethod?.projectCreatedAt,
         reconcileUndo: finished && recoverIntents ? item => reconcileProjectMethodUndo(jobId, item, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
         reconcileKeep: finished && recoverIntents ? ordinal => reconcileProjectMethodKeep(jobId, ordinal, { database: automationJobsDatabase, getProject: loadProjectStrict }, 'review') : undefined,
       });
       if (version === refreshVersion.current) setRows(next);
     } catch { /* The job record remains the durable source. */ }
-  }, [jobId]);
+  }, [jobId, project]);
   useEffect(() => {
     const previous = lastRefresh.current;
     if (previous?.terminal !== terminal || previous.updatedAt !== job?.updatedAt) {
@@ -515,7 +518,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const blockedByStaleLook = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook;
   const staleLook = blockedByStaleLook || rows.some(row => row.staleLook);
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
-  const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain');
+  const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain' || row.state === 'stale');
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
   const done = rows.filter(row => !row.missing && row.state !== 'pending' && row.state !== 'running').length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;

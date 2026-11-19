@@ -13,15 +13,15 @@ import type { LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automat
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
@@ -324,10 +324,11 @@ export interface ProjectMethodFailureSummary {
 export interface ProjectMethodResultRow {
   readonly ordinal: number;
   readonly documentRefId: string;
-  readonly state: 'pending' | 'running' | 'changed' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
+  readonly state: 'pending' | 'running' | 'changed' | 'stale' | 'needs-check' | 'kept' | 'undone' | 'uncertain';
   readonly reason: string | null;
   readonly failure?: ProjectMethodFailureSummary;
   readonly hasCandidate?: true;
+  readonly recordedHead?: ProjectMethodSourceHead;
   readonly missing?: true;
   readonly undoneOperationId?: string;
   readonly staleLook?: true;
@@ -341,7 +342,9 @@ export interface ProjectMethodResultRow {
   readonly markNotCheckedReason?: 'too-few-photos';
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
-  readonly finishedTargets?: readonly { documentRefId: string }[];
+  readonly finishedTargets?: readonly (Partial<ProjectMethodTarget> & { readonly documentRefId: string })[];
+  readonly project?: Pick<LibraryProject, 'createdAt' | 'documents'>;
+  readonly projectCreatedAt?: number;
   readonly reconcileUndo?: (item: AutomationJobItem) => Promise<ProjectMethodUndoReconciliation>;
   readonly reconcileKeep?: (ordinal: number) => Promise<ProjectMethodKeepReconciliation>;
 } = {}): Promise<ProjectMethodResultRow[]> {
@@ -349,14 +352,32 @@ export async function projectMethodResultRows(database: AutomationJobsDatabase, 
   return projectMethodRowsFromItems(items, options);
 }
 
+/** Derives live head freshness for staged unkept rows against the current project on every read. */
+export function deriveProjectMethodRowFreshness(
+  rows: readonly ProjectMethodResultRow[],
+  project: Pick<LibraryProject, 'createdAt' | 'documents'> | undefined,
+  scope?: Pick<ProjectMethodScope, 'projectCreatedAt' | 'targets'>,
+): ProjectMethodResultRow[] {
+  if (!project) return [...rows];
+  return rows.map(row => {
+    if (row.state !== 'changed') return row;
+    const target = scope?.targets?.[row.ordinal];
+    const head: ProjectMethodSourceHead | undefined = row.recordedHead ?? (target && target.headTileDocumentId !== undefined
+      ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
+      : undefined);
+    if (projectMethodHeadCurrent(project, scope?.projectCreatedAt, row.documentRefId, head)) return row;
+    return { ...row, state: 'stale', reason: PROJECT_METHODS_COPY.stalePhoto };
+  });
+}
+
 export async function projectMethodRowsFromItems(items: readonly AutomationJobItem[], options: Parameters<typeof projectMethodResultRows>[2] = {}): Promise<ProjectMethodResultRow[]> {
-  const { finishedTargets, reconcileUndo, reconcileKeep } = options;
+  const { finishedTargets, project, projectCreatedAt, reconcileUndo, reconcileKeep } = options;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({
-    ordinal, documentRefId: target.documentRefId, item: byOrdinal.get(ordinal),
-  })) : items.map(item => ({ ordinal: item.ordinal, documentRefId: item.documentRefId, item }));
+    ordinal, documentRefId: target.documentRefId, target, item: byOrdinal.get(ordinal),
+  })) : items.map(item => ({ ordinal: item.ordinal, documentRefId: item.documentRefId, target: undefined, item }));
   const rows: ProjectMethodResultRow[] = [];
-  for (const { ordinal, documentRefId, item } of review) {
+  for (const { ordinal, documentRefId, target, item } of review) {
     if (!item || projectMethodReviewItemMissing(item, documentRefId, !!finishedTargets?.length)) {
       rows.push({ ordinal, documentRefId, state: 'needs-check', reason: null, missing: true });
       continue;
@@ -436,9 +457,17 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       } catch { /* Optional display notes do not alter row state. */ }
     }
     const notes = describeMethodResultNotes(derivedSummary);
-    const state = projectMethodReviewItemState(item, keep ?? null);
+    const rawState = projectMethodReviewItemState(item, keep ?? null);
+    const recordedHead: ProjectMethodSourceHead | undefined = item.methodResult?.sourceHead
+      ?? (target && target.headTileDocumentId !== undefined
+        ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
+        : undefined);
+    const isStaleHead = rawState === 'changed' && Boolean(project)
+      && !projectMethodHeadCurrent(project, projectCreatedAt, documentRefId, recordedHead);
+    const state = isStaleHead ? 'stale' as const : rawState;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true } : {}),
+      ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),
       ...(state === 'undone' && undoneOperationId ? { undoneOperationId } : {}),
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
@@ -450,7 +479,9 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         ? { markNotCheckedReason: notes.markNotCheckedReason ?? failureMarkNotCheckedReason }
         : {}),
       ...(state === 'needs-check' && failure ? { failure } : {}),
-      reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
+      reason: state === 'stale'
+        ? PROJECT_METHODS_COPY.stalePhoto
+        : state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }
   return rows;
 }
