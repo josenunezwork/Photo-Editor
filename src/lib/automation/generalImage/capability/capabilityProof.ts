@@ -84,7 +84,9 @@ export const MAX_PROOF_ATTEMPTS = 16;
 export const SAVED_CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 10,
   maxNodes: 50_000,
-  maxStringCodeUnits: 32_768,
+  // `canonicalStableJson` counts `maxStringCodeUnits` cumulatively across all keys and values.
+  // A 256-photo saved proof plus 16 KiB source stays well below the 512 KiB JSON byte ceiling.
+  maxStringCodeUnits: 400_000,
   maxUtf8Bytes: MAX_SAVED_CAPABILITY_JSON_BYTES,
 });
 
