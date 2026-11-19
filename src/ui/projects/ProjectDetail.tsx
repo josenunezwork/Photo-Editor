@@ -162,6 +162,7 @@ import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
@@ -1044,32 +1045,49 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         }
         return false;
       }
-      if (ref.source.kind === 'snapshot') {
-        const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true });
-        if (!opened.opened) {
-          const currentView = documentOpenWorkflow.report(attempt, 'refused', opened.reason);
-          if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
-            actions.showToast(opened.reason, 'error');
+      const guarded = await openProjectPhotoWithGuard({
+        project: requestedProject,
+        ref,
+        closeTab: actions.closeDocumentTab,
+        openRef: async activeRef => {
+          if (activeRef.source.kind === 'snapshot') {
+            const opened = await actions.openLibrarySnapshotInTab(activeRef.source.tileDocumentId, activeRef.title, { preserveHubOnOpen: true });
+            if (!opened.opened) {
+              return {
+                opened: false,
+                reason: opened.reason,
+                failureReported: Object.hasOwn(opened, 'failureReported') && opened.failureReported === true,
+              };
+            }
+            return { opened: true };
           }
-          return false;
-        }
-      } else {
-        const file = await resolveDocumentFile(ref);
-        if (!file) {
-          if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openPixelsUnavailable)) {
-            actions.showToast(PROJECT_DETAIL_COPY.openPixelsUnavailable, 'error');
+          if (activeRef.source.kind !== 'handle') {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openReplacedWhileOpening };
           }
-          return false;
-        }
-        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, ref.source.handle);
-        if (!opened.opened) {
+          const file = await resolveDocumentFile(activeRef);
+          if (!file) {
+            return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
+          }
+          const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, activeRef.source.handle);
+          return opened.opened ? { opened: true } : { opened: false };
+        },
+        onConfirmedOpen: (confirmedRef, projectCreatedAt) => {
+          rememberHubSnapshotOpenLink(requestedProject.id, confirmedRef, useEditorStore.getState().document?.id, undefined, projectCreatedAt);
+        },
+      });
+      if (!guarded.opened) {
+        if (guarded.reason) {
+          const currentView = documentOpenWorkflow.report(attempt, 'refused', guarded.reason);
+          if (currentView && guarded.failureReported !== true) {
+            actions.showToast(guarded.reason, 'error');
+          }
+        } else {
           documentOpenWorkflow.report(attempt, 'not-opened');
-          return false;
         }
+        return false;
       }
-      rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id, undefined, requestedProject.createdAt);
       didOpen = true;
-      void touchProjectOpened(requestedProject.id, ref.id);
+      void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
     } catch (error) {
       const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
