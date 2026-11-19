@@ -244,23 +244,147 @@ function cornerBackdrop(image: BrandMarkRaster, window: BrandMarkBox, corner: Br
 }
 
 function canonicalPatch(image: BrandMarkRaster, box: BrandMarkBox): Uint8Array {
-  const out = new Uint8Array(PW * PH * 4);
-  for (let cy = 0; cy < PH; cy++) {
-    const iy0 = Math.max(0, Math.floor(box.y + cy * box.height / PH));
-    const iy1 = Math.min(image.height, Math.max(iy0 + 1, Math.ceil(box.y + (cy + 1) * box.height / PH)));
-    for (let cx = 0; cx < PW; cx++) {
-      const ix0 = Math.max(0, Math.floor(box.x + cx * box.width / PW));
-      const ix1 = Math.min(image.width, Math.max(ix0 + 1, Math.ceil(box.x + (cx + 1) * box.width / PW)));
+  return resampleImageBoxRgba(image, box, PW, PH);
+}
+
+function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
+  const out = new Uint8Array(dw * dh * 4);
+  if (box.width === dw && box.height === dh) {
+    for (let cy = 0; cy < dh; cy++) {
+      const sy = box.y + cy;
+      const srcStart = (sy * image.width + box.x) * 4;
+      const dstStart = cy * dw * 4;
+      for (let cx = 0; cx < dw; cx++) {
+        const sp = srcStart + cx * 4;
+        const dp = dstStart + cx * 4;
+        out[dp] = image.rgba[sp]!;
+        out[dp + 1] = image.rgba[sp + 1]!;
+        out[dp + 2] = image.rgba[sp + 2]!;
+        out[dp + 3] = 255;
+      }
+    }
+    return out;
+  }
+  for (let cy = 0; cy < dh; cy++) {
+    const iy0 = Math.max(0, Math.floor(box.y + cy * box.height / dh));
+    const iy1 = Math.min(image.height, Math.max(iy0 + 1, Math.ceil(box.y + (cy + 1) * box.height / dh)));
+    for (let cx = 0; cx < dw; cx++) {
+      const ix0 = Math.max(0, Math.floor(box.x + cx * box.width / dw));
+      const ix1 = Math.min(image.width, Math.max(ix0 + 1, Math.ceil(box.x + (cx + 1) * box.width / dw)));
       let r = 0, g = 0, b = 0, n = 0;
       for (let y = iy0; y < iy1; y++) for (let x = ix0; x < ix1; x++) {
         const p = (y * image.width + x) * 4;
         r += image.rgba[p]!; g += image.rgba[p + 1]!; b += image.rgba[p + 2]!; n++;
       }
-      const o = (cy * PW + cx) * 4;
+      const o = (cy * dw + cx) * 4;
       out[o] = Math.round(r / n); out[o + 1] = Math.round(g / n); out[o + 2] = Math.round(b / n); out[o + 3] = 255;
     }
   }
   return out;
+}
+
+function resamplePatchRgba(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  if (sw === dw && sh === dh) return src;
+  return resampleImageBoxRgba({ width: sw, height: sh, rgba: src }, { x: 0, y: 0, width: sw, height: sh }, dw, dh);
+}
+
+/** Gentle separable 3-tap blur matching downscaled thumbnail / JPEG 4:2:0 softness when matching small photos. */
+function blurPatchRgba(src: Uint8Array, w: number, h: number, sideWeight = 0.18): Uint8Array {
+  const centerWeight = 1 - 2 * sideWeight;
+  const tmp = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const xl = Math.max(0, x - 1), xr = Math.min(w - 1, x + 1);
+      const pl = (y * w + xl) * 4, pc = (y * w + x) * 4, pr = (y * w + xr) * 4;
+      for (let c = 0; c < 3; c++) {
+        tmp[pc + c] = Math.round(sideWeight * src[pl + c]! + centerWeight * src[pc + c]! + sideWeight * src[pr + c]!);
+      }
+      tmp[pc + 3] = 255;
+    }
+  }
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const yt = Math.max(0, y - 1), yb = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      const pt = (yt * w + x) * 4, pc = (y * w + x) * 4, pb = (yb * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        out[pc + c] = Math.round(sideWeight * tmp[pt + c]! + centerWeight * tmp[pc + c]! + sideWeight * tmp[pb + c]!);
+      }
+      out[pc + 3] = 255;
+    }
+  }
+  return out;
+}
+
+function gridAgreement(a: Uint8Array, b: Uint8Array, w: number, h: number): { correlation: number; difference: number } {
+  const count = w * h;
+  let meanA = 0, meanB = 0, difference = 0;
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    meanA += luminance(a, p);
+    meanB += luminance(b, p);
+    difference += (Math.abs(a[p]! - b[p]!) + Math.abs(a[p + 1]! - b[p + 1]!) + Math.abs(a[p + 2]! - b[p + 2]!)) / 3;
+  }
+  meanA /= count;
+  meanB /= count;
+  let num = 0, denA = 0, denB = 0;
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    const da = luminance(a, p) - meanA;
+    const db = luminance(b, p) - meanB;
+    num += da * db;
+    denA += da * da;
+    denB += db * db;
+  }
+  const denominator = Math.sqrt(denA * denB);
+  return { correlation: denominator > 1e-3 ? num / denominator : 0, difference: difference / count };
+}
+
+interface ScaleResampledTemplate {
+  readonly tw: number;
+  readonly th: number;
+  readonly down: Uint8Array;
+  readonly blurred: Uint8Array;
+}
+
+function prepareTemplateForBoxSize(templatePatchRgba: Uint8Array, bw: number, bh: number): ScaleResampledTemplate | null {
+  if (bw >= PW && bh >= PH) return null;
+  const tw = Math.max(8, Math.min(PW, bw));
+  const th = Math.max(4, Math.min(PH, bh));
+  const down = resamplePatchRgba(templatePatchRgba, PW, PH, tw, th);
+  const blurred = blurPatchRgba(down, tw, th, 0.18);
+  return { tw, th, down, blurred };
+}
+
+function pickBetterAgreement(
+  a: { correlation: number; difference: number },
+  b: { correlation: number; difference: number },
+): { correlation: number; difference: number } {
+  const maxDiff = BRAND_MARK_RULES.matchDifference;
+  const aOk = a.difference <= maxDiff;
+  const bOk = b.difference <= maxDiff;
+  if (aOk !== bOk) return aOk ? a : b;
+  return b.correlation > a.correlation ? b : a;
+}
+
+/**
+ * Compares a `96 × 32` template against `image[box]`. For photos whose mark box is smaller than `96 × 32`,
+ * also compares against the template resampled down to the photo's own scale (raw and gently blur-tolerant) so a
+ * crisp high-resolution template still matches blurry small photos accurately.
+ */
+function patchAgreementForBox(
+  templatePatchRgba: Uint8Array,
+  image: BrandMarkRaster,
+  box: BrandMarkBox,
+  precomputed?: ScaleResampledTemplate | null,
+): { correlation: number; difference: number } {
+  let best = patchAgreement(templatePatchRgba, canonicalPatch(image, box), 0, 0);
+  const scaled = precomputed !== undefined ? precomputed : prepareTemplateForBoxSize(templatePatchRgba, box.width, box.height);
+  if (!scaled) return best;
+  const photoAtScale = resampleImageBoxRgba(image, box, scaled.tw, scaled.th);
+  best = pickBetterAgreement(best, gridAgreement(scaled.down, photoAtScale, scaled.tw, scaled.th));
+  best = pickBetterAgreement(best, gridAgreement(scaled.blurred, photoAtScale, scaled.tw, scaled.th));
+  return best;
 }
 
 /** Luminance correlation and mean colour difference of two patches, with `b` shifted by `(dx, dy)` patch pixels. */
@@ -1279,6 +1403,44 @@ export function createBrandMarkLearner(
           sample: { width: sample.width, height: sample.height, rgba: sample.rgba.slice() },
         };
       };
+      const itemResolutionScale = (m: Candidate) => Math.sqrt(m.box.width * m.box.height);
+      const partitionScaleBands = (items: readonly Candidate[]): Candidate[][] => {
+        const sorted = [...items].sort((a, b) => (itemResolutionScale(b) - itemResolutionScale(a)) || (a.photo - b.photo));
+        const bands: Candidate[][] = [];
+        for (const item of sorted) {
+          const s = itemResolutionScale(item);
+          const current = bands.at(-1);
+          if (current && s >= itemResolutionScale(current[0]!) * 0.72) {
+            current.push(item);
+          } else {
+            bands.push([item]);
+          }
+        }
+        return bands;
+      };
+      const pickSharpestWitnessBand = (bands: readonly (readonly Candidate[])[]): { readonly items: readonly Candidate[]; readonly usedBands: number } => {
+        for (let i = 0; i < bands.length; i++) {
+          if (countDistinctProducts(bands[i]!) >= minimumWitnesses) {
+            return { items: bands[i]!, usedBands: i + 1 };
+          }
+        }
+        const merged: Candidate[] = [];
+        for (let i = 0; i < bands.length; i++) {
+          merged.push(...bands[i]!);
+          if (countDistinctProducts(merged) >= minimumWitnesses) {
+            return { items: merged, usedBands: i + 1 };
+          }
+        }
+        return { items: merged, usedBands: bands.length };
+      };
+      const sampleAgreementWithTemplate = (templatePatchRgba: Uint8Array, m: Candidate): number => {
+        if (!m.sample) return patchAgreement(templatePatchRgba, m.patch, 0, 0).correlation;
+        return patchAgreementForBox(
+          templatePatchRgba,
+          m.sample,
+          { x: 0, y: 0, width: m.sample.width, height: m.sample.height },
+        ).correlation;
+      };
       for (const members of groups.values()) {
         // Transitive connected components over `sameProduct` keep witness counting independent of member order.
         const distinctCount = countDistinctProducts(members);
@@ -1290,10 +1452,41 @@ export function createBrandMarkLearner(
           else clusters.push({ w: [m.widthFraction], h: [m.heightFraction], ix: [m.insetXFraction], iy: [m.insetYFraction], items: [m] });
         }
         clusters.sort((a, b) => (b.items.length - a.items.length) || (median(b.w) - median(a.w)) || (median(b.h) - median(a.h)) || (median(a.ix) - median(b.ix)) || (median(a.iy) - median(b.iy)));
-        const allAnchors = clusters.map(c => ({ widthFraction: median(c.w), heightFraction: median(c.h), insetXFraction: median(c.ix), insetYFraction: median(c.iy), count: c.items.length }));
-        const primary = buildClusterTemplate(clusters[0]!.items, members[0]!.corner, distinctCount, members.length, allAnchors);
+        const anchorOf = (items: readonly Candidate[]): BrandMarkScaleAnchor => ({
+          widthFraction: median(items.map(m => m.widthFraction)),
+          heightFraction: median(items.map(m => m.heightFraction)),
+          insetXFraction: median(items.map(m => m.insetXFraction)),
+          insetYFraction: median(items.map(m => m.insetYFraction)),
+          count: items.length,
+        });
+        const allAnchors = clusters.map(c => anchorOf(c.items));
+        // Never average across very different source resolutions (for example 320 px thumbnails mixed with 1000 px
+        // photos): build the primary template from the sharpest resolution band that meets `minimumWitnesses`.
+        const primaryBands = partitionScaleBands(clusters[0]!.items);
+        const primaryPick = pickSharpestWitnessBand(primaryBands);
+        const sharpAnchor = anchorOf(primaryPick.items);
+        const sameAnchor = (a: BrandMarkScaleAnchor, b: BrandMarkScaleAnchor) =>
+          Math.abs(a.widthFraction - b.widthFraction) <= 0.003
+          && Math.abs(a.heightFraction - b.heightFraction) <= 0.003
+          && Math.abs(a.insetXFraction - b.insetXFraction) <= 0.003
+          && Math.abs(a.insetYFraction - b.insetYFraction) <= 0.003;
+        const primaryAnchors = allAnchors.some(a => sameAnchor(a, sharpAnchor))
+          ? allAnchors
+          : [sharpAnchor, ...allAnchors];
+        const primary = buildClusterTemplate(primaryPick.items, members[0]!.corner, distinctCount, members.length, primaryAnchors);
         if (!primary) continue;
         templates.push(primary);
+        // If a lower-resolution band inside the primary fractional-size cluster still diverges from the sharp primary
+        // template even after scale-matched comparison, keep a dedicated band template so small photos stay matched.
+        for (let bi = primaryPick.usedBands; bi < primaryBands.length; bi++) {
+          const band = primaryBands[bi]!;
+          const bandWitnesses = countDistinctProducts(band);
+          if (bandWitnesses < minimumWitnesses) continue;
+          const medianAgree = median(band.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
+          if (medianAgree >= 0.92) continue;
+          const sub = buildClusterTemplate(band, members[0]!.corner, bandWitnesses, band.length, [anchorOf(band)]);
+          if (sub) templates.push(sub);
+        }
         // When a secondary size/resolution tier has its own >= minimumWitnesses distinct products and its aspect or
         // resampling shifts relative to the primary tier, emit a dedicated template so adding high-res photos never
         // degrades matching on a smaller-resolution tier.
@@ -1301,9 +1494,11 @@ export function createBrandMarkLearner(
           const cluster = clusters[ci]!;
           const clusterWitnesses = countDistinctProducts(cluster.items);
           if (clusterWitnesses < minimumWitnesses) continue;
-          const medianAgree = median(cluster.items.map(m => patchAgreement(primary.patchRgba, m.patch, 0, 0).correlation));
+          const medianAgree = median(cluster.items.map(m => sampleAgreementWithTemplate(primary.patchRgba, m)));
           if (medianAgree >= 0.94) continue;
-          const sub = buildClusterTemplate(cluster.items, members[0]!.corner, clusterWitnesses, cluster.items.length, [allAnchors[ci]!]);
+          const clusterBands = partitionScaleBands(cluster.items);
+          const clusterPick = pickSharpestWitnessBand(clusterBands);
+          const sub = buildClusterTemplate(clusterPick.items, members[0]!.corner, clusterWitnesses, cluster.items.length, [allAnchors[ci]!]);
           if (sub) templates.push(sub);
         }
       }
@@ -1353,14 +1548,15 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
   for (const template of validTemplates) {
     const direct = detachedCornerCandidate(image, 0, template.corner);
     if (direct) {
-      const directAgreement = patchAgreement(template.patchRgba, direct.patch, 0, 0);
+      const scaled = prepareTemplateForBoxSize(template.patchRgba, direct.box.width, direct.box.height);
+      const directAgreement = patchAgreementForBox(template.patchRgba, image, direct.box, scaled);
       consider(template, direct.box, directAgreement);
       if (directAgreement.correlation < 0.90) {
         for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
           if (!dx && !dy) continue;
           const box = { ...direct.box, x: direct.box.x + dx, y: direct.box.y + dy };
           if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
-          const next = patchAgreement(template.patchRgba, canonicalPatch(image, box), 0, 0);
+          const next = patchAgreementForBox(template.patchRgba, image, box, scaled);
           if (next.correlation > directAgreement.correlation + 0.01) consider(template, box, next);
         }
       }
@@ -1376,11 +1572,12 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
   const refineAnchor = (cand: Match | null): Match | null => {
     if (!cand || cand.correlation >= 0.995) return cand;
     let refined = cand;
+    const scaled = prepareTemplateForBoxSize(cand.template.patchRgba, cand.box.width, cand.box.height);
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
       if (!dx && !dy) continue;
       const box = { ...cand.box, x: cand.box.x + dx, y: cand.box.y + dy };
       if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
-      const agreement = patchAgreement(cand.template.patchRgba, canonicalPatch(image, box), 0, 0);
+      const agreement = patchAgreementForBox(cand.template.patchRgba, image, box, scaled);
       if (agreement.correlation > refined.correlation && agreement.difference <= R.matchDifference) {
         refined = { template: cand.template, box, ...agreement };
       }
@@ -1394,6 +1591,7 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
         const insetX = Math.round(image.width * anchor.insetXFraction), insetY = Math.round(image.height * anchor.insetYFraction);
         const baseX = right(template.corner) ? image.width - bw - insetX : insetX, baseY = bottom(template.corner) ? image.height - bh - insetY : insetY;
         const stepX = Math.max(1, Math.round(image.width * 0.003)), stepY = Math.max(1, Math.round(image.height * 0.003));
+        const scaled = prepareTemplateForBoxSize(template.patchRgba, bw, bh);
         for (let ky = -5; ky <= 5; ky++) {
           const y = baseY + ky * stepY;
           if (y < 0 || y + bh > image.height) continue;
@@ -1401,7 +1599,7 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
             const x = baseX + kx * stepX;
             if (x < 0 || x + bw > image.width) continue;
             const box = { x, y, width: bw, height: bh };
-            considerAnchor(template, box, patchAgreement(template.patchRgba, canonicalPatch(image, box), 0, 0));
+            considerAnchor(template, box, patchAgreementForBox(template.patchRgba, image, box, scaled));
           }
         }
       }
@@ -1664,14 +1862,15 @@ export function verifyBrandMarkTemplateOnSource(
   // Photo-side shift search stays strictly within ±2 px so a shifted template cannot slide onto adjacent hardware.
   // Require a meaningful correlation gain (> 0.01) before moving off rawBox so a tight corner box stays aligned.
   let bestDx = 0, bestDy = 0;
-  let agreement = patchAgreement(templatePatchRgba, canonicalPatch(image, rawBox), 0, 0);
+  const scaledTemplate = prepareTemplateForBoxSize(templatePatchRgba, rawBox.width, rawBox.height);
+  let agreement = patchAgreementForBox(templatePatchRgba, image, rawBox, scaledTemplate);
   const zeroCorrelation = agreement.correlation;
   for (let dy = -2; dy <= 2; dy++) {
     for (let dx = -2; dx <= 2; dx++) {
       if (!dx && !dy) continue;
       const sx = rawBox.x + dx, sy = rawBox.y + dy;
       if (sx < 0 || sy < 0 || sx + rawBox.width > width || sy + rawBox.height > height) continue;
-      const next = patchAgreement(templatePatchRgba, canonicalPatch(image, { x: sx, y: sy, width: rawBox.width, height: rawBox.height }), 0, 0);
+      const next = patchAgreementForBox(templatePatchRgba, image, { x: sx, y: sy, width: rawBox.width, height: rawBox.height }, scaledTemplate);
       const minGain = bestDx === 0 && bestDy === 0 ? 0.01 : 1e-6;
       if (
         next.correlation > Math.max(agreement.correlation + minGain, zeroCorrelation + 0.01)
@@ -1784,6 +1983,16 @@ export function verifyBrandMarkTemplateOnSource(
       }
     }
   }
+  // For small photos whose mark box is smaller than `96 × 32`, also allow colour matching against the template
+  // resampled and gently blurred to the photo's own scale so JPEG/downscale softness matches a sharp template.
+  const photoScaleTemplatePatch = scaledTemplate
+    ? resamplePatchRgba(scaledTemplate.blurred, scaledTemplate.tw, scaledTemplate.th, PW, PH)
+    : null;
+  const matchesTemplateAt = (p: number, cx: number, cy: number) =>
+    photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, templatePatchRgba, derivedInk, patchBg, cx, cy, false)
+    || (photoScaleTemplatePatch !== null
+      && photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, photoScaleTemplatePatch, derivedInk, patchBg, cx, cy, false));
+
   for (let y = box.y; y < box.y + box.height; y++) {
     const vStart = (y - box.y) * PH / box.height;
     const vEnd = (y - box.y + 1) * PH / box.height;
@@ -1811,7 +2020,7 @@ export function verifyBrandMarkTemplateOnSource(
         continue;
       }
       const dist = channelDistance(rgba, p, backgroundRgb);
-      if (dist > 10 && photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, templatePatchRgba, derivedInk, patchBg, cx, cy, false)) {
+      if (dist > 10 && matchesTemplateAt(p, cx, cy)) {
         matchedInk[i] = 1;
         if (dist > 38) coreInk[i] = 1;
       }
@@ -1846,7 +2055,7 @@ export function verifyBrandMarkTemplateOnSource(
       const dist = channelDistance(rgba, p, backgroundRgb);
       if (dist <= 8) continue;
       const cx = Math.min(PW - 1, Math.max(0, Math.floor((x - box.x + 0.5) * PW / box.width)));
-      const matchesNeighbor = photoPixelMatchesTemplateColor(rgba, p, backgroundRgb, templatePatchRgba, derivedInk, patchBg, cx, cy, false);
+      const matchesNeighbor = matchesTemplateAt(p, cx, cy);
       if (matchesNeighbor && dist <= 165) {
         full[i] = 1;
       }
