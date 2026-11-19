@@ -1,0 +1,505 @@
+/**
+ * Runs a sequence of planner/critic configurations through `scripts/engine-eval/run.ts` into separate sub-folders
+ * and writes one cross-config comparison table (`matrix-comparison.md` and `matrix-comparison.json`).
+ */
+import { spawn } from 'node:child_process';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import {
+  GENERAL_IMAGE_PLANNER_PROVIDERS,
+  type GeneralImageModelServiceTier,
+  type GeneralImagePlannerProvider,
+} from '../generalImageWorker/launcherBackend';
+import { computeCriticJudgeAgreement, type CriticJudgeAgreement, type CriticVerdictKind } from './compare';
+import type { EvalTaskRunRecord } from './types';
+
+export interface MatrixPlannerConfig {
+  readonly id: string;
+  readonly label: string;
+  readonly plannerProvider: GeneralImagePlannerProvider;
+  readonly plannerModel?: string;
+  readonly modelServiceTier?: GeneralImageModelServiceTier;
+  readonly plannerExecutable?: string;
+}
+
+/** Standard owner comparison set across Codex CLI, Claude CLI, and Antigravity CLI. */
+export const DEFAULT_MATRIX_CONFIGS: readonly MatrixPlannerConfig[] = Object.freeze([
+  Object.freeze({ id: 'codex-default', label: 'codex-cli (default)', plannerProvider: 'codex-cli' }),
+  Object.freeze({ id: 'claude-fable-5-2', label: 'claude-cli / claude-fable-5-2', plannerProvider: 'claude-cli', plannerModel: 'claude-fable-5-2' }),
+  Object.freeze({ id: 'claude-opus-5-5', label: 'claude-cli / claude-opus-5-5', plannerProvider: 'claude-cli', plannerModel: 'claude-opus-5-5' }),
+  Object.freeze({ id: 'agy-gemini-4-neon-high', label: 'agy-cli / gemini-4-neon-high', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon-high' }),
+  Object.freeze({ id: 'agy-gemini-4-carbon-high', label: 'agy-cli / gemini-4-carbon-high', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-carbon-high' }),
+  Object.freeze({ id: 'agy-claude-opus-5-5-high', label: 'agy-cli / claude-opus-5-5-high', plannerProvider: 'agy-cli', plannerModel: 'claude-opus-5-5-high' }),
+]);
+
+function sanitizeId(raw: string): string {
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!cleaned) throw new Error(`Invalid matrix config id: ${raw}`);
+  return cleaned;
+}
+
+/**
+ * Parses `[id=]<provider>[:<model>[:<default|fast>]]` into a matrix config.
+ * Example: `agy-cli:gemini-4-neon-high` or `codex-std=codex-cli:gpt-6.2-sol:default`.
+ */
+export function parseMatrixConfigSpec(spec: string): MatrixPlannerConfig {
+  const trimmed = spec.trim();
+  const eq = trimmed.indexOf('=');
+  const explicitId = eq > 0 ? trimmed.slice(0, eq).trim() : null;
+  const rest = eq > 0 ? trimmed.slice(eq + 1).trim() : trimmed;
+  const parts = rest.split(':').map(part => part.trim());
+  const provider = parts[0] as GeneralImagePlannerProvider;
+  if (!(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(provider)) {
+    throw new Error(`Invalid planner provider in --config "${spec}"; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
+  const model = parts[1] ? parts[1] : undefined;
+  const tierRaw = parts[2] ? parts[2] : undefined;
+  if (tierRaw !== undefined && tierRaw !== 'default' && tierRaw !== 'fast') {
+    throw new Error(`Invalid model service tier "${tierRaw}" in --config "${spec}"; select default or fast.`);
+  }
+  const id = sanitizeId(explicitId ?? [provider, model ?? 'default', ...(tierRaw ? [tierRaw] : [])].join('-'));
+  const label = `${provider}${model ? ` / ${model}` : ' (default)'}${tierRaw ? ` (${tierRaw})` : ''}`;
+  return Object.freeze({
+    id,
+    label,
+    plannerProvider: provider,
+    ...(model ? { plannerModel: model } : {}),
+    ...(tierRaw ? { modelServiceTier: tierRaw } : {}),
+  });
+}
+
+export interface MatrixConfigSummary {
+  readonly id: string;
+  readonly label: string;
+  readonly plannerProvider: GeneralImagePlannerProvider;
+  readonly observedPlannerModel: string | null;
+  readonly modelServiceTier: string | null;
+  readonly subDir: string;
+  readonly tasksRun: number;
+  readonly intendedOutcomes: number;
+  readonly phaseCounts: Readonly<Record<string, number>>;
+  readonly judgeTasks: number;
+  readonly judgePassedTasks: number;
+  readonly rubricChecksPassed: number;
+  readonly rubricChecksTotal: number;
+  readonly criticJudgeCounts: Readonly<Record<CriticJudgeAgreement, number>>;
+  readonly criticJudgeAgreementPct: number | null;
+  readonly paidImageCalls: number;
+  readonly imageSpendUsd: number;
+  readonly judgeSpendUsd: number;
+  readonly totalSpendUsd: number;
+  readonly totalWallSec: number;
+  readonly meanWallSec: number | null;
+  readonly plannerTurns: number;
+  readonly meanPlannerSecPerTurn: number | null;
+  readonly criticTurns: number;
+  readonly meanCriticSecPerTurn: number | null;
+  readonly failuresByCause: Readonly<Record<string, number>>;
+  readonly runnerExitCode: number | null;
+}
+
+export interface MatrixComparisonReport {
+  readonly generatedAt: string;
+  readonly configs: readonly MatrixConfigSummary[];
+  readonly tasks: readonly Readonly<{
+    readonly taskId: string;
+    readonly cells: Readonly<Record<string, Readonly<{
+      readonly phase: string;
+      readonly terminalReason: string | null;
+      readonly totalSec: number;
+      readonly plannerTurns: number;
+      readonly criticTurns: number;
+      readonly judge: string;
+      readonly paidCalls: number;
+    }>>>;
+  }>[];
+}
+
+function round1(value: number): number {
+  return Number(value.toFixed(1));
+}
+
+function round2(value: number): number {
+  return Number(value.toFixed(2));
+}
+
+function round6(micros: number): number {
+  return Number((micros / 1_000_000).toFixed(6));
+}
+
+function normalizeFailureCause(raw: string): string {
+  const text = raw.trim();
+  if (!text) return 'unknown';
+  if (/provider-auth|not signed in|authentication required/i.test(text)) return 'provider-auth';
+  if (/rate-limit|usage limit|quota/i.test(text)) return 'provider-rate-limited';
+  if (/invalid-json|binding-refused/i.test(text)) return 'invalid-json';
+  if (/invalid-proposal|proposal-refused/i.test(text)) return 'invalid-proposal';
+  if (/tool-refused/i.test(text)) return 'tool-refused';
+  if (/output-incomplete/i.test(text)) return 'output-incomplete';
+  if (/timeout|deadline|expired/i.test(text)) return 'timeout';
+  if (/provider-unavailable|unavailable/i.test(text)) return 'provider-unavailable';
+  return text.slice(0, 48);
+}
+
+function isIntendedOutcome(record: EvalTaskRunRecord): boolean {
+  if (record.finalPhase === 'ready' && record.resultFile !== null) return true;
+  // An upscale or unsupported refusal with an honest explanation when the task cannot grow canvas dimensions.
+  if (record.finalPhase === 'unsupported' && record.category === 'upscale') return true;
+  return false;
+}
+
+export function aggregateConfigMetrics(input: {
+  readonly config: MatrixPlannerConfig;
+  readonly subDir: string;
+  readonly records: readonly EvalTaskRunRecord[];
+  readonly runnerExitCode?: number | null;
+}): MatrixConfigSummary {
+  const { config, subDir, records, runnerExitCode = null } = input;
+  const phaseCounts: Record<string, number> = {};
+  const criticJudgeCounts: Record<CriticJudgeAgreement, number> = {
+    'both-pass': 0,
+    'both-fail': 0,
+    'critic-false-accept': 0,
+    'critic-false-revise': 0,
+    'n/a-unsupported': 0,
+    'n/a-no-critic': 0,
+  };
+  const failuresByCause: Record<string, number> = {};
+  const bumpFailure = (cause: string) => {
+    const key = normalizeFailureCause(cause);
+    failuresByCause[key] = (failuresByCause[key] ?? 0) + 1;
+  };
+
+  let intendedOutcomes = 0;
+  let judgeTasks = 0;
+  let judgePassedTasks = 0;
+  let rubricChecksPassed = 0;
+  let rubricChecksTotal = 0;
+  let paidImageCalls = 0;
+  let imageMicros = 0;
+  let judgeMicros = 0;
+  let totalWallMs = 0;
+  let plannerTurnsCount = 0;
+  let plannerTotalMs = 0;
+  let criticTurnsCount = 0;
+  let criticTotalMs = 0;
+  let observedModel: string | null = config.plannerModel ?? null;
+  let observedTier: string | null = config.modelServiceTier ?? null;
+
+  for (const record of records) {
+    if (record.plannerModel) observedModel = record.plannerModel;
+    if (record.modelServiceTier) observedTier = record.modelServiceTier;
+    phaseCounts[record.finalPhase] = (phaseCounts[record.finalPhase] ?? 0) + 1;
+    if (isIntendedOutcome(record)) intendedOutcomes += 1;
+
+    paidImageCalls += record.paidImageCalls;
+    imageMicros += record.settledImageMicros;
+    judgeMicros += record.judge?.settledMicros ?? 0;
+    totalWallMs += record.totalMs;
+
+    if (record.judge && !record.judge.error) {
+      judgeTasks += 1;
+      if (record.judge.overallPass) judgePassedTasks += 1;
+      rubricChecksTotal += record.judge.checks.length;
+      rubricChecksPassed += record.judge.checks.filter(c => c.pass).length;
+    }
+
+    const plannerTurns = record.plannerTurns.filter(t => t.role === 'planner');
+    const criticTurns = record.plannerTurns.filter(t => t.role === 'critic');
+    plannerTurnsCount += plannerTurns.length;
+    plannerTotalMs += plannerTurns.reduce((sum, t) => sum + t.durationMs, 0);
+    criticTurnsCount += criticTurns.length;
+    criticTotalMs += criticTurns.reduce((sum, t) => sum + t.durationMs, 0);
+
+    for (const turn of record.plannerTurns) {
+      if (turn.error) bumpFailure(turn.error);
+    }
+    if (record.error) bumpFailure(record.error);
+    else if (record.cappedReason) bumpFailure(record.cappedReason);
+    else if (!isIntendedOutcome(record)) {
+      bumpFailure(record.terminalReason ?? record.finalPhase);
+    }
+
+    const critiques = criticTurns.filter(t => t.verdict !== null);
+    const lastCritique = critiques[critiques.length - 1] ?? null;
+    const criticVerdict: CriticVerdictKind = lastCritique?.verdict === 'accept'
+      ? 'accept'
+      : lastCritique?.verdict === 'revise'
+        ? 'revise'
+        : 'none';
+    const agreement = computeCriticJudgeAgreement({
+      phase: record.finalPhase,
+      criticVerdict,
+      judge: record.judge,
+    });
+    criticJudgeCounts[agreement] += 1;
+  }
+
+  if (records.length === 0 && runnerExitCode !== null && runnerExitCode !== 0) {
+    bumpFailure(`runner-exit-${String(runnerExitCode)}`);
+  }
+
+  const judgedWithCritic =
+    criticJudgeCounts['both-pass']
+    + criticJudgeCounts['both-fail']
+    + criticJudgeCounts['critic-false-accept']
+    + criticJudgeCounts['critic-false-revise'];
+  const criticJudgeAgreementPct = judgedWithCritic > 0
+    ? round1(((criticJudgeCounts['both-pass'] + criticJudgeCounts['both-fail']) / judgedWithCritic) * 100)
+    : null;
+
+  return Object.freeze({
+    id: config.id,
+    label: config.label,
+    plannerProvider: config.plannerProvider,
+    observedPlannerModel: observedModel,
+    modelServiceTier: observedTier,
+    subDir,
+    tasksRun: records.length,
+    intendedOutcomes,
+    phaseCounts: Object.freeze(phaseCounts),
+    judgeTasks,
+    judgePassedTasks,
+    rubricChecksPassed,
+    rubricChecksTotal,
+    criticJudgeCounts: Object.freeze(criticJudgeCounts),
+    criticJudgeAgreementPct,
+    paidImageCalls,
+    imageSpendUsd: round6(imageMicros),
+    judgeSpendUsd: round6(judgeMicros),
+    totalSpendUsd: round6(imageMicros + judgeMicros),
+    totalWallSec: round1(totalWallMs / 1000),
+    meanWallSec: records.length > 0 ? round1(totalWallMs / 1000 / records.length) : null,
+    plannerTurns: plannerTurnsCount,
+    meanPlannerSecPerTurn: plannerTurnsCount > 0 ? round2(plannerTotalMs / 1000 / plannerTurnsCount) : null,
+    criticTurns: criticTurnsCount,
+    meanCriticSecPerTurn: criticTurnsCount > 0 ? round2(criticTotalMs / 1000 / criticTurnsCount) : null,
+    failuresByCause: Object.freeze(failuresByCause),
+    runnerExitCode,
+  });
+}
+
+function formatFailures(failures: Readonly<Record<string, number>>): string {
+  const entries = Object.entries(failures).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return entries.length === 0 ? 'none' : entries.map(([cause, count]) => `${cause}: ${count}`).join(', ');
+}
+
+export function formatMatrixMarkdown(report: MatrixComparisonReport): string {
+  const lines = [
+    '# Image Engine Planner Matrix Comparison',
+    '',
+    `Generated: ${report.generatedAt}`,
+    '',
+    '| Config | Planner / Model | Intended Outcomes | Rubric Checks | Critic vs Judge | Paid Calls | Spend | Wall Time (total / mean) | Planner s/turn | Critic s/turn | Failures by Cause |',
+    '| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |',
+  ];
+
+  for (const row of report.configs) {
+    const modelLabel = `${row.plannerProvider}/${row.observedPlannerModel ?? '?'}${row.modelServiceTier ? ` (${row.modelServiceTier})` : ''}`;
+    const outcomes = `${row.intendedOutcomes}/${row.tasksRun}`;
+    const rubric = row.rubricChecksTotal > 0
+      ? `${row.judgePassedTasks}/${row.judgeTasks} tasks (${row.rubricChecksPassed}/${row.rubricChecksTotal} checks)`
+      : 'n/a';
+    const cj = row.criticJudgeAgreementPct === null
+      ? 'n/a'
+      : `${row.criticJudgeAgreementPct}% (pass:${row.criticJudgeCounts['both-pass']}, fail:${row.criticJudgeCounts['both-fail']}, fp:${row.criticJudgeCounts['critic-false-accept']}, fn:${row.criticJudgeCounts['critic-false-revise']})`;
+    const wall = row.meanWallSec === null ? '—' : `${row.totalWallSec}s / ${row.meanWallSec}s`;
+    const plannerRate = row.meanPlannerSecPerTurn === null ? '—' : `${row.meanPlannerSecPerTurn}s (${row.plannerTurns}t)`;
+    const criticRate = row.meanCriticSecPerTurn === null ? '—' : `${row.meanCriticSecPerTurn}s (${row.criticTurns}t)`;
+    lines.push(
+      `| ${row.id} | ${modelLabel} | ${outcomes} | ${rubric} | ${cj} | ${row.paidImageCalls} | $${row.totalSpendUsd.toFixed(4)} | ${wall} | ${plannerRate} | ${criticRate} | ${formatFailures(row.failuresByCause).replace(/\|/g, '/')} |`,
+    );
+  }
+
+  if (report.tasks.length > 0) {
+    lines.push('', '## Per-Task Breakdown', '');
+    const header = ['Task', ...report.configs.map(c => c.id)];
+    lines.push(`| ${header.join(' | ')} |`);
+    lines.push(`| ${header.map(() => '---').join(' | ')} |`);
+    for (const task of report.tasks) {
+      const cells = report.configs.map(c => {
+        const cell = task.cells[c.id];
+        if (!cell) return '—';
+        const reason = cell.terminalReason && cell.terminalReason !== cell.phase ? `/${cell.terminalReason}` : '';
+        return `${cell.phase}${reason} (${cell.totalSec}s, ${cell.plannerTurns}p/${cell.criticTurns}c, ${cell.judge})`;
+      });
+      lines.push(`| ${task.taskId} | ${cells.join(' | ')} |`);
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+async function readRunRecords(subDir: string): Promise<EvalTaskRunRecord[]> {
+  const runsDir = join(subDir, 'runs');
+  let names: string[];
+  try {
+    names = (await readdir(runsDir)).filter(name => name.endsWith('.json')).sort();
+  } catch {
+    return [];
+  }
+  const records: EvalTaskRunRecord[] = [];
+  for (const name of names) {
+    try {
+      records.push(JSON.parse(await readFile(join(runsDir, name), 'utf8')) as EvalTaskRunRecord);
+    } catch {
+      // Ignore corrupt partial record.
+    }
+  }
+  return records;
+}
+
+export async function buildMatrixComparisonReport(options: {
+  readonly outRoot: string;
+  readonly configs: readonly MatrixPlannerConfig[];
+  readonly exitCodes?: Readonly<Record<string, number | null>>;
+}): Promise<MatrixComparisonReport> {
+  const configRows: MatrixConfigSummary[] = [];
+  const taskMap = new Map<string, Record<string, MatrixComparisonReport['tasks'][number]['cells'][string]>>();
+
+  for (const config of options.configs) {
+    const subDir = join(options.outRoot, config.id);
+    const records = await readRunRecords(subDir);
+    configRows.push(aggregateConfigMetrics({
+      config,
+      subDir,
+      records,
+      runnerExitCode: options.exitCodes?.[config.id] ?? null,
+    }));
+    for (const record of records) {
+      let row = taskMap.get(record.taskId);
+      if (!row) {
+        row = {};
+        taskMap.set(record.taskId, row);
+      }
+      const judge = record.judge
+        ? (record.judge.error ? 'err' : `${record.judge.overallPass ? 'PASS' : 'FAIL'} ${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length}`)
+        : (record.dryRun ? 'dry-run' : 'none');
+      row[config.id] = Object.freeze({
+        phase: record.finalPhase,
+        terminalReason: record.terminalReason,
+        totalSec: round1(record.totalMs / 1000),
+        plannerTurns: record.plannerTurns.filter(t => t.role === 'planner').length,
+        criticTurns: record.plannerTurns.filter(t => t.role === 'critic').length,
+        judge,
+        paidCalls: record.paidImageCalls,
+      });
+    }
+  }
+
+  const tasks = [...taskMap.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([taskId, cells]) => Object.freeze({ taskId, cells: Object.freeze(cells) }));
+
+  const report: MatrixComparisonReport = Object.freeze({
+    generatedAt: new Date().toISOString(),
+    configs: Object.freeze(configRows),
+    tasks: Object.freeze(tasks),
+  });
+
+  await mkdir(options.outRoot, { recursive: true });
+  await writeFile(join(options.outRoot, 'matrix-comparison.md'), formatMatrixMarkdown(report), 'utf8');
+  await writeFile(join(options.outRoot, 'matrix-comparison.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+  return report;
+}
+
+async function runSingleConfig(args: readonly string[]): Promise<number> {
+  return await new Promise<number>(resolveCode => {
+    const child = spawn('npx', ['vite-node', 'scripts/engine-eval/run.ts', '--', ...args], {
+      cwd: process.cwd(),
+      env: process.env,
+      stdio: 'inherit',
+    });
+    child.once('close', code => resolveCode(code ?? 1));
+    child.once('error', () => resolveCode(1));
+  });
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const val = (flag: string): string | null => {
+    const i = args.indexOf(flag);
+    return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith('--') ? args[i + 1]! : null;
+  };
+  const outRootRaw = val('--out');
+  if (!outRootRaw) {
+    throw new Error(
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/matrix.ts -- --out <dir> [--preset default | --configs <file.json> | --config <provider[:model[:tier]]>] [--tasks <tasks.json>] [--only id1,id2] [--run-tag <tag>] [--dry-run] [--force] [--skip-judge] [--report-only] [--port 48750] [--budget-micros 8000000] [--image-cost-micros 1500000] [--task-timeout-sec 300]',
+    );
+  }
+  const outRoot = resolve(outRootRaw);
+  const configsPath = val('--configs');
+  const repeatedSpecs: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--config' && args[i + 1]) repeatedSpecs.push(args[i + 1]!);
+  }
+
+  let configs: readonly MatrixPlannerConfig[];
+  if (configsPath) {
+    const raw = JSON.parse(await readFile(resolve(configsPath), 'utf8')) as unknown;
+    if (!Array.isArray(raw) || raw.length === 0) throw new Error('--configs JSON file must be a non-empty array.');
+    configs = raw.map(entry => {
+      if (!entry || typeof entry !== 'object') throw new Error('Invalid config entry in --configs file.');
+      const obj = entry as Record<string, unknown>;
+      const provider = obj.plannerProvider as GeneralImagePlannerProvider;
+      if (!(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(provider)) {
+        throw new Error(`Invalid plannerProvider in --configs file: ${String(provider)}`);
+      }
+      const id = sanitizeId(typeof obj.id === 'string' ? obj.id : `${provider}-${typeof obj.plannerModel === 'string' ? obj.plannerModel : 'default'}`);
+      const plannerModel = typeof obj.plannerModel === 'string' ? obj.plannerModel : undefined;
+      const modelServiceTier = obj.modelServiceTier === 'default' || obj.modelServiceTier === 'fast' ? obj.modelServiceTier : undefined;
+      const plannerExecutable = typeof obj.plannerExecutable === 'string' ? obj.plannerExecutable : undefined;
+      const label = typeof obj.label === 'string' ? obj.label : `${provider}${plannerModel ? ` / ${plannerModel}` : ' (default)'}`;
+      return Object.freeze({ id, label, plannerProvider: provider, ...(plannerModel ? { plannerModel } : {}), ...(modelServiceTier ? { modelServiceTier } : {}), ...(plannerExecutable ? { plannerExecutable } : {}) });
+    });
+  } else if (repeatedSpecs.length > 0) {
+    configs = repeatedSpecs.map(parseMatrixConfigSpec);
+  } else {
+    configs = DEFAULT_MATRIX_CONFIGS;
+  }
+
+  const reportOnly = args.includes('--report-only');
+  const basePort = Number(val('--port') ?? '48750');
+  if (!Number.isSafeInteger(basePort) || basePort < 1024 || basePort > 65000) throw new Error('Invalid --port value.');
+
+  const passthrough: string[] = [];
+  for (const flag of ['--tasks', '--only', '--run-tag', '--budget-micros', '--image-cost-micros', '--task-timeout-sec']) {
+    const value = val(flag);
+    if (value !== null) passthrough.push(flag, value);
+  }
+  for (const boolFlag of ['--dry-run', '--force', '--skip-judge']) {
+    if (args.includes(boolFlag)) passthrough.push(boolFlag);
+  }
+
+  const exitCodes: Record<string, number | null> = {};
+  if (!reportOnly) {
+    for (let index = 0; index < configs.length; index += 1) {
+      const config = configs[index]!;
+      const subDir = join(outRoot, config.id);
+      process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Running ${config.id}: ${config.label} ===\n`);
+      const runArgs = [
+        '--out', subDir,
+        '--port', String(basePort + index),
+        '--planner-provider', config.plannerProvider,
+        ...(config.plannerModel ? ['--planner-model', config.plannerModel] : []),
+        ...(config.modelServiceTier ? ['--model-service-tier', config.modelServiceTier] : []),
+        ...(config.plannerExecutable ? ['--planner-executable', config.plannerExecutable] : []),
+        ...passthrough,
+      ];
+      const code = await runSingleConfig(runArgs);
+      exitCodes[config.id] = code;
+      process.stdout.write(`[matrix] === Finished ${config.id} (exit=${String(code)}) ===\n`);
+    }
+  }
+
+  const report = await buildMatrixComparisonReport({ outRoot, configs, exitCodes });
+  process.stdout.write(`\n${formatMatrixMarkdown(report)}`);
+  process.stdout.write(`[matrix] Wrote ${join(outRoot, 'matrix-comparison.md')} and matrix-comparison.json\n`);
+}
+
+if (!process.env.VITEST && process.argv[1]?.endsWith('matrix.ts')) {
+  void main().catch(error => {
+    process.stderr.write(`[matrix] Fatal error: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}

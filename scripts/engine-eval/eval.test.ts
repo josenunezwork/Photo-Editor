@@ -14,6 +14,14 @@ import {
   detectNamedRemovalColour,
 } from './compare';
 import { writePngRgba } from './imageIo';
+import {
+  DEFAULT_MATRIX_CONFIGS,
+  aggregateConfigMetrics,
+  buildMatrixComparisonReport,
+  formatMatrixMarkdown,
+  parseMatrixConfigSpec,
+} from './matrix';
+import { buildManagedEngineArgs, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -550,6 +558,204 @@ describe('buildComparisonSheetsAndMetrics', () => {
       expect(combChroma!.resultMatchPct).toBe(0);
       expect(entries[0]!.baseline.criticJudgeAgreement).toBe('both-fail');
       expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('eval runner flags and planner matrix comparison', () => {
+  it('parses --planner-provider, --planner-model, --model-service-tier and forwards them to the managed engine', () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/eval-out',
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-neon-high',
+      '--model-service-tier', 'default',
+      '--dry-run',
+    ]);
+    expect(parsed).toMatchObject({
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-neon-high',
+      modelServiceTier: 'default',
+      dryRun: true,
+    });
+    const engineArgs = buildManagedEngineArgs({
+      port: 48750,
+      dryRun: true,
+      imageCostMicros: 1_500_000,
+      plannerProvider: parsed.plannerProvider,
+      plannerModel: parsed.plannerModel,
+      plannerExecutable: null,
+      modelServiceTier: parsed.modelServiceTier,
+    });
+    expect(engineArgs).toContain('--planner-provider');
+    expect(engineArgs).toContain('agy-cli');
+    expect(engineArgs).toContain('--planner-model');
+    expect(engineArgs).toContain('gemini-4-neon-high');
+    expect(engineArgs).toContain('--model-service-tier');
+    expect(engineArgs).toContain('default');
+    expect(engineArgs).not.toContain('--image-cost-micros');
+
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--planner-provider', 'unknown'])).toThrow('--planner-provider');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--planner-executable', 'relative/path'])).toThrow('--planner-executable');
+  });
+
+  it('parses matrix config specs and aggregates outcomes, rubric checks, critic-vs-judge agreement, timing, and failure causes', async () => {
+    expect(DEFAULT_MATRIX_CONFIGS).toHaveLength(6);
+    expect(parseMatrixConfigSpec('agy-cli:gemini-4-carbon-high')).toEqual({
+      id: 'agy-cli-gemini-4-carbon-high',
+      label: 'agy-cli / gemini-4-carbon-high',
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-carbon-high',
+    });
+    expect(parseMatrixConfigSpec('codex-std=codex-cli:gpt-6.2-sol:default')).toEqual({
+      id: 'codex-std',
+      label: 'codex-cli / gpt-6.2-sol (default)',
+      plannerProvider: 'codex-cli',
+      plannerModel: 'gpt-6.2-sol',
+      modelServiceTier: 'default',
+    });
+    expect(() => parseMatrixConfigSpec('bad-provider:m')).toThrow();
+
+    const makeRecord = (overrides: Partial<EvalTaskRunRecord>): EvalTaskRunRecord => ({
+      schemaVersion: 1,
+      runKey: 'T6-badge-55',
+      taskId: 'T6-badge-55',
+      runTag: null,
+      category: 'old-badge',
+      dryRun: false,
+      startedAt: '2026-11-19T00:00:00.000Z',
+      finishedAt: '2026-11-19T00:00:10.000Z',
+      sourcePhoto: '/tmp/a.jpg',
+      sourceWidth: 320,
+      sourceHeight: 320,
+      workingWidth: 320,
+      workingHeight: 320,
+      prompt: 'Remove badge.',
+      approvedArea: 'engine-finds-it',
+      paidCallCap: 3,
+      imageHoldMicrosPerCall: 1_500_000,
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-neon-high',
+      modelServiceTier: null,
+      imageProvider: 'gemini',
+      imageModel: 'gemini-nano-banana-2.1',
+      finalPhase: 'ready',
+      terminalReason: 'accepted',
+      finalSummary: 'ok',
+      deliveryBasis: 'accepted',
+      selectedCandidateId: 'cand-1',
+      resultFile: 'runs/T6-badge-55/result.png',
+      resultWidth: 320,
+      resultHeight: 320,
+      sourceFile: 'runs/T6-badge-55/source.png',
+      effectiveMaskFile: null,
+      firstResultMs: 4_000,
+      totalMs: 12_000,
+      paidImageCalls: 1,
+      settledImageMicros: 50_000,
+      heldImageMicros: 0,
+      modelCalls: 2,
+      experimentsCount: 1,
+      regionCallsCount: 0,
+      wholePhotoPauses: [],
+      autonomousAnswers: [],
+      cappedReason: null,
+      plannerTurns: [
+        {
+          turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 3_000, model: 'gemini-4-neon-high',
+          proposalKind: 'experiment', explanation: null, summary: null, prompt: null, program: 'pass', verdict: null,
+          issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+        },
+        {
+          turnIndex: 2, role: 'critic', route: 'critic', startedAtMs: 4_000, durationMs: 2_000, model: 'gemini-4-neon-high',
+          proposalKind: 'critique', explanation: null, summary: 'clean', prompt: null, program: null, verdict: 'accept',
+          issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+        },
+      ],
+      regions: [],
+      experiments: [],
+      imageEdits: [],
+      deliveryGateResults: [],
+      candidates: [],
+      outsideChange: null,
+      judge: {
+        model: 'gemini-4-carbon',
+        overallPass: true,
+        checks: [
+          { id: 'c1', pass: true, reason: 'ok' },
+          { id: 'c2', pass: true, reason: 'ok' },
+          { id: 'c3', pass: false, reason: 'minor' },
+        ],
+        summary: 'ok',
+        inputTokens: 10,
+        outputTokens: 10,
+        settledMicros: 10_000,
+        durationMs: 1_000,
+        error: null,
+      },
+      error: null,
+      ...overrides,
+    });
+
+    const configA = parseMatrixConfigSpec('agy-cli:gemini-4-neon-high');
+    const configB = parseMatrixConfigSpec('claude-cli:claude-opus-5-5');
+    const summaryA = aggregateConfigMetrics({
+      config: configA,
+      subDir: '/tmp/a',
+      records: [
+        makeRecord({ taskId: 'T6-badge-55' }),
+        makeRecord({
+          taskId: 'T7-badge-57',
+          finalPhase: 'failed',
+          terminalReason: 'provider-unavailable',
+          resultFile: null,
+          totalMs: 6_000,
+          paidImageCalls: 0,
+          settledImageMicros: 0,
+          judge: null,
+          plannerTurns: [
+            {
+              turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 5_000, model: null,
+              proposalKind: null, explanation: null, summary: null, prompt: null, program: null, verdict: null,
+              issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0,
+              error: 'agy-cli:binding-refused',
+            },
+          ],
+        }),
+      ],
+    });
+    expect(summaryA).toMatchObject({
+      tasksRun: 2,
+      intendedOutcomes: 1,
+      judgeTasks: 1,
+      judgePassedTasks: 1,
+      rubricChecksPassed: 2,
+      rubricChecksTotal: 3,
+      criticJudgeAgreementPct: 100,
+      paidImageCalls: 1,
+      totalSpendUsd: 0.06,
+      plannerTurns: 2,
+      meanPlannerSecPerTurn: 4,
+      criticTurns: 1,
+      meanCriticSecPerTurn: 2,
+      failuresByCause: { 'invalid-json': 1, 'provider-unavailable': 1 },
+    });
+
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-matrix-'));
+    try {
+      await mkdir(join(root, configA.id, 'runs'), { recursive: true });
+      await writeFile(join(root, configA.id, 'runs', 'T6-badge-55.json'), JSON.stringify(makeRecord({ taskId: 'T6-badge-55' })), 'utf8');
+      const report = await buildMatrixComparisonReport({
+        outRoot: root,
+        configs: [configA, configB],
+        exitCodes: { [configA.id]: 0, [configB.id]: 1 },
+      });
+      const md = formatMatrixMarkdown(report);
+      expect(md).toContain('agy-cli-gemini-4-neon-high');
+      expect(md).toContain('runner-exit-1: 1');
+      await access(join(root, 'matrix-comparison.md'));
+      await access(join(root, 'matrix-comparison.json'));
     } finally {
       await rm(root, { recursive: true, force: true });
     }

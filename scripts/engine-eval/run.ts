@@ -1,6 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
@@ -18,6 +20,7 @@ import {
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from '../generalImageWorker/geminiImageService';
+import { GENERAL_IMAGE_PLANNER_PROVIDERS, type GeneralImagePlannerProvider } from '../generalImageWorker/launcherBackend';
 import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
@@ -54,7 +57,7 @@ const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 
-interface CliOptions {
+export interface CliOptions {
   readonly tasksPath: string;
   readonly outRoot: string;
   readonly only: readonly string[] | null;
@@ -67,10 +70,13 @@ interface CliOptions {
   readonly budgetMicros: number;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
 }
 
-function parseCliArgs(args: readonly string[]): CliOptions {
+export function parseCliArgs(args: readonly string[]): CliOptions {
   const val = (flag: string): string | null => {
     const i = args.indexOf(flag);
     return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith('--') ? args[i + 1]! : null;
@@ -78,7 +84,7 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--image-cost-micros 1500000] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--image-cost-micros 1500000] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
@@ -95,6 +101,15 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
+  const rawPlannerProvider = val('--planner-provider');
+  if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
+    throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
+  const plannerModel = val('--planner-model');
+  const plannerExecutable = val('--planner-executable');
+  if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
+    throw new Error('Invalid --planner-executable value; path must be absolute.');
+  }
   const rawServiceTier = val('--model-service-tier');
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
@@ -117,8 +132,52 @@ function parseCliArgs(args: readonly string[]): CliOptions {
     budgetMicros,
     imageCostMicros,
     taskTimeoutSec,
+    plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
+    plannerModel,
+    plannerExecutable,
     modelServiceTier: rawServiceTier,
   });
+}
+
+const runExecFile = promisify(execFile);
+
+async function resolveClaudeExecutableFallback(): Promise<string | null> {
+  const candidates = [join(homedir(), '.local', 'bin', 'claude')];
+  for (const candidate of candidates) {
+    if (await fileExists(candidate)) return candidate;
+  }
+  try {
+    const { stdout } = await runExecFile('which', ['claude'], { timeout: 5_000 });
+    const found = stdout.trim().split('\n')[0]?.trim() ?? '';
+    return found && isAbsolute(found) ? found : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildManagedEngineArgs(options: {
+  readonly port: number;
+  readonly dryRun: boolean;
+  readonly imageCostMicros: number;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
+  readonly modelServiceTier: 'default' | 'fast' | null;
+}): string[] {
+  return [
+    'vite-node',
+    'scripts/generalImageWorker/engine.ts',
+    '--',
+    '--port',
+    String(options.port),
+    '--origin',
+    DEFAULT_ORIGIN,
+    ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
+    ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
+    ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
+    ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
+    ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
+  ];
 }
 
 function redactPairLine(text: string): string {
@@ -139,19 +198,14 @@ async function startManagedEngine(options: {
   readonly port: number;
   readonly dryRun: boolean;
   readonly imageCostMicros: number;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
 }): Promise<ManagedEngine> {
-  const args = [
-    'vite-node',
-    'scripts/generalImageWorker/engine.ts',
-    '--',
-    '--port',
-    String(options.port),
-    '--origin',
-    DEFAULT_ORIGIN,
-    ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
-    ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
-  ];
+  const plannerExecutable = options.plannerExecutable
+    ?? (options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
+  const args = buildManagedEngineArgs({ ...options, plannerExecutable });
 
   const child: ChildProcess = spawn('npx', args, {
     cwd: process.cwd(),
@@ -183,7 +237,7 @@ async function startManagedEngine(options: {
           resolvePair(match[1]!);
           continue;
         }
-        if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('Using ') || line.startsWith('Named ')) {
+        if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('PROBLEM') || line.startsWith('         Fix:') || line.startsWith('Using ') || line.startsWith('Named ')) {
           process.stdout.write(`[engine:${stream}] ${redactPairLine(line)}\n`);
         }
       }
@@ -302,6 +356,7 @@ async function runSingleTask(input: {
   readonly skipJudge: boolean;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
+  readonly modelServiceTier: 'default' | 'fast' | null;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const runDir = join(outRoot, 'runs', runKey);
@@ -1015,6 +1070,7 @@ async function runSingleTask(input: {
     imageHoldMicrosPerCall: input.imageCostMicros,
     plannerProvider: status.provider,
     plannerModel: status.model,
+    modelServiceTier: input.modelServiceTier,
     imageProvider: status.imageService?.provider ?? null,
     imageModel: status.imageService?.model ?? null,
     finalPhase: view.phase,
@@ -1094,6 +1150,9 @@ async function main(): Promise<void> {
           port: options.port,
           dryRun: options.dryRun,
           imageCostMicros: options.imageCostMicros,
+          plannerProvider: options.plannerProvider,
+          plannerModel: options.plannerModel,
+          plannerExecutable: options.plannerExecutable,
           modelServiceTier: options.modelServiceTier,
         });
         rawPairUri = managed.pairUri;
@@ -1128,6 +1187,7 @@ async function main(): Promise<void> {
           skipJudge: options.skipJudge,
           imageCostMicros: options.imageCostMicros,
           taskTimeoutSec: options.taskTimeoutSec,
+          modelServiceTier: options.modelServiceTier,
         });
         const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
         const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
