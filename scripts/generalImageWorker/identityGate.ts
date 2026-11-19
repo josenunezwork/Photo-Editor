@@ -61,6 +61,8 @@ export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   personBodyAbMean: 5.5,
   personBodyHueDeg: 10.0,
   personBodyChromaLoss: 0.24,
+  personSeamLabJump: 3.5,
+  personSeamMinPixels: 12,
   personEdgeBandNominalPx: 2,
   personEdgeBandMaxPx: 8,
   personEdgeBandSevereFrac: 0.02,
@@ -75,6 +77,7 @@ export const IDENTITY_GATE_REASONS = Object.freeze({
   productLettering: 'product lettering degraded',
   personToneShifted: 'person colour tone shifted',
   personGreyed: 'person lost colour and turned grey',
+  personSeam: 'visible seam inside the person region',
   edgesSmeared: 'edges smeared into the subject',
   facialFeaturesShifted: 'facial features shifted',
   personChanged: 'person appearance changed',
@@ -122,9 +125,16 @@ export interface IdentityPersonSafetyMetrics {
   readonly head_ab_mean: number;
   readonly head_hue_deg: number;
   readonly head_chroma_loss: number;
+  readonly head_tile_ab_p95: number;
+  readonly head_tile_ab_max: number;
+  readonly head_combined_max: number;
   readonly body_ab_mean: number;
   readonly body_hue_deg: number;
   readonly body_chroma_loss: number;
+  readonly body_tile_ab_p95: number;
+  readonly body_tile_ab_max: number;
+  readonly body_combined_max: number;
+  readonly seam_lab_p98: number;
   readonly edge_band_de_p95: number;
   readonly edge_band_excess_de_p95: number;
   readonly edge_band_severe_frac: number;
@@ -351,10 +361,91 @@ function wrapAngle180(deg: number): number {
   return Math.abs(d);
 }
 
+interface BandTileSummary {
+  readonly abMax: number;
+  readonly abP95: number;
+  readonly hueMax: number;
+  readonly chromaLossMax: number;
+  readonly combinedMax: number;
+  readonly toneTriggered: boolean;
+  readonly greyTriggered: boolean;
+}
+
+/**
+ * Measures colour shift locally over 50%-overlapping tiles inside a band mask (`bandCode`: 1 = head, 2 = body)
+ * so localized damage (half a face or a greyed hand) is never diluted by averaging over the whole person.
+ */
+function measureBandTiles(
+  labRef: Float32Array,
+  labCand: Float32Array,
+  interiorBand: Uint8Array,
+  w: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  bandCode: 1 | 2,
+  tileSize: number,
+  tAb: number,
+  tHue: number,
+  tChromaLoss: number,
+): BandTileSummary {
+  const stride = Math.max(4, tileSize >> 1);
+  const minPx = Math.max(24, Math.ceil(0.5 * tileSize * tileSize));
+  const abList: number[] = [];
+  let abMax = 0, hueMax = 0, chromaLossMax = 0, combinedMax = 0;
+  let toneTriggered = false, greyTriggered = false;
+
+  const evalBox = (bx0: number, by0: number, bx1: number, by1: number, requiredPx: number): boolean => {
+    let n = 0, abSum = 0, csSum = 0, ccSum = 0, asSum = 0, bsSum = 0, acSum = 0, bcSum = 0;
+    for (let y = by0; y < by1; y++) {
+      const row = y * w;
+      for (let x = bx0; x < bx1; x++) {
+        const i = row + x;
+        if (interiorBand[i] !== bandCode) continue;
+        n++;
+        const as = labRef[i * 3 + 1]!, bs = labRef[i * 3 + 2]!;
+        const ac = labCand[i * 3 + 1]!, bc = labCand[i * 3 + 2]!;
+        abSum += Math.hypot(ac - as, bc - bs);
+        const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
+        if (cs >= 8) { csSum += cs; ccSum += cc; }
+        asSum += as; bsSum += bs; acSum += ac; bcSum += bc;
+      }
+    }
+    if (n < requiredPx) return false;
+    const ab = abSum / n;
+    const meanAs = asSum / n, meanBs = bsSum / n, meanAc = acSum / n, meanBc = bcSum / n;
+    const hue = Math.hypot(meanAs, meanBs) >= 8 && Math.hypot(meanAc, meanBc) >= 4
+      ? wrapAngle180((Math.atan2(meanBc, meanAc) - Math.atan2(meanBs, meanAs)) * (180 / Math.PI))
+      : 0;
+    const chromaLoss = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
+    const combined = Math.hypot(ab / tAb, hue / tHue, chromaLoss / tChromaLoss);
+    abList.push(ab);
+    if (ab > abMax) abMax = ab;
+    if (hue > hueMax) hueMax = hue;
+    if (chromaLoss > chromaLossMax) chromaLossMax = chromaLoss;
+    if (combined > combinedMax) combinedMax = combined;
+    if (ab >= tAb || hue >= tHue || (combined >= 1.0 && Math.max(ab / tAb, hue / tHue) >= 0.5)) toneTriggered = true;
+    if (chromaLoss >= tChromaLoss || (combined >= 1.0 && chromaLoss / tChromaLoss >= 0.5)) greyTriggered = true;
+    return true;
+  };
+
+  for (let ty = y0; ty < y1; ty += stride) {
+    const ty1 = Math.min(y1, ty + tileSize);
+    for (let tx = x0; tx < x1; tx += stride) {
+      const tx1 = Math.min(x1, tx + tileSize);
+      evalBox(tx, ty, tx1, ty1, minPx);
+    }
+  }
+  if (abList.length === 0) evalBox(x0, y0, x1, y1, 1);
+  const abP95 = abList.length > 0 ? sortedPercentile(Float64Array.from(abList).sort(), 95) : 0;
+  return { abMax, abP95, hueMax, chromaLossMax, combinedMax, toneTriggered, greyTriggered };
+}
+
 /**
  * Evaluates per-person safety on the person region itself (every interior pixel, regardless of complexion, greyscale or
- * scene tint): stricter thresholds for the head band (derived from faceBox when supplied, else the top 28% of the
- * person mask) and body checks for the rest of the person, plus edge-band smear and facial-feature geometry.
+ * scene tint): local tile grids with combined perceptual budgets for head and body, interior shift-seam detection,
+ * edge-band smear past nominal defringe width, and facial-feature geometry.
  */
 function evaluatePersonSafety(
   frame: Frame,
@@ -363,23 +454,31 @@ function evaluatePersonSafety(
 ): IdentityPersonSafetyMetrics {
   const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
   const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
+  const interiorErodePx = thresholds.personEdgeBandNominalPx + 2;
+  const interiorSq = interiorErodePx * interiorErodePx;
   const maxBandSq = thresholds.personEdgeBandMaxPx * thresholds.personEdgeBandMaxPx;
   const headEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
   let totalHeadPx = 0, totalBodyPx = 0;
   let worstHeadAb = 0, worstHeadHue = 0, worstHeadChromaLoss = 0;
+  let worstHeadTileAbP95 = 0, worstHeadTileAbMax = 0, worstHeadCombined = 0;
   let worstBodyAb = 0, worstBodyHue = 0, worstBodyChromaLoss = 0;
+  let worstBodyTileAbP95 = 0, worstBodyTileAbMax = 0, worstBodyCombined = 0;
+  let worstSeamP98 = 0, seamTriggered = false;
+  let toneTriggered = false, greyTriggered = false;
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
   let worstFaceSsim: number | null = null, worstFaceEdgeF1: number | null = null;
   let edgesSDilated: Uint8Array | null = null, edgesCDilated: Uint8Array | null = null;
 
   for (const instance of personInstances) {
     const mask = toBinary(instance.mask, N);
-    let minY = h, maxY = -1, count = 0;
+    let minX = w, maxX = -1, minY = h, maxY = -1, count = 0;
     for (let y = 0; y < h; y++) {
       const row = y * w;
       for (let x = 0; x < w; x++) {
         if (!mask[row + x]) continue;
         count++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       }
@@ -405,6 +504,7 @@ function evaluatePersonSafety(
       useFaceBox = fbInterior >= 16;
     }
 
+    const interiorBand = new Uint8Array(N); // 0 = outside/rim, 1 = head interior, 2 = body interior
     let headN = 0, headAbSum = 0, headHueSum = 0, headHueN = 0, headCsSum = 0, headCcSum = 0;
     let bodyN = 0, bodyAbSum = 0, bodyHueSum = 0, bodyHueN = 0, bodyCsSum = 0, bodyCcSum = 0;
     const ringVals: number[] = [], coreVals: number[] = [];
@@ -413,7 +513,7 @@ function evaluatePersonSafety(
 
     for (let y = minY; y <= maxY; y++) {
       const row = y * w;
-      for (let x = 0; x < w; x++) {
+      for (let x = minX; x <= maxX; x++) {
         const i = row + x;
         if (!mask[i]) continue;
         const d2 = distSq[i]!;
@@ -426,7 +526,8 @@ function evaluatePersonSafety(
         if (d2 > nominalSq && d2 <= maxBandSq) ringVals.push(de76);
         else if (d2 > maxBandSq) coreVals.push(de76);
 
-        if (d2 > nominalSq) {
+        if (d2 > interiorSq) {
+          interiorBand[i] = inHead ? 1 : 2;
           const dab = Math.hypot(ac - as, bc - bs);
           const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
           const dh = cs >= 8 && cc >= 4 ? wrapAngle180((Math.atan2(bc, ac) - Math.atan2(bs, as)) * (180 / Math.PI)) : -1;
@@ -471,6 +572,79 @@ function evaluatePersonSafety(
       if (chromaLoss > worstBodyChromaLoss) worstBodyChromaLoss = chromaLoss;
     }
 
+    // Local overlapping tile checks so single-region damage (half a face, a greyed hand) cannot be averaged away.
+    const tileSize = Math.max(8, Math.min(16, Math.round(bboxH / 20)));
+    if (headN > 0) {
+      const headTiles = measureBandTiles(
+        labS, labC, interiorBand, w, minX, minY, maxX + 1, maxY + 1, 1, tileSize,
+        thresholds.personHeadAbMean, thresholds.personHeadHueDeg, thresholds.personHeadChromaLoss,
+      );
+      if (headTiles.abP95 > worstHeadTileAbP95) worstHeadTileAbP95 = headTiles.abP95;
+      if (headTiles.abMax > worstHeadTileAbMax) worstHeadTileAbMax = headTiles.abMax;
+      if (headTiles.combinedMax > worstHeadCombined) worstHeadCombined = headTiles.combinedMax;
+      if (headTiles.toneTriggered) toneTriggered = true;
+      if (headTiles.greyTriggered) greyTriggered = true;
+    }
+    if (bodyN > 0) {
+      const bodyTiles = measureBandTiles(
+        labS, labC, interiorBand, w, minX, minY, maxX + 1, maxY + 1, 2, tileSize,
+        thresholds.personBodyAbMean, thresholds.personBodyHueDeg, thresholds.personBodyChromaLoss,
+      );
+      if (bodyTiles.abP95 > worstBodyTileAbP95) worstBodyTileAbP95 = bodyTiles.abP95;
+      if (bodyTiles.abMax > worstBodyTileAbMax) worstBodyTileAbMax = bodyTiles.abMax;
+      if (bodyTiles.combinedMax > worstBodyCombined) worstBodyCombined = bodyTiles.combinedMax;
+      if (bodyTiles.toneTriggered) toneTriggered = true;
+      if (bodyTiles.greyTriggered) greyTriggered = true;
+    }
+
+    // Interior shift-seam detection: a strong spatial discontinuity in the edit delta (cand - ref) across 4 px inside
+    // the person interior catches hard mask transitions (half-face seam, abrupt jaw transition). Luminance jumps are
+    // compensated for source lightness contrast (0.12 * |Ls1 - Ls2|) so uniform brightness scaling across natural
+    // dark-hair/bright-skin edges does not false-positive, while chromatic shift seams are checked uncompensated.
+    const seamSteps: number[] = [];
+    let seamJumpCount = 0;
+    const halfStep = 2;
+    const chromSeamThreshold = thresholds.personSeamLabJump * 0.85;
+    for (let y = minY + halfStep; y <= maxY - halfStep; y++) {
+      const row = y * w;
+      for (let x = minX + halfStep; x <= maxX - halfStep; x++) {
+        const i = row + x;
+        if (!interiorBand[i]) continue;
+        let jump = 0;
+        const il = i - halfStep, ir = i + halfStep;
+        if (interiorBand[il] && interiorBand[ir]) {
+          const dLl = labC[il * 3]! - labS[il * 3]!, dLr = labC[ir * 3]! - labS[ir * 3]!;
+          const dal = labC[il * 3 + 1]! - labS[il * 3 + 1]!, dar = labC[ir * 3 + 1]! - labS[ir * 3 + 1]!;
+          const dbl = labC[il * 3 + 2]! - labS[il * 3 + 2]!, dbr = labC[ir * 3 + 2]! - labS[ir * 3 + 2]!;
+          const srcDL = Math.abs(labS[ir * 3]! - labS[il * 3]!);
+          const chromJx = Math.hypot(dar - dal, dbr - dbl);
+          const totalJx = Math.max(0, Math.hypot(dLr - dLl, dar - dal, dbr - dbl) - 0.12 * srcDL);
+          const jx = Math.max(totalJx, chromJx * (thresholds.personSeamLabJump / chromSeamThreshold));
+          if (jx > jump) jump = jx;
+        }
+        const iu = (y - halfStep) * w + x, id = (y + halfStep) * w + x;
+        if (interiorBand[iu] && interiorBand[id]) {
+          const dLu = labC[iu * 3]! - labS[iu * 3]!, dLd = labC[id * 3]! - labS[id * 3]!;
+          const dau = labC[iu * 3 + 1]! - labS[iu * 3 + 1]!, dad = labC[id * 3 + 1]! - labS[id * 3 + 1]!;
+          const dbu = labC[iu * 3 + 2]! - labS[iu * 3 + 2]!, dbd = labC[id * 3 + 2]! - labS[id * 3 + 2]!;
+          const srcDL = Math.abs(labS[id * 3]! - labS[iu * 3]!);
+          const chromJy = Math.hypot(dad - dau, dbd - dbu);
+          const totalJy = Math.max(0, Math.hypot(dLd - dLu, dad - dau, dbd - dbu) - 0.12 * srcDL);
+          const jy = Math.max(totalJy, chromJy * (thresholds.personSeamLabJump / chromSeamThreshold));
+          if (jy > jump) jump = jy;
+        }
+        seamSteps.push(jump);
+        if (jump >= thresholds.personSeamLabJump) seamJumpCount++;
+      }
+    }
+    if (seamSteps.length >= 32) {
+      const seamP98 = sortedPercentile(Float64Array.from(seamSteps).sort(), 98);
+      if (seamP98 > worstSeamP98) worstSeamP98 = seamP98;
+      if (seamJumpCount >= thresholds.personSeamMinPixels && seamP98 >= thresholds.personSeamLabJump) {
+        seamTriggered = true;
+      }
+    }
+
     if (ringVals.length >= 32) {
       const ringSorted = Float64Array.from(ringVals).sort();
       const ringP95 = sortedPercentile(ringSorted, 95);
@@ -503,13 +677,20 @@ function evaluatePersonSafety(
 
   const reasons: string[] = [];
   if (
+    toneTriggered ||
     worstHeadAb >= thresholds.personHeadAbMean || worstHeadHue >= thresholds.personHeadHueDeg ||
     worstBodyAb >= thresholds.personBodyAbMean || worstBodyHue >= thresholds.personBodyHueDeg
   ) {
     reasons.push(IDENTITY_GATE_REASONS.personToneShifted);
   }
-  if (worstHeadChromaLoss >= thresholds.personHeadChromaLoss || worstBodyChromaLoss >= thresholds.personBodyChromaLoss) {
+  if (
+    greyTriggered ||
+    worstHeadChromaLoss >= thresholds.personHeadChromaLoss || worstBodyChromaLoss >= thresholds.personBodyChromaLoss
+  ) {
     reasons.push(IDENTITY_GATE_REASONS.personGreyed);
+  }
+  if (seamTriggered) {
+    reasons.push(IDENTITY_GATE_REASONS.personSeam);
   }
   if (
     worstEdgeSevereFrac >= thresholds.personEdgeBandSevereFrac ||
@@ -530,9 +711,16 @@ function evaluatePersonSafety(
     head_ab_mean: round(worstHeadAb, 3),
     head_hue_deg: round(worstHeadHue, 3),
     head_chroma_loss: round(worstHeadChromaLoss, 4),
+    head_tile_ab_p95: round(worstHeadTileAbP95, 3),
+    head_tile_ab_max: round(worstHeadTileAbMax, 3),
+    head_combined_max: round(worstHeadCombined, 3),
     body_ab_mean: round(worstBodyAb, 3),
     body_hue_deg: round(worstBodyHue, 3),
     body_chroma_loss: round(worstBodyChromaLoss, 4),
+    body_tile_ab_p95: round(worstBodyTileAbP95, 3),
+    body_tile_ab_max: round(worstBodyTileAbMax, 3),
+    body_combined_max: round(worstBodyCombined, 3),
+    seam_lab_p98: round(worstSeamP98, 3),
     edge_band_de_p95: round(worstEdgeDeP95, 3),
     edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
     edge_band_severe_frac: round(worstEdgeSevereFrac, 4),

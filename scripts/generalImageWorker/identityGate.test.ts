@@ -301,4 +301,81 @@ describe('identity gate', () => {
     expect(withFaceBox.pass).toBe(false);
     expect(withFaceBox.failures).toContain('person-identity');
   });
+
+  it('catches half-face damage, single damaged body patches, simultaneous near-limit shifts, and abrupt jaw seams', () => {
+    const pw = 160, ph = 220, pn = pw * ph;
+    const base = new Uint8Array(pn * 4);
+    const mask = new Uint8Array(pn);
+    // Person bbox x=[40..120) (w=80), y=[20..200) (h=180); head band y=[20..70)
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+      const i = y * pw + x;
+      let r = 172, g = 178, b = 184;
+      if (x >= 40 && x < 120 && y >= 20 && y < 200) {
+        mask[i] = 1;
+        if (y < 78) { r = 218; g = 172; b = 142; } // head + neck
+        else { r = 185; g = 176; b = 138; }        // shirt/body
+      }
+      base.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [{ kind: 'person', mask, id: 'person-0' }];
+
+    // 1. Half-face damage: apply cooling/greying ONLY to x < 72 inside head (left ~40% of head; right side & body untouched).
+    const halfFace = new Uint8Array(base);
+    for (let y = 24; y < 68; y++) for (let x = 44; x < 72; x++) {
+      const p = (y * pw + x) * 4;
+      const r = halfFace[p]!, g = halfFace[p + 1]!, b = halfFace[p + 2]!;
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      halfFace[p] = Math.round(r * 0.65 + lum * 0.35 - 6);
+      halfFace[p + 1] = Math.round(g * 0.65 + lum * 0.35 - 2);
+      halfFace[p + 2] = Math.round(b * 0.65 + lum * 0.35 + 4);
+    }
+    const halfRes = evaluateIdentityGate({ source: base, candidate: halfFace, width: pw, height: ph, instances: inst });
+    expect(halfRes.pass).toBe(false);
+    expect(halfRes.failures).toContain('person-identity');
+
+    // 2. Single damaged body patch (20x20 greyed hand patch in body while rest of body is untouched) -> MUST FAIL locally.
+    const handPatch = new Uint8Array(base);
+    for (let y = 120; y < 142; y++) for (let x = 52; x < 74; x++) {
+      const p = (y * pw + x) * 4;
+      handPatch[p] = 152; handPatch[p + 1] = 156; handPatch[p + 2] = 162;
+    }
+    const patchRes = evaluateIdentityGate({ source: base, candidate: handPatch, width: pw, height: ph, instances: inst });
+    expect(patchRes.pass).toBe(false);
+    expect(patchRes.failures).toContain('person-identity');
+
+    // 3. Simultaneous near-limit shift (ab ~2.5, hue ~4.6 deg, chroma loss ~10% — each individually below 3.0 / 5.5 / 12%,
+    //    but combined norm > 1.0) -> MUST FAIL.
+    const nearAllThree = new Uint8Array(base);
+    for (let y = 20; y < 78; y++) for (let x = 40; x < 120; x++) {
+      const p = (y * pw + x) * 4;
+      // Shifts [218, 172, 142] slightly cooler/pinker/paler: dab ~2.5, hue ~4.8 deg, closs ~10%
+      nearAllThree[p] = 214; nearAllThree[p + 1] = 170; nearAllThree[p + 2] = 148;
+    }
+    const nearAllRes = evaluateIdentityGate({ source: base, candidate: nearAllThree, width: pw, height: ph, instances: inst });
+    expect(nearAllRes.pass).toBe(false);
+    expect(nearAllRes.failures).toContain('person-identity');
+
+    // 4. Abrupt jaw seam: pure luminance jump (-14 RGB) ending abruptly at y=58 (inside head/neck, zero chroma/hue shift) -> MUST FAIL with seam.
+    const jawSeam = new Uint8Array(base);
+    for (let y = 20; y < 58; y++) for (let x = 40; x < 120; x++) {
+      const p = (y * pw + x) * 4;
+      jawSeam[p] = 204; jawSeam[p + 1] = 158; jawSeam[p + 2] = 128;
+    }
+    const seamRes = evaluateIdentityGate({ source: base, candidate: jawSeam, width: pw, height: ph, instances: inst });
+    expect(seamRes.pass).toBe(false);
+    expect(seamRes.failures).toContain('person-identity');
+    expect(seamRes.reasons.some(r => r.includes('seam'))).toBe(true);
+
+    // 5. Truly subtle, smoothly feathered shift well inside combined budget -> MUST PASS.
+    const subtle = new Uint8Array(base);
+    for (let y = 20; y < 200; y++) for (let x = 40; x < 120; x++) {
+      const p = (y * pw + x) * 4;
+      subtle[p] = Math.round(subtle[p]! * 0.96);
+      subtle[p + 1] = Math.round(subtle[p + 1]! * 0.96);
+      subtle[p + 2] = Math.round(subtle[p + 2]! * 0.96);
+    }
+    const subtleRes = evaluateIdentityGate({ source: base, candidate: subtle, width: pw, height: ph, instances: inst });
+    expect(subtleRes.pass).toBe(true);
+    expect(subtleRes.failures).toEqual([]);
+  });
 });
