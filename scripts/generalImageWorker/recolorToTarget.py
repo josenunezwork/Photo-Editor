@@ -577,13 +577,15 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     if white_bg is not None:
         holes_in_mask = given & visible & white_bg if kept is None else given & visible & white_bg & ~kept
         white_holes_excluded = int(holes_in_mask.sum())
-        if white_holes_excluded:
-            white_holes = holes_in_mask
+        # Include enclosed studio-white holes even if the caller's mask already punched them out, so edge refinement and unmixing never repaint them.
+        enclosed_white = _rct_ndi.binary_fill_holes(given) & white_bg
+        if enclosed_white.any():
+            white_holes = enclosed_white
             weight[white_holes] = 0.0
     if refined:
         weight = refine_mask_edges(image, weight, radius_px=3)
-        if white_holes is not None:
-            weight[white_holes] = 0.0
+        if white_bg is not None:
+            weight[white_bg] = 0.0
     extended = 0
     if unmix_edges and kept is not None:
         # The surface's chromaticity axis, read as below from the region before the extension, tells the surface's own

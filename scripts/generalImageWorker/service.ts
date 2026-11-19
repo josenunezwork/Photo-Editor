@@ -93,7 +93,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
+import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -1240,6 +1241,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         type Answer = Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion }>;
         const decoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
         let answers: readonly Answer[] = decoded; let matchedCount = discovered.detectedCount ?? decoded.length;
+        let geometricBadgeApplied = false;
         const isPaneQuery = prompt.kind === 'text'
           && /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
           && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
@@ -1253,6 +1255,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const isExplicitGeometricBadge = labelBadgeIntent?.isBadge === true;
           const isGoalGeometricBadge = goalBadgeIntent?.isBadge === true && !goalBadgeIntent.isText;
           if (isExplicitGeometricBadge || isGoalGeometricBadge) {
+            geometricBadgeApplied = true;
             const sourceRgba = decodeGeneralImagePixels(source);
             const pixelCount = source.width * source.height;
             answers = answers.map(answer => {
@@ -1450,8 +1453,32 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             matchedCount = Math.max(matchedCount, unionInstances, answers.length);
           }
         }
+        const fromDecoded = answers === decoded;
+        if (
+          request.operation.kind === 'segment'
+          && answers.length > 0
+          && !textBadgeIntent
+          && !geometricBadgeApplied
+          && grant.workingContext
+          && classifyGeneralImageTaskIntent(grant.workingContext.goal, grant.workingContext.userDirections) === 'recolor'
+        ) {
+          const queryText = prompt.kind === 'text' ? prompt.text : (prompt.label ?? '');
+          const isProtectDetailQuery = /\b(handle|latch|lock|knob|keypad|plate|nameplate|label|logo|badge|tag|sticker|text|lettering|number|numeral|button|zipper|piping|trim|chrome|silver|hardware|wheel|tire|rim|headlight|taillight|window|glass|windshield)\b/i.test(queryText);
+          if (!isProtectDetailQuery) {
+            const sourceRgba = decodeGeneralImagePixels(source);
+            const pixelCount = source.width * source.height;
+            if (sourceRgba) {
+              answers = answers.map(answer => {
+                let area = 0;
+                for (let i = 0; i < pixelCount; i += 1) if (answer.alpha[i]! >= 128) area += 1;
+                if (area / pixelCount < 0.02) return answer;
+                return { ...answer, alpha: refineRecolorProductMask(answer.alpha, sourceRgba, source.width, source.height).alpha };
+              });
+            }
+          }
+        }
         resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height, answer.detectionUnion?.basis === 'all-instances' ? answer.detectionUnion.instances : 1) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
-        outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };
+        outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: fromDecoded ? discovered.hasMore ?? false : matchedCount > resources.length };
       } else return null;
       if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
       if (resources.length === 0) return outcome.matchedCount === 0 && !outcome.hasMore ? { regions: [], outcome } : null;

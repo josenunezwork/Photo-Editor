@@ -687,4 +687,98 @@ describe('/v1/region text/badge chroma union and logo fallback', () => {
     expect(missedBadgeInk).toBe(0);
     expect(lockerPlinthHit).toBe(0);
   });
+
+  it('refines recolour product masks on /v1/region (excludes white holes + guarded 4 px dilation) while leaving protect-detail masks untouched', async () => {
+    const w = 160;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRectRgba(rgba, w, 0, 0, w, h, [255, 255, 255, 255]);
+    // Grey locker [30..120) x [20..100) with white perforation hole [85..95) x [40..50)
+    fillRectRgba(rgba, w, 30, 20, 90, 80, [176, 174, 171, 255]);
+    fillRectRgba(rgba, w, 85, 40, 10, 10, [255, 255, 255, 255]);
+    const source = { id: 'source', name: 'Locker', role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+    // SAM returns a locker mask 4 px short on top & right that erroneously includes the white hole
+    const rawLocker = makeAlphaRect(w, h, 30, 24, 86, 76);
+    // And a handle protect mask (silver handle)
+    const rawHandle = makeAlphaRect(w, h, 50, 50, 12, 16);
+
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, backend: 'mps' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, capabilities: ['text', 'interactive'] as const, loaded: true })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'text' && request.text === 'person') return samAnswer(request, []);
+        if (request.mode === 'text' && request.text === 'silver handle') return samAnswer(request, [{ alpha: rawHandle, score: 0.92 }]);
+        if (request.mode === 'interactive') return samAnswer(request, [{ alpha: rawLocker, score: 0.90 }]);
+        return samAnswer(request, [{ alpha: rawLocker, score: 0.90 }]);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 't11-recolor-mask', intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Make this locker dark blue. Keep everything else the same.', assets: [{ id: 'source', name: 'Locker', role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Recolor locker dark blue', status: 'open' }], step: 1 };
+    expect((await call('turn', turnBody)).status).toBe(200);
+
+    // 1. Product mask ("locker") gets white hole excluded and 4 px guarded edge dilation
+    const lockerRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 't11-recolor-mask',
+      intentEpoch: 1,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: [[0.18, 0.15], [0.76, 0.85]], label: 'locker' },
+      },
+    });
+    expect(lockerRes.status).toBe(200);
+    const parsedLocker = parseGeneralImageRegionResult(await lockerRes.json());
+    expect(parsedLocker!.regions).toHaveLength(1);
+    const lockerAlpha = Buffer.from(parsedLocker!.regions[0]!.alpha8Base64, 'base64');
+    // White hole inside locker is excluded
+    expect(lockerAlpha[45 * w + 90]).toBe(0);
+    // Missed 4 px steel edge is dilated in
+    expect(lockerAlpha[20 * w + 60]).toBe(255);
+    expect(lockerAlpha[60 * w + 119]).toBe(255);
+    // Exterior white background stays 0
+    expect(lockerAlpha[19 * w + 60]).toBe(0);
+    expect(lockerAlpha[60 * w + 120]).toBe(0);
+
+    // 2. Hardware protect mask ("silver handle") is NOT dilated into surrounding locker steel
+    const handleRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 't11-recolor-mask',
+      intentEpoch: 1,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'text', text: 'silver handle', exemplarBox: null },
+      },
+    });
+    expect(handleRes.status).toBe(200);
+    const parsedHandle = parseGeneralImageRegionResult(await handleRes.json());
+    const handleAlpha = Buffer.from(parsedHandle!.regions[0]!.alpha8Base64, 'base64');
+    expect(handleAlpha[55 * w + 55]).toBe(255);
+    expect(handleAlpha[55 * w + 49]).toBe(0);
+    expect(handleAlpha[55 * w + 62]).toBe(0);
+  });
 });

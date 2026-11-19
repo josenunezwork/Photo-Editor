@@ -674,6 +674,10 @@ class RecolorToTarget(unittest.TestCase):
         self.assertTrue((out[~panel & ~badge] == image[~panel & ~badge]).all(), "white background must stay untouched")
         self.assertTrue((out[badge] == image[badge]).all(), "separate dark badge across white gap must stay untouched")
         self.assertLess(m["deltaE2000After"], 2.0)
+        # Passing a mask that already punched out the white holes must also leave every hole untouched (idempotent with mask cleanup).
+        punched = recolor(image, sam & ~holes, (29, 51, 86))
+        self.assertTrue((punched["pixels"][holes] == image[holes]).all(), "already-punched studio-white holes must stay untouched")
+        self.assertEqual(punched["measurements"]["outerEdgeFlecks"], 0)
 
     def test_dilates_chromatic_edge_up_to_4px_even_through_notched_mask_with_zero_source_hue_left(self):
         image = np.full((H, W, 4), 255, np.uint8)
