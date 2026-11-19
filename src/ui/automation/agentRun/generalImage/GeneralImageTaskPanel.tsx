@@ -1,4 +1,4 @@
-import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
+import { generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
 import { generalImageConnection } from './generalImageConnection';
@@ -73,7 +73,7 @@ import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
 import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
-import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, generalImageServiceHoldCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -1249,6 +1249,58 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                       : <button type="button" data-general-image-failure-action="change-request" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={starting || !!view.transitionPending || !!view.imageVariantsPending} onClick={requestNewAssignment}>{failureHelp.actionLabel}</button>
                 ) : null}
               </div> : null}
+              {view.phase === 'stopped' || generalImagePresentedPhase(view) === 'failed' ? (() => {
+                const presented = generalImagePresentedPhase(view);
+                const lastResult = selected ?? view.candidates[view.candidates.length - 1] ?? null;
+                const heldMicros = view.imageHeldMicros ?? 0;
+                const settling = view.stopSettlement?.status === 'settling';
+                const spendText = view.phase === 'stopped' && view.stopSettlement
+                  ? generalImageStopSettlementCopy(view.stopSettlement)
+                  : generalImageTerminalSpentCopy(view.imageCostMicros, allowance);
+                const heldText = generalImageTerminalHeldCopy(heldMicros);
+                const canContinueStopped = view.phase === 'stopped' && view.canContinue;
+                const startAgainReason = settling
+                  ? null
+                  : canContinueStopped
+                    ? continuationDisabledReason
+                    : startDisabledReason;
+                const startAgainDisabled = settling
+                  || loadingAsset
+                  || pairing
+                  || starting
+                  || !!view.transitionPending
+                  || !!view.imageVariantsPending
+                  || startAgainReason !== null;
+                const handleStartAgain = () => {
+                  if (canContinueStopped) {
+                    void continueAssignment(false);
+                  } else if (canRetry) {
+                    retry();
+                  } else {
+                    requestNewAssignment();
+                  }
+                };
+                return (
+                  <section data-general-image-terminal-summary="true" aria-label={GENERAL_IMAGE_STATUS_COPY[presented]} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
+                    <h4 className="text-[12px] font-medium text-primary">{GENERAL_IMAGE_STATUS_COPY[presented]}</h4>
+                    <p data-general-image-terminal-spend="true" className="break-words text-[12px] leading-5 text-primary">{spendText}</p>
+                    <p data-general-image-terminal-held="true" className="text-[12px] leading-5 text-secondary">{heldText}</p>
+                    {lastResult ? (
+                      <div data-general-image-terminal-last-result="true" className="flex items-center gap-2 rounded border border-border bg-panel p-2">
+                        <GeneralImagePreviewImage pixels={lastResult.pixels} assetId={lastResult.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
+                        <div className="min-w-0 grid gap-0.5">
+                          <span className="text-[11px] font-medium text-secondary">{COPY.lastResult}</span>
+                          <span className="break-words text-[12px] leading-4 text-primary">{lastResult.summary}</span>
+                        </div>
+                      </div>
+                    ) : null}
+                    {startAgainReason ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" data-general-image-start-again="true" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
+                    </div>
+                  </section>
+                );
+              })() : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
               {view.regions && view.regions.length > 0 && !selected ? (

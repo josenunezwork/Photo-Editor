@@ -32,6 +32,9 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newTask: 'New Request',
   title: 'Engine',
   start: 'Start',
+  startAgain: 'Start Again',
+  nothingHeld: 'Nothing is held.',
+  lastResult: 'Last result',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
   keep: 'Keep This Result',
@@ -118,6 +121,20 @@ export function generalImageAllowanceInsufficientReason(
   const needed = generalImageMoney(Math.max(0, requiredHoldMicros));
   const subject = count === 3 ? 'three images need' : 'one image needs';
   return `${left} left of ${total}; ${subject} ${needed} held.`;
+}
+
+export function generalImageTerminalSpentCopy(spentMicros: number, allowanceMicros: number | null): string {
+  if (spentMicros <= 0) return 'Nothing was spent.';
+  if (allowanceMicros !== null && allowanceMicros > 0) {
+    return `${generalImageMoney(spentMicros)} spent of ${generalImageMoney(allowanceMicros)}.`;
+  }
+  return `${generalImageMoney(spentMicros)} spent.`;
+}
+
+export function generalImageTerminalHeldCopy(heldMicros: number): string {
+  return heldMicros > 0
+    ? `${generalImageMoney(heldMicros)} held temporarily while checking the final cost.`
+    : GENERAL_IMAGE_COPY.nothingHeld;
 }
 
 function serviceReservation(
