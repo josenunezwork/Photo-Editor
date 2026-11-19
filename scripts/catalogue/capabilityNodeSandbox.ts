@@ -17,7 +17,7 @@
  */
 import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -65,6 +65,11 @@ export interface CapabilityNodeSandboxOptions {
   readonly nodeExecPath?: string;
   /** Optional callback receiving plain-English host capability notices (such as Node 24 native network limits). */
   readonly onNotice?: (message: string) => void;
+  /**
+   * Optional pre-existing empty real directory (not a symlink) to pin as the child process's
+   * working directory. When supplied, the sandbox creates and deletes no temporary directories.
+   */
+  readonly workDir?: string;
 }
 
 export interface CapabilityNodeSession {
@@ -702,6 +707,7 @@ type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 interface ActiveChildState {
   readonly proc: PipedChild;
   readonly tempDir: string;
+  readonly ownsTempDir: boolean;
   readonly reader: ParentStdoutFrameReader;
   hadStrayStderr: boolean;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
@@ -756,6 +762,23 @@ function createNodeCapabilitySandboxSession(
     }
   }
 
+  const rawWorkDir = options?.workDir;
+  let validatedWorkDir: string | null = null;
+  if (rawWorkDir !== undefined) {
+    if (typeof rawWorkDir !== 'string' || rawWorkDir.trim().length === 0) {
+      throw new Error('Sandbox workDir must be an existing empty real directory.');
+    }
+    const workStat = lstatSync(rawWorkDir);
+    if (workStat.isSymbolicLink() || !workStat.isDirectory()) {
+      throw new Error(`Sandbox workDir must be an existing real directory (not a symbolic link): ${rawWorkDir}`);
+    }
+    const realWork = realpathSync(rawWorkDir);
+    if (readdirSync(realWork).length !== 0) {
+      throw new Error(`Sandbox workDir must be empty: ${rawWorkDir}`);
+    }
+    validatedWorkDir = realWork;
+  }
+
   let activeChild: ActiveChildState | null = null;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
@@ -781,9 +804,11 @@ function createNodeCapabilitySandboxSession(
         }
       });
     }
-    try {
-      rmSync(target.tempDir, { recursive: true, force: true });
-    } catch { /* teardown is best-effort: the target may already be gone */ }
+    if (target.ownsTempDir) {
+      try {
+        rmSync(target.tempDir, { recursive: true, force: true });
+      } catch { /* teardown is best-effort: the target may already be gone */ }
+    }
   };
 
   const spawnAndInitChild = async (): Promise<ActiveChildState> => {
@@ -798,7 +823,21 @@ function createNodeCapabilitySandboxSession(
     }
     await hardKillChild();
 
-    const tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-'));
+    let tempDir: string;
+    let ownsTempDir = false;
+    if (validatedWorkDir !== null && rawWorkDir !== undefined) {
+      const workStat = lstatSync(rawWorkDir);
+      if (workStat.isSymbolicLink() || !workStat.isDirectory() || realpathSync(rawWorkDir) !== validatedWorkDir) {
+        throw new Error('Sandbox workDir changed after validation.');
+      }
+      if (readdirSync(validatedWorkDir).length !== 0) {
+        throw new Error('Sandbox workDir must remain empty.');
+      }
+      tempDir = validatedWorkDir;
+    } else {
+      tempDir = mkdtempSync(join(tmpdir(), 'gimpshop-cap-'));
+      ownsTempDir = true;
+    }
     const proc = spawn(execPath, spawnArgs, {
       cwd: tempDir,
       env: {},
@@ -811,6 +850,7 @@ function createNodeCapabilitySandboxSession(
     const state: ActiveChildState = {
       proc,
       tempDir,
+      ownsTempDir,
       hadStrayStderr: false,
       onReply: null,
       onCrash: null,
@@ -861,7 +901,7 @@ function createNodeCapabilitySandboxSession(
       });
       if (state.onCrash) {
         state.onCrash(errorCode, debugDetail);
-      } else {
+      } else if (ownsTempDir) {
         try {
           rmSync(tempDir, { recursive: true, force: true });
         } catch { /* teardown is best-effort: the target may already be gone */ }

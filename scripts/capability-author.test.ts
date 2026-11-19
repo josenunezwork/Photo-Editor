@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, renameSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +33,12 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityTestFixtures';
 
 import { openNodeCapabilitySandbox } from './catalogue/capabilityNodeSandbox';
-import { CAPABILITY_AUTHOR_HELP, runCapabilityAuthorCli } from './capability-author';
+import {
+  CAPABILITY_AUTHOR_HELP,
+  openValidatedOutputDir,
+  runCapabilityAuthorCli,
+  writeExclusiveAnchoredProof,
+} from './capability-author';
 import { decodeSource } from './marketplaceBatch/decode';
 
 const SMB_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
@@ -547,6 +552,123 @@ function run(photo, std, summary) {
       } finally {
         await rm(externalConfigDir, { recursive: true, force: true });
       }
+
+      // 11. Deterministic parent-swap race: replacing outDir with a symlink to photosDir right after
+      // authoring finishes MUST NOT redirect the proof write into --photos.
+      const raceOutDir = join(work, 'race-out');
+      const raceMovedDir = join(work, 'race-out-moved');
+      await mkdir(raceOutDir, { recursive: true });
+      let swapped = false;
+      const raceStderr: string[] = [];
+      const resRace = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', join(raceOutDir, 'landed.json')],
+        {
+          stdout: (line) => {
+            if (!swapped && line.includes('proven')) {
+              swapped = true;
+              renameSync(raceOutDir, raceMovedDir);
+              symlinkSync(photosDir, raceOutDir);
+            }
+          },
+          stderr: (line) => raceStderr.push(line),
+        },
+      );
+      expect(swapped).toBe(true);
+      expect(resRace.exitCode).toBe(1);
+      expect(existsSync(join(photosDir, 'landed.json'))).toBe(false);
+
+      // 11b. Direct anchored-writer race: swap output parent to symlink -> photosDir IMMEDIATELY after
+      // openValidatedOutputDir (after realpath), before writeExclusiveAnchoredProof. The pinned-cwd
+      // child process MUST reject on device+inode mismatch and never write into photosDir.
+      const directOutDir = join(work, 'direct-race-out');
+      const directMovedDir = join(work, 'direct-race-moved');
+      await mkdir(directOutDir, { recursive: true });
+      const realPhotosRoot = join(work, 'photos');
+      const anchor = await openValidatedOutputDir(directOutDir, realPhotosRoot);
+      try {
+        renameSync(directOutDir, directMovedDir);
+        symlinkSync(photosDir, directOutDir);
+        await expect(
+          writeExclusiveAnchoredProof(anchor, 'direct-landed.json', '{"forged":true}\n'),
+        ).rejects.toThrow(/device\/inode mismatch/i);
+        expect(existsSync(join(photosDir, 'direct-landed.json'))).toBe(false);
+      } finally {
+        await anchor.close();
+      }
+
+      // 12. --work option: uses caller-supplied existing empty real directory (creating no directories at all),
+      // refuses missing/non-empty/symlink/in-photos/outDir-aliased --work directories, and documents behaviour in help.
+      expect(CAPABILITY_AUTHOR_HELP).toContain('--work');
+      expect(CAPABILITY_AUTHOR_HELP).toContain('OS temp');
+
+      const sandboxWorkDir = join(work, 'sandbox-work');
+      await mkdir(sandboxWorkDir, { recursive: true });
+      const tmpBefore = new Set(
+        (await readdir(tmpdir())).filter((name) => name.startsWith('gimpshop-cap-')),
+      );
+      const resWithWork = await runCapabilityAuthorCli(
+        [
+          '--photos', photosDir,
+          '--candidates', candidatesPath,
+          '--task', taskOk,
+          '--work', sandboxWorkDir,
+          '--out', join(outDir, 'with-work-ok.json'),
+        ],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resWithWork.exitCode).toBe(0);
+      expect(resWithWork.authoring?.status).toBe('proven');
+      expect(existsSync(sandboxWorkDir)).toBe(true);
+      expect(await readdir(sandboxWorkDir)).toEqual([]);
+      const tmpAfter = (await readdir(tmpdir())).filter((name) => name.startsWith('gimpshop-cap-'));
+      expect(tmpAfter.filter((name) => !tmpBefore.has(name))).toEqual([]);
+
+      // Missing --work directory is refused and NOT created.
+      const missingWorkDir = join(work, 'missing-sandbox-work');
+      const resMissingWork = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', missingWorkDir, '--out', join(outDir, 'mw.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resMissingWork.exitCode).toBe(1);
+      expect(existsSync(missingWorkDir)).toBe(false);
+
+      // Non-empty --work directory is refused.
+      const nonEmptyWorkDir = join(work, 'nonempty-work');
+      await mkdir(nonEmptyWorkDir, { recursive: true });
+      await writeFile(join(nonEmptyWorkDir, 'keep.txt'), 'hi', 'utf8');
+      const resNonEmptyWork = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', nonEmptyWorkDir, '--out', join(outDir, 'new.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resNonEmptyWork.exitCode).toBe(1);
+
+      // Symlink --work directory is refused.
+      const symlinkWorkDir = join(work, 'symlink-work');
+      await symlink(sandboxWorkDir, symlinkWorkDir);
+      const resSymlinkWork = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', symlinkWorkDir, '--out', join(outDir, 'sw.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resSymlinkWork.exitCode).toBe(1);
+
+      // --work inside --photos is refused.
+      const workInsidePhotos = join(photosDir, 'empty-sub');
+      await mkdir(workInsidePhotos, { recursive: true });
+      const resWorkInPhotos = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', workInsidePhotos, '--out', join(outDir, 'wip.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resWorkInPhotos.exitCode).toBe(1);
+      await rm(workInsidePhotos, { recursive: true, force: true });
+
+      // --work equal to --out directory is refused.
+      const emptyOutDir = join(work, 'empty-out-dir');
+      await mkdir(emptyOutDir, { recursive: true });
+      const resWorkSameOut = await runCapabilityAuthorCli(
+        ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', emptyOutDir, '--out', join(emptyOutDir, 'same.json')],
+        { stdout: () => {}, stderr: () => {} },
+      );
+      expect(resWorkSameOut.exitCode).toBe(1);
     } finally {
       await rm(work, { recursive: true, force: true });
     }

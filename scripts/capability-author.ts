@@ -20,8 +20,9 @@
  * Pointer: `src/lib/automation/generalImage/capability/capabilityAuthoring.ts` implements the
  * authoring loop; `scripts/catalogue/capabilityNodeSandbox.ts` supplies the OS-isolated sandbox.
  */
+import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
@@ -110,13 +111,15 @@ export interface CapabilityAuthorCliTaskFile {
 }
 
 export const CAPABILITY_AUTHOR_HELP = [
-  'Usage: capability-author --photos <dir> --candidates <file.json> --task <task.json> --out <proof.json> [--sample-count <n>] [--max-attempts <n>]',
+  'Usage: capability-author --photos <dir> --candidates <file.json> --task <task.json> --out <proof.json> [--work <empty-dir>] [--sample-count <n>] [--max-attempts <n>]',
   '',
   'File boundary:',
   '  - Files named explicitly on the command line (--candidates, --task) are the caller\'s own choice and may live anywhere.',
-  '  - Everything referenced from inside those files (such as referenceMaskPng) must resolve strictly inside --photos.',
+  '  - Everything referenced from inside those files (such as referenceMaskPng or protectedMaskPng) must resolve strictly inside --photos.',
   '  - This script creates no directories: the parent folder of --out must already exist as a real directory (not a symbolic link) outside --photos.',
-  '  - The proof file at --out is created exclusively (O_CREAT | O_EXCL | O_NOFOLLOW) and never overwrites an existing file or link.',
+  '  - The validated output directory is opened once and anchored by device+inode; the proof file is created by exclusive basename open (O_CREAT | O_EXCL | O_NOFOLLOW) and never overwrites an existing file or link.',
+  '  - With --work <empty-dir>: the sandbox uses that existing empty real directory (outside --photos and distinct from --out\'s parent) and creates no directories at all.',
+  '  - Without --work: the sandbox uses a temporary directory under the OS temp directory (created and removed by the sandbox).',
 ].join('\n');
 
 export interface CapabilityAuthorCliIo {
@@ -135,6 +138,7 @@ interface ParsedCliArgs {
   readonly candidatesPath: string;
   readonly taskPath: string;
   readonly outPath: string;
+  readonly workDir?: string;
   readonly maxAttempts?: number;
   readonly sampleCount?: number;
 }
@@ -153,28 +157,109 @@ function isStrictlyInsideDir(root: string, target: string): boolean {
   return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
+export interface ValidatedOutputDirAnchor {
+  readonly dirPath: string;
+  readonly realOutDir: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+  close(): Promise<void>;
+}
+
+const ANCHORED_WRITER_SCRIPT = [
+  "'use strict';",
+  "const fs = require('node:fs');",
+  'const [fileName, expectedDevStr, expectedInoStr] = process.argv.slice(1);',
+  "if (!fileName || fileName === '.' || fileName === '..' || fileName.includes('/') || fileName.includes('\\\\') || fileName.includes('\\0')) {",
+  "  process.stderr.write('Invalid output basename.\\n');",
+  '  process.exit(2);',
+  '}',
+  "const cwdStat = fs.statSync('.', { bigint: true });",
+  'if (!cwdStat.isDirectory() || cwdStat.dev.toString() !== expectedDevStr || cwdStat.ino.toString() !== expectedInoStr) {',
+  "  process.stderr.write('Output directory changed after validation (device/inode mismatch).\\n');",
+  '  process.exit(3);',
+  '}',
+  'const chunks = [];',
+  "process.stdin.on('data', (c) => chunks.push(c));",
+  "process.stdin.on('end', () => {",
+  '  const payload = Buffer.concat(chunks);',
+  "  const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0;",
+  '  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow;',
+  '  let fd = -1;',
+  '  try {',
+  '    fd = fs.openSync(fileName, flags, 0o600);',
+  '    fs.writeFileSync(fd, payload);',
+  '  } catch (err) {',
+  "    process.stderr.write(`${err && err.message ? err.message : String(err)}\\n`);",
+  '    process.exit(4);',
+  '  } finally {',
+  '    if (fd >= 0) fs.closeSync(fd);',
+  '  }',
+  '});',
+].join('\n');
+
 /**
- * Verifies that `outDirPath` already exists as a real directory (not a symbolic link) and that
- * its canonical path resolves outside `photosRoot`. Never creates any directory.
+ * Opens `outDirPath` once without following symlinks (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`),
+ * verifies via `fstat` and `realpath` that it is an existing real directory outside `photosRoot`,
+ * and keeps the descriptor open so its `(dev, ino)` identity remains pinned until `close()`.
  */
-async function verifyExistingRealOutputDir(outDirPath: string, photosRoot: string): Promise<string> {
-  let dirLstat;
+export async function openValidatedOutputDir(
+  outDirPath: string,
+  photosRoot: string,
+): Promise<ValidatedOutputDirAnchor> {
+  const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
+  const dirFlag = typeof constants.O_DIRECTORY === 'number' ? constants.O_DIRECTORY : 0;
+  let dirFh: FileHandle;
   try {
-    dirLstat = await lstat(outDirPath);
+    dirFh = await open(outDirPath, constants.O_RDONLY | dirFlag | noFollow);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
       throw new Error(`Output directory does not exist (this script creates no directories): ${outDirPath}`);
+    }
+    if (code === 'ELOOP' || code === 'ENOTDIR') {
+      throw new Error(`Output directory must be an existing real directory (not a symbolic link): ${outDirPath}`);
     }
     throw error;
   }
-  if (dirLstat.isSymbolicLink() || !dirLstat.isDirectory()) {
-    throw new Error(`Output directory must be an existing real directory (not a symbolic link): ${outDirPath}`);
+
+  try {
+    const fdStat = await dirFh.stat({ bigint: true });
+    if (!fdStat.isDirectory()) {
+      throw new Error(`Output directory must be an existing real directory (not a symbolic link): ${outDirPath}`);
+    }
+    const dirLstat = await lstat(outDirPath, { bigint: true });
+    if (
+      dirLstat.isSymbolicLink()
+      || !dirLstat.isDirectory()
+      || dirLstat.dev !== fdStat.dev
+      || dirLstat.ino !== fdStat.ino
+    ) {
+      throw new Error(`Output directory must be an existing real directory (not a symbolic link): ${outDirPath}`);
+    }
+    const realOutDir = await realpath(outDirPath);
+    if (isInsideDir(photosRoot, realOutDir)) {
+      throw new Error('Output proof path must be outside the input photos directory.');
+    }
+    const realStat = await stat(realOutDir, { bigint: true });
+    if (realStat.dev !== fdStat.dev || realStat.ino !== fdStat.ino) {
+      throw new Error('Output directory identity changed during validation.');
+    }
+    let closed = false;
+    return Object.freeze({
+      dirPath: outDirPath,
+      realOutDir,
+      dev: fdStat.dev,
+      ino: fdStat.ino,
+      async close(): Promise<void> {
+        if (closed) return;
+        closed = true;
+        await dirFh.close();
+      },
+    });
+  } catch (error) {
+    await dirFh.close();
+    throw error;
   }
-  const realOutDir = await realpath(outDirPath);
-  if (isInsideDir(photosRoot, realOutDir)) {
-    throw new Error('Output proof path must be outside the input photos directory.');
-  }
-  return realOutDir;
 }
 
 async function assertPathDoesNotExist(targetPath: string): Promise<void> {
@@ -187,15 +272,94 @@ async function assertPathDoesNotExist(targetPath: string): Promise<void> {
   }
 }
 
-async function writeExclusiveFile(targetPath: string, content: string): Promise<void> {
-  const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
-  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow;
-  const fh = await open(targetPath, flags, 0o600);
-  try {
-    await fh.writeFile(content, 'utf8');
-  } finally {
-    await fh.close();
+/**
+ * Creates `fileName` exclusively inside the validated output directory anchored by `(anchor.dev, anchor.ino)`.
+ * Spawns a small child process pinned to `anchor.realOutDir` that checks `statSync('.').dev/ino`
+ * AFTER `chdir` and opens ONLY the bare relative basename with `O_CREAT | O_EXCL | O_NOFOLLOW`, so
+ * renaming or symlink-swapping the parent directory after validation can never redirect the write.
+ */
+export async function writeExclusiveAnchoredProof(
+  anchor: ValidatedOutputDirAnchor,
+  fileName: string,
+  content: string,
+): Promise<void> {
+  if (
+    !fileName
+    || fileName === '.'
+    || fileName === '..'
+    || fileName.includes('/')
+    || fileName.includes('\\')
+    || fileName.includes('\0')
+  ) {
+    throw new Error(`Invalid output proof filename: ${fileName}`);
   }
+
+  await new Promise<void>((resolveWrite, rejectWrite) => {
+    const child = spawn(
+      process.execPath,
+      ['-e', ANCHORED_WRITER_SCRIPT, fileName, anchor.dev.toString(), anchor.ino.toString()],
+      {
+        cwd: anchor.realOutDir,
+        env: {},
+        stdio: ['pipe', 'ignore', 'pipe'],
+        windowsHide: true,
+      },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (stderr.length < 1024) stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      rejectWrite(err);
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolveWrite();
+      } else {
+        rejectWrite(new Error(stderr.trim() || `Anchored proof write failed with exit code ${code ?? 'unknown'}.`));
+      }
+    });
+    child.stdin.on('error', () => {
+      // Child may exit early on device/inode mismatch before draining stdin; close handler reports the error.
+    });
+    child.stdin.end(content, 'utf8');
+  });
+}
+
+/**
+ * Validates a caller-supplied `--work` directory: must already exist as a real empty directory
+ * (not a symlink), outside `photosRoot`, and distinct from the output proof directory.
+ */
+async function validateExistingEmptyWorkDir(
+  workDirPath: string,
+  photosRoot: string,
+  outAnchor: ValidatedOutputDirAnchor,
+): Promise<string> {
+  let st;
+  try {
+    st = await lstat(workDirPath, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`Work directory does not exist (this script creates no directories): ${workDirPath}`);
+    }
+    throw error;
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`Work directory must be an existing real directory (not a symbolic link): ${workDirPath}`);
+  }
+  const realWorkDir = await realpath(workDirPath);
+  if (isInsideDir(photosRoot, realWorkDir)) {
+    throw new Error('Work directory must be outside the input photos directory.');
+  }
+  const realStat = await stat(realWorkDir, { bigint: true });
+  if (realWorkDir === outAnchor.realOutDir || (realStat.dev === outAnchor.dev && realStat.ino === outAnchor.ino)) {
+    throw new Error('Work directory must be distinct from the output proof directory.');
+  }
+  const entries = await readdir(realWorkDir);
+  if (entries.length !== 0) {
+    throw new Error(`Work directory must be empty: ${workDirPath}`);
+  }
+  return realWorkDir;
 }
 
 /**
@@ -240,6 +404,7 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
   let candidatesPath = '';
   let taskPath = '';
   let outPath = '';
+  let workDir: string | undefined;
   let maxAttempts: number | undefined;
   let sampleCount: number | undefined;
 
@@ -264,6 +429,8 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
       taskPath = requireValue();
     } else if (flag === '--out') {
       outPath = requireValue();
+    } else if (flag === '--work') {
+      workDir = requireValue();
     } else if (flag === '--max-attempts') {
       const parsed = Number(requireValue());
       if (!Number.isSafeInteger(parsed) || parsed < 1) {
@@ -284,7 +451,7 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
   if (!photosDir || !candidatesPath || !taskPath || !outPath) {
     throw new Error(CAPABILITY_AUTHOR_HELP);
   }
-  return { photosDir, candidatesPath, taskPath, outPath, maxAttempts, sampleCount };
+  return { photosDir, candidatesPath, taskPath, outPath, workDir, maxAttempts, sampleCount };
 }
 
 /** Loads all PNG/JPEG photos under `photosDir` in deterministic sorted relative path order. */
@@ -492,6 +659,7 @@ export async function runCapabilityAuthorCli(
     return { exitCode: 1, proofPath: null, authoring: null };
   }
 
+  let outAnchor: ValidatedOutputDirAnchor | null = null;
   try {
     const photosRoot = await realpath(args.photosDir);
     const absoluteOut = resolve(args.outPath);
@@ -500,9 +668,13 @@ export async function runCapabilityAuthorCli(
       throw new Error(`Invalid output proof filename: ${args.outPath}`);
     }
     const outDirPath = dirname(absoluteOut);
-    // Output folder must already exist as a real directory (not a symlink) outside --photos; never mkdir.
-    const verifiedOutDir = await verifyExistingRealOutputDir(outDirPath, photosRoot);
-    await assertPathDoesNotExist(join(verifiedOutDir, outFileName));
+    // Open the output directory once, pin its device+inode, and verify it is a real directory outside --photos.
+    outAnchor = await openValidatedOutputDir(outDirPath, photosRoot);
+    await assertPathDoesNotExist(join(outAnchor.realOutDir, outFileName));
+
+    const sandboxWorkDir = args.workDir !== undefined
+      ? await validateExistingEmptyWorkDir(args.workDir, photosRoot, outAnchor)
+      : undefined;
 
     // --task and --candidates are named explicitly on the command line and may live anywhere.
     const taskPath = await realpath(args.taskPath);
@@ -611,16 +783,25 @@ export async function runCapabilityAuthorCli(
       heldOut,
       author: scriptedAuthor,
       limits,
-      openSandbox: (def) => openNodeCapabilitySandbox(def),
+      openSandbox: (def) => openNodeCapabilitySandbox(def, sandboxWorkDir !== undefined ? { workDir: sandboxWorkDir } : undefined),
       onAttempt: (rec) => {
         io.stdout(formatAttemptLine(rec, maxAttempts));
       },
     });
 
-    // Re-verify the output directory right before exclusive creation (never creates directories).
-    const realOutDir = await verifyExistingRealOutputDir(outDirPath, photosRoot);
-    const finalOutPath = join(realOutDir, outFileName);
+    // Reject if the output parent was replaced by a symlink, then perform the device+inode-anchored
+    // exclusive basename write inside the validated directory.
+    const currentOutDirLstat = await lstat(outDirPath, { bigint: true });
+    if (
+      currentOutDirLstat.isSymbolicLink()
+      || !currentOutDirLstat.isDirectory()
+      || currentOutDirLstat.dev !== outAnchor.dev
+      || currentOutDirLstat.ino !== outAnchor.ino
+    ) {
+      throw new Error('Output directory changed after validation.');
+    }
 
+    const finalOutPath = join(outAnchor.realOutDir, outFileName);
     const serialized = authoring.saved !== null
       ? `${serializeSavedCapability(authoring.saved)}\n`
       : `${JSON.stringify({
@@ -632,7 +813,7 @@ export async function runCapabilityAuthorCli(
           proof: authoring.proof,
           attempts: authoring.attempts,
         }, null, 2)}\n`;
-    await writeExclusiveFile(finalOutPath, serialized);
+    await writeExclusiveAnchoredProof(outAnchor, outFileName, serialized);
     io.stdout(`proof: ${finalOutPath}`);
 
     return {
@@ -643,6 +824,14 @@ export async function runCapabilityAuthorCli(
   } catch (err) {
     io.stderr(err instanceof Error ? err.message : String(err));
     return { exitCode: 1, proofPath: null, authoring: null };
+  } finally {
+    if (outAnchor) {
+      try {
+        await outAnchor.close();
+      } catch {
+        // Best-effort close on teardown.
+      }
+    }
   }
 }
 
