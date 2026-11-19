@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { formatUpscaleHonestyMessage, isRecolorPerimeterFleckRepair, prepareGeneralImageModelContract, upscaleExceedsSourceDimensions, validateGeneralImageModelProposal } from './modelContract';
+import { formatUpscaleHonestyMessage, isCornerBadgeFleckRepair, isRecolorPerimeterFleckRepair, prepareGeneralImageModelContract, upscaleExceedsSourceDimensions, validateGeneralImageModelProposal } from './modelContract';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 interface BenchTask {
@@ -410,5 +410,79 @@ describe('bench planner policy contracts', () => {
         requirementIds: ['req-1'],
       },
     })).toBe(true);
+  });
+
+  it('keeps corner-badge white-backdrop fleck repairs strictly on device (T7, T8) while still allowing image-edit for product damage or textured synthesis', () => {
+    const ajv = new Ajv();
+    for (const [taskId, feedback] of [
+      ['T7-badge-57', "Removed the old logo badge and left the locker intact, with a faint trail of gray specks below its lower-right corner. A faint diagonal trail of gray specks is visible on the white background just below the locker's lower-right corner, near the upper-left edge of the erased badge area."],
+      ['T8-badge-65', 'Removed the logo badge and preserved the locker, but left a faint fleck at the lower-right edge. A faint fleck remains at the extreme lower-right edge where the badge’s small print ended.'],
+    ] as const) {
+      const req = makeBenchPlannerRequest(taskId, { width: 320, height: 320 }, {
+        step: 3,
+        planAllowed: false,
+        routing: { route: 'repair', reason: 'candidate-revision' },
+        feedback,
+      });
+      expect(isCornerBadgeFleckRepair(req), taskId).toBe(true);
+      const contract = prepareGeneralImageModelContract(req);
+      expect(contract.turnGuidance, taskId).not.toContain('Image allowance left unused at the deadline is wasted');
+      expect(contract.turnGuidance, taskId).toContain('keep this repair strictly on device');
+      expect(contract.turnGuidance, taskId).toContain('4–6 px');
+
+      const paidRepair = {
+        proposal: {
+          kind: 'image-edit',
+          prompt: 'LOCAL EDIT: Remove the faint specks on the white background.',
+          sourceAssetId: 'source',
+          maskAssetId: null,
+          explanation: 'Patch corner-badge specks with paid image-edit.',
+          targetRegionId: null,
+          requirementIds: ['req-1'],
+        },
+      };
+      expect(ajv.validate(contract.schema, paidRepair), taskId).toBe(false);
+      expect(() => validateGeneralImageModelProposal(paidRepair, req), taskId).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+
+      const localExperiment = {
+        proposal: {
+          kind: 'experiment',
+          program: "def edit(images, context):\n    return {'pixels': images[context['sourceAssetId']].copy(), 'summary': 'Grew the white backdrop fill by 5 px away from the locker.', 'measurements': {'ok': 1}}",
+          explanation: 'Grow the free white backdrop fill by 5 px on device.',
+          targetRegionId: null,
+          requirementIds: ['req-1'],
+        },
+      };
+      expect(ajv.validate(contract.schema, localExperiment), taskId).toBe(true);
+      expect(validateGeneralImageModelProposal(localExperiment, req)).toMatchObject({ kind: 'experiment' });
+    }
+
+    // Genuine product damage or textured background reconstruction still allows image-edit, and non-badge text removal (T3) is unaffected.
+    const damagedReq = makeBenchPlannerRequest('T8-badge-65', { width: 320, height: 320 }, {
+      step: 3,
+      planAllowed: false,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      feedback: 'The white fill bit into the locker plinth and needs textured wood reconstruction.',
+    });
+    expect(isCornerBadgeFleckRepair(damagedReq)).toBe(false);
+    expect(ajv.validate(prepareGeneralImageModelContract(damagedReq).schema, {
+      proposal: {
+        kind: 'image-edit',
+        prompt: 'LOCAL EDIT: Reconstruct the clipped wood locker base.',
+        sourceAssetId: 'source',
+        maskAssetId: null,
+        explanation: 'Repair damaged product pixels.',
+        targetRegionId: null,
+        requirementIds: ['req-1'],
+      },
+    })).toBe(true);
+
+    const textReq = makeBenchPlannerRequest('T3-mailbox-text-02', { width: 1000, height: 1000 }, {
+      step: 3,
+      planAllowed: false,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      feedback: 'Removed red lettering but left faint flecks and gray shadow traces across door 3 and the white background.',
+    });
+    expect(isCornerBadgeFleckRepair(textReq)).toBe(false);
   });
 });
