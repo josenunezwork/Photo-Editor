@@ -17,9 +17,9 @@ const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), rea
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
-vi.mock('./projectMethodBrandMarkUi', async importOriginal => ({
-  ...await importOriginal<typeof import('./projectMethodBrandMarkUi')>(),
-  learnProjectThumbnailBrandMarks: mocks.learnBrandMarks,
+vi.mock('./projectMethodBrandMarks', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodBrandMarks')>(),
+  learnProjectBrandMarks: mocks.learnBrandMarks,
 }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved, tryProjectMethodOnSamples: mocks.tryOnSamples,

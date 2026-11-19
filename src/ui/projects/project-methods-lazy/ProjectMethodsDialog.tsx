@@ -29,7 +29,7 @@ import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUr
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { learnProjectThumbnailBrandMarks } from './projectMethodBrandMarkUi';
+import { learnProjectBrandMarks } from './projectMethodBrandMarks';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
@@ -75,7 +75,11 @@ type RunScope = 'new' | 'group' | 'selection' | 'project';
 type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all' }
   | null;
+async function queryOnlyReadPermission(handle: FileSystemFileHandle): Promise<boolean> {
+  try { return await handle.queryPermission?.({ mode: 'read' }) === 'granted'; } catch { return false; }
+}
 const readSource = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission });
+const readSourceWithoutPrompt = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
 // Thumbnails supply fast border and tone features; product bounds come from the chosen originals.
 const SAMPLE_PREVIEW_EDGE = 96;
 const SAMPLE_READ_BATCH = 4;
@@ -528,7 +532,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const needsMarks = (view === 'samples' && !choosingSizeGroup) || view === 'request';
     if (!needsMarks || markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey) return;
     const controller = new AbortController();
-    void learnProjectThumbnailBrandMarks(markScopePhotos, controller.signal)
+    const markScopeProject: LibraryProject = markScopePhotos.length === project.documents.length
+      ? project
+      : { ...project, documents: [...markScopePhotos] };
+    void learnProjectBrandMarks(markScopeProject, readSourceWithoutPrompt, controller.signal)
       .then(learned => {
         if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: learned });
       })
@@ -536,7 +543,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         if (!controller.signal.aborted && live.current) setBrandMarksState({ key: markScopeKey, markSet: null });
       });
     return () => controller.abort();
-  }, [brandMarksState?.key, choosingSizeGroup, markScopeKey, markScopePhotos, view]);
+  }, [brandMarksState?.key, choosingSizeGroup, markScopeKey, markScopePhotos, project, view]);
   const allChosenChecked = samples.length > 0 && Boolean(exactSubjects && samples.every(id => exactSubjects.has(id)));
   const photoDefaults = useMemo(() => projectMethodDefaults(
     sourcePhotos,
