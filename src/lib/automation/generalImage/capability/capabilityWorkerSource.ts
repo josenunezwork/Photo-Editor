@@ -18,10 +18,14 @@
 import { compileCapabilityUnit } from './capabilityCompiler';
 import {
   CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_STD_REVISION_V1,
   parseCapabilityDefinition,
   type CapabilityDefinition,
 } from './capabilityProtocol';
-import { CAPABILITY_STD_FACTORY_SOURCE } from './capabilityStd';
+import {
+  CAPABILITY_STD_FACTORY_SOURCE,
+  CAPABILITY_STD_V1_FACTORY_SOURCE,
+} from './capabilityStd';
 
 const KILL_LIST_GLOBALS = [
   'Function', 'eval', 'WebAssembly', 'Proxy', 'Reflect', 'Math', 'Iterator',
@@ -51,9 +55,9 @@ const KILL_LIST_GLOBALS = [
 function buildCapFactorySource(
   validated: CapabilityDefinition,
 ): { readonly capFactoryExpr: string; readonly hasReducer: boolean } {
-  const runUnit = compileCapabilityUnit(validated.source, 'run', 0);
+  const runUnit = compileCapabilityUnit(validated.source, 'run', 0, validated.stdRevision);
   const reduceUnit = validated.setReducerSource
-    ? compileCapabilityUnit(validated.setReducerSource, 'reduceSet', runUnit.nextVarIndex)
+    ? compileCapabilityUnit(validated.setReducerSource, 'reduceSet', runUnit.nextVarIndex, validated.stdRevision)
     : null;
 
   return {
@@ -74,6 +78,8 @@ function buildRealmLockdownPreamble(
   validated: CapabilityDefinition,
 ): string {
   const expectedOutputCtor = validated.outputKind === 'measurement' ? '_Float64Array' : '_Uint8Array';
+  const isV1 = validated.stdRevision === CAPABILITY_STD_REVISION_V1;
+  const stdFactorySource = isV1 ? CAPABILITY_STD_V1_FACTORY_SOURCE : CAPABILITY_STD_FACTORY_SOURCE;
 
   return `
     const _Uint8Array = Uint8Array;
@@ -344,8 +350,9 @@ function buildRealmLockdownPreamble(
     const _EXPECTED_CTOR = ${expectedOutputCtor};
     const _EXPECTED_ELEM_BYTES = ${validated.outputKind === 'measurement' ? 8 : 1};
     const _EXPECTED_MEASUREMENT_COUNT = ${validated.outputKind === 'measurement' ? (validated.measurementSpec?.count ?? 0) : 0};
+    const _IS_STD_V1 = ${isV1 ? 'true' : 'false'};
 
-    ${CAPABILITY_STD_FACTORY_SOURCE}
+    ${stdFactorySource}
 
     function _runCapabilityOnce(opCode, width, height, count, rgbaBuf, summaryBuf) {
       const _fuelScale = opCode === 1
@@ -371,7 +378,9 @@ function buildRealmLockdownPreamble(
       const hInt = height | 0;
       const cInt = count | 0;
       const inputPixels = opCode === 1 ? (cInt * wInt * hInt) : (wInt * hInt);
-      const hardCeilingForInput = inputPixels > _LARGE_INPUT_PIXELS ? _HARD_MAX_MEM : _SMALL_INPUT_MAX_MEM;
+      const hardCeilingForInput = _IS_STD_V1
+        ? _SMALL_INPUT_MAX_MEM
+        : (inputPixels > _LARGE_INPUT_PIXELS ? _HARD_MAX_MEM : _SMALL_INPUT_MAX_MEM);
       const effectiveBudget = _Math.min(
         _DECLARED_MAX_MEM,
         hardCeilingForInput,
@@ -380,11 +389,13 @@ function buildRealmLockdownPreamble(
       const inputRgbaView = hasRgba ? new _Uint8Array(rgbaBuf) : null;
       const inputSummaryView = hasSummary ? new _Uint8Array(summaryBuf) : new _Uint8Array(0);
       const protectedInputs = inputRgbaView ? [inputRgbaView, inputSummaryView] : [inputSummaryView];
-      const { std, fillArray, setArray, subarrayCopy, allocReply, getUsedBytes } = _makeStd(
-        effectiveBudget,
-        consumeFuel,
-        protectedInputs,
-      );
+      const stdEnv = _IS_STD_V1
+        ? _makeStd(effectiveBudget, consumeFuel)
+        : _makeStd(effectiveBudget, consumeFuel, protectedInputs);
+      const { std, fillArray, setArray, subarrayCopy, getUsedBytes } = stdEnv;
+      const allocReply = _IS_STD_V1
+        ? ((Ctor, _elemBytes, n) => new Ctor(n))
+        : stdEnv.allocReply;
       _activeFill = fillArray;
       _activeSet = setArray;
       _activeSubarray = subarrayCopy;

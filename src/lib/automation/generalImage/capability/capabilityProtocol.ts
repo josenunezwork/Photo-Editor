@@ -599,8 +599,11 @@ function parseCapabilityDefinitionCore(
     required: ['maxCodeBytes', 'maxMemoryBytes', 'maxFuel', 'maxMilliseconds'],
   });
   if (!limitsRec) return null;
+  const maxMemCeiling = rec.stdRevision === CAPABILITY_STD_REVISION_V1
+    ? CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput
+    : CAPABILITY_HARD_CEILINGS.maxMemoryBytes;
   if (!isSafeIntInRange(limitsRec.maxCodeBytes, 1, CAPABILITY_HARD_CEILINGS.maxCodeBytes)) return null;
-  if (!isSafeIntInRange(limitsRec.maxMemoryBytes, CAPABILITY_HARD_CEILINGS.minMemoryBytes, CAPABILITY_HARD_CEILINGS.maxMemoryBytes)) return null;
+  if (!isSafeIntInRange(limitsRec.maxMemoryBytes, CAPABILITY_HARD_CEILINGS.minMemoryBytes, maxMemCeiling)) return null;
   if (!isSafeIntInRange(limitsRec.maxFuel, CAPABILITY_HARD_CEILINGS.minFuel, CAPABILITY_HARD_CEILINGS.maxFuel)) return null;
   if (!isSafeIntInRange(limitsRec.maxMilliseconds, CAPABILITY_HARD_CEILINGS.minMilliseconds, CAPABILITY_HARD_CEILINGS.maxMilliseconds)) return null;
   const limits: CapabilityLimits = Object.freeze({

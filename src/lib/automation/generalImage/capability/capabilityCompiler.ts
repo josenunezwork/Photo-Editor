@@ -15,7 +15,13 @@
  * Pointer: `src/lib/automation/generalImage/capability/capabilityWorkerSource.ts` wraps the emitted
  * functions in an isolated factory closure with zero runtime names in lexical scope.
  */
-import { CAPABILITY_HARD_CEILINGS, utf8ByteLength } from './capabilityProtocol';
+import {
+  CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_STD_REVISION,
+  CAPABILITY_STD_REVISION_V1,
+  utf8ByteLength,
+  type CapabilityStdRevision,
+} from './capabilityProtocol';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Language Tables and AST Types               — Ceilings, forbidden/allowed tables, AST types, and CapabilityCompileError.
@@ -106,7 +112,7 @@ const TYPEDARRAY_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> =
   subarray: 'typedarray',
 };
 
-const STD_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
+const STD_V1_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
   u8: 'typedarray',
   i32: 'typedarray',
   f32: 'typedarray',
@@ -122,6 +128,15 @@ const STD_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
   clamp: 'number',
   dilate: 'typedarray',
   erode: 'typedarray',
+  labelComponents: 'components',
+  distanceTransformSq: 'typedarray',
+  fill: 'typedarray',
+  set: 'void',
+  subarray: 'typedarray',
+};
+
+const STD_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
+  ...STD_V1_METHOD_RETURNS,
   boxFilter: 'typedarray',
   rgbToLuma: 'typedarray',
   thresholdAbove: 'typedarray',
@@ -131,11 +146,6 @@ const STD_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
   orMask: 'typedarray',
   iouMasks: 'number',
   alignPatchSad: 'typedarray',
-  labelComponents: 'components',
-  distanceTransformSq: 'typedarray',
-  fill: 'typedarray',
-  set: 'void',
-  subarray: 'typedarray',
 };
 
 const ALL_VALUE_PROPERTIES: Readonly<Record<string, CapabilityValueKind>> = {
@@ -145,10 +155,20 @@ const ALL_VALUE_PROPERTIES: Readonly<Record<string, CapabilityValueKind>> = {
   ...TYPEDARRAY_VALUE_PROPERTIES,
 };
 
+const ALL_V1_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
+  ...STD_V1_METHOD_RETURNS,
+  ...TYPEDARRAY_METHOD_RETURNS,
+};
+
 const ALL_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
   ...STD_METHOD_RETURNS,
   ...TYPEDARRAY_METHOD_RETURNS,
 };
+
+const ALLOWED_V1_DOT_PROPERTIES: ReadonlySet<string> = new Set([
+  ...Object.keys(ALL_VALUE_PROPERTIES),
+  ...Object.keys(ALL_V1_METHOD_RETURNS),
+]);
 
 export const ALLOWED_DOT_PROPERTIES: ReadonlySet<string> = new Set([
   ...Object.keys(ALL_VALUE_PROPERTIES),
@@ -578,6 +598,7 @@ export interface ParseCapabilityOptions {
   readonly startVarIndex?: number;
   readonly allowEntryAlias?: string;
   readonly maxCodeBytes?: number;
+  readonly stdRevision?: CapabilityStdRevision;
 }
 
 function checkUserIdentifierAllowed(name: string, line: number, context: string): void {
@@ -621,14 +642,20 @@ function lookupValueProperty(receiverKind: CapabilityValueKind, prop: string): C
   }
 }
 
-function lookupMethodProperty(receiverKind: CapabilityValueKind, prop: string): CapabilityValueKind | null {
+function lookupMethodProperty(
+  receiverKind: CapabilityValueKind,
+  prop: string,
+  stdRevision: CapabilityStdRevision,
+): CapabilityValueKind | null {
+  const stdMethods = stdRevision === CAPABILITY_STD_REVISION_V1 ? STD_V1_METHOD_RETURNS : STD_METHOD_RETURNS;
+  const allMethods = stdRevision === CAPABILITY_STD_REVISION_V1 ? ALL_V1_METHOD_RETURNS : ALL_METHOD_RETURNS;
   switch (receiverKind) {
     case 'std':
-      return STD_METHOD_RETURNS[prop] ?? null;
+      return stdMethods[prop] ?? null;
     case 'typedarray':
       return TYPEDARRAY_METHOD_RETURNS[prop] ?? null;
     case 'any':
-      return ALL_METHOD_RETURNS[prop] ?? null;
+      return allMethods[prop] ?? null;
     default:
       return null;
   }
@@ -652,6 +679,10 @@ function parseCapabilityProgramWithBindingsInner(
   options?: ParseCapabilityOptions,
 ): { readonly ast: CapabilityProgramAst; readonly nextVarIndex: number } {
   const tokens = tokenizeCapabilitySource(source, options?.maxCodeBytes);
+  const stdRevision: CapabilityStdRevision = options?.stdRevision ?? CAPABILITY_STD_REVISION;
+  const allowedDotProperties = stdRevision === CAPABILITY_STD_REVISION_V1
+    ? ALLOWED_V1_DOT_PROPERTIES
+    : ALLOWED_DOT_PROPERTIES;
   let pos = 0;
   let depth = 0;
   let loopDepth = 0;
@@ -1104,7 +1135,7 @@ function parseCapabilityProgramWithBindingsInner(
           }
           consume();
           const prop = propTok.value;
-          if (!ALLOWED_DOT_PROPERTIES.has(prop)) {
+          if (!allowedDotProperties.has(prop)) {
             throw new CapabilityCompileError(`Disallowed property access '.${prop}'.`, propTok.line);
           }
 
@@ -1115,7 +1146,7 @@ function parseCapabilityProgramWithBindingsInner(
           }
 
           if (afterProp && afterProp.kind === 'punct' && afterProp.value === '(') {
-            const methodReturn = lookupMethodProperty(expr.valueKind, prop);
+            const methodReturn = lookupMethodProperty(expr.valueKind, prop, stdRevision);
             if (methodReturn === null) {
               throw new CapabilityCompileError(
                 `Disallowed method call '.${prop}(...)' on receiver of kind '${expr.valueKind}'.`,
@@ -2198,9 +2229,13 @@ export function compileCapabilityUnit(
   source: string,
   expectedEntryName: 'run' | 'reduceSet',
   startVarIndex = 0,
+  stdRevision?: CapabilityStdRevision,
 ): CompiledCapabilityUnit {
   try {
-    const { ast, nextVarIndex } = parseCapabilityProgramWithBindings(source, expectedEntryName, { startVarIndex });
+    const { ast, nextVarIndex } = parseCapabilityProgramWithBindings(source, expectedEntryName, {
+      startVarIndex,
+      ...(stdRevision !== undefined ? { stdRevision } : {}),
+    });
     const opts: EmitOptions = { instrumentRuntimeHooks: true };
     const code = ast.functions
       .map((fn) => {

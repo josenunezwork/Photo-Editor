@@ -1,11 +1,13 @@
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
+import { compileCapabilityUnit } from './capabilityCompiler';
 import {
   buildCapabilityDefinition,
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_RUNTIME_ID,
   CAPABILITY_STD_REVISION,
+  CAPABILITY_STD_REVISION_V1,
   PROJECT_CAPABILITY_SCHEMA,
 } from './capabilityProtocol';
 import { CAPABILITY_STD_MEMBER_NAMES, createCapabilityStd } from './capabilityStd';
@@ -518,5 +520,97 @@ function run(photo, std) {
     expect(badLenRes.reply[0]).toBe(0);
     expect(badLenRes.reply[1]).toBe('invalid-output-shape');
     expect(badLenRes.realAllocatedBytes).toBe(1024);
+  });
+
+  it('dispatches compilation and execution by stdRevision and preserves revision-1 accounting at the 1,250 B limit', () => {
+    // Compiler must reject v2-only std methods when targeting capability-std-v1.
+    const v2OnlySource = 'function run(photo, std) { return std.rgbToLuma(photo.rgba, photo.width, photo.height); }';
+    expect(() => compileCapabilityUnit(v2OnlySource, 'run', 0, CAPABILITY_STD_REVISION_V1)).toThrow();
+    expect(() => compileCapabilityUnit(v2OnlySource, 'run', 0, CAPABILITY_STD_REVISION)).not.toThrow();
+
+    const v1DefCallingV2 = buildCapabilityDefinition({
+      schema: PROJECT_CAPABILITY_SCHEMA,
+      capabilityId: 'rev1-rejects-v2-method',
+      version: 1,
+      name: 'Rev1 Rejects V2 Method',
+      description: 'Rev1 definition must not compile v2-only std methods.',
+      runtime: CAPABILITY_RUNTIME_ID,
+      stdRevision: CAPABILITY_STD_REVISION_V1,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.25 },
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 64 * 1024, maxFuel: 100_000, maxMilliseconds: 200 },
+      source: v2OnlySource,
+      selfTests: [{
+        name: 'tiny',
+        width: 2,
+        height: 2,
+        rgba: new Array(16).fill(0),
+        expectNonZeroMin: 0,
+        expectNonZeroMax: 4,
+      }],
+    });
+    expect(() => buildCapabilityWorkerSource(v1DefCallingV2, 'node')).toThrow();
+    expect(() => buildCapabilityWorkerSource(v1DefCallingV2, 'browser')).toThrow();
+
+    // Revision-1 program labeling an 8x8 mask (via 4x4 RGBA = 64 bytes) under a 1,250 B budget
+    // MUST succeed and return [1, 64] using exactly 1,242 B (matching main's rev-1 accounting).
+    const labelSource = `
+function run(photo, std) {
+  const cc = std.labelComponents(photo.rgba, 8, 8);
+  const out = std.f64(2);
+  out[0] = cc.count;
+  out[1] = cc.pixels[1];
+  return out;
+}
+`.trim();
+    const makeLabelDef = (stdRevision: typeof CAPABILITY_STD_REVISION_V1 | typeof CAPABILITY_STD_REVISION, maxMemoryBytes: number) =>
+      buildCapabilityDefinition({
+        schema: PROJECT_CAPABILITY_SCHEMA,
+        capabilityId: `label-limit-${stdRevision}`,
+        version: 1,
+        name: 'Label Limit Parity',
+        description: 'Labels an 8x8 mask near the memory limit.',
+        runtime: CAPABILITY_RUNTIME_ID,
+        stdRevision,
+        stage: 'pre-check',
+        inputKind: 'photo-rgba8',
+        outputKind: 'measurement',
+        measurementSpec: { count: 2, min: 0, max: 1000 },
+        limits: { maxCodeBytes: 4096, maxMemoryBytes, maxFuel: 100_000, maxMilliseconds: 200 },
+        source: labelSource,
+        selfTests: [{
+          name: 'all-on',
+          width: 4,
+          height: 4,
+          rgba: new Array(64).fill(255),
+          expectMin: [1, 64],
+          expectMax: [1, 64],
+        }],
+      });
+
+    const runLabelVm = (def: ReturnType<typeof makeLabelDef>) => {
+      const vmSrc = buildCapabilityWorkerSource(def, 'node');
+      const ctx = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
+      const h = vm.runInContext(vmSrc, ctx) as {
+        alloc(r: number, s: number): [ArrayBuffer, ArrayBuffer | null];
+        exec(op: number, w: number, h: number, c: number): unknown[];
+      };
+      const [rgbaBuf] = h.alloc(64, 0);
+      new Uint8Array(rgbaBuf).fill(255);
+      return h.exec(0, 4, 4, 1);
+    };
+
+    const v1Reply = runLabelVm(makeLabelDef(CAPABILITY_STD_REVISION_V1, 1_250));
+    expect(v1Reply[0]).toBe(1);
+    expect(Array.from(new Float64Array(v1Reply[2] as ArrayBuffer))).toEqual([1, 64]);
+    expect(v1Reply[3]).toBe(1_242);
+
+    // At 2,048 B both revisions return identical bytes while keeping distinct revision accounting.
+    const v2Reply = runLabelVm(makeLabelDef(CAPABILITY_STD_REVISION, 2_048));
+    expect(v2Reply[0]).toBe(1);
+    expect(Array.from(new Float64Array(v2Reply[2] as ArrayBuffer))).toEqual([1, 64]);
+    expect(v2Reply[3]).toBe(1_274); // 1,258 (v2 labelComponents + out) + 16 (charged reply copy)
   });
 });
