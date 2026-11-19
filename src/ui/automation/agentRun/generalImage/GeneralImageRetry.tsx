@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason = null, onCorrection }: Readonly<{ busy: boolean; imageHoldNotice?: string | null; blockedReason?: string | null; onCorrection: (text: string) => void }>) {
   const first = useRef<HTMLButtonElement>(null);
@@ -13,7 +14,7 @@ export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason 
     if (!disabled && !composing && text.trim()) onCorrection(text.trim());
   }}>
     <p className="text-[11px] leading-4 text-secondary">{COPY.reasonsMeaning}</p>
-    {imageHoldNotice ? <p className="text-[11px] leading-4 text-secondary">{imageHoldNotice}</p> : null}
+    <GeneralImagePaidHoldDisclosure entry="canvas-correction" summary={imageHoldNotice} />
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
     <div className="flex flex-wrap gap-1">
       {GENERAL_IMAGE_TRY_AGAIN_REASONS.map((reason, index) => <button ref={index === 0 ? first : undefined} type="button" key={reason.id}

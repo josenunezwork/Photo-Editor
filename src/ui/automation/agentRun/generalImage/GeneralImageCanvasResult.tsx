@@ -82,6 +82,8 @@ export interface GeneralImageCanvasResultProps {
   /** Shown beside Keep when the critic rejected or requested revisions on this candidate; Keep stays available. */
   readonly criticWarning?: string | null;
   readonly keepBlockedReason?: string | null;
+  readonly correctionHoldSummary?: string | null;
+  readonly correctionBlockedReason?: string | null;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;
@@ -309,7 +311,7 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -462,7 +464,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
       {viewport.zoom >= 1 ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}
       {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
       {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
-      {choosingReason ? <GeneralImageRetry busy={busy} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}
+      {choosingReason ? <GeneralImageRetry busy={busy} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason} onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} /> : null}
     </div> : null}
   </section>, host);
 }

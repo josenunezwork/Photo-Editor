@@ -8,6 +8,7 @@ import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/
 import type { GeneralImageAsset, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_SEND_CARD_COPY as COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageWorkerSummary } from './generalImageSetupCopy';
+import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 export interface GeneralImageSendCardRegionData {
   readonly areaCount: number;
@@ -114,7 +115,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     {imageServiceDisclosure ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
     <div className="grid gap-1">
-      {paidHoldSummary ? <p data-general-image-paid-hold="send-card" className="text-[11px] leading-4 text-secondary">{paidHoldSummary}</p> : null}
+      <GeneralImagePaidHoldDisclosure entry="send-card" summary={paidHoldSummary} />
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-with`} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
       <p id={`${id}-with`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithPhotoMeaning(connected ? worker.provider : COPY.providerFallback)}</p>
     </div>

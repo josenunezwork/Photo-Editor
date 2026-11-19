@@ -73,6 +73,7 @@ import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
 import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
+import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImagePaidHoldSummary, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
@@ -1343,7 +1344,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           ) : null}
           {view?.taskId ? (
             <>
-              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} /> : null}
+              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} paidHoldSummary={singleImageHoldSummary} /> : null}
               {view.humanCandidates && selected ? <div className="hidden lg:block"><GeneralImageCandidateNotes cost={state.worker?.imageService?.maxCostMicrosPerCall} /></div> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -1383,7 +1384,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
                     <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
                     <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
+                    <GeneralImagePaidHoldDisclosure entry="let-it-see" summary={startHoldSummary} inline />
                   </div> : null}
+                  {(question.options.length > 0 || question.canAuthorizeWholePhoto) ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={singleImageHoldSummary} /> : null}
                   <div className="flex flex-wrap gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
@@ -1416,7 +1419,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
                 <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
                 {failureHelp && !actionBarOwnsRetry ? (
-                  failureHelp.action === 'try-again' ? <button type="button" data-general-image-failure-action="try-again" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={loadingAsset || pairing || starting || !!view.transitionPending || startDisabledReason !== null} onClick={() => void start()}>{failureHelp.actionLabel}</button>
+                  failureHelp.action === 'try-again' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" data-general-image-failure-action="try-again" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={loadingAsset || pairing || starting || !!view.transitionPending || startDisabledReason !== null} onClick={() => void start()}>{failureHelp.actionLabel}</button>
+                      <GeneralImagePaidHoldDisclosure entry="failure-retry" summary={startHoldSummary} inline />
+                    </div>
+                  )
                     : failureHelp.action === 'try-on-device' ? <button type="button" data-general-image-failure-action="try-on-device" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={starting || !!view.transitionPending} onClick={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}>{failureHelp.actionLabel}</button>
                       : <button type="button" data-general-image-failure-action="change-request" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={starting || !!view.transitionPending || !!view.imageVariantsPending} onClick={requestNewAssignment}>{failureHelp.actionLabel}</button>
                 ) : null}
@@ -1492,13 +1500,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                     {startAgainReason ? <p data-general-image-start-again-reason="true" className="text-[11px] leading-4 text-secondary">{startAgainReason}</p> : null}
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" data-general-image-start-again="true" className={`${startAgainClass} min-h-11 w-fit`} disabled={startAgainDisabled} onClick={handleStartAgain}>{COPY.startAgain}</button>
-                      {singleImageHoldSummary ? <span data-general-image-paid-hold="start-again" className="text-[11px] leading-4 text-secondary">{singleImageHoldSummary}</span> : null}
+                      <GeneralImagePaidHoldDisclosure entry="start-again" summary={singleImageHoldSummary} inline />
                     </div>
                     {showMakeThreeOptions ? (
                       <div className="grid gap-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <button type="button" data-general-image-make-three-options="true" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={makeThreeDisabled} onClick={() => void continueWithThreeOptions()}>{COPY.makeThreeOptions}</button>
-                          {threeImageHoldSummary ? <span data-general-image-paid-hold="make-three" className="text-[11px] leading-4 text-secondary">{threeImageHoldSummary}</span> : null}
+                          <GeneralImagePaidHoldDisclosure entry="make-three" summary={threeImageHoldSummary} inline />
                         </div>
                         {threeOptionsDisabledReason ? <p data-general-image-make-three-reason="true" className="text-[11px] leading-4 text-secondary">{threeOptionsDisabledReason}</p> : null}
                       </div>
@@ -1613,12 +1621,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
         onRequestRetry={() => setRetryOpen(true)}
         onTryAgain={reason => sendDirection(reason)}
+        correctionHoldSummary={singleImageHoldSummary ?? imageHoldCopy}
+        correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
       {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
-        onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={singleImageHoldSummary} sendHoldSummary={singleImageHoldSummary} proceedHoldSummary={singleImageHoldSummary} retryHoldSummary={startHoldSummary}
+        onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={singleImageHoldSummary} sendHoldSummary={singleImageHoldSummary} answerHoldSummary={singleImageHoldSummary} proceedHoldSummary={singleImageHoldSummary} retryHoldSummary={startHoldSummary}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
         onResume={text => void resume(text)} onSendDirection={() => sendDirection()}

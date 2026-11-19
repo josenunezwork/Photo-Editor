@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
-import { generalImagePaidHoldSummary } from './generalImageCopy';
+import { GeneralImagePaidHoldDisclosure, generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 
 function Thumbnail({ candidate, number, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; selected: boolean; disabled: boolean; onSelect: () => void }>) {
   const url = useCandidateImageUrl(candidate.pixels);
@@ -29,8 +29,9 @@ export function GeneralImageCandidateFilmstrip({ compact = false, candidates, se
     }}>
       {candidates.map((candidate, index) => <Thumbnail key={candidate.id} candidate={candidate} number={candidate.humanOptionNumber ?? index + 1} selected={selectedId === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} />)}
       {onTryMore ? <button type="button" className="focus-ring h-8 whitespace-nowrap rounded px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50" title={cost ? generalImagePaidHoldSummary(3, cost) : undefined} disabled={busy || !canTryMore} onClick={onTryMore}>{COPY.tryMore}</button> : null}
-      {compact && onTryMore && cost ? <span data-general-image-paid-hold="try-more" className="whitespace-nowrap text-[11px] text-secondary">{generalImagePaidHoldSummary(3, cost)}</span> : null}
+      {compact && onTryMore && cost ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={generalImagePaidHoldSummary(3, cost)} inline /> : null}
     </div>
+    {!compact && onTryMore && cost ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={generalImagePaidHoldSummary(3, cost)} /> : null}
     {!compact ? <GeneralImageCandidateNotes cost={onTryMore ? cost : undefined} /> : null}
   </div>;
 }

@@ -1,0 +1,378 @@
+// @vitest-environment jsdom
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
+import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
+import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { GeneralImageActionBar } from './GeneralImageActionBar';
+import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
+import { GeneralImageFollowups } from './GeneralImageFollowups';
+import { GeneralImageRetry } from './GeneralImageRetry';
+import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import {
+  GENERAL_IMAGE_PAID_CONTROLLER_METHODS,
+  GENERAL_IMAGE_PAID_ENTRY_POINTS,
+  generalImagePaidHoldSummary,
+} from './generalImagePaidDisclosure';
+import { GENERAL_IMAGE_COPY as COPY, generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure } from './generalImageCopy';
+import { generalImageAllowanceCopy, generalImageModelAllowanceCopy } from './generalImageSetupCopy';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCapture,
+  type GeneralImageTaskController,
+  type GeneralImageTaskView,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+
+vi.mock('./generalImageOriginalReferenceIntake', () => ({
+  generalImageOriginalReferenceIntake: vi.fn(async () => null),
+}));
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  setGeneralImageCandidateCount(1);
+  if (!URL.createObjectURL) {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
+  }
+  if (!URL.revokeObjectURL) {
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn(() => undefined) });
+  }
+});
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+  setGeneralImageCandidateCount(1);
+});
+
+const UI_DIR = join(process.cwd(), 'src/ui/automation/agentRun/generalImage');
+
+function makeQuestionView(): GeneralImageTaskView {
+  return {
+    taskId: 'task-q',
+    assignmentId: 'asg-q',
+    step: 1,
+    requirements: [],
+    steps: [],
+    source: null,
+    canContinue: false,
+    canProceed: false,
+    transitionPending: false,
+    phase: 'needs-input',
+    pace: 'until-accepted',
+    holdRequested: false,
+    holdPoint: null,
+    pendingDirection: null,
+    activeRequest: null,
+    startedAt: 1000,
+    deadlineAt: 61_000,
+    tasks: [],
+    notice: null,
+    activeRequirementIds: [],
+    intentRevision: 0,
+    goal: 'Make the sky dramatic',
+    journal: [],
+    observations: [],
+    candidates: [],
+    selectedCandidateId: null,
+    incumbentCandidateId: null,
+    attempts: [],
+    noProgressStreak: 0,
+    question: { text: 'Warm sunset or stormy clouds?', options: ['Warm sunset', 'Stormy clouds'] },
+    summary: '',
+    unmet: [],
+    experiments: 0,
+    inspections: 0,
+    modelCalls: 1,
+    imageCostMicros: 0,
+    modelCostMicros: 100,
+    modelAllowanceMicros: 500_000,
+    modelReceipts: [],
+    error: null,
+  };
+}
+
+describe('paid hold disclosure registry and rendering coverage', () => {
+  it('declares every paid controller method in GENERAL_IMAGE_PAID_ENTRY_POINTS and enforces shared disclosure in every UI caller', () => {
+    // 1. Every paid controller method must be covered by at least one declared entry point.
+    const coveredMethods = new Set<string>(GENERAL_IMAGE_PAID_ENTRY_POINTS.flatMap(entry => [...entry.controllerMethods]));
+    for (const method of GENERAL_IMAGE_PAID_CONTROLLER_METHODS) {
+      expect(coveredMethods.has(method)).toBe(true);
+    }
+
+    // 2. Every declared UI component in the table must render GeneralImagePaidHoldDisclosure with its registered entry id.
+    for (const entry of GENERAL_IMAGE_PAID_ENTRY_POINTS) {
+      const source = readFileSync(join(UI_DIR, entry.component), 'utf8');
+      expect(source).toContain('GeneralImagePaidHoldDisclosure');
+      expect(source).toMatch(new RegExp(`entry=["']${entry.id}["']`));
+    }
+
+    // 3. Source-scan all non-test UI files under src/ui/automation/agentRun/generalImage/:
+    //    any file that invokes a paid controller/followup method MUST be declared in GENERAL_IMAGE_PAID_ENTRY_POINTS
+    //    and render GeneralImagePaidHoldDisclosure (or delegate exclusively to a declared component).
+    const registeredComponents = new Set<string>(GENERAL_IMAGE_PAID_ENTRY_POINTS.map(entry => entry.component));
+    const methodPatterns = [
+      /controller\??\.(start|answer|authorizeWholePhoto|correct|steer|resume|proceed|continueAssignment|continueWithThreeOptions|tryThreeMore|retryFailedOption)(?:\?\.)?\(/,
+      /(?:session|followups)\??\.send(?:\?\.)?\(/,
+    ];
+    const walk = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        const st = statSync(full);
+        if (st.isDirectory()) {
+          if (name === 'collection') continue;
+          files.push(...walk(full));
+        } else if ((name.endsWith('.ts') || name.endsWith('.tsx')) && !name.includes('.test.')) {
+          files.push(full);
+        }
+      }
+      return files;
+    };
+    for (const file of walk(UI_DIR)) {
+      const text = readFileSync(file, 'utf8');
+      const rel = relative(UI_DIR, file).replace(/\\/g, '/');
+      if (methodPatterns.some(pattern => pattern.test(text))) {
+        expect(registeredComponents.has(rel)).toBe(true);
+        expect(text).toContain('GeneralImagePaidHoldDisclosure');
+      }
+    }
+
+    // 4. GeneralImageCanvasResult must pass a paid hold notice into GeneralImageRetry for canvas corrections.
+    const canvasResultSource = readFileSync(join(UI_DIR, 'GeneralImageCanvasResult.tsx'), 'utf8');
+    expect(canvasResultSource).toMatch(/<GeneralImageRetry[^>]*imageHoldNotice=/);
+  });
+
+  it('renders the shared hold summary for follow-up chips, canvas correction, Answer path, Try 3 More, and Retry Option', () => {
+    const oneImageHold = generalImagePaidHoldSummary(1, 1_500_000);
+    const threeImageHold = generalImagePaidHoldSummary(3, 1_500_000);
+    expect(oneImageHold).toBe('1 image · up to $1.50 held');
+    expect(threeImageHold).toBe('3 images · up to $4.50 held');
+
+    // Follow-up chips
+    const session: Followups = {
+      snapshot: () => ({
+        count: 1,
+        selected: 1,
+        strength: 1,
+        busy: false,
+        notice: null,
+        goal: 'Clean up the table',
+        remainingModelCostMicros: 500_000,
+        remainingImageCostMicros: 1_952_877,
+      }),
+      preview: () => null,
+      pixels: () => null,
+      send: vi.fn(async () => {}),
+      select: vi.fn(),
+      strength: vi.fn(),
+      discard: vi.fn(),
+    };
+    const { container: followContainer } = render(
+      <GeneralImageFollowups session={session} paidHoldSummary={oneImageHold} />,
+    );
+    expect(followContainer.querySelector('[data-general-image-paid-hold="followup-chips"]')?.textContent).toBe(oneImageHold);
+    // Remaining-balance copy in follow-ups uses the shared money formatter (floors fractional cents to 3 decimals).
+    expect(followContainer.textContent).toContain(formatGeneralImageMoney(1_952_877, 'left'));
+    fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FOLLOWUP_COPY.retry }));
+    expect(session.send).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // Canvas correction (GeneralImageRetry)
+    const onCorrection = vi.fn();
+    const { container: retryContainer } = render(
+      <GeneralImageRetry busy={false} imageHoldNotice={oneImageHold} onCorrection={onCorrection} />,
+    );
+    expect(retryContainer.querySelector('[data-general-image-paid-hold="canvas-correction"]')?.textContent).toBe(oneImageHold);
+    cleanup();
+
+    // Answer path in GeneralImageActionBar
+    const { container: answerContainer } = render(
+      <GeneralImageActionBar
+        view={makeQuestionView()}
+        selected={null}
+        direction="Warm sunset"
+        onDirectionChange={vi.fn()}
+        answerDescriptionId={null}
+        startDisabledReason={null}
+        sendHoldSummary={oneImageHold}
+        onStart={vi.fn()}
+        onStop={vi.fn()}
+        onHold={vi.fn()}
+        onCancelHold={vi.fn()}
+        onResume={vi.fn()}
+        onSendDirection={vi.fn()}
+        onWithdrawDirection={vi.fn()}
+        onKeep={vi.fn()}
+        onProceed={vi.fn()}
+        onContinue={vi.fn()}
+        onNewTask={vi.fn()}
+        onAnswer={vi.fn()}
+        busy={false}
+      />,
+    );
+    expect(answerContainer.querySelector('[data-general-image-paid-hold="answer"]')?.textContent).toBe(oneImageHold);
+    cleanup();
+
+    // Try 3 more in GeneralImageCandidateFilmstrip (both compact and full)
+    const dummyCandidate = {
+      id: 'c-1',
+      pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
+      summary: 'Opt 1',
+      measurement: { changedPixels: 1, totalPixels: 1, maxOutsideMaskDelta: 0 },
+      hardChecks: 'passed' as const,
+      review: 'unreviewed' as const,
+      reviewSummary: '',
+      reviewRevision: 0,
+      requirementIds: [],
+      metRequirementIds: [],
+    };
+    const { container: filmContainer } = render(
+      <GeneralImageCandidateFilmstrip
+        compact={false}
+        candidates={[dummyCandidate]}
+        selectedId="c-1"
+        busy={false}
+        onSelect={vi.fn()}
+        onTryMore={vi.fn()}
+        cost={1_500_000}
+        canTryMore
+      />,
+    );
+    expect(filmContainer.querySelector('[data-general-image-paid-hold="try-more"]')?.textContent).toBe(threeImageHold);
+    cleanup();
+
+    // Retry Option in GeneralImageFailedOptions
+    const { container: failedContainer } = render(
+      <GeneralImageFailedOptions
+        failures={[{ option: 2, kind: 'unknown', dispatch: 'notSent' }]}
+        cost={1_500_000}
+        remaining={2_000_000}
+        busy={false}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(failedContainer.querySelector('[data-general-image-paid-hold="retry-option"]')?.textContent).toBe(oneImageHold);
+    cleanup();
+
+    // Remaining-balance copy helpers all use the shared money formatter.
+    expect(generalImageAllowanceInsufficientReason(1_952_877, 2_000_000, 1_500_000, 1))
+      .toContain(formatGeneralImageMoney(1_952_877, 'left'));
+    expect(generalImageAssignmentCostDisclosure(47_123, 2_000_000, null))
+      .toContain(formatGeneralImageMoney(1_952_877, 'left'));
+    expect(generalImageModelAllowanceCopy(47_123, 2_000_000))
+      .toContain(formatGeneralImageMoney(1_952_877, 'left'));
+    expect(generalImageAllowanceCopy(47_123, 2_000_000))
+      .toContain(formatGeneralImageMoney(1_952_877, 'left'));
+  });
+
+  it('renders Let It See with its real candidate count (1 image vs 3 images) and question-answer disclosure in GeneralImageTaskPanel', async () => {
+    const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
+    const sourceAsset: GeneralImageAsset = { id: 'src-1', name: 'photo.png', role: 'source', ...sourcePixels };
+    const captureFixture: GeneralImageCapture = {
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-1',
+      asset: sourceAsset,
+    };
+    const worker: GeneralImageWorkerStatus = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      workerId: 'worker-gemini',
+      runtime: 'ready',
+      provider: 'codex-cli',
+      model: 'gpt-6.2-sol',
+      providerReady: true,
+      modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: {
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        maxCostMicrosPerCall: 1_500_000,
+        executionRevision: 'gemini-image-jpeg-v4',
+      },
+    };
+    for (const count of [1, 3] as const) {
+      setGeneralImageCandidateCount(count);
+      let view: GeneralImageTaskView = {
+        ...makeQuestionView(),
+        taskId: null,
+        assignmentId: null,
+        phase: 'idle',
+        question: null,
+      };
+      const listeners = new Set<() => void>();
+      const setView = (next: GeneralImageTaskView) => {
+        view = next;
+        for (const l of listeners) l();
+      };
+      const controller: GeneralImageTaskController = {
+        getSnapshot: () => view,
+        subscribe: l => { listeners.add(l); return () => { listeners.delete(l); }; },
+        start: vi.fn(async () => {
+          setView({
+            ...makeQuestionView(),
+            taskId: 'task-blind',
+            assignmentId: 'asg-blind',
+            source: sourceAsset,
+            humanCandidates: count === 3,
+          });
+        }),
+        answer: vi.fn(async () => undefined),
+        correct: vi.fn(async () => undefined),
+        steer: vi.fn(() => 'queued' as const),
+        withdrawDirection: vi.fn(),
+        hold: vi.fn(() => true),
+        resume: vi.fn(async () => undefined),
+        setPace: vi.fn(),
+        selectCandidate: vi.fn(),
+        keep: vi.fn(async () => ({ status: 'invalid' as const })),
+        proceed: vi.fn(async () => undefined),
+        continueAssignment: vi.fn(async () => undefined),
+        continueWithThreeOptions: vi.fn(async () => undefined),
+        clearUnconfirmedHold: vi.fn(async () => true),
+        setAssignmentAllowance: vi.fn(async () => true),
+        resetUnreadableSpendLedger: vi.fn(async () => true),
+        refreshSpendLedger: vi.fn(async () => true),
+        stop: vi.fn(),
+        dispose: vi.fn(),
+      };
+      const { container } = render(
+        <GeneralImageTaskPanel
+          initialGoal="Make the sky dramatic"
+          onClose={vi.fn()}
+          pairWorker={vi.fn(async () => ({ controller, status: worker }))}
+          readAsset={vi.fn(async () => null)}
+          captureCurrentPhoto={vi.fn(async () => captureFixture)}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+      const allowanceInput = screen.getByLabelText(SETUP_COPY.maximumCost) as HTMLInputElement;
+      fireEvent.change(allowanceInput, { target: { value: '5.00' } });
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+      });
+      await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')).toBeTruthy());
+      expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
+        .toBe(generalImagePaidHoldSummary(count, 1_500_000));
+      expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
+        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
+      expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
+        .toBe(generalImagePaidHoldSummary(1, 1_500_000));
+      cleanup();
+    }
+    setGeneralImageCandidateCount(1);
+  });
+});
