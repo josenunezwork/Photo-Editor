@@ -1,15 +1,23 @@
 import { access, mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_SANE_IMAGE_CHARGE_MICROS, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import {
+  MAX_SANE_IMAGE_CHARGE_MICROS,
+  SPEND_LEDGER_LOCKED_MESSAGE,
+  SPEND_LEDGER_UNREADABLE_MESSAGE,
+} from '@/lib/automation/generalImage/spendLedgerProtocol';
 import {
   createInMemoryImageReservationLedger,
+  deriveSpendLedgerLockPort,
   openImageReservationLedger,
+  resolveSpendLedgerRealPath,
   type ImageReservationLedger,
 } from './imageReservationLedger';
 
 const openLedgers: ImageReservationLedger[] = [];
+const openServers: Server[] = [];
 let tempDir: string | null = null;
 
 async function openTracked(filePath: string): Promise<ImageReservationLedger> {
@@ -21,6 +29,12 @@ async function openTracked(filePath: string): Promise<ImageReservationLedger> {
 afterEach(async () => {
   while (openLedgers.length > 0) {
     await openLedgers.pop()?.close();
+  }
+  while (openServers.length > 0) {
+    const server = openServers.pop();
+    if (server) {
+      await new Promise<void>(resolve => (server.listening ? server.close(() => resolve()) : resolve()));
+    }
   }
   if (tempDir) {
     await rm(tempDir, { recursive: true, force: true });
@@ -201,129 +215,68 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await badAssignment.close();
   });
 
-  it('Ruling 2: enforces one writer via exclusive lock and recovers only provably stale locks', async () => {
+  it('Ruling 2: enforces one writer via a kernel-owned loopback listener, writes no lock file, and cleans up leftover lock files', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-lock-'));
     const filePath = join(tempDir, 'image-reservations.json');
 
+    const realPath = await resolveSpendLedgerRealPath(filePath);
+    const port = deriveSpendLedgerLockPort(realPath);
+    expect(port).toBeGreaterThanOrEqual(49_152);
+    expect(port).toBeLessThanOrEqual(65_535);
+    expect(deriveSpendLedgerLockPort(realPath)).toBe(port);
+
+    // Plant an empty leftover lock file and a leftover .recover file from the old scheme.
+    await writeFile(`${filePath}.lock`, '', 'utf8');
+    await writeFile(`${filePath}.lock.recover`, '{}', 'utf8');
+
     const writer1 = await openTracked(filePath);
     expect(writer1.health()).toBe('ready');
+    // Leftover lock files were ignored and removed; no lock file exists under the new scheme.
+    const filesAfterOpen = await readdir(tempDir);
+    expect(filesAfterOpen.some(name => name.endsWith('.lock') || name.endsWith('.lock.recover'))).toBe(false);
     await writer1.checkOrCreateAssignment('asg-lock', 2_000_000);
 
-    // Second worker on the same ledger path MUST open locked and refuse paid calls.
+    // Second worker on the same ledger path MUST open locked with the exact message and refuse paid calls.
     const writer2 = await openTracked(filePath);
     expect(writer2.health()).toBe('locked');
+    expect(writer2.healthMessage()).toBe('Another image engine is using this spending record.');
+    expect(writer2.healthMessage()).toBe(SPEND_LEDGER_LOCKED_MESSAGE);
     expect(await writer2.reserve({ reservationId: 'res-w2', assignmentId: 'asg-lock', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
     expect(await writer1.reserve({ reservationId: 'res-w1', assignmentId: 'asg-lock', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
-    await writer2.close();
-    await writer1.close();
 
-    // Stale lock from a dead PID (provably gone) is recovered cleanly.
-    await writeFile(`${filePath}.lock`, JSON.stringify({
-      pid: 999_999_999,
-      processStartTime: 'dead',
-      instanceId: 'dead-instance',
-      acquiredAt: Date.now() - 60_000,
-    }), 'utf8');
-    const recovered = await openTracked(filePath);
-    expect(recovered.health()).toBe('ready');
-    expect(recovered.allUnconfirmed()).toEqual([expect.objectContaining({ reservationId: 'res-w1' })]);
-    await recovered.close();
+    // Closing writer1 releases the loopback port; writer2 stays locked until explicit retryLock().
+    await writer1.close();
+    expect(writer2.health()).toBe('locked');
+    expect(await writer2.retryLock()).toBe('ready');
+    expect(writer2.health()).toBe('ready');
+    expect(writer2.allUnconfirmed()).toEqual([expect.objectContaining({ reservationId: 'res-w1' })]);
+    await writer2.close();
   });
 
-  it('serializes stale-lock recovery across two paused starters so the loser sees the live winner and never unlinks its lock', async () => {
-    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-stale-race-'));
+  it('refuses and never touches the ledger when a foreign program holds the derived loopback port', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-ledger-foreign-port-'));
     const filePath = join(tempDir, 'image-reservations.json');
+    const realPath = await resolveSpendLedgerRealPath(filePath);
+    const port = deriveSpendLedgerLockPort(realPath);
 
-    // Initialize ledger with $2.00 allowance and close cleanly.
-    const seed = await openTracked(filePath);
-    expect((await seed.checkOrCreateAssignment('asg-race', 2_000_000)).ok).toBe(true);
-    await seed.close();
-
-    // Plant a dead-PID stale lock.
-    await writeFile(`${filePath}.lock`, JSON.stringify({
-      pid: 999_999_999,
-      processStartTime: 'dead',
-      instanceId: 'dead-instance',
-      acquiredAt: Date.now() - 60_000,
-    }), 'utf8');
-
-    // Pause both starters after they both observe EEXIST on the stale lock.
-    let reached = 0;
-    let bothPaused!: () => void;
-    const allPaused = new Promise<void>(resolve => { bothPaused = resolve; });
-    let releaseFirst!: () => void;
-    let releaseSecond!: () => void;
-    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
-    const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
-
-    const p1 = openImageReservationLedger(filePath, {
-      beforeStaleRecovery: async () => {
-        reached += 1;
-        if (reached === 2) bothPaused();
-        await firstGate;
-      },
-    });
-    const p2 = openImageReservationLedger(filePath, {
-      beforeStaleRecovery: async () => {
-        reached += 1;
-        if (reached === 2) bothPaused();
-        await secondGate;
-      },
+    // Bind a foreign listener on the exact derived port.
+    const foreign = createServer();
+    openServers.push(foreign);
+    await new Promise<void>((resolveListen, rejectListen) => {
+      foreign.once('error', rejectListen);
+      foreign.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+        foreign.off('error', rejectListen);
+        resolveListen();
+      });
     });
 
-    await allPaused;
-
-    // Starter 1 resumes first, recovers the lock, and holds $0.70.
-    releaseFirst();
-    const starter1 = await p1;
-    openLedgers.push(starter1);
-    expect(starter1.health()).toBe('ready');
-    expect(await starter1.reserve({ reservationId: 'res-s1', assignmentId: 'asg-race', taskId: 't-1', reservedMicros: 700_000 })).toBe(true);
-
-    // Starter 2 resumes second: must re-read inside serialized recovery, see starter 1 live, and open locked!
-    releaseSecond();
-    const starter2 = await p2;
-    openLedgers.push(starter2);
-    expect(starter2.health()).toBe('locked');
-    expect(await starter2.reserve({ reservationId: 'res-s2', assignmentId: 'asg-race', taskId: 't-2', reservedMicros: 700_000 })).toBe(false);
-
-    // Starter 1's lock MUST remain intact so it can persist its $0.60 receipt.
-    const settled = await starter1.settle('res-s1', { chargedMicros: 600_000, costStatus: 'actual', estimated: false });
-    expect(settled).toMatchObject({ status: 'settled', chargedMicros: 600_000 });
-    expect(starter1.health()).toBe('ready');
-    expect(starter1.assignmentSnapshot('asg-race')).toMatchObject({
-      settledMicros: 600_000,
-      heldMicros: 0,
-      unconfirmedMicros: 0,
-      remainingMicros: 1_400_000,
-    });
-    await starter1.close();
-    await starter2.close();
-
-    // Also verify contention WHILE Starter 1 holds the exclusive recovery lock: Starter 2 fails closed as locked.
-    await writeFile(`${filePath}.lock`, JSON.stringify({
-      pid: 999_999_998,
-      processStartTime: 'dead',
-      instanceId: 'dead-instance-2',
-      acquiredAt: Date.now() - 60_000,
-    }), 'utf8');
-    let enteredRecovery!: () => void;
-    const insideRecovery = new Promise<void>(resolve => { enteredRecovery = resolve; });
-    let releaseRecovery!: () => void;
-    const recoveryGate = new Promise<void>(resolve => { releaseRecovery = resolve; });
-    const pA = openImageReservationLedger(filePath, {
-      insideStaleRecovery: async () => {
-        enteredRecovery();
-        await recoveryGate;
-      },
-    });
-    await insideRecovery;
-    const starterB = await openTracked(filePath);
-    expect(starterB.health()).toBe('locked');
-    releaseRecovery();
-    const starterA = await pA;
-    openLedgers.push(starterA);
-    expect(starterA.health()).toBe('ready');
+    const locked = await openTracked(filePath);
+    expect(locked.health()).toBe('locked');
+    expect(locked.healthMessage()).toBe('Another image engine is using this spending record.');
+    expect(await locked.checkOrCreateAssignment('asg-foreign', 2_000_000)).toMatchObject({ ok: false, reason: 'ledger-locked' });
+    expect(await locked.reserve({ reservationId: 'res-f1', assignmentId: 'asg-foreign', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(false);
+    // Must not have created the ledger file or initialization marker while locked.
+    expect(await readdir(tempDir)).toEqual([]);
   });
 
   it('Ruling 3: checks admission at dispatch time against assignment totals including overages and releases queued options that no longer fit', async () => {

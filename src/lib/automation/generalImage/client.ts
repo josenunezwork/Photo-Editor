@@ -40,6 +40,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceErr
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 /** Thrown when the browser's own request fails the protocol parser, so it is never sent; distinct from a worker's invalid response. */
@@ -134,6 +135,14 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         .map(parseGeneralImageSpendCallEntry)
         .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
       throw new GeneralImageAllowanceMismatchError(assignment, Object.freeze(unconfirmed));
+    }
+    if (status === 409 && isExactDataRecord(value) && (value.code === 'spend-ledger-locked' || value.code === 'spend-ledger-unreadable')) {
+      const message = typeof value.message === 'string' && value.message.length > 0
+        ? value.message
+        : value.code === 'spend-ledger-locked'
+          ? SPEND_LEDGER_LOCKED_MESSAGE
+          : SPEND_LEDGER_UNREADABLE_MESSAGE;
+      throw new Error(message);
     }
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;

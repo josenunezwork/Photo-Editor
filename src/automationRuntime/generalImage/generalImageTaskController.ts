@@ -4577,8 +4577,30 @@ export function createGeneralImageTaskController(
           if (ledgerState !== 'ready') {
             set({ ledgerState, ledgerMessage, priorSpendUnknown });
             if (chosenAllowance > 0) {
-              set({ phase: 'failed', terminalReason: 'internal', error: ledgerMessage ?? SPEND_LEDGER_UNREADABLE_MESSAGE });
-              return;
+              if (ledgerState === 'locked' && worker.setSpendAllowance) {
+                // Starting a new paid action may retry acquiring the loopback ledger lock in case the prior holder exited.
+                try {
+                  const registered = await worker.setSpendAllowance(nextAssignmentId, chosenAllowance, startAbort.signal, { createOnly: true });
+                  if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
+                  ledgerState = 'ready';
+                  ledgerMessage = null;
+                  applyWorkerLedger(registered.assignment);
+                } catch (error) {
+                  if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
+                  if (error instanceof GeneralImageAllowanceMismatchError) {
+                    ledgerState = 'ready';
+                    ledgerMessage = null;
+                    if (error.assignment) applyWorkerLedger(error.assignment);
+                    set({ phase: 'failed', terminalReason: 'internal', error: error.message });
+                    return;
+                  }
+                  set({ phase: 'failed', terminalReason: 'internal', error: error instanceof Error ? error.message : (ledgerMessage ?? SPEND_LEDGER_UNREADABLE_MESSAGE) });
+                  return;
+                }
+              } else {
+                set({ phase: 'failed', terminalReason: 'internal', error: ledgerMessage ?? SPEND_LEDGER_UNREADABLE_MESSAGE });
+                return;
+              }
             }
           } else if (ledgerResp.assignment !== null) {
             applyWorkerLedger(ledgerResp.assignment);

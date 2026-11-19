@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { access, mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { access, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:net';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
@@ -73,11 +73,15 @@ export interface ImageReservationLedger {
   hasAssignment(assignmentId: string): boolean;
   remainingMicros(assignmentId: string): number;
   taskCostMicros(taskId: string): number;
+  retryLock(): Promise<GeneralImageSpendLedgerHealth>;
   close(): Promise<void>;
 }
 
 const LEDGER_VERSION = 2;
 const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
+const LOCK_PORT_MIN = 49_152;
+const LOCK_PORT_MAX = 65_535;
+const LOCK_PORT_SPAN = LOCK_PORT_MAX - LOCK_PORT_MIN + 1;
 
 interface LedgerDiskState {
   assignments: Map<string, number>;
@@ -86,225 +90,87 @@ interface LedgerDiskState {
   priorSpendUnknown: boolean;
 }
 
-interface LockPayload {
-  readonly pid: number;
-  readonly processStartTime: string;
-  readonly instanceId: string;
-  readonly acquiredAt: number;
-}
-
-/** Tracks live exclusive locks held within this Node process so two in-process workers cannot share a ledger path. */
-const activeLocalLocks = new Map<string, string>();
-
-let cachedCurrentProcessStartTime: string | null = null;
-
-function queryOsProcessStartTime(pid: number): string | null {
+/**
+ * Resolves the canonical real path of a ledger file without creating missing directories or touching the ledger.
+ * Walking to the nearest existing ancestor ensures symlinks (such as /var -> /private/var) resolve identically
+ * before and after the ledger file exists.
+ */
+export async function resolveSpendLedgerRealPath(filePath: string): Promise<string> {
+  const absolute = resolve(filePath);
   try {
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 2_000,
-    }).trim();
-    return out.length > 0 ? out : null;
+    return await realpath(absolute);
   } catch {
-    return null;
+    const trailing: string[] = [];
+    let current = absolute;
+    while (true) {
+      const parent = dirname(current);
+      if (parent === current) {
+        return trailing.length > 0 ? join(current, ...trailing.reverse()) : current;
+      }
+      trailing.push(basename(current));
+      current = parent;
+      try {
+        const realAncestor = await realpath(current);
+        return join(realAncestor, ...trailing.reverse());
+      } catch {
+        // Continue walking up to an existing ancestor directory.
+      }
+    }
   }
 }
 
-function currentProcessStartTime(): string {
-  if (cachedCurrentProcessStartTime !== null) return cachedCurrentProcessStartTime;
-  cachedCurrentProcessStartTime = queryOsProcessStartTime(process.pid)
-    ?? `uptime:${String(Math.floor(Date.now() - process.uptime() * 1000))}`;
-  return cachedCurrentProcessStartTime;
+/**
+ * Deterministically maps a ledger's canonical real path onto an exclusive loopback lock port in 49152–65535.
+ */
+export function deriveSpendLedgerLockPort(realLedgerPath: string): number {
+  const digest = createHash('sha256').update(realLedgerPath).digest();
+  return LOCK_PORT_MIN + (digest.readUInt32BE(0) % LOCK_PORT_SPAN);
 }
 
-function isPidAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH') {
-      return false;
-    }
-    // EPERM or other error means the process exists (or cannot be proven gone); fail closed as alive.
-    return true;
-  }
-}
-
-function parseLockPayload(raw: string): LockPayload | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
-    if (
-      typeof parsed.pid !== 'number' || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0
-      || typeof parsed.processStartTime !== 'string' || parsed.processStartTime.length === 0
-      || typeof parsed.instanceId !== 'string' || parsed.instanceId.length === 0
-      || typeof parsed.acquiredAt !== 'number' || !Number.isSafeInteger(parsed.acquiredAt) || parsed.acquiredAt < 0
-    ) {
-      return null;
-    }
-    return {
-      pid: parsed.pid,
-      processStartTime: parsed.processStartTime,
-      instanceId: parsed.instanceId,
-      acquiredAt: parsed.acquiredAt,
+async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
+  const port = deriveSpendLedgerLockPort(realLedgerPath);
+  return await new Promise<Server | null>(resolveLock => {
+    const server = createServer(socket => {
+      socket.destroy();
+    });
+    const onError = () => {
+      server.off('listening', onListening);
+      try {
+        server.close();
+      } catch {
+        // Ignore close errors on an unbound listener.
+      }
+      resolveLock(null);
     };
-  } catch {
-    return null;
-  }
+    const onListening = () => {
+      server.off('error', onError);
+      server.on('error', () => {
+        // Prevent late socket errors on the lock listener from crashing the worker process.
+      });
+      server.unref();
+      resolveLock(server);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen({ host: '127.0.0.1', port, exclusive: true });
+  });
 }
 
-function isLockProvablyStale(payload: LockPayload): boolean {
-  if (payload.pid === process.pid) {
-    if (activeLocalLocks.has(payload.instanceId)) return false;
-    // Same PID as this running process: stale only if OS start time proves PID reuse.
-    const ours = currentProcessStartTime();
-    return !ours.startsWith('uptime:') && !payload.processStartTime.startsWith('uptime:') && payload.processStartTime !== ours;
-  }
-  if (!isPidAlive(payload.pid)) return true;
-  // PID is alive: stale only if OS lstart proves the PID was reused by a different process.
-  if (payload.processStartTime.startsWith('uptime:')) return false;
-  const liveStart = queryOsProcessStartTime(payload.pid);
-  if (liveStart === null) return false;
-  return liveStart !== payload.processStartTime;
+async function releaseLoopbackLock(server: Server): Promise<void> {
+  await new Promise<void>(resolveClose => {
+    if (!server.listening) {
+      resolveClose();
+      return;
+    }
+    server.close(() => resolveClose());
+  });
 }
 
-export interface OpenImageReservationLedgerOptions {
-  /** Optional hook invoked right before stale-lock recovery begins (for deterministic race tests). */
-  readonly beforeStaleRecovery?: () => Promise<void>;
-  /** Optional hook invoked while this starter holds the exclusive recovery lock (for deterministic race tests). */
-  readonly insideStaleRecovery?: () => Promise<void>;
-}
-
-async function acquireRecoveryLock(
-  recoveryLockPath: string,
-  payload: LockPayload,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const handle = await open(recoveryLockPath, 'wx', 0o600);
-      try {
-        await handle.writeFile(JSON.stringify(payload), 'utf8');
-      } finally {
-        await handle.close();
-      }
-      return true;
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
-        return false;
-      }
-      if (attempt === 1) return false;
-      let existingRaw: string;
-      try {
-        existingRaw = await readFile(recoveryLockPath, 'utf8');
-      } catch {
-        return false;
-      }
-      const existing = parseLockPayload(existingRaw);
-      if (!existing || !isLockProvablyStale(existing)) {
-        // Another live starter currently holds the recovery lock; lose the race cleanly.
-        return false;
-      }
-      try {
-        await unlink(recoveryLockPath);
-      } catch {
-        return false;
-      }
-    }
-  }
-  return false;
-}
-
-async function acquireExclusiveLock(
-  lockPath: string,
-  options?: OpenImageReservationLedgerOptions,
-): Promise<{ ok: true; instanceId: string } | { ok: false }> {
-  await mkdir(dirname(lockPath), { recursive: true });
-  const instanceId = `lock-${process.pid}-${randomBytes(8).toString('hex')}`;
-  const payload: LockPayload = {
-    pid: process.pid,
-    processStartTime: currentProcessStartTime(),
-    instanceId,
-    acquiredAt: Date.now(),
-  };
-
-  try {
-    const handle = await open(lockPath, 'wx', 0o600);
-    try {
-      await handle.writeFile(JSON.stringify(payload), 'utf8');
-    } finally {
-      await handle.close();
-    }
-    activeLocalLocks.set(instanceId, lockPath);
-    return { ok: true, instanceId };
-  } catch (error) {
-    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
-      return { ok: false };
-    }
-  }
-
-  if (options?.beforeStaleRecovery) {
-    await options.beforeStaleRecovery();
-  }
-
-  // Serialize stale-lock recovery across processes with a dedicated O_EXCL recovery lock
-  // so no starter can unlink or replace a lock that another live starter just installed.
-  const recoveryLockPath = `${lockPath}.recover`;
-  const gotRecovery = await acquireRecoveryLock(recoveryLockPath, payload);
-  if (!gotRecovery) {
-    return { ok: false };
-  }
-
-  try {
-    if (options?.insideStaleRecovery) {
-      await options.insideStaleRecovery();
-    }
-    // Re-read the main lock inside the recovery exclusion boundary before judging its owner dead.
-    let existingRaw: string | null = null;
-    try {
-      existingRaw = await readFile(lockPath, 'utf8');
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
-        return { ok: false };
-      }
-    }
-
-    if (existingRaw !== null) {
-      const existing = parseLockPayload(existingRaw);
-      if (!existing || !isLockProvablyStale(existing)) {
-        // Another live starter won the race and owns the lock.
-        return { ok: false };
-      }
-    }
-
-    // Replace the stale lock atomically via rename (never unlink-then-reopen).
-    const tempLockPath = `${lockPath}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(tempLockPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
-    await rename(tempLockPath, lockPath);
-    activeLocalLocks.set(instanceId, lockPath);
-    return { ok: true, instanceId };
-  } finally {
-    await unlink(recoveryLockPath).catch(() => undefined);
-  }
-}
-
-async function verifyLockOwnership(lockPath: string, instanceId: string): Promise<boolean> {
-  if (!activeLocalLocks.has(instanceId)) return false;
-  try {
-    const parsed = parseLockPayload(await readFile(lockPath, 'utf8'));
-    return parsed !== null && parsed.instanceId === instanceId && parsed.pid === process.pid;
-  } catch {
-    return false;
-  }
-}
-
-async function releaseExclusiveLock(lockPath: string, instanceId: string): Promise<void> {
-  const owned = await verifyLockOwnership(lockPath, instanceId);
-  activeLocalLocks.delete(instanceId);
-  if (owned) {
-    await unlink(lockPath).catch(() => undefined);
-  }
+async function removeLeftoverLockFiles(filePath: string): Promise<void> {
+  await Promise.all([
+    unlink(`${filePath}.lock`).catch(() => undefined),
+    unlink(`${filePath}.lock.recover`).catch(() => undefined),
+  ]);
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -318,10 +184,6 @@ async function fileExists(path: string): Promise<boolean> {
 
 function markerPathFor(filePath: string): string {
   return `${filePath}.initialized`;
-}
-
-function lockPathFor(filePath: string): string {
-  return `${filePath}.lock`;
 }
 
 function emptyState(priorSpendUnknown = false): LedgerDiskState {
@@ -533,18 +395,65 @@ function totalCommittedForAssignment(state: LedgerDiskState, assignmentId: strin
 
 interface DiskBacking {
   readonly filePath: string;
-  readonly lockPath: string;
-  readonly instanceId: string;
+  readonly lockServer: Server;
+}
+
+async function loadDiskLedgerAfterLock(
+  filePath: string,
+): Promise<Readonly<{ health: 'ready' | 'unreadable'; state: LedgerDiskState }>> {
+  // Ignore and remove any leftover lock files from the older file-lock scheme.
+  await removeLeftoverLockFiles(filePath);
+  const markerExists = await fileExists(markerPathFor(filePath));
+
+  let raw: string | null = null;
+  let readErrorNonEnoent = false;
+  try {
+    raw = await readFile(filePath, 'utf8');
+  } catch (error) {
+    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
+      readErrorNonEnoent = true;
+    }
+  }
+
+  if (readErrorNonEnoent) {
+    return { health: 'unreadable', state: emptyState(false) };
+  }
+
+  if (raw === null) {
+    if (markerExists) {
+      // Ledger file is missing-but-expected: fail closed and never treat as zero spent.
+      return { health: 'unreadable', state: emptyState(false) };
+    }
+    // First-ever run with no ledger file and no marker: initialize at zero and write marker beside the ledger.
+    const initial = emptyState(false);
+    await atomicWriteState(filePath, initial);
+    await ensureMarkerFile(filePath);
+    return { health: 'ready', state: initial };
+  }
+
+  const parsed = parseLedgerDiskRaw(raw, true);
+  if (!parsed.ok) {
+    // Unreadable, truncated, unknown version, or corrupt record: leave the file untouched and fail closed.
+    return { health: 'unreadable', state: emptyState(false) };
+  }
+
+  if (parsed.migrated) {
+    await atomicWriteState(filePath, parsed.state);
+  }
+  await ensureMarkerFile(filePath);
+  return { health: 'ready', state: parsed.state };
 }
 
 function buildLedger(
   initialHealth: GeneralImageSpendLedgerHealth,
   initialState: LedgerDiskState,
-  disk: DiskBacking | null,
+  initialDisk: DiskBacking | null,
+  lockedFilePath: string | null,
 ): ImageReservationLedger {
   let healthState: GeneralImageSpendLedgerHealth = initialHealth;
   let cache: LedgerDiskState = initialState;
-  const startupUnconfirmed = Object.freeze(
+  let disk: DiskBacking | null = initialDisk;
+  let startupUnconfirmed: readonly ImageReservationRecord[] = Object.freeze(
     [...initialState.records.values()].filter(record => record.status === 'unconfirmed'),
   );
   let closed = false;
@@ -564,7 +473,7 @@ function buildLedger(
   };
 
   /**
-   * Executes a state mutation serialized under our lock.
+   * Executes a state mutation serialized under our kernel-owned loopback lock.
    * For disk-backed ledgers, re-reads and parses the on-disk file on every mutation and commits via atomic rename,
    * never trusting an in-memory copy across awaits.
    */
@@ -575,7 +484,7 @@ function buildLedger(
     enqueue(async () => {
       if (closed || healthState !== 'ready') return onUnhealthy();
       if (disk) {
-        if (!(await verifyLockOwnership(disk.lockPath, disk.instanceId))) {
+        if (!disk.lockServer.listening) {
           healthState = 'locked';
           return onUnhealthy();
         }
@@ -932,7 +841,7 @@ function buildLedger(
         }
         let archivedPath: string | undefined;
         if (disk) {
-          if (!(await verifyLockOwnership(disk.lockPath, disk.instanceId))) {
+          if (!disk.lockServer.listening) {
             healthState = 'locked';
             return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
           }
@@ -969,12 +878,28 @@ function buildLedger(
       }
       return total;
     },
+    async retryLock() {
+      return await enqueue<GeneralImageSpendLedgerHealth>(async () => {
+        if (closed || healthState !== 'locked' || !lockedFilePath) return healthState;
+        const realPath = await resolveSpendLedgerRealPath(lockedFilePath);
+        const lockServer = await acquireLoopbackLock(realPath);
+        if (!lockServer) return 'locked';
+        disk = { filePath: lockedFilePath, lockServer };
+        const loaded = await loadDiskLedgerAfterLock(lockedFilePath);
+        cache = loaded.state;
+        startupUnconfirmed = Object.freeze(
+          [...loaded.state.records.values()].filter(record => record.status === 'unconfirmed'),
+        );
+        healthState = loaded.health;
+        return healthState;
+      });
+    },
     async close() {
       await enqueue(async () => {
         if (closed) return;
         closed = true;
         if (disk) {
-          await releaseExclusiveLock(disk.lockPath, disk.instanceId);
+          await releaseLoopbackLock(disk.lockServer);
         }
       });
     },
@@ -983,61 +908,22 @@ function buildLedger(
 
 /**
  * Authoritative on-disk reservation ledger for every paid image call, keyed by assignment and call.
- * Guarded by an exclusive lock file for the worker's lifetime; fails closed on any unreadable, truncated,
- * unknown-version, corrupt, or missing-but-expected ledger file until explicitly reset by the person.
+ * Guarded by a kernel-owned exclusive loopback listener for the worker's lifetime; fails closed on any
+ * lock contention, unreadable, truncated, unknown-version, corrupt, or missing-but-expected ledger file
+ * until explicitly reset by the person.
  */
-export async function openImageReservationLedger(
-  filePath: string,
-  options?: OpenImageReservationLedgerOptions,
-): Promise<ImageReservationLedger> {
-  const lockPath = lockPathFor(filePath);
-  const lock = await acquireExclusiveLock(lockPath, options);
-  if (!lock.ok) {
-    return buildLedger('locked', emptyState(false), null);
+export async function openImageReservationLedger(filePath: string): Promise<ImageReservationLedger> {
+  const realPath = await resolveSpendLedgerRealPath(filePath);
+  const lockServer = await acquireLoopbackLock(realPath);
+  if (!lockServer) {
+    return buildLedger('locked', emptyState(false), null, filePath);
   }
-  const disk: DiskBacking = { filePath, lockPath, instanceId: lock.instanceId };
-  const markerExists = await fileExists(markerPathFor(filePath));
-
-  let raw: string | null = null;
-  let readErrorNonEnoent = false;
-  try {
-    raw = await readFile(filePath, 'utf8');
-  } catch (error) {
-    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
-      readErrorNonEnoent = true;
-    }
-  }
-
-  if (readErrorNonEnoent) {
-    return buildLedger('unreadable', emptyState(false), disk);
-  }
-
-  if (raw === null) {
-    if (markerExists) {
-      // Ledger file is missing-but-expected: fail closed and never treat as zero spent.
-      return buildLedger('unreadable', emptyState(false), disk);
-    }
-    // First-ever run with no ledger file and no marker: initialize at zero and write marker beside the ledger.
-    const initial = emptyState(false);
-    await atomicWriteState(filePath, initial);
-    await ensureMarkerFile(filePath);
-    return buildLedger('ready', initial, disk);
-  }
-
-  const parsed = parseLedgerDiskRaw(raw, true);
-  if (!parsed.ok) {
-    // Unreadable, truncated, unknown version, or corrupt record: leave the file untouched and fail closed.
-    return buildLedger('unreadable', emptyState(false), disk);
-  }
-
-  if (parsed.migrated) {
-    await atomicWriteState(filePath, parsed.state);
-  }
-  await ensureMarkerFile(filePath);
-  return buildLedger('ready', parsed.state, disk);
+  const disk: DiskBacking = { filePath, lockServer };
+  const loaded = await loadDiskLedgerAfterLock(filePath);
+  return buildLedger(loaded.health, loaded.state, disk, filePath);
 }
 
 /** Same state machine in memory for tests or workers without a disk path. */
 export function createInMemoryImageReservationLedger(): ImageReservationLedger {
-  return buildLedger('ready', emptyState(false), null);
+  return buildLedger('ready', emptyState(false), null, null);
 }

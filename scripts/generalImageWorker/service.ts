@@ -1132,6 +1132,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
         }
+        if (allowanceMicros > 0 && reservationLedger.health() === 'locked') {
+          await reservationLedger.retryLock();
+        }
         if (reservationLedger.health() !== 'ready') {
           send(response, 409, {
             code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -1511,6 +1514,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const working=await outputRegistry(grant,generated.taskId,generated.source,generated.mask);
         if(!working||!current()||admittedRecord.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const count=generated.variants.length;
+        if (reservationLedger.health() === 'locked') {
+          await reservationLedger.retryLock();
+        }
         if (reservationLedger.health() !== 'ready') {
           send(response, 409, {
             code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -1689,6 +1695,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!grant && parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development')) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId) && grants.size < MAX_TASKS) {
           const assignmentId = parsed.assignmentId ?? parsed.taskId;
           const assignmentAllowance = parsed.assignmentAllowanceMicros ?? parsed.maxImageCostMicros;
+          if (parsed.imageServicesAllowed && reservationLedger.health() === 'locked') {
+            await reservationLedger.retryLock();
+          }
           if (parsed.imageServicesAllowed && reservationLedger.health() !== 'ready') {
             send(response, 409, {
               code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2186,6 +2195,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
+      if (reservationLedger.health() === 'locked') {
+        await reservationLedger.retryLock();
+      }
       if (reservationLedger.health() !== 'ready') {
         if (child) child.finish();
         send(response, 409, {

@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -7,8 +8,9 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelR
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
-import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { deriveSpendLedgerLockPort, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -571,7 +573,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(await readFile(resetBody.archivedPath!, 'utf8')).toBe(intact.slice(0, 20));
   });
 
-  it('Ruling 2: second worker on the same ledger path opens locked and refuses paid calls', async () => {
+  it('Ruling 2: second worker on the same ledger path opens locked, refuses paid calls, and retries only on a new paid action', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-r2-'));
     const ledgerPath = join(tempDir, 'image-reservations.json');
 
@@ -580,12 +582,108 @@ describe('worker single settlement path across edits, variants, stop, disconnect
 
     const snap2 = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
     expect(snap2?.ledgerState).toBe('locked');
+    expect(snap2?.ledgerMessage).toBe('Another image engine is using this spending record.');
 
     const refusedTurn = await w2.call('turn', makeContext('task-w2', 'asg-stop', 2_000_000, 2_000_000));
     expect(refusedTurn.status).toBe(409);
-    expect(await refusedTurn.json()).toMatchObject({ code: 'spend-ledger-locked' });
+    expect(await refusedTurn.json()).toMatchObject({
+      code: 'spend-ledger-locked',
+      message: SPEND_LEDGER_LOCKED_MESSAGE,
+    });
     expect(w2.backend.imageEdit).not.toHaveBeenCalled();
     expect(w1.backend.imageEdit).not.toHaveBeenCalled();
+
+    // After w1 exits cleanly, read-only ledger polling on w2 does NOT retry the bind,
+    // while a new paid action on w2 retries, acquires the lock, and proceeds.
+    await w1.service.close();
+    services.splice(services.indexOf(w1.service), 1);
+    const stillLockedOnRead = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
+    expect(stillLockedOnRead?.ledgerState).toBe('locked');
+
+    const admittedAfterExit = await w2.call('turn', makeContext('task-w2-retry', 'asg-stop', 2_000_000, 2_000_000));
+    expect(admittedAfterExit.status).toBe(200);
+    const readySnap = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
+    expect(readySnap?.ledgerState).toBe('ready');
+  });
+
+  it('acquires the loopback lock immediately after a SIGKILLed holder exits, ignores leftover lock files, and refuses when a foreign program holds the port', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-sigkill-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+    const realPath = await resolveSpendLedgerRealPath(ledgerPath);
+    const lockPort = deriveSpendLedgerLockPort(realPath);
+
+    // 1. Spawn a separate child process holding the ledger's loopback lock port with a live $1.50 hold on disk.
+    await writeFile(ledgerPath, JSON.stringify({
+      version: 2,
+      assignments: [{ assignmentId: 'asg-crash', allowanceMicros: 2_000_000 }],
+      records: [{
+        reservationId: 'res-in-flight',
+        assignmentId: 'asg-crash',
+        taskId: 'task-crashed',
+        reservedMicros: 1_500_000,
+        heldAt: Date.now(),
+        status: 'held',
+        dispatched: true,
+      }],
+    }), 'utf8');
+    await writeFile(`${ledgerPath}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
+    // Also plant an empty leftover .lock file from the old scheme.
+    await writeFile(`${ledgerPath}.lock`, '', 'utf8');
+
+    const holder = spawn(process.execPath, [
+      '-e',
+      `const net = require('node:net');
+       const s = net.createServer(c => c.destroy());
+       s.listen({ host: '127.0.0.1', port: ${String(lockPort)}, exclusive: true }, () => {
+         process.stdout.write('LOCKED\\n');
+       });
+       setInterval(() => {}, 60_000);`,
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+    try {
+      await new Promise<void>((resolveReady, rejectReady) => {
+        let out = '';
+        holder.stdout.on('data', chunk => {
+          out += String(chunk);
+          if (out.includes('LOCKED')) resolveReady();
+        });
+        holder.once('exit', code => rejectReady(new Error(`Lock holder exited early with ${String(code)}`)));
+      });
+
+      // While the foreign/holder process owns that port, a worker fails closed and refuses paid calls.
+      const blocked = await startFixture({ ledgerPath, skipInitialTask: true });
+      const blockedTurn = await blocked.call('turn', makeContext('task-blocked', 'asg-crash', 2_000_000, 2_000_000));
+      expect(blockedTurn.status).toBe(409);
+      expect(await blockedTurn.json()).toMatchObject({
+        code: 'spend-ledger-locked',
+        message: 'Another image engine is using this spending record.',
+      });
+      await blocked.service.close();
+      services.splice(services.indexOf(blocked.service), 1);
+
+      // SIGKILL the holder abruptly: the OS kernel releases the loopback listener immediately.
+      const exited = new Promise<void>(resolveExit => holder.once('exit', () => resolveExit()));
+      holder.kill('SIGKILL');
+      await exited;
+    } finally {
+      if (holder.exitCode === null && holder.signalCode === null) {
+        holder.kill('SIGKILL');
+      }
+    }
+
+    // Next worker starts immediately, acquires the lock at once, cleans up the empty leftover .lock file,
+    // and transitions the crashed worker's open $1.50 hold to unconfirmed.
+    const recovered = await startFixture({ ledgerPath, skipInitialTask: true });
+    const files = await readdir(tempDir);
+    expect(files.some(name => name.endsWith('.lock'))).toBe(false);
+    const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await recovered.call('spend/ledger?assignmentId=asg-crash')).json());
+    expect(snap?.ledgerState).toBe('ready');
+    expect(snap?.assignment).toMatchObject({
+      allowanceMicros: 2_000_000,
+      heldMicros: 0,
+      unconfirmedMicros: 1_500_000,
+      remainingMicros: 500_000,
+    });
   });
 
   it('Ruling 3: queued variant options on a second task do not dispatch past budget after a running call overage', async () => {

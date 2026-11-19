@@ -44,7 +44,7 @@ export const MAX_SPEND_SNAPSHOT_CALL_DETAILS = 256;
 export const MAX_SPEND_SNAPSHOT_UNMATCHED_DETAILS = 128;
 
 export const SPEND_LEDGER_UNREADABLE_MESSAGE = "The spending record couldn't be read, so nothing was sent.";
-export const SPEND_LEDGER_LOCKED_MESSAGE = 'Another worker is already using this spending record, so nothing was sent.';
+export const SPEND_LEDGER_LOCKED_MESSAGE = 'Another image engine is using this spending record.';
 
 const SPEND_CALL_STATUSES: readonly GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
 const LEDGER_HEALTH_STATES: readonly GeneralImageSpendLedgerHealth[] = ['ready', 'unreadable', 'locked'];
