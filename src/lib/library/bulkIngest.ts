@@ -33,7 +33,7 @@
  * remaining file only to skip it.
  */
 
-import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { formatBytes } from '@/lib/document/documentStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
@@ -46,10 +46,8 @@ import { readCaptureMetadata } from './captureMetadata';
 import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, LIBRARY_PROJECT_MISSING_ERROR } from './libraryDb';
 import {
   discardFreshProjectDocumentSnapshotV1,
-  loadProjectDocumentSnapshot,
   saveProjectDocumentSnapshotAtIdV1,
   type AuthoritativeSavedProjectDocumentSnapshot,
-  type LoadedProjectDocumentSnapshot,
 } from './projectDocuments';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE, pixelsToLibraryThumbnail } from './thumbnailSizing';
@@ -72,7 +70,7 @@ export interface IngestSource {
 /** Per-batch outcome: how many refs were added and which files were skipped. */
 export interface IngestSummary {
   added: number;
-  /** Files skipped because an identical photo (same name, pixel size, and bytes) is already in the project. */
+  /** Files skipped because an identical unedited original file (same name, pixel size, and bytes) is already in the project. */
   alreadyInProject?: number;
   skipped: { name: string; reason: string }[];
   /** How many files the batch was asked to process, whether or not it reached them. */
@@ -108,8 +106,9 @@ export interface IngestOptions {
    */
   onWritten?: (written: readonly IngestWritten[]) => void;
   /**
-   * Photos already in the destination project before this drop. Any incoming file matching one
-   * (or its archived original) by name, pixel size, and raw bytes is skipped rather than duplicated.
+   * Photos already in the destination project before this drop. Any incoming file matching an
+   * unedited linked original file by name, pixel size, and current raw bytes is skipped rather
+   * than duplicated; photos stored only as editable snapshots are never skipped.
    */
   existingDocuments?: readonly LibraryDocumentRef[];
 }
@@ -154,19 +153,26 @@ type IngestOutcome =
   | { alreadyInProject: true }
   | string;
 
+/** Maximum stored original-file candidates read per dropped file before falling back to import. */
+export const MAX_DUPLICATE_CANDIDATE_READS = 8;
+
 interface ExistingPhotoCandidate {
   readonly width: number;
   readonly height: number;
   readonly hintHash: string;
-  readonly stored:
-    | { readonly kind: 'handle'; readonly handle: FileSystemFileHandle }
-    | { readonly kind: 'snapshot'; readonly tileDocumentId: string };
+  readonly handle: FileSystemFileHandle;
+  readonly addedAt: number;
+  readonly order: number;
 }
 
 type ExistingPhotoCandidateIndex = ReadonlyMap<string, readonly ExistingPhotoCandidate[]>;
 
 function normalizeExactFileName(name: string): string {
   return baseName(name).normalize('NFKC').trim().toLowerCase();
+}
+
+function compareCandidateRecency(left: ExistingPhotoCandidate, right: ExistingPhotoCandidate): number {
+  return (right.addedAt - left.addedAt) || (right.order - left.order);
 }
 
 function buildExistingPhotoCandidateIndex(
@@ -181,48 +187,38 @@ function buildExistingPhotoCandidateIndex(
       list = [];
       index.set(key, list);
     }
-    const duplicateEntry = list.some((entry) => (
+    const existingIndex = list.findIndex((entry) => (
       entry.width === candidate.width
       && entry.height === candidate.height
       && entry.hintHash === candidate.hintHash
-      && entry.stored.kind === candidate.stored.kind
-      && (entry.stored.kind === 'handle'
-        ? candidate.stored.kind === 'handle' && entry.stored.handle === candidate.stored.handle
-        : candidate.stored.kind === 'snapshot' && entry.stored.tileDocumentId === candidate.stored.tileDocumentId)
+      && entry.handle === candidate.handle
     ));
-    if (!duplicateEntry) {
+    if (existingIndex === -1) {
       list.push(candidate);
+    } else if (compareCandidateRecency(candidate, list[existingIndex]!) < 0) {
+      list[existingIndex] = candidate;
     }
   };
-  for (const doc of documents) {
-    const names = new Set<string>([doc.title]);
-    if (doc.source.kind === 'handle') names.add(doc.source.handle.name);
-    if (doc.originalHandle) names.add(doc.originalHandle.name);
-    // `sourceByteHash` is only a hint for which stored copies to read; proof always
-    // comes from reading the stored copy at decision time. Placeholders have no local bytes.
-    if (doc.sourceByteHash && (doc.source.kind === 'handle' || doc.source.kind === 'snapshot')) {
-      const stored: ExistingPhotoCandidate['stored'] = doc.source.kind === 'handle'
-        ? { kind: 'handle', handle: doc.source.handle }
-        : { kind: 'snapshot', tileDocumentId: doc.source.tileDocumentId };
-      const candidate: ExistingPhotoCandidate = {
-        width: doc.width,
-        height: doc.height,
-        hintHash: doc.sourceByteHash,
-        stored,
-      };
-      for (const name of names) record(name, candidate);
-    }
-    for (const version of doc.versions ?? []) {
-      if (!version.sourceByteHash || !version.width || !version.height || !version.tileDocumentId) continue;
-      const candidate: ExistingPhotoCandidate = {
-        width: version.width,
-        height: version.height,
-        hintHash: version.sourceByteHash,
-        stored: { kind: 'snapshot', tileDocumentId: version.tileDocumentId },
-      };
-      for (const name of names) record(name, candidate);
-      if (version.title) record(version.title, candidate);
-    }
+  for (let order = 0; order < documents.length; order += 1) {
+    const doc = documents[order]!;
+    // Only an unedited linked original file has untouched source bytes to prove against.
+    // Editable snapshots (layers, masks, adjustments) and placeholders are never skipped.
+    // `sourceByteHash` is only a hint for which handles to read; proof always comes from
+    // reading the handle's current bytes at decision time.
+    if (doc.source.kind !== 'handle' || !doc.sourceByteHash) continue;
+    const candidate: ExistingPhotoCandidate = {
+      width: doc.width,
+      height: doc.height,
+      hintHash: doc.sourceByteHash,
+      handle: doc.source.handle,
+      addedAt: doc.addedAt,
+      order,
+    };
+    const names = new Set<string>([doc.title, doc.source.handle.name]);
+    for (const name of names) record(name, candidate);
+  }
+  for (const list of index.values()) {
+    list.sort(compareCandidateRecency);
   }
   return index.size > 0 ? index : null;
 }
@@ -244,44 +240,6 @@ async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<Fil
   return await handle.getFile();
 }
 
-async function pixelBuffersMatchNow(left: PixelBuffer, right: PixelBuffer): Promise<boolean> {
-  if (left.width !== right.width || left.height !== right.height) return false;
-  if (left.data.byteLength !== right.data.byteLength) return false;
-  const [leftHash, rightHash] = await Promise.all([
-    sha256Bytes(left.data),
-    sha256Bytes(right.data),
-  ]);
-  return leftHash === rightHash;
-}
-
-async function snapshotLayersMatchNow(
-  stored: LoadedProjectDocumentSnapshot,
-  incoming: SnapshotDecode,
-): Promise<boolean> {
-  if (stored.document.layers.length !== incoming.document.layers.length) return false;
-  if (stored.document.layers.length <= 1) return true;
-  for (let index = 0; index < stored.document.layers.length; index += 1) {
-    const storedLayer = stored.document.layers[index]!;
-    const incomingLayer = incoming.document.layers[index]!;
-    if (storedLayer.type !== incomingLayer.type || Boolean(storedLayer.hasMask) !== Boolean(incomingLayer.hasMask)) {
-      return false;
-    }
-    if (storedLayer.type === 'raster') {
-      const storedPixels = stored.layerPixels.get(storedLayer.id);
-      const incomingPixels = incoming.readLayerPixels(incomingLayer);
-      if (!storedPixels || !incomingPixels) return false;
-      if (!await pixelBuffersMatchNow(storedPixels, incomingPixels)) return false;
-    }
-    if (storedLayer.hasMask) {
-      const storedMask = stored.maskPixels.get(storedLayer.id);
-      const incomingMask = incoming.readMaskPixels(incomingLayer);
-      if (!storedMask || !incomingMask) return false;
-      if (!await pixelBuffersMatchNow(storedMask, incomingMask)) return false;
-    }
-  }
-  return true;
-}
-
 async function proveDuplicateStoredCopy(
   source: IngestSource,
   kind: IngestKind,
@@ -290,52 +248,33 @@ async function proveDuplicateStoredCopy(
 ): Promise<{
   readonly duplicate: boolean;
   readonly decodedMeta?: HandleMeta;
-  readonly decodedSnap?: SnapshotDecode;
 }> {
   let decodedMeta: HandleMeta | undefined;
-  let decodedSnap: SnapshotDecode | undefined;
-  let incomingCompositeHash: string | undefined;
+  let readsAttempted = 0;
 
   for (const candidate of candidates) {
     if (candidate.hintHash !== incomingHash) continue;
+    if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
+    readsAttempted += 1;
     try {
-      if (candidate.stored.kind === 'handle') {
-        const storedFile = await readReadableHandleFile(candidate.stored.handle);
-        if (!storedFile) continue;
-        // Compare byte length first, then compute SHA-256 over the stored bytes now.
-        if (storedFile.size !== source.file.size) continue;
-        const storedHash = await sha256Blob(storedFile);
-        if (storedHash !== incomingHash) continue;
-        decodedMeta ??= await readHandleMeta(source.file, kind);
-        if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
-          return { duplicate: true };
-        }
-      } else {
-        const stored = await loadProjectDocumentSnapshot(candidate.stored.tileDocumentId);
-        if (!stored) continue;
-        if (stored.document.width !== candidate.width || stored.document.height !== candidate.height) continue;
-        decodedSnap ??= await readSnapshot(source.file, kind);
-        if (!decodedSnap.composite) continue;
-        if (stored.document.width !== decodedSnap.document.width || stored.document.height !== decodedSnap.document.height) {
-          continue;
-        }
-        if (stored.document.layers.length !== decodedSnap.document.layers.length) continue;
-        if (stored.composite.data.byteLength !== decodedSnap.composite.data.byteLength) continue;
-        incomingCompositeHash ??= await sha256Bytes(decodedSnap.composite.data);
-        const storedCompositeHash = await sha256Bytes(stored.composite.data);
-        if (storedCompositeHash !== incomingCompositeHash) continue;
-        if (!await snapshotLayersMatchNow(stored, decodedSnap)) continue;
+      const storedFile = await readReadableHandleFile(candidate.handle);
+      if (!storedFile) continue;
+      // Compare byte length first, then compute SHA-256 over the stored bytes now.
+      if (storedFile.size !== source.file.size) continue;
+      const storedHash = await sha256Blob(storedFile);
+      if (storedHash !== incomingHash) continue;
+      decodedMeta ??= await readHandleMeta(source.file, kind);
+      if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
         return { duplicate: true };
       }
     } catch {
-      // Any unreadable handle, missing snapshot, or decode failure resolves toward importing.
+      // Any unreadable handle or decode failure resolves toward importing.
     }
   }
 
   return {
     duplicate: false,
     ...(decodedMeta ? { decodedMeta } : {}),
-    ...(decodedSnap ? { decodedSnap } : {}),
   };
 }
 
@@ -604,7 +543,6 @@ async function ingestOne(
 
   const sourceByteHash = await computeSourceByteHash(source.file);
   let predecodedMeta: HandleMeta | undefined;
-  let predecodedSnap: SnapshotDecode | undefined;
   if (existingIndex && sourceByteHash) {
     const candidates = existingIndex.get(normalizeExactFileName(source.file.name));
     if (candidates && candidates.length > 0) {
@@ -613,13 +551,12 @@ async function ingestOne(
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;
-      predecodedSnap = verdict.decodedSnap;
     }
   }
 
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, sourceByteHash, predecodedMeta)
-    : ingestAsSnapshot(source, kind, sourceByteHash, predecodedSnap);
+    : ingestAsSnapshot(source, kind, sourceByteHash);
 }
 
 /**
@@ -665,10 +602,9 @@ async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
   sourceByteHash?: string,
-  predecodedSnap?: SnapshotDecode,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = predecodedSnap ?? await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind);
 
   if (!snap.composite) {
     return 'no composite preview';

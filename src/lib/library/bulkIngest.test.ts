@@ -751,7 +751,7 @@ describe('photos already read when storage runs out', () => {
     }
   });
 
-  it('skips dropped files only when the stored copy is provably readable and its bytes match now, importing whenever handles fail, snapshots are missing, or bytes differ', async () => {
+  it('skips dropped files only when a stored unedited linked original file matches by length and SHA-256 now, never skipping for editable or archived snapshots', async () => {
     const bytesA = new Uint8Array([10, 20, 30, 40]);
     const bytesB = new Uint8Array([50, 60, 70, 80]);
     const bytesDiff = new Uint8Array([99, 98, 97, 96]);
@@ -771,38 +771,29 @@ describe('photos already read when storage runs out', () => {
       }
       return { width: 4, height: 4, originalWidth: 4, originalHeight: 4, pixels: pixelsDiff } as never;
     });
-    const storedSnapshots = new Map<string, { width: number; height: number; composite: PixelBuffer }>();
-    let snapSeq = 0;
-    saveSnapshotMock.mockImplementation(async (input) => {
-      snapSeq += 1;
-      const tileDocumentId = `snap-${snapSeq}`;
-      storedSnapshots.set(tileDocumentId, {
-        width: input.document.width,
-        height: input.document.height,
-        composite: input.composite,
-      });
-      return { tileDocumentId, estimatedBytes: 1024, fidelity: 'editable' };
-    });
-    loadSnapshotMock.mockImplementation(async (tileDocumentId: string) => {
-      const entry = storedSnapshots.get(tileDocumentId);
-      if (!entry) return null;
-      return {
-        fidelity: 'editable',
-        document: { width: entry.width, height: entry.height, layers: [{ id: 'l1', type: 'raster', hasMask: false }] } as never,
-        composite: entry.composite,
-        layerPixels: new Map([['l1', entry.composite]]),
-        maskPixels: new Map(),
-      };
-    });
+    saveSnapshotMock.mockImplementation(async () => ({
+      tileDocumentId: 'snap-next',
+      estimatedBytes: 1024,
+      fidelity: 'editable',
+    }));
 
-    // First import establishes sourceByteHash on the ingested refs and stores their snapshots.
+    const handleA = {
+      kind: 'file',
+      name: '01-61362GY-A_f1.jpg',
+      queryPermission: vi.fn(async () => 'granted' as PermissionState),
+      getFile: vi.fn(async () => new File([bytesA], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' })),
+    } as unknown as FileSystemFileHandle;
+
+    // First import establishes sourceByteHash on both a linked original file and a snapshot ref.
     const initial = captureRefs();
-    const first = await ingestFilesToProject([{ file: fileA }, { file: fileB }], 'p1', initial.deps);
+    const first = await ingestFilesToProject([{ file: fileA, handle: handleA }, { file: fileB }], 'p1', initial.deps);
     expect(first.added).toBe(2);
+    expect(initial.refs[0]!.source.kind).toBe('handle');
     expect(initial.refs[0]!.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
+    expect(initial.refs[1]!.source.kind).toBe('snapshot');
     expect(initial.refs[1]!.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
 
-    // Simulate fileB having been replaced by a larger file, archiving original fileB in versions[0].
+    // fileA is an unedited linked original file; fileB exists only as editable/archived snapshots.
     const archivedTileId = initial.refs[1]!.source.kind === 'snapshot' ? initial.refs[1]!.source.tileDocumentId : '';
     const existingDocuments: LibraryDocumentRef[] = [
       initial.refs[0]!,
@@ -837,6 +828,7 @@ describe('photos already read when storage runs out', () => {
     ];
 
     saveSnapshotMock.mockClear();
+    loadSnapshotMock.mockClear();
     const second = captureRefs();
     const summary = await ingestFilesToProject(
       [
@@ -849,12 +841,12 @@ describe('photos already read when storage runs out', () => {
       { existingDocuments },
     );
 
-    expect(summary.added).toBe(1);
-    expect(summary.alreadyInProject).toBe(2);
+    expect(summary.added).toBe(2);
+    expect(summary.alreadyInProject).toBe(1);
     expect(summary.skipped).toEqual([]);
-    expect(second.refs).toHaveLength(1);
-    expect(second.refs[0]!.title).toBe('03-63362BL-A_f1');
-    expect(saveSnapshotMock).toHaveBeenCalledTimes(1);
+    expect(second.refs.map((ref) => ref.title)).toEqual(['02-62362TN-A_f', '03-63362BL-A_f1']);
+    expect(saveSnapshotMock).toHaveBeenCalledTimes(2);
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
     expect(ingestSummaryToast({ added: 0, alreadyInProject: 27, skipped: [], total: 27, stopped: false }))
       .toBe('27 photos are already in this project.');
     expect(ingestSummaryToast({ added: 0, alreadyInProject: 1, skipped: [], total: 1, stopped: false }))
@@ -1041,5 +1033,176 @@ describe('photos already read when storage runs out', () => {
     );
     expect(res3.added).toBe(1);
     expect(res3.alreadyInProject).toBeUndefined();
+  });
+
+  it('never skips a dropped file because of an editable snapshot (even when composite matches with different layer bytes and a mask)', async () => {
+    const bytes = new Uint8Array([71, 72, 73, 74, 75, 76]);
+    const file = new File([bytes], 'masked-photo.png', { type: 'image/png' });
+    const compositePixels = pixels(4, 4, 88);
+    openImageFileMock.mockResolvedValue({
+      width: 4,
+      height: 4,
+      originalWidth: 4,
+      originalHeight: 4,
+      pixels: compositePixels,
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-masked-1', estimatedBytes: 128, fidelity: 'editable' });
+
+    const first = captureRefs();
+    await ingestFilesToProject([{ file }], 'p1', first.deps);
+    const snapshotRef = first.refs[0]!;
+    expect(snapshotRef.source.kind).toBe('snapshot');
+
+    // Reviewer reproduction: stored composite matches the dropped picture, but the
+    // sole editable layer carries different pixels and a mask.
+    loadSnapshotMock.mockClear();
+    loadSnapshotMock.mockResolvedValue({
+      fidelity: 'editable',
+      document: { width: 4, height: 4, layers: [{ id: 'l1', type: 'raster', hasMask: true }] } as never,
+      composite: compositePixels,
+      layerPixels: new Map([['l1', pixels(4, 4, 12)]]),
+      maskPixels: new Map([['l1', pixels(4, 4, 200)]]),
+    });
+
+    const second = captureRefs();
+    const summary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'masked-photo.png', { type: 'image/png' }) }],
+      'p1',
+      second.deps,
+      { existingDocuments: [snapshotRef] },
+    );
+
+    expect(summary.added).toBe(1);
+    expect(summary.alreadyInProject).toBeUndefined();
+    expect(second.refs).toHaveLength(1);
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
+  });
+
+  it('bounds duplicate-check stored handle reads to at most 8 most-recent candidates per dropped file', async () => {
+    const originalBytes = new Uint8Array([31, 32, 33, 34, 35, 36, 37, 38]);
+    const file = new File([originalBytes], 'burst.png', { type: 'image/png' });
+    openImageFileMock.mockResolvedValue({
+      width: 8,
+      height: 8,
+      originalWidth: 8,
+      originalHeight: 8,
+      pixels: pixels(8, 8, 19),
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-burst', estimatedBytes: 128, fidelity: 'editable' });
+
+    const seed = captureRefs();
+    const seedHandle = {
+      kind: 'file',
+      name: 'burst.png',
+      queryPermission: vi.fn(async () => 'granted' as PermissionState),
+      getFile: vi.fn(async () => new File([originalBytes], 'burst.png', { type: 'image/png' })),
+    } as unknown as FileSystemFileHandle;
+    await ingestFilesToProject([{ file, handle: seedHandle }], 'p1', seed.deps);
+    const matchingHash = seed.refs[0]!.sourceByteHash!;
+
+    // 500 matching-hint moved handles: must read at most 8 (the 8 most recent) and import.
+    const readOrder: number[] = [];
+    const fiveHundredMoved: LibraryDocumentRef[] = Array.from({ length: 500 }, (_, index) => ({
+      id: `doc-${index}`,
+      title: 'burst',
+      width: 8,
+      height: 8,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1000 + index,
+      sourceByteHash: matchingHash,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'burst.png',
+          queryPermission: vi.fn(async () => 'granted' as PermissionState),
+          getFile: vi.fn(async () => {
+            readOrder.push(index);
+            throw new DOMException('File not found', 'NotFoundError');
+          }),
+        } as unknown as FileSystemFileHandle,
+      },
+    }));
+
+    const resMoved = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'burst.png', { type: 'image/png' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: fiveHundredMoved },
+    );
+    expect(resMoved.added).toBe(1);
+    expect(resMoved.alreadyInProject).toBeUndefined();
+    expect(readOrder).toEqual([499, 498, 497, 496, 495, 494, 493, 492]);
+
+    // 9th most recent is readable and matches, but the 8 most recent are moved: beyond 8, import.
+    const beyondCapReads: number[] = [];
+    const beyondCapDocs: LibraryDocumentRef[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `cap-${index}`,
+      title: 'burst',
+      width: 8,
+      height: 8,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 2000 + index,
+      sourceByteHash: matchingHash,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'burst.png',
+          queryPermission: vi.fn(async () => 'granted' as PermissionState),
+          getFile: vi.fn(async () => {
+            beyondCapReads.push(index);
+            if (index === 1) return new File([originalBytes], 'burst.png', { type: 'image/png' });
+            throw new DOMException('File not found', 'NotFoundError');
+          }),
+        } as unknown as FileSystemFileHandle,
+      },
+    }));
+    const resBeyondCap = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'burst.png', { type: 'image/png' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: beyondCapDocs },
+    );
+    expect(resBeyondCap.added).toBe(1);
+    expect(resBeyondCap.alreadyInProject).toBeUndefined();
+    expect(beyondCapReads).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
+
+    // 8th most recent (index 2 of 0..9) is readable and matches: skipped as already in project.
+    const withinCapReads: number[] = [];
+    const withinCapDocs: LibraryDocumentRef[] = Array.from({ length: 10 }, (_, index) => ({
+      id: `in-cap-${index}`,
+      title: 'burst',
+      width: 8,
+      height: 8,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 3000 + index,
+      sourceByteHash: matchingHash,
+      source: {
+        kind: 'handle',
+        handle: {
+          kind: 'file',
+          name: 'burst.png',
+          queryPermission: vi.fn(async () => 'granted' as PermissionState),
+          getFile: vi.fn(async () => {
+            withinCapReads.push(index);
+            if (index === 2) return new File([originalBytes], 'burst.png', { type: 'image/png' });
+            throw new DOMException('File not found', 'NotFoundError');
+          }),
+        } as unknown as FileSystemFileHandle,
+      },
+    }));
+    const resWithinCap = await ingestFilesToProject(
+      [{ file: new File([originalBytes], 'burst.png', { type: 'image/png' }) }],
+      'p1',
+      captureRefs().deps,
+      { existingDocuments: withinCapDocs },
+    );
+    expect(resWithinCap.added).toBe(0);
+    expect(resWithinCap.alreadyInProject).toBe(1);
+    expect(withinCapReads).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
   });
 });
