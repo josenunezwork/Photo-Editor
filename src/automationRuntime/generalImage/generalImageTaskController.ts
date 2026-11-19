@@ -484,8 +484,10 @@ export function createGeneralImageTaskController(
   const clearedReservationIds = new Set<string>();
   let localUnconfirmedSeq = 0;
   const spendLedgerPollMs = Math.max(20, Math.round(options.spendLedgerPollMs ?? 250));
-  let ledgerPollTimer: ReturnType<typeof setInterval> | null = null;
-  let ledgerSyncSeq = 0;
+  let ledgerPollActive = false;
+  let ledgerPollTimer: ReturnType<typeof setTimeout> | null = null;
+  const inFlightLedgerSync = new Map<string, Promise<GeneralImageSpendLedgerSnapshot | null>>();
+  const queuedLedgerSync = new Map<string, Promise<GeneralImageSpendLedgerSnapshot | null>>();
   let pollAfterStopPending = false;
   const recomputeAssignmentReserved = (): void => {
     assignmentReserved = assignmentSettled + imageHeldMicros + imageUnconfirmedMicros;
@@ -511,11 +513,22 @@ export function createGeneralImageTaskController(
   const hasClearedCallsPendingReceipt = (): boolean =>
     clearedReservationIds.size > 0
     || Boolean(spendSnapshot?.calls.some(call => call.status === 'cleared'));
-  const stopLedgerPoll = (): void => {
+  const currentLedgerQueryId = (): string | null =>
+    view.assignmentId ?? spendSnapshot?.assignmentId ?? null;
+  const ledgerKeyFor = (assignmentId: string | null): string => assignmentId ?? '';
+  const shouldContinueLedgerPoll = (): boolean =>
+    !disposed
+    && Boolean(worker.spendLedger)
+    && (imageHeldMicros > 0 || imageUnconfirmedMicros > 0 || openImageCalls.size > 0 || pollAfterStopPending || hasClearedCallsPendingReceipt());
+  const clearLedgerPollTimer = (): void => {
     if (ledgerPollTimer !== null) {
-      clearInterval(ledgerPollTimer);
+      clearTimeout(ledgerPollTimer);
       ledgerPollTimer = null;
     }
+  };
+  const stopLedgerPoll = (): void => {
+    ledgerPollActive = false;
+    clearLedgerPollTimer();
   };
   const clearOpenImageCalls = (abortCalls = true): void => {
     stopLedgerPoll();
@@ -691,58 +704,104 @@ export function createGeneralImageTaskController(
       journal('plan', generalImageStopSettlementCopy(nextSettlement));
     }
   };
-  const syncFromWorkerLedger = async (explicitAssignmentId?: string | null): Promise<GeneralImageSpendLedgerSnapshot | null> => {
-    if (disposed || !worker.spendLedger) return null;
-    const queryAssignmentId = explicitAssignmentId !== undefined
-      ? explicitAssignmentId
-      : (view.assignmentId ?? spendSnapshot?.assignmentId ?? null);
-    const seq = ++ledgerSyncSeq;
-    try {
-      const response = await worker.spendLedger(queryAssignmentId, new AbortController().signal);
-      if (disposed || seq !== ledgerSyncSeq) return null;
-      if (queryAssignmentId !== null && view.assignmentId !== null && view.assignmentId !== queryAssignmentId) return null;
-      ledgerState = response.ledgerState ?? 'ready';
-      ledgerMessage = response.ledgerMessage ?? null;
-      if (response.priorSpendUnknown === true) priorSpendUnknown = true;
-      if (response.assignment) {
-        applyWorkerLedger(response.assignment);
-        return response.assignment;
-      }
-      const relevantUnconfirmed = queryAssignmentId !== null
-        ? response.unconfirmed.filter(entry => entry.assignmentId === queryAssignmentId)
-        : response.unconfirmed;
-      unconfirmedHolds = Object.freeze([...relevantUnconfirmed]);
-      imageUnconfirmedMicros = relevantUnconfirmed.reduce((sum, entry) => sum + entry.reservedMicros, 0);
-      recomputeAssignmentReserved();
-      if (imageUnconfirmedMicros > 0 || hasClearedCallsPendingReceipt()) {
-        pollAfterStopPending = false;
-        startLedgerPoll();
-      } else if (imageHeldMicros === 0 && openImageCalls.size === 0) {
-        pollAfterStopPending = false;
-        stopLedgerPoll();
-      }
-      set({
-        ledgerState,
-        ledgerMessage,
-        priorSpendUnknown,
-        imageCostMicros: assignmentReserved,
-        imageUnconfirmedMicros,
-        unconfirmedHolds,
-      });
-      return null;
-    } catch {
-      return null;
+  const scheduleNextLedgerPoll = (): void => {
+    if (!ledgerPollActive) return;
+    if (!shouldContinueLedgerPoll()) {
+      stopLedgerPoll();
+      return;
     }
-  };
-  const startLedgerPoll = (): void => {
-    if (disposed || !worker.spendLedger || ledgerPollTimer !== null) return;
-    ledgerPollTimer = setInterval(() => {
-      if (disposed || (imageHeldMicros === 0 && imageUnconfirmedMicros === 0 && openImageCalls.size === 0 && !pollAfterStopPending && !hasClearedCallsPendingReceipt())) {
+    const key = ledgerKeyFor(currentLedgerQueryId());
+    if (inFlightLedgerSync.has(key) || queuedLedgerSync.has(key) || ledgerPollTimer !== null) return;
+    ledgerPollTimer = setTimeout(() => {
+      ledgerPollTimer = null;
+      if (!ledgerPollActive || !shouldContinueLedgerPoll()) {
         stopLedgerPoll();
         return;
       }
       void syncFromWorkerLedger();
     }, spendLedgerPollMs);
+  };
+  const startLedgerPoll = (): void => {
+    if (disposed || !worker.spendLedger) return;
+    ledgerPollActive = true;
+    scheduleNextLedgerPoll();
+  };
+  const executeLedgerSync = async (
+    queryAssignmentId: string | null,
+    key: string,
+  ): Promise<GeneralImageSpendLedgerSnapshot | null> => {
+    if (disposed || !worker.spendLedger) return null;
+    const run = (async (): Promise<GeneralImageSpendLedgerSnapshot | null> => {
+      try {
+        const response = await worker.spendLedger!(queryAssignmentId, new AbortController().signal);
+        if (disposed) return null;
+        if (queryAssignmentId !== null && view.assignmentId !== null && view.assignmentId !== queryAssignmentId) return null;
+        ledgerState = response.ledgerState ?? 'ready';
+        ledgerMessage = response.ledgerMessage ?? null;
+        if (response.priorSpendUnknown === true) priorSpendUnknown = true;
+        if (response.assignment) {
+          applyWorkerLedger(response.assignment);
+          return response.assignment;
+        }
+        const relevantUnconfirmed = queryAssignmentId !== null
+          ? response.unconfirmed.filter(entry => entry.assignmentId === queryAssignmentId)
+          : response.unconfirmed;
+        unconfirmedHolds = Object.freeze([...relevantUnconfirmed]);
+        imageUnconfirmedMicros = relevantUnconfirmed.reduce((sum, entry) => sum + entry.reservedMicros, 0);
+        recomputeAssignmentReserved();
+        if (imageUnconfirmedMicros > 0 || hasClearedCallsPendingReceipt()) {
+          pollAfterStopPending = false;
+          startLedgerPoll();
+        } else if (imageHeldMicros === 0 && openImageCalls.size === 0) {
+          pollAfterStopPending = false;
+          stopLedgerPoll();
+        }
+        set({
+          ledgerState,
+          ledgerMessage,
+          priorSpendUnknown,
+          imageCostMicros: assignmentReserved,
+          imageUnconfirmedMicros,
+          unconfirmedHolds,
+        });
+        return null;
+      } catch {
+        return null;
+      } finally {
+        if (inFlightLedgerSync.get(key) === run) {
+          inFlightLedgerSync.delete(key);
+        }
+        if (ledgerPollActive && !queuedLedgerSync.has(key)) {
+          scheduleNextLedgerPoll();
+        }
+      }
+    })();
+    inFlightLedgerSync.set(key, run);
+    return await run;
+  };
+  const syncFromWorkerLedger = (explicitAssignmentId?: string | null): Promise<GeneralImageSpendLedgerSnapshot | null> => {
+    if (disposed || !worker.spendLedger) return Promise.resolve(null);
+    const queryAssignmentId = explicitAssignmentId !== undefined
+      ? explicitAssignmentId
+      : currentLedgerQueryId();
+    const key = ledgerKeyFor(queryAssignmentId);
+    const existing = inFlightLedgerSync.get(key);
+    if (existing) {
+      const queued = queuedLedgerSync.get(key);
+      if (queued) return queued;
+      // Keep at most one ledger read in flight per assignment: schedule one follow-up after completion
+      // so an in-flight response is never discarded by a newer request.
+      const followUp = existing.then(() => {
+        if (queuedLedgerSync.get(key) === followUp) {
+          queuedLedgerSync.delete(key);
+        }
+        if (disposed || !worker.spendLedger) return null;
+        return executeLedgerSync(queryAssignmentId, key);
+      });
+      queuedLedgerSync.set(key, followUp);
+      return followUp;
+    }
+    return executeLedgerSync(queryAssignmentId, key);
   };
   const settleStoppedImageEdit = (
     activeCall: InFlightImageEdit,
@@ -4569,6 +4628,12 @@ export function createGeneralImageTaskController(
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot: null, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, modelAllowanceMicros: modelAllowance }; emit();
       if (worker.spendLedger) {
         try {
+          const startKey = ledgerKeyFor(nextAssignmentId);
+          const pendingForAssignment = inFlightLedgerSync.get(startKey);
+          if (pendingForAssignment) {
+            await pendingForAssignment;
+            if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
+          }
           const ledgerResp = await worker.spendLedger(nextAssignmentId, startAbort.signal);
           if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== nextTaskId) return;
           ledgerState = ledgerResp.ledgerState ?? 'ready';
@@ -5082,9 +5147,9 @@ export function createGeneralImageTaskController(
       }
     },
     async refreshSpendLedger(assignmentId) {
-      const beforeSeq = ledgerSyncSeq;
-      const snapshot = await syncFromWorkerLedger(assignmentId);
-      return snapshot !== null || ledgerSyncSeq > beforeSeq;
+      if (disposed || !worker.spendLedger) return false;
+      await syncFromWorkerLedger(assignmentId);
+      return !disposed;
     },
     stop() {
       if (disposed || stopTeardown || stopClaimedEpoch === epoch || (view.taskId === null && transition === null)) return;

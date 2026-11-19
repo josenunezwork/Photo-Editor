@@ -1440,4 +1440,278 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       }
     }
   });
+
+  it('keeps at most one ledger poll in flight per assignment with 400ms replies and a 250ms interval (Stop settles to $1.30/$0 held and post-clear picks up late $1.30)', async () => {
+    vi.useFakeTimers();
+    try {
+      // Part 1: Stop with 400ms spendLedger replies and 250ms poll interval -> must reach $1.30 spent, $0 held.
+      {
+        const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+        let callState: 'none' | 'held' | 'settled' = 'none';
+        let postStopReads = 0;
+        let inFlight = 0;
+        let maxInFlight = 0;
+        let callEntered!: () => void;
+        const entered = new Promise<void>(resolve => { callEntered = resolve; });
+        let rejectEdit!: (error: Error) => void;
+        vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => {
+          callState = 'held';
+          callEntered();
+          return new Promise((_resolve, reject) => { rejectEdit = reject; });
+        });
+        f.worker.spendLedger = vi.fn(async assignmentId => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            await new Promise<void>(resolve => { setTimeout(resolve, 400); });
+            const asg = assignmentId ?? 'asg-slow-stop';
+            if (callState === 'none') {
+              return {
+                version: GENERAL_IMAGE_PROTOCOL,
+                ledgerState: 'ready' as const,
+                assignment: null,
+                unconfirmed: [],
+              };
+            }
+            if (callState === 'settled') {
+              postStopReads += 1;
+              // Simulate one slow failing read after Stop: polling must schedule the next read after failure too.
+              if (postStopReads === 1) {
+                throw new Error('transient-read-failure');
+              }
+            }
+            if (callState === 'held') {
+              return {
+                version: GENERAL_IMAGE_PROTOCOL,
+                ledgerState: 'ready' as const,
+                assignment: {
+                  assignmentId: asg,
+                  allowanceMicros: 2_000_000,
+                  settledMicros: 0,
+                  heldMicros: 1_500_000,
+                  unconfirmedMicros: 0,
+                  unmatchedMicros: 0,
+                  remainingMicros: 500_000,
+                  calls: [{
+                    reservationId: 'res-slow-stop',
+                    assignmentId: asg,
+                    taskId: 'task-slow-stop',
+                    reservedMicros: 1_500_000,
+                    heldAt: 1000,
+                    status: 'held' as const,
+                    dispatched: true,
+                  }],
+                  unmatched: [],
+                },
+                unconfirmed: [],
+              };
+            }
+            return {
+              version: GENERAL_IMAGE_PROTOCOL,
+              ledgerState: 'ready' as const,
+              assignment: {
+                assignmentId: asg,
+                allowanceMicros: 2_000_000,
+                settledMicros: 1_300_000,
+                heldMicros: 0,
+                unconfirmedMicros: 0,
+                unmatchedMicros: 0,
+                remainingMicros: 700_000,
+                calls: [{
+                  reservationId: 'res-slow-stop',
+                  assignmentId: asg,
+                  taskId: 'task-slow-stop',
+                  reservedMicros: 1_500_000,
+                  heldAt: 1000,
+                  status: 'settled' as const,
+                  dispatched: true,
+                  chargedMicros: 1_300_000,
+                  costStatus: 'actual' as const,
+                  estimated: false,
+                  settledAt: 2000,
+                }],
+                unmatched: [],
+              },
+              unconfirmed: [],
+            };
+          } finally {
+            inFlight -= 1;
+          }
+        });
+
+        const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+          createTaskId: () => 'task-slow-stop',
+          createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+          spendLedgerPollMs: 250,
+        });
+        try {
+          const startPromise = controller.start({
+            assignmentId: 'asg-slow-stop',
+            goal: 'Edit photo.',
+            assets: [sourceAsset, personMask],
+            areaEdit: true,
+            areaOrigin: 'person',
+            binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+            sourceKey: 'src-1',
+            sharePreviews: true,
+            maxImageCostMicros: 2_000_000,
+            maxModelCostMicros: 5_000_000,
+          });
+          // Let initial start spendLedger (400ms) resolve and dispatch imageEdit.
+          await vi.advanceTimersByTimeAsync(500);
+          await entered;
+
+          // Stop while in flight; worker then settles to $1.30 spent, $0 held.
+          controller.stop();
+          callState = 'settled';
+          rejectEdit(new Error('aborted'));
+          await startPromise.catch(() => undefined);
+
+          // Advance across several slow 400ms reply + 250ms delay cycles.
+          await vi.advanceTimersByTimeAsync(2_000);
+
+          expect(maxInFlight).toBe(1);
+          expect(controller.getSnapshot().imageCostMicros).toBe(1_300_000);
+          expect(controller.getSnapshot().imageHeldMicros).toBe(0);
+          expect(controller.getSnapshot().stopSettlement).toMatchObject({
+            status: 'settled',
+            totalSpentMicros: 1_300_000,
+            heldMicros: 0,
+          });
+        } finally {
+          controller.dispose();
+          f.controller.dispose();
+        }
+      }
+
+      // Part 2: Post-clear polling with 400ms replies and 250ms interval -> shows late $1.30 after clear.
+      {
+        const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
+        let phase: 'none' | 'unconfirmed' | 'cleared' | 'settled-late' = 'none';
+        let inFlight = 0;
+        let maxInFlight = 0;
+        vi.mocked(f.worker.imageEdit).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+          setTimeout(() => {
+            phase = 'unconfirmed';
+            reject(new GeneralImageImageServiceError('unknown', 'unknown'));
+          }, 50);
+        }));
+        const buildResp = (asg: string) => {
+          if (phase === 'none') {
+            return {
+              version: GENERAL_IMAGE_PROTOCOL,
+              ledgerState: 'ready' as const,
+              assignment: null,
+              unconfirmed: [],
+            };
+          }
+          const call = phase === 'unconfirmed'
+            ? { reservationId: 'res-slow-clear', assignmentId: asg, taskId: 'task-slow-clear', reservedMicros: 1_500_000, heldAt: 1000, status: 'unconfirmed' as const, dispatched: true }
+            : phase === 'cleared'
+              ? { reservationId: 'res-slow-clear', assignmentId: asg, taskId: 'task-slow-clear', reservedMicros: 1_500_000, heldAt: 1000, status: 'cleared' as const, dispatched: true, clearedAt: 1500 }
+              : {
+                  reservationId: 'res-slow-clear',
+                  assignmentId: asg,
+                  taskId: 'task-slow-clear',
+                  reservedMicros: 1_500_000,
+                  heldAt: 1000,
+                  status: 'settled' as const,
+                  dispatched: true,
+                  chargedMicros: 1_300_000,
+                  costStatus: 'actual' as const,
+                  estimated: false,
+                  clearedAt: 1500,
+                  settledAt: 2000,
+                  settledAfterClear: true,
+                };
+          return {
+            version: GENERAL_IMAGE_PROTOCOL,
+            ledgerState: 'ready' as const,
+            assignment: {
+              assignmentId: asg,
+              allowanceMicros: 2_000_000,
+              settledMicros: phase === 'settled-late' ? 1_300_000 : 0,
+              heldMicros: 0,
+              unconfirmedMicros: phase === 'unconfirmed' ? 1_500_000 : 0,
+              unmatchedMicros: 0,
+              remainingMicros: phase === 'unconfirmed' ? 500_000 : phase === 'cleared' ? 2_000_000 : 700_000,
+              calls: [call],
+              unmatched: [],
+            },
+            unconfirmed: phase === 'unconfirmed' ? [call] : [],
+          };
+        };
+        f.worker.spendLedger = vi.fn(async assignmentId => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            await new Promise<void>(resolve => { setTimeout(resolve, 400); });
+            return buildResp(assignmentId ?? 'asg-slow-clear');
+          } finally {
+            inFlight -= 1;
+          }
+        });
+        f.worker.clearUnconfirmedHold = vi.fn(async (reservationId, asg) => {
+          phase = 'cleared';
+          const resp = buildResp(asg);
+          return {
+            version: GENERAL_IMAGE_PROTOCOL,
+            cleared: true as const,
+            reservationId,
+            assignmentId: asg,
+            ledgerState: 'ready' as const,
+            assignment: resp.assignment,
+            unconfirmed: resp.unconfirmed,
+          };
+        });
+
+        const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+          createTaskId: () => 'task-slow-clear',
+          createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+          spendLedgerPollMs: 250,
+        });
+        try {
+          const startPromise = controller.start({
+            assignmentId: 'asg-slow-clear',
+            goal: 'Edit photo.',
+            assets: [sourceAsset, personMask],
+            areaEdit: true,
+            areaOrigin: 'person',
+            binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+            sourceKey: 'src-1',
+            sharePreviews: true,
+            maxImageCostMicros: 2_000_000,
+            maxModelCostMicros: 5_000_000,
+          });
+          await vi.advanceTimersByTimeAsync(500);
+          controller.stop();
+          await vi.advanceTimersByTimeAsync(1_200);
+          await startPromise.catch(() => undefined);
+          expect(controller.getSnapshot().imageUnconfirmedMicros).toBe(1_500_000);
+
+          expect(await controller.clearUnconfirmedHold!('res-slow-clear', 'asg-slow-clear')).toBe(true);
+          expect(controller.getSnapshot().imageUnconfirmedMicros).toBe(0);
+          expect(controller.getSnapshot().imageCostMicros).toBe(0);
+
+          // Late $1.30 receipt arrives; slow 400ms replies with 250ms poll interval must deliver it!
+          phase = 'settled-late';
+          await vi.advanceTimersByTimeAsync(2_000);
+
+          expect(maxInFlight).toBe(1);
+          expect(controller.getSnapshot().imageCostMicros).toBe(1_300_000);
+          expect(controller.getSnapshot().imageHeldMicros).toBe(0);
+          expect(controller.getSnapshot().stopSettlement).toMatchObject({
+            status: 'settled',
+            totalSpentMicros: 1_300_000,
+            heldMicros: 0,
+          });
+        } finally {
+          controller.dispose();
+          f.controller.dispose();
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
