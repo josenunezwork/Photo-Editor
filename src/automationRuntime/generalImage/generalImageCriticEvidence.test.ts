@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, generalImageTargetCropEvidence, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -135,5 +136,104 @@ describe('host collateral boxes the critic left unaddressed', () => {
   it('returns every box when the critique carries no findings and nothing for no boxes', () => {
     expect(generalImageUnaddressedCollateralBoxes([box, { ...box, x: 10 }], undefined, 1000, 1000)).toHaveLength(2);
     expect(generalImageUnaddressedCollateralBoxes([], findings(finding({ x: 0, y: 0, width: 1, height: 1 }, 'major')).findings, 1000, 1000)).toEqual([]);
+  });
+});
+
+function solidRgba(width: number, height: number, r: number, g: number, b: number, a = 255): Uint8Array {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < bytes.length; i += 4) { bytes[i] = r; bytes[i + 1] = g; bytes[i + 2] = b; bytes[i + 3] = a; }
+  return bytes;
+}
+function fillRect(bytes: Uint8Array, width: number, x: number, y: number, w: number, h: number, r: number, g: number, b: number, a = 255): void {
+  for (let row = y; row < y + h; row += 1) {
+    for (let col = x; col < x + w; col += 1) {
+      const off = (row * width + col) * 4;
+      bytes[off] = r; bytes[off + 1] = g; bytes[off + 2] = b; bytes[off + 3] = a;
+    }
+  }
+}
+
+describe('per-target 100% critic crop evidence and change measurements', () => {
+  it('selects primary, lowest-delta (untouched), and highest-delta target components with exact per-crop change measurements', () => {
+    const width = 640, height = 640;
+    const src = solidRgba(width, height, 120, 120, 120, 255);
+    const cand = new Uint8Array(src);
+    const mask = solidRgba(width, height, 0, 0, 0, 0);
+    // Component A (largest, moderate darkening): 40x60 at (20, 20)
+    fillRect(mask, width, 20, 20, 40, 60, 255, 255, 255, 255);
+    fillRect(cand, width, 20, 20, 40, 60, 100, 100, 100, 255);
+    // Component B (untouched/missed pane, delta = 0): 30x40 at (560, 560)
+    fillRect(mask, width, 560, 560, 30, 40, 255, 255, 255, 255);
+    // Component C (bright milky veil, large positive delta): 25x40 at (560, 20)
+    fillRect(mask, width, 560, 20, 25, 40, 255, 255, 255, 255);
+    fillRect(cand, width, 560, 20, 25, 40, 200, 200, 200, 255);
+
+    const evidence = generalImageTargetCropEvidence(
+      encodeGeneralImagePixels(width, height, src)!,
+      encodeGeneralImagePixels(width, height, cand)!,
+      encodeGeneralImagePixels(width, height, mask)!,
+      3,
+    );
+    expect(evidence).not.toBeNull();
+    expect(evidence!.rects).toHaveLength(3);
+    expect(evidence!.crops).toHaveLength(3);
+    // Primary (largest) component comes first, then lowest-delta (untouched), then highest-delta.
+    expect(generalImageRectContains(evidence!.crops[0]!.rect, { x: 20, y: 20, width: 40, height: 60 })).toBe(true);
+    expect(evidence!.crops[0]!.meanAbsoluteDelta).toBeCloseTo(15, 1); // (20+20+20+0)/4 = 15
+    expect(evidence!.crops[0]!.meanLumaDelta).toBeCloseTo(-20, 1);
+    expect(generalImageRectContains(evidence!.crops[1]!.rect, { x: 560, y: 560, width: 30, height: 40 })).toBe(true);
+    expect(evidence!.crops[1]!.changedPixels).toBe(0);
+    expect(evidence!.crops[1]!.meanAbsoluteDelta).toBe(0);
+    expect(generalImageRectContains(evidence!.crops[2]!.rect, { x: 560, y: 20, width: 25, height: 40 })).toBe(true);
+    expect(evidence!.crops[2]!.meanAbsoluteDelta).toBeCloseTo(60, 1); // (80+80+80+0)/4 = 60
+    expect(evidence!.crops[2]!.meanLumaDelta).toBeCloseTo(80, 1);
+    expect(evidence!.aggregate.targetPixels).toBe(40 * 60 + 30 * 40 + 25 * 40);
+    expect(evidence!.aggregate.changedPixels).toBe(40 * 60 + 25 * 40);
+    expect(evidence!.aggregate.changedPixelsGt5).toBe(40 * 60 + 25 * 40);
+  });
+
+  it('produces target crop evidence even when mask is null (barely-changed repair pass without region mask)', () => {
+    const width = 640, height = 400;
+    const src = solidRgba(width, height, 100, 100, 100, 255);
+    const cand = new Uint8Array(src);
+    // Subtle 1-level shift across half the frame (mirrors T2-composite candidate-3 barely-changed case)
+    fillRect(cand, width, 0, 200, 640, 200, 101, 101, 101, 255);
+    const evidence = generalImageTargetCropEvidence(
+      encodeGeneralImagePixels(width, height, src)!,
+      encodeGeneralImagePixels(width, height, cand)!,
+      null,
+      2,
+    );
+    expect(evidence).not.toBeNull();
+    expect(evidence!.rects.length).toBeGreaterThanOrEqual(1);
+    expect(evidence!.aggregate.meanAbsoluteDelta).toBeLessThan(1);
+    expect(evidence!.aggregate.changedPixelsGt5).toBe(0);
+    const formatted = formatGeneralImageTargetCropEvidence(evidence!);
+    expect(formatted).toContain('Target change measurement:');
+    expect(formatted).toContain('meanAbsDelta=');
+    expect(formatted).toContain('changedGt5=0.0%');
+  });
+
+  it('assembles adjacent 100% source and candidate crop pairs side by side for every target rect', async () => {
+    const srcPx = encodeGeneralImagePixels(640, 640, solidRgba(640, 640, 100, 100, 100, 255))!;
+    const candPx = encodeGeneralImagePixels(640, 640, solidRgba(640, 640, 120, 120, 120, 255))!;
+    const rects = [{ x: 0, y: 0, width: 128, height: 128 }, { x: 512, y: 512, width: 128, height: 128 }];
+    const stubFactory = async (_pixels: typeof srcPx, assetId: string, role: 'source' | 'candidate', rect: typeof rects[number]): Promise<GeneralImagePreview> => ({
+      assetId, role, width: rect.width, height: rect.height, dataUrl: 'data:image/png;base64,AA==',
+      crop: { ...rect, sourceWidth: 640, sourceHeight: 640 },
+    });
+    const pairs = await createGeneralImageTargetCropPairs(
+      { id: 'source', pixels: srcPx },
+      { id: 'candidate-1', pixels: candPx },
+      rects,
+      stubFactory,
+    );
+    expect(pairs).toHaveLength(4);
+    expect(pairs.map(p => [p.assetId, p.role, p.crop?.x, p.crop?.y])).toEqual([
+      ['source', 'source', 0, 0],
+      ['candidate-1', 'candidate', 0, 0],
+      ['source', 'source', 512, 512],
+      ['candidate-1', 'candidate', 512, 512],
+    ]);
   });
 });
