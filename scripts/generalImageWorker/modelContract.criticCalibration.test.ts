@@ -256,3 +256,81 @@ describe('critic minimum visible change gate ("barely changed") and targetChange
     expect(JSON.parse(plannerContract.turnMetadata)).not.toHaveProperty('targetChangeSummary');
   });
 });
+
+describe('intent-calibrated critic instructions and per-crop checklists', () => {
+  const glassGoal = "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.";
+  const groundingGoal = 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.';
+  const removalGoal = 'Remove the red promotional text. Keep the mailbox exactly as it is.';
+  const recolorGoal = 'Make this locker dark blue. Keep everything else the same.';
+
+  it('keeps role-static critic instructions byte-identical across intents while requiring 100% side-by-side target crop and change-measurement review', () => {
+    const glass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal));
+    const grounding = prepareGeneralImageModelContract(makeCriticRequest(groundingGoal));
+    const removal = prepareGeneralImageModelContract(makeCriticRequest(removalGoal));
+    const recolor = prepareGeneralImageModelContract(makeCriticRequest(recolorGoal));
+
+    expect(glass.instructions).toBe(grounding.instructions);
+    expect(grounding.instructions).toBe(removal.instructions);
+    expect(removal.instructions).toBe(recolor.instructions);
+    expect(glass.instructions).toContain('100% native crops of the target area');
+    expect(glass.instructions).toContain('targetChangeSummary');
+    expect(glass.instructions).toContain('barely changed');
+  });
+
+  it('emits concrete per-crop realism questions for glass/composite-realism and composite-grounding in turnGuidance', () => {
+    const glass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal));
+    expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
+    expect(glass.turnGuidance).toContain('depth and darkening toward the back');
+    expect(glass.turnGuidance).toContain('reflections varied');
+    expect(glass.turnGuidance).toContain('repeated streak');
+    expect(glass.turnGuidance).toContain('milky');
+
+    const grounding = prepareGeneralImageModelContract(makeCriticRequest(groundingGoal, {
+      browserMeasurement: {
+        changedPixels: 524_288,
+        totalPixels: 956_320,
+        meanAbsoluteDelta: 0.97,
+        maxOutsideMaskDelta: 0,
+        opaquePixels: 956_320,
+      },
+    }));
+    expect(grounding.turnGuidance).toContain('Intent: composite room grounding.');
+    expect(grounding.turnGuidance).toContain('contact shadow onto the floor matching the light direction');
+    expect(grounding.turnGuidance).toContain('barely changed');
+  });
+
+  it('emits 100% ghost-outline verification guidance for erase-reconstruct and edge/hardware checks for recolor', () => {
+    const removal = prepareGeneralImageModelContract(makeCriticRequest(removalGoal));
+    expect(removal.turnGuidance).toContain('Intent: erase and reconstruct.');
+    expect(removal.turnGuidance).toContain('ghost outlines at 100%');
+    expect(removal.turnGuidance).toContain('broken border specks');
+
+    const recolor = prepareGeneralImageModelContract(makeCriticRequest(recolorGoal));
+    expect(recolor.turnGuidance).toContain('Intent: product recolour.');
+    expect(recolor.turnGuidance).toContain('outer uprights, corners, feet');
+    expect(recolor.turnGuidance).toContain('metallic handles, pulls, locks, and number plates');
+  });
+
+  it('tells the critic to inspect a 100% target crop before accepting when no paired native crop is attached on a downsampled image', () => {
+    const noCrops = prepareGeneralImageModelContract(makeCriticRequest(glassGoal, {
+      previews: [fullSourcePreview, fullCandPreview],
+      remainingInspections: 2,
+    }));
+    expect(noCrops.turnGuidance).toContain('No 100% native source/candidate target crop pair is attached yet');
+    expect(noCrops.turnGuidance).toContain('inspect a 100% target crop');
+
+    const withCrops = prepareGeneralImageModelContract(makeCriticRequest(glassGoal));
+    expect(withCrops.turnGuidance).not.toContain('No 100% native source/candidate target crop pair is attached yet');
+  });
+
+  it('never leaks critic intent guidance into planner turnGuidance', () => {
+    const plannerReq: GeneralImageModelRequest = {
+      ...makeCriticRequest(glassGoal),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+    };
+    const plannerContract = prepareGeneralImageModelContract(plannerReq);
+    expect(plannerContract.turnGuidance).not.toContain('depth and darkening toward the back');
+    expect(plannerContract.turnGuidance).not.toContain('ghost outlines at 100%');
+  });
+});
