@@ -215,7 +215,17 @@ async function computePhotoSetDigest(
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
-  await requireCurrentProjectLook(version);
+  try {
+    await requireCurrentProjectLook(version);
+  } catch (error) {
+    // A run already started under an earlier editor version cannot resume with mismatched capabilities,
+    // while already-kept photos stay untouched.
+    const started = Boolean(job.batchSummary && (job.batchSummary.completed > 0 || job.batchSummary.nextOrdinal > 0));
+    if (started && error instanceof Error && error.message === COPY.staleLook) {
+      throw new Error(COPY.staleRun);
+    }
+    throw error;
+  }
   // The browser port may download model weights. Offline jobs use the installed runner's own subject finder.
   const subjectEvidence = scope.offlineOnly ? undefined : scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
   let fresh = (await database.load(job.id)).job;

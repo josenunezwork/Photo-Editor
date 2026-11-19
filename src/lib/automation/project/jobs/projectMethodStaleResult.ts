@@ -1,7 +1,12 @@
 import type { AutomationJobItem } from './types';
 
 export const STALE_PROJECT_LOOK_MESSAGE = 'This look was made with an earlier version of the editor. Try it on samples again to keep using it.';
+export const STALE_PROJECT_RUN_MESSAGE = 'This run was made with an earlier version of the editor. Run the look again.';
 export const RETRY_STALE_PROJECT_LOOK_LABEL = 'Try Again on Samples';
+
+export function isStaleProjectLookOrRunError(error: string | undefined): boolean {
+  return error === STALE_PROJECT_LOOK_MESSAGE || error === STALE_PROJECT_RUN_MESSAGE;
+}
 
 /** Older runners recorded a capability refusal on each item instead of stopping the run. */
 export function projectMethodItemHasStaleLook(item: AutomationJobItem): boolean {

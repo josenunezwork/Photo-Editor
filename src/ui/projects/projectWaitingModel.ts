@@ -1,5 +1,5 @@
 import type { ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
-import { projectMethodItemHasStaleLook, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import { isStaleProjectLookOrRunError, projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -125,7 +125,7 @@ export function projectMethodWaiting(
 ): ProjectWaiting | null {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
-  const blockedByStaleLook = job.outcome?.kind === 'failed' && job.outcome.error === STALE_PROJECT_LOOK_MESSAGE;
+  const blockedByStaleLook = job.outcome?.kind === 'failed' && isStaleProjectLookOrRunError(job.outcome.error);
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const refsById = project && !live ? new Map(project.documents.map(ref => [ref.id, ref])) : null;
   let done = 0, ready = 0, checks = 0;

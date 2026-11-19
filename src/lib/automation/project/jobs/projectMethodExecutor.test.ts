@@ -8,6 +8,8 @@ import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalS
 import { catalogueSubjectPhoto, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { AUTOMATION_JOBS_STORE } from './database';
+import { keepProjectMethodResults } from './projectMethodKeep';
 import { AutomationJobCoordinator } from './coordinator';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
@@ -38,6 +40,77 @@ it('refuses new stale jobs and stops a persisted stale job before source intake 
   expect(s.publication.readSource).not.toHaveBeenCalled();
   expect(subjectEvidence).not.toHaveBeenCalled();
   expect(browserSubjectEvidence).not.toHaveBeenCalled();
+});
+
+it('D4 refuses resuming an interrupted run from an earlier editor version with an honest message while leaving already-kept photos untouched', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const stale = await staleSampleTestLook(s.version, s.proof);
+
+  // Run photo 0 only, pause before photo 1, and Keep photo 0.
+  let reads = 0;
+  const controlledRead = async (project: typeof s.project, id: string) => {
+    reads++;
+    const result = await s.publication.readSource(project, id);
+    if (reads === 1) await s.database.requestControl('method-job', 'pause', 'tab');
+    return result;
+  };
+  const firstRun = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: controlledRead },
+  });
+  await firstRun.runNext();
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused', batchSummary: { completed: 1, nextOrdinal: 1 } });
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  const keptDocSnapshot = structuredClone(s.project.documents[0]);
+  const keptItemSnapshot = structuredClone((await s.database.listItems('method-job')).items[0]);
+
+  // Simulate upgrading the editor: the persisted job's look now carries an earlier catalog digest.
+  await new Promise<void>((resolve, reject) => {
+    const req = s.indexedDb.open(s.databaseName);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+      const store = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const getReq = store.get('method-job');
+      getReq.onsuccess = () => {
+        const record = getReq.result;
+        store.put({
+          ...record,
+          plan: {
+            ...record.plan,
+            projectMethod: {
+              ...scope,
+              versionJson: methodJobJson(stale.version),
+              proofJson: methodJobJson(stale.proof),
+            },
+          },
+        });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  // Resuming the job after the editor upgrade must refuse honestly without reading any photo or touching kept photo 0.
+  await s.database.requestControl('method-job', 'resume', 'tab');
+  const afterUpgradeRead = vi.fn(s.publication.readSource);
+  const resumed = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab-2', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: afterUpgradeRead },
+  });
+  await resumed.runNext();
+
+  expect((await s.database.load('method-job')).job).toMatchObject({
+    status: 'failed',
+    outcome: { error: COPY.staleRun },
+  });
+  expect(afterUpgradeRead).not.toHaveBeenCalled();
+  expect(s.project.documents[0]).toEqual(keptDocSnapshot);
+  const afterItems = (await s.database.listItems('method-job')).items;
+  expect(afterItems[0]).toEqual(keptItemSnapshot);
+  expect(afterItems.slice(1).every(item => item.status === 'pending' && item.startedAt === null)).toBe(true);
 });
 
 it('resolves a scoped run from durable browser-only metadata without calling the paired engine port', async () => {

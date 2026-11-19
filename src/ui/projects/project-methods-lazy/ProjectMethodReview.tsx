@@ -561,7 +561,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       remainingBytes -= estimate;
     }
   }
-  const blockedByStaleLook = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook;
+  const blockedByStaleRun = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleRun;
+  const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
   const staleLook = blockedByStaleLook || rows.some(row => row.staleLook);
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain' || row.state === 'stale');
@@ -639,7 +640,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       </div>
     ) : null}
     {staleLook ? <div className="flex flex-wrap items-center gap-2" ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined} tabIndex={-1}>
-      <p className="text-[12px] text-secondary" role="status">{COPY.staleLook}</p>
+      <p className="text-[12px] text-secondary" role="status">{blockedByStaleRun ? COPY.staleRun : COPY.staleLook}</p>
       {onRetryStaleLook ? <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
         : staleLookUnavailable ? <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p> : null}
     </div> : null}

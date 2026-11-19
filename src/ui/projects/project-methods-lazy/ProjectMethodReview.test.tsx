@@ -228,6 +228,22 @@ it.each(['older receipts', 'resumed job'])('shows one retry action for a stale r
   expect(onRetryStaleLook).toHaveBeenCalledOnce();
 });
 
+it('shows the stale-run message when an interrupted run failed to resume under a newer editor version, while preserving kept photos', async () => {
+  const job = completedJob('job');
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'failed', lease: null,
+    outcome: { kind: 'failed', completedAt: 2, error: COPY.staleRun } }] });
+  items.value = [
+    item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } }),
+    item(1, 'pending'),
+    item(2, 'pending'),
+  ];
+  renderReview();
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
+  expect(screen.getAllByText(COPY.staleRun)).toHaveLength(1);
+  expect(screen.queryByText('Photo b')).toBeNull();
+  expect(screen.queryByText('Photo c')).toBeNull();
+});
+
 it('keeps and undoes only the clicked card, and updates the pinned counts', async () => {
   await capacityJob();
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);

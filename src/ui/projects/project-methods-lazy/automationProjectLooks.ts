@@ -52,7 +52,11 @@ async function readLookResults(project: LibraryProject, jobs: readonly Automatio
       projectCreatedAt: job.plan.projectMethod?.projectCreatedAt,
     });
     const live = projectMethodReviewIsLive(job);
-    const stale = job.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook;
+    const staleError = job.outcome?.kind === 'failed'
+      && (job.outcome.error === COPY.staleLook || job.outcome.error === COPY.staleRun)
+      ? job.outcome.error
+      : null;
+    const stale = staleError !== null;
     const results = byLook.get(job.plan.recipeId) ?? new Map<string, ProjectLookPhoto>();
     byLook.set(job.plan.recipeId, results);
     for (const row of rows) {
@@ -62,7 +66,7 @@ async function readLookResults(project: LibraryProject, jobs: readonly Automatio
       const state = row.state === 'kept' ? 'kept' : row.state === 'changed' ? 'ready'
         : live && unfinished ? 'preparing' : 'needs-check';
       if (stateRank[state] <= stateRank[results.get(row.documentRefId)?.state ?? 'no-look-yet']) continue;
-      const reason = state !== 'needs-check' ? null : row.staleLook || stale && unfinished ? COPY.staleLook
+      const reason = state !== 'needs-check' ? null : row.staleLook ? COPY.staleLook : stale && unfinished ? staleError
         : row.missing ? COPY.noResult : row.state === 'undone' ? COPY.undone : row.state === 'uncertain' ? COPY.uncertain
           : unfinished ? COPY.notProcessed : row.reason ?? COPY.checkFailed;
       results.set(row.documentRefId, { documentId: row.documentRefId, state, reason, jobId: job.id, version: Number(job.plan.recipeVersion) });
