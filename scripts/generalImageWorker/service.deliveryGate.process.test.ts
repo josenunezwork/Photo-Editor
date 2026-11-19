@@ -2,13 +2,14 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as versionV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
+import { IDENTITY_GATE_VERSION } from './identityGate';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner, type GeneralImageWorkerBackend } from './service';
 
 const origin = 'http://127.0.0.1:38481', token = 'a'.repeat(64), signal = new AbortController().signal;
@@ -60,11 +61,11 @@ afterEach(async () => { await Promise.all(services.splice(0).map(service => serv
 describe('delivery gate HTTP capability', () => {
   it('advertises method availability independently of warmup and preserves bearer authentication', async () => {
     const f = await fixture();
-    expect(await (await f.call('delivery-gate/status')).json()).toEqual({ version, ready: true, segmentation: SAM31_MODEL_ID, gateVersion: 1 });
+    expect(await (await f.call('delivery-gate/status')).json()).toEqual({ version, ready: true, segmentation: SAM31_MODEL_ID, gateVersion: IDENTITY_GATE_VERSION });
     expect(f.sam31.status).not.toHaveBeenCalled();
     expect((await f.call('delivery-gate/status', null, 'Bearer wrong')).status).toBe(403);
     const absent = await fixture(false);
-    expect(await (await absent.call('delivery-gate/status')).json()).toEqual({ version, ready: false, segmentation: null, gateVersion: 1 });
+    expect(await (await absent.call('delivery-gate/status')).json()).toEqual({ version, ready: false, segmentation: null, gateVersion: IDENTITY_GATE_VERSION });
   });
   it('prepares and evaluates without a task grant even when SAM status is unavailable', async () => {
     const f = await fixture(); expect((await f.sam31.status(signal)).state).toBe('unavailable');
@@ -72,7 +73,15 @@ describe('delivery gate HTTP capability', () => {
     const p = parseGeneralImageDeliveryGatePrepareResult(await response.json()); expect(p).not.toBeNull();
     const changed = bytes.slice(); for (let y = 16; y < 40; y++) for (let x = 16; x < 40; x++) changed.set([20, 180, 40, 255], (y * 64 + x) * 4);
     const r = await f.call('delivery-gate/evaluate', { version, taskId: 'task', sourceSha256: p!.sourceSha256, promptsSha256: p!.promptsSha256, candidate: encodeGeneralImagePixels(64, 64, changed)!, targetAlpha8Base64: null });
-    expect(r.status).toBe(200); expect(parseGeneralImageDeliveryGateEvaluateResult(await r.json())).toMatchObject({ pass: false, failures: ['product-hue', 'person-identity'] });
+    expect(r.status).toBe(200);
+    const rawV1 = await r.json();
+    expect(rawV1).not.toHaveProperty('failureReasons');
+    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV1)).toMatchObject({ pass: false, failures: ['product-hue', 'person-identity'] });
+    const rV2 = await f.call('delivery-gate/evaluate', { version: versionV2, taskId: 'task', sourceSha256: p!.sourceSha256, promptsSha256: p!.promptsSha256, candidate: encodeGeneralImagePixels(64, 64, changed)!, targetAlpha8Base64: null });
+    expect(rV2.status).toBe(200);
+    const rawV2 = await rV2.json();
+    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV2)).toMatchObject({ version: versionV2, pass: false, failures: ['product-hue', 'person-identity'] });
+    expect(rawV2.failureReasons?.length).toBeGreaterThan(0);
     expect(f.sam31.segment).toHaveBeenCalledTimes(9);
   });
   it('returns 409 for an unknown preparation, 400 for invalid bodies and 503 for unavailable SAM', async () => {

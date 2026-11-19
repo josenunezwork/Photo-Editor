@@ -187,16 +187,18 @@ function imageServiceCheck(args: readonly string[], planner: string, ports: Engi
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);
 
+const HOST_HELPERS_NOTE = 'Helpers load from host source: restart and re-qualify the engine after helper edits (no sandbox image rebuild required).';
+
 /** Whether a run offers the named helpers (`recolor_to_target`, `add_contact_shadow`, …) to the planner's programs. */
 async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts): Promise<EngineCheck> {
   const name = 'Named helpers';
   if (tools === null) return { name, ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' };
-  if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}.` }
+  if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}. ${HOST_HELPERS_NOTE}` }
     : { name, ok: false, detail: `${tools} was not found.`, fix: `Set qualified-python-tools to ${INSTALLED_PYTHON_TOOLS} (with docker-image), or to the path of a qualification file.` };
   if (image === null) return { name, ok: false, detail: `${INSTALLED_PYTHON_TOOLS} needs docker-image.`, fix: 'Set docker-image to the toolkit image the helpers are installed in, or remove qualified-python-tools.' };
   if (!runtime) return { name, ok: false, detail: 'The container runtime does not answer, so the image cannot be read.', fix: 'Start the container runtime first.' };
   if (imageId === null || !qualificationFor(imageId)) return { name, ok: false, detail: `${image} is not in the container runtime, or has no usable image id.`, fix: 'Build or load that image, or remove qualified-python-tools.' };
-  return { name, ok: true, detail: `Offered for ${image} (${imageId}).` };
+  return { name, ok: true, detail: `Offered for ${image} (${imageId}). ${HOST_HELPERS_NOTE}` };
 }
 
 const qualificationFor = (imageId: string): GeneralImagePythonToolQualification | null => parseGeneralImagePythonToolQualificationJson(JSON.stringify({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));

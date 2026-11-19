@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { checkedGeneralImageDeliveryGateResult, createGeneralImageWorkerDeliveryGate, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
@@ -70,11 +70,17 @@ describe('browser worker delivery gate', () => {
   it.each([{ pass: true }, { pass: true, failures: ['drift'], measured: [] }, { pass: true, failures: [], measured: [], extra: true }, { pass: true, failures: [], measured: new Array(1) }])('rejects malformed injected gate result %j', value => {
     expect(checkedGeneralImageDeliveryGateResult(value).pass).toBe(false);
   });
-  it('propagates plain failureReasons into failures while preserving the three frozen keys', async () => {
+  it('propagates plain failureReasons on v2 into failures while preserving the three frozen keys and falls back cleanly to v1 on 400', async () => {
     const f = fixture();
-    f.worker.evaluateDeliveryGate.mockResolvedValueOnce({ ...result, pass: false, failures: ['person-identity'], measured: ['person-identity'], failureReasons: ['skin tone shifted', 'edges smeared into the subject'] });
+    f.worker.evaluateDeliveryGate.mockResolvedValueOnce({ ...result, version: version2, pass: false, failures: ['person-identity'], measured: ['person-identity'], failureReasons: ['person colour tone shifted', 'edges smeared into the subject'] });
     const out = await f.gate(candidate, context());
     expect(Object.keys(out).sort()).toEqual(['failures', 'measured', 'pass']);
-    expect(out).toMatchObject({ pass: false, failures: ['person-identity', 'skin tone shifted', 'edges smeared into the subject'] });
+    expect(out).toMatchObject({ pass: false, failures: ['person-identity', 'person colour tone shifted', 'edges smeared into the subject'] });
+
+    const legacy = fixture();
+    legacy.worker.evaluateDeliveryGate.mockRejectedValueOnce(new Error('refused (400 invalid-request).'));
+    const fallback = await legacy.gate(candidate, context());
+    expect(fallback.pass).toBe(true);
+    expect(legacy.worker.evaluateDeliveryGate.mock.calls.map(([req]) => req.version)).toEqual([version2, version]);
   });
 });

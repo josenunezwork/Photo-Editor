@@ -1,6 +1,7 @@
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { describe, expect, it } from 'vitest';
 import { parseGeneralImageDeliveryGateStatus as status, parseGeneralImageDeliveryGatePrepareRequest as prepare, parseGeneralImageDeliveryGatePrepareResult as prepared, parseGeneralImageDeliveryGateEvaluateRequest as evaluate, parseGeneralImageDeliveryGateEvaluateResult as evaluated } from './deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version } from './deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2 } from './deliveryGateTypes';
 
 const pixels = { width: 1, height: 1, rgbaBase64: 'AQID/w==' };
 const hashes = { sourceSha256: 'a'.repeat(64), promptsSha256: 'b'.repeat(64) };
@@ -53,9 +54,17 @@ describe('delivery gate exact wire protocol', () => {
     expect(evaluated({ ...result, unmeasured: { 'person-identity': 'x'.repeat(201) } })).toBeNull();
     expect(evaluated({ ...result, targetInstanceIds: ['product-0', 'product-0'] })).toBeNull();
     expect(evaluated({ ...result, pass: false, failures: ['dimensions'] })).not.toBeNull();
-    expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: ['skin tone shifted', 'edges smeared into the subject'] })).toMatchObject({ pass: false, failureReasons: ['skin tone shifted', 'edges smeared into the subject'] });
-    expect(evaluated({ ...result, pass: true, failureReasons: ['skin tone shifted'] })).toBeNull();
-    expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: [''] })).toBeNull();
+    // Strict v1 never carries failureReasons (older v1 readers use exact-key parsing and would reject it); v2 carries it.
+    expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: ['person colour tone shifted'] })).toBeNull();
+    expect(evaluate({ ...request, version: version2 })).toMatchObject({ version: version2 });
+    const v2Fail = evaluated({ ...result, version: version2, pass: false, failures: ['person-identity'], failureReasons: ['person colour tone shifted', 'edges smeared into the subject'] });
+    expect(v2Fail).toMatchObject({ version: version2, pass: false, failureReasons: ['person colour tone shifted', 'edges smeared into the subject'] });
+    expect(evaluated({ ...result, version: version2, pass: true, failureReasons: ['person colour tone shifted'] })).toBeNull();
+    expect(evaluated({ ...result, version: version2, pass: false, failures: ['person-identity'], failureReasons: [''] })).toBeNull();
+    // Prove an older strict v1 reader accepts the v1 failure payload verbatim.
+    const v1Fail = evaluated({ ...result, pass: false, failures: ['person-identity'] });
+    expect(v1Fail).not.toBeNull();
+    expect(readExactDataRecord(v1Fail, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
   });
   it.each([NaN, Infinity, -Infinity])('rejects non-finite metrics %s', value => {
     for (const key of ['dePixelP95', 'ssim', 'edgeF1']) expect(evaluated({ ...result, products: { ...result.products, [key]: value } })).toBeNull();

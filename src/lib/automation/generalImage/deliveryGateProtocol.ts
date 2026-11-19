@@ -1,7 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes } from './pixels';
 import { parseGeneralImagePixels } from './protocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_LIMITS as LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateCheck } from './deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_LIMITS as LIMITS, type GeneralImageDeliveryGateEvaluateVersion, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateCheck } from './deliveryGateTypes';
 
 const CHECKS = ['product-hue', 'product-lettering', 'person-identity'] as const;
 const FAILURES = [...CHECKS, 'dimensions'] as const;
@@ -42,16 +42,20 @@ export function parseGeneralImageDeliveryGatePrepareResult(value: unknown): Gene
   return Object.freeze({ version: SCHEMA, sourceSha256: v.sourceSha256, promptsSha256: v.promptsSha256, instances: Object.freeze(instances) });
 }
 
+const isEvaluateVersion = (value: unknown): value is GeneralImageDeliveryGateEvaluateVersion => value === SCHEMA || value === SCHEMA_V2;
+
 export function parseGeneralImageDeliveryGateEvaluateRequest(value: unknown): GeneralImageDeliveryGateEvaluateRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'sourceSha256', 'promptsSha256', 'candidate', 'targetAlpha8Base64'] });
   const candidate = v ? parseGeneralImagePixels(v.candidate) : null;
-  if (!v || v.version !== SCHEMA || !taskId(v.taskId) || !hash(v.sourceSha256) || !hash(v.promptsSha256) || !candidate || !(v.targetAlpha8Base64 === null || typeof v.targetAlpha8Base64 === 'string' && decodeGeneralImageBytes(v.targetAlpha8Base64, candidate.width * candidate.height))) return null;
-  return Object.freeze({ version: SCHEMA, taskId: v.taskId, sourceSha256: v.sourceSha256, promptsSha256: v.promptsSha256, candidate: Object.freeze(candidate), targetAlpha8Base64: v.targetAlpha8Base64 });
+  if (!v || !isEvaluateVersion(v.version) || !taskId(v.taskId) || !hash(v.sourceSha256) || !hash(v.promptsSha256) || !candidate || !(v.targetAlpha8Base64 === null || typeof v.targetAlpha8Base64 === 'string' && decodeGeneralImageBytes(v.targetAlpha8Base64, candidate.width * candidate.height))) return null;
+  return Object.freeze({ version: v.version, taskId: v.taskId, sourceSha256: v.sourceSha256, promptsSha256: v.promptsSha256, candidate: Object.freeze(candidate), targetAlpha8Base64: v.targetAlpha8Base64 });
 }
 
 export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): GeneralImageDeliveryGateEvaluateResult | null {
   const v = readExactDataRecord(value, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'], optional: ['failureReasons'] });
-  if (!v || v.version !== SCHEMA || !version(v.gateVersion) || typeof v.pass !== 'boolean') return null;
+  if (!v || !isEvaluateVersion(v.version) || !version(v.gateVersion) || typeof v.pass !== 'boolean') return null;
+  // Older v1 readers use exact-key parsing without failureReasons; refuse failureReasons on v1 so v1 payloads stay strictly compatible.
+  if (v.version === SCHEMA && Object.hasOwn(v, 'failureReasons')) return null;
   const failures = uniqueList(v.failures, FAILURES), measured = uniqueList(v.measured, CHECKS);
   const reasons = readExactDataRecord(v.unmeasured, { required: [], optional: CHECKS });
   const ids = readDenseDataArray(v.targetInstanceIds, LIMITS.maxInstances);
@@ -73,7 +77,7 @@ export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): Gen
   const person = v.people === null ? null : readExactDataRecord(v.people, { required: ['dePixelP95', 'ssim'] });
   if (v.products !== null && (!product || !finite(product.dePixelP95) || !finite(product.ssim) || !(product.edgeF1 === null || finite(product.edgeF1)))) return null;
   if (v.people !== null && (!person || !finite(person.dePixelP95) || !finite(person.ssim))) return null;
-  return Object.freeze({ version: SCHEMA, gateVersion: v.gateVersion, pass: v.pass, failures, ...(failureReasons ? { failureReasons } : {}), measured, unmeasured: Object.freeze(unmeasured), targetInstanceIds: Object.freeze(ids),
+  return Object.freeze({ version: v.version, gateVersion: v.gateVersion, pass: v.pass, failures, ...(failureReasons ? { failureReasons } : {}), measured, unmeasured: Object.freeze(unmeasured), targetInstanceIds: Object.freeze(ids),
     products: product ? Object.freeze({ dePixelP95: product.dePixelP95 as number, ssim: product.ssim as number, edgeF1: product.edgeF1 as number | null }) : null,
     people: person ? Object.freeze({ dePixelP95: person.dePixelP95 as number, ssim: person.ssim as number }) : null });
 }

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask } from '@/lib/segmentation/sam31Protocol';
 import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache, deliveryGateStatus } from './deliveryGate';
 
@@ -66,11 +67,15 @@ describe('worker delivery identity gate', () => {
   });
   it('fails an obvious changed person and never exempts a person even when covered by target alpha', async () => {
     const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
-    expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['person-identity'] });
+    const v1Fail = measured(f.evaluate(p));
+    expect(v1Fail).toMatchObject({ version, pass: false, failures: ['person-identity'] });
+    // Strict older v1 readers reject unknown keys, so v1 responses omit failureReasons.
+    expect(v1Fail).not.toHaveProperty('failureReasons');
+    expect(readExactDataRecord(v1Fail, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
     const fullTarget = Buffer.from(square()).toString('base64');
-    const targeted = measured(f.evaluate(p, undefined, fullTarget));
-    expect(targeted).toMatchObject({ pass: false, failures: ['person-identity'], targetInstanceIds: [] });
-    expect(targeted.failureReasons?.length).toBeGreaterThan(0);
+    const targetedV2 = measured(f.cache.evaluate({ version: version2, taskId: 'task', sourceSha256: p.sourceSha256, promptsSha256: p.promptsSha256, candidate: pixels([20, 180, 40], square()), targetAlpha8Base64: fullTarget }));
+    expect(targetedV2).toMatchObject({ version: version2, pass: false, failures: ['person-identity'], targetInstanceIds: [] });
+    expect(targetedV2.failureReasons?.length).toBeGreaterThan(0);
   });
   it('passes unmeasured when no masks are admitted and never returns a collateral key', async () => {
     const f = fixture(() => []), p = await f.cache.prepare(request(), signal), r = measured(f.evaluate(p));

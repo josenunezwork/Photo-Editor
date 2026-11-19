@@ -1,6 +1,11 @@
 import type { GeneralImagePixels } from './types';
 
 export const GENERAL_IMAGE_DELIVERY_GATE_SCHEMA = 'general-image-delivery-gate-v1' as const;
+/** v2 evaluate schema adds optional plain `failureReasons` without breaking strict exact-key v1 readers. */
+export const GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 = 'general-image-delivery-gate-v2' as const;
+export type GeneralImageDeliveryGateEvaluateVersion =
+  | typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA
+  | typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2;
 /** The research pool's frozen product prompts are mandatory coverage; people are always segmented separately. */
 export const GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS = /*#__PURE__*/ Object.freeze(['mailbox', 'mailboxes', 'mailbox units', 'locker', 'storage lockers', 'wall of lockers', 'wall-mounted mailboxes', 'computer monitor'] as const);
 export const GENERAL_IMAGE_DELIVERY_GATE_LIMITS = /*#__PURE__*/ Object.freeze({ maxProductPrompts: 12, maxPromptCharacters: 120, maxInstances: 16, maxUnmeasuredCharacters: 200, maxFailureReasons: 16, maxFailureReasonCharacters: 200 });
@@ -30,7 +35,7 @@ export interface GeneralImageDeliveryGatePrepareResult {
   readonly instances: readonly GeneralImageDeliveryGateInstance[];
 }
 export interface GeneralImageDeliveryGateEvaluateRequest {
-  readonly version: typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA;
+  readonly version: GeneralImageDeliveryGateEvaluateVersion;
   readonly taskId: string;
   readonly sourceSha256: string;
   readonly promptsSha256: string;
@@ -40,10 +45,11 @@ export interface GeneralImageDeliveryGateEvaluateRequest {
 export type GeneralImageDeliveryGateFailure = 'product-hue' | 'product-lettering' | 'person-identity' | 'dimensions';
 export type GeneralImageDeliveryGateCheck = 'product-hue' | 'product-lettering' | 'person-identity';
 export interface GeneralImageDeliveryGateEvaluateResult {
-  readonly version: typeof GENERAL_IMAGE_DELIVERY_GATE_SCHEMA;
+  readonly version: GeneralImageDeliveryGateEvaluateVersion;
   readonly gateVersion: number;
   readonly pass: boolean;
   readonly failures: readonly GeneralImageDeliveryGateFailure[];
+  /** Present only on v2 (`general-image-delivery-gate-v2`) when pass is false. */
   readonly failureReasons?: readonly string[];
   readonly measured: readonly GeneralImageDeliveryGateCheck[];
   readonly unmeasured: Readonly<Partial<Record<GeneralImageDeliveryGateCheck, string>>>;

@@ -1,7 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { bytesToBase64, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2, type GeneralImageDeliveryGateEvaluateVersion, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
 
@@ -52,6 +52,7 @@ export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralIm
 export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWorkerPort, 'prepareDeliveryGate' | 'evaluateDeliveryGate'>, options: { productPrompts?: readonly string[]; timeoutMs?: number } = {}): (candidate: GeneralImageCandidate, context?: GeneralImageDeliveryGateContext) => Promise<GeneralImageDeliveryGateResult> {
   const prepared = new WeakMap<GeneralImageAsset, Promise<GeneralImageDeliveryGatePrepareResult>>();
   const productPrompts = Object.freeze([...(options.productPrompts ?? [])]);
+  let evaluateVersion: GeneralImageDeliveryGateEvaluateVersion = GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2;
   return async (candidate, context) => {
     if (!context || !worker.prepareDeliveryGate || !worker.evaluateDeliveryGate) throw new Error('The worker identity check is unavailable.');
     try {
@@ -79,11 +80,12 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
         for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]!;
         targetAlpha8Base64 = bytesToBase64(alpha);
       }
-      for (let attempt = 0; ; attempt++) {
+      let reprepareUsed = false;
+      for (; ;) {
         const preparation = await prepare();
         signal.throwIfAborted();
         try {
-          const value = await worker.evaluateDeliveryGate({ version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64 }, signal);
+          const value = await worker.evaluateDeliveryGate({ version: evaluateVersion, taskId: context.taskId, sourceSha256: preparation.sourceSha256, promptsSha256: preparation.promptsSha256, candidate: candidate.pixels, targetAlpha8Base64 }, signal);
           signal.throwIfAborted();
           const result = parseGeneralImageDeliveryGateEvaluateResult(value);
           if (!result) throw new Error('Invalid identity check result.');
@@ -97,8 +99,19 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
           }));
           return out;
         } catch (error) {
-          if (attempt !== 0 || signal.aborted || !(error instanceof Error) || !error.message.includes('(409 delivery-gate-unprepared)')) throw error;
-          prepared.delete(context.source);
+          if (!signal.aborted && error instanceof Error) {
+            if (evaluateVersion === GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 && error.message.includes('(400')) {
+              // Older worker only accepts v1 evaluate requests; downgrade cleanly and retry once.
+              evaluateVersion = GENERAL_IMAGE_DELIVERY_GATE_SCHEMA;
+              continue;
+            }
+            if (!reprepareUsed && error.message.includes('(409 delivery-gate-unprepared)')) {
+              reprepareUsed = true;
+              prepared.delete(context.source);
+              continue;
+            }
+          }
+          throw error;
         }
       }
     } catch (error) { return generalImageDeliveryGateError(error); }
