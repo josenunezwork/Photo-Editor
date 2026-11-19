@@ -67,6 +67,7 @@ import {
   parseBundleGuardCliArgs,
   parseStaticImportSpecifiers,
   pruneConsumedAllowances,
+  readBundleReport,
   resolveComparisonBaseline,
   verifyBundleBaselinePin,
   type PrecachePolicy,
@@ -447,6 +448,134 @@ describe('evaluateBundleBudget', () => {
       expect(errors).toEqual([
         expect.stringContaining('unprecached static closure is 1550.00 kB'),
       ]);
+    }
+  });
+
+  it('counts non-resident assets/ dependencies in hosted first-use closures while still excluding boot and startup-resident chunks', () => {
+    // Reviewer's construction: five-chunk chain totalling 1,557.02 kB where
+    // three chunks live in a first-use root (934.23 kB) and two live in
+    // assets/ (622.79 kB) outside boot and startup-resident closures.
+    const baseReport = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 280 * KB,
+        'vendor-def.js': 200 * KB,
+        'AutomationRoot-aaa.js': 120 * KB,
+        'automation-dep-bbb.js': 30 * KB,
+        'hosted-dep-4.js': 311_400,
+        'hosted-dep-5.js': 311_390,
+      },
+      bootChunks: ['index-abc.js', 'vendor-def.js'],
+      nonAgentOnDemandChunkGzipBytes: {
+        'export-dialog-lazy': {
+          'chain-1.js': 311_410,
+          'chain-2.js': 311_410,
+          'chain-3.js': 311_410,
+        },
+      },
+    });
+    const artifacts: Record<string, string> = {
+      'assets/index-abc.js': 'import "./vendor-def.js";',
+      'assets/vendor-def.js': 'export const v = 1;',
+      'assets/AutomationRoot-aaa.js': 'import "./automation-dep-bbb.js";',
+      'assets/automation-dep-bbb.js': 'export const a = 1;',
+      'export-dialog-lazy/chain-1.js':
+        'import "./chain-2.js"; import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js";',
+      'export-dialog-lazy/chain-2.js': 'import "./chain-3.js";',
+      'export-dialog-lazy/chain-3.js': 'import "../assets/hosted-dep-4.js";',
+      'assets/hosted-dep-4.js': 'import "./hosted-dep-5.js";',
+      'assets/hosted-dep-5.js': 'export const end = 1;',
+    };
+
+    const standaloneClosures = computeFirstUseStaticClosures(baseReport, artifacts, {
+      hasInstallPrecache: true,
+    });
+    const standaloneChain1 = standaloneClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
+    expect(standaloneChain1?.closureGzipBytes).toBe(934_230);
+    expect(standaloneChain1?.closureChunkPaths).toEqual([
+      'export-dialog-lazy/chain-1.js',
+      'export-dialog-lazy/chain-2.js',
+      'export-dialog-lazy/chain-3.js',
+    ]);
+
+    const hostedClosures = computeFirstUseStaticClosures(baseReport, artifacts, {
+      hasInstallPrecache: false,
+    });
+    const hostedChain1 = hostedClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
+    expect(hostedChain1?.closureGzipBytes).toBe(1_557_020);
+    expect(hostedChain1?.closureChunkPaths).toEqual([
+      'assets/hosted-dep-4.js',
+      'assets/hosted-dep-5.js',
+      'export-dialog-lazy/chain-1.js',
+      'export-dialog-lazy/chain-2.js',
+      'export-dialog-lazy/chain-3.js',
+    ]);
+
+    const hostedReport: BundleReport = {
+      ...baseReport,
+      allChunkSources: {
+        'assets/index-abc.js': ['src/main.tsx'],
+        'assets/vendor-def.js': ['node_modules/react/index.js'],
+        'assets/AutomationRoot-aaa.js': ['src/ui/automation/AutomationRoot.tsx'],
+        'assets/automation-dep-bbb.js': ['src/ui/automation/dep.ts'],
+        'assets/hosted-dep-4.js': ['src/lib/shared4.ts'],
+        'assets/hosted-dep-5.js': ['src/lib/shared5.ts'],
+        'export-dialog-lazy/chain-1.js': ['src/ui/dialogs/c1.ts'],
+        'export-dialog-lazy/chain-2.js': ['src/ui/dialogs/c2.ts'],
+        'export-dialog-lazy/chain-3.js': ['src/ui/dialogs/c3.ts'],
+      },
+      firstUseChunks: hostedClosures,
+    };
+    const hostedErrors = evaluateBundleBudget(hostedReport, defaultBundleBudgetForMode('hosted'), 'hosted');
+    expect(hostedErrors).toEqual([
+      expect.stringContaining('unprecached static closure is 1557.02 kB'),
+    ]);
+
+    // Verify readBundleReport wires hosted (no precache manifest) vs standalone automatically.
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-hosted-closure-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'), { recursive: true });
+      mkdirSync(resolve(dist, 'export-dialog-lazy'), { recursive: true });
+      writeFileSync(
+        resolve(dist, 'index.html'),
+        '<!doctype html><head><script type="module" src="./assets/index-abc.js"></script></head>',
+      );
+      writeFileSync(resolve(dist, 'assets', 'index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(dist, 'assets', 'AutomationRoot-aaa.js'), 'import "./automation-dep-bbb.js";');
+      writeFileSync(resolve(dist, 'assets', 'automation-dep-bbb.js'), 'export const a = 1;');
+      writeFileSync(resolve(dist, 'assets', 'non-resident-dep.js'), 'export const dep = "payload";');
+      writeFileSync(
+        resolve(dist, 'export-dialog-lazy', 'dialog-1.js'),
+        'import "../assets/index-abc.js"; import "../assets/AutomationRoot-aaa.js"; import "../assets/non-resident-dep.js";',
+      );
+
+      // Hosted dist: no manifest.webmanifest / precache-manifest.json -> includes non-resident-dep.js.
+      const hostedDiskReport = readBundleReport(dist);
+      const hostedDialog = hostedDiskReport.firstUseChunks?.find((c) => c.path === 'export-dialog-lazy/dialog-1.js');
+      expect(hostedDialog?.closureChunkPaths).toEqual([
+        'assets/non-resident-dep.js',
+        'export-dialog-lazy/dialog-1.js',
+      ]);
+
+      // Standalone dist: manifest.webmanifest + precache-manifest.json -> excludes precached assets/.
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(
+        resolve(dist, 'precache-manifest.json'),
+        JSON.stringify([
+          './',
+          './index.html',
+          './assets/index-abc.js',
+          './assets/AutomationRoot-aaa.js',
+          './assets/automation-dep-bbb.js',
+          './assets/non-resident-dep.js',
+        ]),
+      );
+      const standaloneDiskReport = readBundleReport(dist);
+      const standaloneDialog = standaloneDiskReport.firstUseChunks?.find(
+        (c) => c.path === 'export-dialog-lazy/dialog-1.js',
+      );
+      expect(standaloneDialog?.closureChunkPaths).toEqual(['export-dialog-lazy/dialog-1.js']);
+    } finally {
+      rmSync(dist, { force: true, recursive: true });
     }
   });
 

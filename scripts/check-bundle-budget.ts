@@ -1547,7 +1547,7 @@ export interface StartupResidencySummary {
  */
 export function summarizeStartupResidency(
   report: BundleReport,
-  artifacts: Record<string, string>,
+  artifacts: Readonly<Record<string, string>>,
   roots: readonly StartupResidentDynamicRoot[],
 ): StartupResidencySummary {
   const gzipByPath = new Map<string, number>();
@@ -1699,15 +1699,43 @@ export function evaluateStartupResidency(
   return errors;
 }
 
+export interface FirstUseClosureOptions {
+  /**
+   * True when the artifact ships an install precache (standalone/agentic), so
+   * `assets/` chunks are already cached before any click. False for hosted
+   * builds (no precache manifest), where only boot and startup-resident chunks
+   * are already loaded before the person clicks. Defaults to true.
+   */
+  readonly hasInstallPrecache?: boolean;
+  /**
+   * Dist-relative chunk paths already loaded before a person can click a
+   * first-use surface in builds without an install precache. When omitted with
+   * `hasInstallPrecache: false`, derived from `summarizeStartupResidency`
+   * (boot set + declared startup-resident dynamic roots).
+   */
+  readonly alreadyLoadedChunkPaths?: ReadonlySet<string> | readonly string[];
+}
+
 /**
- * Computes every first-use chunk's own gzip size and its unprecached static-import
- * closure (what one click downloads across transitive static `import`/`export ... from`
- * edges, excluding install-precached `assets/` chunks).
+ * Computes every first-use chunk's own gzip size and its static-import closure
+ * (what one click downloads across transitive static `import`/`export ... from`
+ * edges that are not already loaded before the click: excluding install-
+ * precached `assets/` chunks when `hasInstallPrecache` is true, or excluding
+ * only boot + startup-resident chunks in hosted builds with no precache).
  */
 export function computeFirstUseStaticClosures(
   report: BundleReport,
   artifacts: Readonly<Record<string, string>>,
+  options: FirstUseClosureOptions = {},
 ): FirstUseChunkMetric[] {
+  const hasInstallPrecache = options.hasInstallPrecache ?? true;
+  const alreadyLoadedPaths = hasInstallPrecache
+    ? null
+    : options.alreadyLoadedChunkPaths !== undefined
+      ? new Set(options.alreadyLoadedChunkPaths)
+      : new Set(
+          summarizeStartupResidency(report, artifacts, STARTUP_RESIDENT_DYNAMIC_ROOTS).residentChunkPaths,
+        );
   const gzipByPath = new Map<string, number>();
   for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
     gzipByPath.set(`assets/${name}`, bytes);
@@ -1751,7 +1779,9 @@ export function computeFirstUseStaticClosures(
         if (!seen.has(next)) stack.push(next);
       }
     }
-    const closureChunkPaths = [...seen].filter((path) => !path.startsWith('assets/')).sort();
+    const closureChunkPaths = [...seen]
+      .filter((path) => (hasInstallPrecache ? !path.startsWith('assets/') : !alreadyLoadedPaths!.has(path)))
+      .sort();
     const closureGzipBytes = closureChunkPaths.reduce(
       (sum, path) => sum + (gzipByPath.get(path) ?? 0),
       0,
@@ -3013,7 +3043,15 @@ export function readBundleReport(dist: string): BundleReport {
     precacheTotalGzipBytes: precacheStorage.totalGzipBytes,
     precacheUrlCountsByExt: precacheStorage.countsByExt,
   };
-  const firstUseChunks = computeFirstUseStaticClosures(baseReport, javaScriptArtifacts);
+  const startupResidency = summarizeStartupResidency(
+    baseReport,
+    javaScriptArtifacts,
+    STARTUP_RESIDENT_DYNAMIC_ROOTS,
+  );
+  const firstUseChunks = computeFirstUseStaticClosures(baseReport, javaScriptArtifacts, {
+    hasInstallPrecache: precacheReport.offlineArtifact && precacheReport.urls !== null,
+    alreadyLoadedChunkPaths: startupResidency.residentChunkPaths,
+  });
   return { ...baseReport, firstUseChunks };
 }
 
