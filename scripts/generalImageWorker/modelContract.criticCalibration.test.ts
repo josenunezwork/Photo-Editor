@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import {
   GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE,
   evaluateGeneralImageMinimumVisibleChange,
@@ -333,5 +334,22 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     const plannerContract = prepareGeneralImageModelContract(plannerReq);
     expect(plannerContract.turnGuidance).not.toContain('depth and darkening toward the back');
     expect(plannerContract.turnGuidance).not.toContain('ghost outlines at 100%');
+  });
+
+  it('steers erase-reconstruct planner turns with qualified toolkit to unmix_overlay_text on device before any paid call', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({
+      imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
+      revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    });
+    const plannerReq: GeneralImageModelRequest = {
+      ...makeCriticRequest(removalGoal),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+    };
+    bindGeneralImagePythonToolContext(plannerReq, toolkit, () => true);
+    const plannerContract = prepareGeneralImageModelContract(plannerReq);
+    expect(plannerContract.turnGuidance).toContain('unmix_overlay_text');
+    expect(plannerContract.turnGuidance).toContain('before any paid image-edit');
+    expect(plannerContract.turnGuidance).toContain('mode="plates"');
   });
 });
