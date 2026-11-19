@@ -298,3 +298,91 @@ it('offers Apply to N new photos for replaced originals even while an earlier fi
   fireEvent.click(screen.getByRole('button', { name: COPY.dismissNewPhotos }));
   expect(await screen.findByRole('group', { name: COPY.ready(1) })).toBeTruthy();
 });
+
+it('R7 returns to an older run’s unkept Ready photo after a replacement-only run finishes and is kept', async () => {
+  const projectAfterKeep: LibraryProject = {
+    id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 4,
+    documents: [
+      { id: 'photo-a', title: 'photo-a.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-a-orig' }, versions: [] },
+      { id: 'photo-b', title: 'photo-b.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 2, source: { kind: 'snapshot', tileDocumentId: 'tile-b-kept' },
+        versions: [
+          { id: 'replace-archive', tileDocumentId: 'tile-b-orig', savedAt: 2, estimatedBytes: 100, revisionAtSave: 1 },
+          { id: 'keep-archive', tileDocumentId: 'tile-b-1000', savedAt: 4, estimatedBytes: 100, revisionAtSave: 1 },
+        ],
+        replacedSource: {
+          tileDocumentId: 'tile-b-1000',
+          archivedVersionId: 'replace-archive',
+          priorVersionIds: ['replace-archive'],
+        },
+      },
+    ],
+  };
+
+  const oldRun = {
+    id: 'run-old', status: 'succeeded', createdAt: 10, updatedAt: 10,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: projectAfterKeep.id },
+      projectMethod: {
+        projectCreatedAt: projectAfterKeep.createdAt,
+        targets: [
+          { documentRefId: 'photo-a', headTileDocumentId: 'tile-a-orig', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+          { documentRefId: 'photo-b', headTileDocumentId: 'tile-b-orig', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+        ],
+      },
+    },
+    batchSummary: { processed: 1, needsCheck: 1, nextOrdinal: 2 },
+  } as unknown as AutomationJobRecord;
+
+  const replacementRun = {
+    id: 'run-replace', status: 'succeeded', createdAt: 20, updatedAt: 20,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: projectAfterKeep.id },
+      projectMethod: {
+        projectCreatedAt: projectAfterKeep.createdAt,
+        targets: [
+          { documentRefId: 'photo-b', headTileDocumentId: 'tile-b-1000', revisionAtAdd: 1, versionCount: 1, sourceJson: '{}' },
+        ],
+      },
+    },
+    batchSummary: { processed: 1, needsCheck: 0, nextOrdinal: 1 },
+  } as unknown as AutomationJobRecord;
+
+  listItems.mockImplementation(async (jobId: string) => {
+    if (jobId === 'run-old') {
+      return {
+        items: [
+          { ordinal: 0, documentRefId: 'photo-a', startedAt: 10, status: 'succeeded', methodResult: {} } as unknown as AutomationJobItem,
+          { ordinal: 1, documentRefId: 'photo-b', startedAt: 10, status: 'skipped', needsCheck: true } as unknown as AutomationJobItem,
+        ],
+        corruptCount: 0,
+      };
+    }
+    return {
+      items: [
+        {
+          ordinal: 0, documentRefId: 'photo-b', startedAt: 20, status: 'succeeded', methodResult: {},
+          methodKeep: {
+            operationId: 'keep-b', state: 'kept',
+            publication: { operationId: 'keep-b', commandId: 'cmd-b', versionId: 'keep-archive',
+              headTileDocumentId: 'tile-b-kept', priorHeadTileDocumentId: 'tile-b-1000', documentRevision: 2 },
+          },
+        } as unknown as AutomationJobItem,
+      ],
+      corruptCount: 0,
+    };
+  });
+
+  function Notice({ onOpen }: { onOpen: ReturnType<typeof vi.fn> }) {
+    const { waiting, dismissNewPhotos } = useProjectWaiting(projectAfterKeep, { jobs: [oldRun, replacementRun], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+      onDismissNewPhotos={dismissNewPhotos} /> : null;
+  }
+
+  const onOpen = vi.fn();
+  render(<Notice onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.ready(1) });
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.reviewWaiting }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: 'run-old', reviewSection: 'ready' });
+});

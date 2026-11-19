@@ -23,7 +23,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
-import { projectWaitingMethod } from '@/ui/projects/projectWaitingModel';
+import { projectWaitingMethod, resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
@@ -351,7 +351,31 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runMatchingGroupIds, selectedRunIds, documentById]);
   const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
-  const recentReviewId = useAutomationJobsStore(state => projectWaitingMethod(projectMethodJobs(state.jobs, project))?.id);
+  const allJobs = useAutomationJobsStore(state => state.jobs);
+  const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
+  const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
+  const fallbackReviewId = projectWaitingMethod(methodJobs)?.id;
+  const [resolvedReviewId, setResolvedReviewId] = useState<string | undefined>(fallbackReviewId);
+  useEffect(() => {
+    if (!methodJobs.length) {
+      setResolvedReviewId(undefined);
+      return;
+    }
+    let current = true;
+    void resolveProjectWaitingReview(
+      methodJobs,
+      id => automationJobsDatabase.listItems(id),
+      undefined,
+      project,
+    ).then(resolved => {
+      if (current) setResolvedReviewId(resolved.job?.id ?? fallbackReviewId);
+    }).catch(() => {
+      if (current) setResolvedReviewId(fallbackReviewId);
+    });
+    return () => { current = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by methodJobsKey so equivalent job lists do not re-trigger reads.
+  }, [fallbackReviewId, methodJobsKey, project]);
+  const recentReviewId = resolvedReviewId ?? fallbackReviewId;
   const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
   const scoped = newPhotos || fixedScope || scopedRunIds || (view === 'review' && reviewedPlan?.projectMethod?.browserOnly);
   const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);

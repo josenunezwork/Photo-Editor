@@ -10,7 +10,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
-import { projectMethodWaiting, projectNewLookPhotos, projectStaleLookWaiting, projectWaitingMethod, type ProjectWaiting } from './projectWaitingModel';
+import {
+  projectNewLookPhotos,
+  projectStaleLookWaiting,
+  resolveProjectWaitingReview,
+  selectProjectWaitingReview,
+  type ProjectWaiting,
+} from './projectWaitingModel';
 
 export interface ProjectWaitingInputs {
   readonly jobs?: readonly AutomationJobRecord[];
@@ -60,8 +66,11 @@ export function useProjectWaitingInputs(projects: readonly LibraryProject[]) {
 const NO_JOBS: readonly AutomationJobRecord[] = [];
 
 export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, looks }: ProjectWaitingInputs = {}, allowNewPhotos = true) {
-  const method = projectWaitingMethod(jobs);
-  const [review, setReview] = useState<{ method: AutomationJobRecord; ledger: AutomationJobItemsResult }>();
+  const jobsKey = jobs.map(job => `${job.id}:${job.status}:${job.updatedAt}:${job.batchSummary?.processed ?? ''}:${job.batchSummary?.needsCheck ?? ''}`).join('|');
+  const [review, setReview] = useState<{
+    jobsKey: string;
+    ledgers: ReadonlyMap<string, AutomationJobItemsResult>;
+  }>();
   const [newPhotos, setNewPhotos] = useState<{
     project: LibraryProject;
     looks: readonly ProjectLookLabel[];
@@ -70,20 +79,30 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   }>();
   const [dismissed, setDismissed] = useState<{ projectId: string; signature: string }>();
   useEffect(() => {
-    if (!method) return;
+    if (!jobs.length) return;
     let current = true;
-    void automationJobsDatabase.listItems(method.id).then(ledger => {
-      if (current) setReview({ method, ledger });
+    void resolveProjectWaitingReview(
+      jobs,
+      id => automationJobsDatabase.listItems(id),
+      looks,
+      project,
+    ).then(resolved => {
+      if (current) setReview({ jobsKey, ledgers: resolved.ledgers as ReadonlyMap<string, AutomationJobItemsResult> });
     }).catch(() => {
       if (current) setReview(undefined);
     });
     return () => { current = false; };
-  }, [method]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger reads.
+  }, [jobsKey, looks, project]);
 
-  const reviewWaiting = useMemo(
-    () => (method && review?.method.id === method.id ? projectMethodWaiting(method, review.ledger.items, looks, project) : null),
-    [looks, method, project, review],
-  );
+  const reviewReady = review?.jobsKey === jobsKey;
+  const reviewWaiting = useMemo(() => {
+    if (!jobs.length || !reviewReady || !review) return null;
+    const itemsByJobId = new Map<string, AutomationJobItemsResult['items']>();
+    for (const [id, ledger] of review.ledgers) itemsByJobId.set(id, ledger.items);
+    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project).waiting;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays stay stable.
+  }, [jobsKey, looks, project, review, reviewReady]);
   const staleWaiting = looks && projectStaleLookWaiting(looks);
   const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
   const hasReplacedPhotos = useMemo(
@@ -93,15 +112,17 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   // While a finished review still has other photos waiting, freshly replaced originals must still surface "Apply to N Photos".
   const replacedOnlyMode = Boolean(reviewWaiting && !reviewIsLive && hasReplacedPhotos);
   const canOfferNewPhotos = allowNewPhotos && !staleWaiting
-    && (!method || (review?.method === method && (!reviewWaiting || replacedOnlyMode)));
+    && (!jobs.length || (reviewReady && (!reviewWaiting || replacedOnlyMode)));
   useEffect(() => {
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
     void (async () => {
       const coverage = await readProjectMethodCoverage(project, looks.map(look => look.methodId), {
         list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
-        listItems: id => review && review.method === method && id === method?.id
-          ? Promise.resolve(review.ledger) : automationJobsDatabase.listItems(id),
+        listItems: id => {
+          const cached = reviewReady ? review?.ledgers.get(id) : undefined;
+          return cached ? Promise.resolve(cached) : automationJobsDatabase.listItems(id);
+        },
       });
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
@@ -122,7 +143,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
-  }, [canOfferNewPhotos, jobs, looks, method, project, replacedOnlyMode, review]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger coverage reads.
+  }, [canOfferNewPhotos, jobsKey, looks, project, replacedOnlyMode, review, reviewReady]);
 
   const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks
     && newPhotos.replacedOnly === replacedOnlyMode ? newPhotos.waiting : null;

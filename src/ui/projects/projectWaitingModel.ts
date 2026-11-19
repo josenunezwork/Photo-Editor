@@ -35,14 +35,86 @@ export function projectWaitingCullQuery(destination: ProjectWaitingDestination):
   return destination.kind === 'cull' ? { ...EMPTY_PROJECT_PHOTO_QUERY, flag: destination.flag } : null;
 }
 
+/** Orders project-method runs with live runs first (newest first), then finished runs (newest first). */
+export function orderedProjectWaitingMethods(jobs: readonly AutomationJobRecord[]): AutomationJobRecord[] {
+  return [...jobs].sort((a, b) => {
+    const liveDiff = Number(projectMethodReviewIsLive(b)) - Number(projectMethodReviewIsLive(a));
+    return liveDiff !== 0 ? liveDiff : b.createdAt - a.createdAt;
+  });
+}
+
 /** The same method record drives the preview shown in the Hub and the review opened from it. */
 export function projectWaitingMethod(jobs: readonly AutomationJobRecord[]): AutomationJobRecord | undefined {
-  return jobs.reduce<AutomationJobRecord | undefined>((latest, job) => {
-    if (!latest) return job;
-    const live = projectMethodReviewIsLive(job);
-    if (live !== projectMethodReviewIsLive(latest)) return live ? job : latest;
-    return job.createdAt > latest.createdAt ? job : latest;
-  }, undefined);
+  return orderedProjectWaitingMethods(jobs)[0];
+}
+
+export interface ResolvedProjectWaitingReview {
+  readonly job: AutomationJobRecord | undefined;
+  readonly waiting: ProjectWaiting | null;
+  readonly ledgers: ReadonlyMap<string, { readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>;
+}
+
+/**
+ * Selects the run that drives both the waiting line and the dialog's Review button:
+ * 1. An active (live) run takes priority.
+ * 2. Otherwise the newest run that still has unkept Ready results so a scoped replacement-only run never hides them.
+ * 3. Otherwise the newest run with any remaining waiting state (stopped, checks, or stale look), falling back to newest run.
+ */
+export function selectProjectWaitingReview(
+  jobs: readonly AutomationJobRecord[],
+  itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
+  looks?: readonly ProjectLookLabel[],
+  project?: Pick<LibraryProject, 'documents'>,
+): { readonly job: AutomationJobRecord | undefined; readonly waiting: ProjectWaiting | null } {
+  const ordered = orderedProjectWaitingMethods(jobs);
+  const first = ordered[0];
+  if (!first) return { job: undefined, waiting: null };
+  if (projectMethodReviewIsLive(first)) {
+    const items = itemsByJobId.get(first.id) ?? [];
+    return { job: first, waiting: projectMethodWaiting(first, items, looks, project) };
+  }
+  let firstNonReady: { readonly job: AutomationJobRecord; readonly waiting: ProjectWaiting } | null = null;
+  for (const job of ordered) {
+    const items = itemsByJobId.get(job.id);
+    if (!items) continue;
+    const waiting = projectMethodWaiting(job, items, looks, project);
+    if (!waiting) continue;
+    if (waiting.destination.kind === 'review' && waiting.destination.section === 'ready') {
+      return { job, waiting };
+    }
+    firstNonReady ??= { job, waiting };
+  }
+  return firstNonReady ?? { job: first, waiting: null };
+}
+
+/** Loads item ledgers newest-first until an active run or a run with unkept Ready results is found. */
+export async function resolveProjectWaitingReview(
+  jobs: readonly AutomationJobRecord[],
+  listItems: (jobId: string) => Promise<{ readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>,
+  looks?: readonly ProjectLookLabel[],
+  project?: Pick<LibraryProject, 'documents'>,
+): Promise<ResolvedProjectWaitingReview> {
+  const ordered = orderedProjectWaitingMethods(jobs);
+  const ledgers = new Map<string, { readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>();
+  const itemsByJobId = new Map<string, readonly AutomationJobItem[]>();
+  const first = ordered[0];
+  if (!first) return { job: undefined, waiting: null, ledgers };
+  if (projectMethodReviewIsLive(first)) {
+    const ledger = await listItems(first.id);
+    ledgers.set(first.id, ledger);
+    itemsByJobId.set(first.id, ledger.items);
+    return { ...selectProjectWaitingReview(ordered, itemsByJobId, looks, project), ledgers };
+  }
+  for (const job of ordered) {
+    const ledger = await listItems(job.id);
+    ledgers.set(job.id, ledger);
+    itemsByJobId.set(job.id, ledger.items);
+    const waiting = projectMethodWaiting(job, ledger.items, looks, project);
+    if (waiting?.destination.kind === 'review' && waiting.destination.section === 'ready') {
+      return { job, waiting, ledgers };
+    }
+  }
+  return { ...selectProjectWaitingReview(ordered, itemsByJobId, looks, project), ledgers };
 }
 
 export function projectMethodWaiting(
@@ -60,6 +132,10 @@ export function projectMethodWaiting(
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
     const ref = refsById?.get(target.documentRefId);
+    if (refsById && !ref) {
+      done++;
+      continue;
+    }
     const targetStale = !!ref && target.headTileDocumentId !== undefined
       && (!matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
         || (target.versionCount !== undefined && (ref.versions?.length ?? 0) !== target.versionCount))
