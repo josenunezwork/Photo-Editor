@@ -209,18 +209,30 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [goal, setGoal] = useState(initialGoal);
   const [individualCriteria, setIndividualCriteria] = useState(() => individualSource?.context.visualRequirements.map(requirement => requirement.text).join('\n') ?? '');
   // Express mode reuses exactly what this person's own last Start used; without a remembered setup it is the ordinary form.
-  // Typed requests reuse remembered choices; a starter always waits at the send card.
+  // Typed requests reuse remembered choices for unpaid on-device runs; a starter or any remembered paid setup
+  // always stops at the disclosed Send card so no paid call ever dispatches from an undisclosed control.
   const [expressSetup] = useState(() => express || (confirmFromAsk && !collectionHandoff && initialGoal.trim() !== '') ? generalImageSessionSetup.get() : null);
-  const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewBeforeSend);
+  const paidExpressRequiresDisclosure = Boolean(
+    expressSetup !== null && expressSetup.allowImageServices && expressSetup.maxImageCostMicros > 0,
+  );
+  const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure;
+  const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewExpressAtSendCard);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
   // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
   // the worker once; it chooses nothing else. A kept connection that fails that check is forgotten, as in express.
   const [keptAddress] = useState(() => !express && !expressSetup && !initialPairingAddress ? generalImageSessionSetup.get()?.pairingAddress ?? null : null);
   const [offeredAddress] = useState(() => { const token = !express && !expressSetup && !initialPairingAddress ? generalImageSessionSetup.getOffer() : null; return keptAddress ?? (token ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${token}` : null); });
   const [pairingAddress, setPairingAddress] = useState(expressSetup?.pairingAddress ?? offeredAddress ?? initialPairingAddress);
-  // MAGIC1 E1: the card shows only for words carried from Ask to a kept or offered engine; More Options or any failure
-  // hands the person the ordinary form with the same words and choices.
-  const [cardActive, setCardActive] = useState(() => confirmFromAsk && !express && !collectionHandoff && initialGoal.trim() !== '' && (offeredAddress !== null || reviewBeforeSend && expressSetup !== null));
+  // MAGIC1 E1: the card shows for words carried from Ask to a kept or offered engine, and for any remembered paid
+  // express setup; More Options or any failure hands the person the ordinary form with the same words and choices.
+  const [cardActive, setCardActive] = useState(() =>
+    !collectionHandoff
+    && initialGoal.trim() !== ''
+    && (
+      (confirmFromAsk && !express && (offeredAddress !== null || (reviewExpressAtSendCard && expressSetup !== null)))
+      || (express && paidExpressRequiresDisclosure)
+    ),
+  );
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
   // A send button (the card's, or Let It See the Photo and Try Again): capture now, then start once the capture lands.
   const [launching, setLaunching] = useState(false);
@@ -995,8 +1007,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   // Deferred one tick and cancelled by cleanup: a development double-mount would otherwise abort the only attempt.
   useEffect(() => {
-    if (!offeredAddress && !(reviewBeforeSend && expressSetup)) return undefined;
-    const retainedAddress = keptAddress ?? (reviewBeforeSend ? expressSetup?.pairingAddress ?? null : null);
+    if (!offeredAddress && !(reviewExpressAtSendCard && expressSetup)) return undefined;
+    const retainedAddress = keptAddress ?? (reviewExpressAtSendCard ? expressSetup?.pairingAddress ?? null : null);
     const timer = window.setTimeout(() => { void pair().then(paired => {
       if (paired === false && retainedAddress !== null && generalImageSessionSetup.get()?.pairingAddress === retainedAddress) generalImageSessionSetup.clear();
     }); }, 0);
@@ -1026,6 +1038,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // The step functions are redeclared every render and read current state; the listed values are what moves a step on.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressActive, state.error, state.controller, pairing, loadingAsset, starting, startDisabledReason]);
+  // Remembered paid setups pause at the Send card; if the paired engine now names a different image service,
+  // revoke consent and hand the choice back to the form before anything can be sent.
+  useEffect(() => {
+    if (!paidExpressRequiresDisclosure || !expressSetup || !state.worker || state.view?.taskId) return;
+    if (generalImageServiceName(state.worker) !== expressSetup.imageServiceName) {
+      setAllowImageServices(false);
+      setMaxCostMicros(0);
+      setExpressNotice(COPY.expressImageServiceChanged);
+      setCardActive(false);
+    }
+  }, [paidExpressRequiresDisclosure, expressSetup, state.worker, state.view?.taskId]);
   useEffect(() => {
     if (!launching || loadingAsset || starting) return;
     if (launchStep.current === 'capture') {
