@@ -416,21 +416,42 @@ function solveLinearMulti(A: Float64Array, B: Float64Array, dim: number, cols: n
   return out;
 }
 
-/** True when nearly every sampled pixel of the candidate image is achromatic (uniform grayscale / monochrome). */
-function isCandidateAchromatic(candidate: Uint8Array, w: number, h: number): boolean {
-  const N = w * h;
-  const stride = Math.max(1, Math.floor(Math.sqrt(N / 4096)));
+/** True when nearly every pixel in the given sample pool of `rgba` is achromatic (R ≈ G ≈ B). */
+function areSamplesAchromatic(rgba: Uint8Array, indices: readonly number[]): boolean {
+  if (indices.length === 0) return false;
+  let tinted = 0;
+  for (let k = 0; k < indices.length; k++) {
+    const p = indices[k]! * 4;
+    const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+    if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 2) tinted++;
+  }
+  return tinted / indices.length <= 0.01;
+}
+
+/** True when nearly every sampled pixel inside a person's mask in `rgba` is achromatic (R ≈ G ≈ B). */
+function isPersonAchromatic(rgba: Uint8Array, w: number, personMask: Uint8Array, bbox: PersonBBox): boolean {
+  const step = Math.max(1, Math.floor(Math.sqrt(bbox.count / 1024)));
   let total = 0, tinted = 0;
-  for (let y = 0; y < h; y += stride) {
+  for (let y = bbox.minY; y <= bbox.maxY; y += step) {
     const row = y * w;
-    for (let x = 0; x < w; x += stride) {
-      const p = (row + x) * 4;
-      const r = candidate[p]!, g = candidate[p + 1]!, b = candidate[p + 2]!;
+    for (let x = bbox.minX; x <= bbox.maxX; x += step) {
+      const i = row + x;
+      if (!personMask[i]) continue;
+      const p = i * 4;
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
       total++;
       if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 2) tinted++;
     }
   }
   return total > 0 && tinted / total <= 0.01;
+}
+
+/** Euclidean distance in Lab from point P to line segment [A, B]. */
+function distToSegment3(p0: number, p1: number, p2: number, a0: number, a1: number, a2: number, b0: number, b1: number, b2: number): number {
+  const ab0 = b0 - a0, ab1 = b1 - a1, ab2 = b2 - a2;
+  const len2 = ab0 * ab0 + ab1 * ab1 + ab2 * ab2;
+  const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((p0 - a0) * ab0 + (p1 - a1) * ab1 + (p2 - a2) * ab2) / len2)) : 0;
+  return Math.hypot(p0 - (a0 + t * ab0), p1 - (a1 + t * ab1), p2 - (a2 + t * ab2));
 }
 
 interface PersonBBox { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number; readonly count: number }
@@ -731,7 +752,6 @@ function estimateLocalSurroundingsExpected(
   allPeopleDilated: Uint8Array,
   allPeopleRaw: Uint8Array,
   targetExcluded: Uint8Array | null,
-  candidateAchromatic: boolean,
 ): SurroundingsFitOutcome {
   const bboxW = bbox.maxX - bbox.minX + 1;
   const bboxH = bbox.maxY - bbox.minY + 1;
@@ -808,10 +828,11 @@ function estimateLocalSurroundingsExpected(
     if (p95Diff >= 0.5) {
       fitted = fitRgbField(source, candidate, w, fitPool, spatial, cx, cy, invSx, invSy);
     }
-    if (candidateAchromatic) {
-      // When the entire candidate image is pure monochrome and the surroundings are neutral or single-colour
-      // (rank-deficient in chroma), identity ridge pulls fitRgbField toward a translation instead of luma projection;
-      // check whether a standard grayscale projection matches the surroundings cleanly.
+    // When both this person's candidate pixels and their sampled surroundings are pure monochrome (covers both
+    // whole-photo grayscale on a neutral wall and regional grayscale around a person against a low-chroma wall),
+    // rank-deficient chroma + identity ridge can leave small residual tint in fitRgbField; test grayscale luma fit.
+    const locallyAchromatic = areSamplesAchromatic(candidate, all) && isPersonAchromatic(candidate, w, personMask, bbox);
+    if (locallyAchromatic) {
       const rgbIsChromatic = fitted === null || (() => {
         const tmp = new Float64Array(3);
         const step = Math.max(1, Math.floor(Math.sqrt(bbox.count / 256)));
@@ -822,7 +843,7 @@ function estimateLocalSurroundingsExpected(
             const p = (row + x) * 4;
             evalLocalFieldPixel(fitted!, source[p]!, source[p + 1]!, source[p + 2]!, x, y, tmp);
             const r = tmp[0]! * 255, g = tmp[1]! * 255, b = tmp[2]! * 255;
-            if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 4) return true;
+            if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 3) return true;
           }
         }
         return false;
@@ -1236,12 +1257,18 @@ function evaluatePersonSafety(
 
         const ctx = localEdgeContext(rgbaS, rgbaC, mask, distAt, w, h, x, y, 6, 9, matteDeepSq, interiorSq, bgBuf, intBuf);
         if (ctx.hasInt) {
-          const distSI = Math.hypot(ls - intBuf[0]!, as - intBuf[1]!, bs - intBuf[2]!);
-          const distCI = Math.hypot(lc - intBuf[0]!, ac - intBuf[1]!, bc - intBuf[2]!);
-          // True matte-rim removal: source edge pixel stood out sharply from clean subject interior (e.g. bright white
-          // studio fringe) and the candidate restored it directly onto the clean subject interior without brightening.
-          const isForeignRim = distSI >= 15 && (ls > intBuf[0]! + 8 || distSI >= 20);
-          if (isForeignRim && distCI <= 0.45 * distSI && distCI <= 12 && lc <= Math.max(ls, intBuf[0]!) + 4) {
+          const distSI = ctx.hasBg
+            ? distToSegment3(ls, as, bs, intBuf[0]!, intBuf[1]!, intBuf[2]!, bgBuf[0]!, bgBuf[1]!, bgBuf[2]!)
+            : Math.hypot(ls - intBuf[0]!, as - intBuf[1]!, bs - intBuf[2]!);
+          const distCI = ctx.hasBg
+            ? distToSegment3(lc, ac, bc, intBuf[0]!, intBuf[1]!, intBuf[2]!, bgBuf[0]!, bgBuf[1]!, bgBuf[2]!)
+            : Math.hypot(lc - intBuf[0]!, ac - intBuf[1]!, bc - intBuf[2]!);
+          const refMaxL = ctx.hasBg ? Math.max(intBuf[0]!, bgBuf[0]!) : intBuf[0]!;
+          // True matte-rim removal: source edge pixel stood out sharply from both clean subject interior and local
+          // background (e.g. bright white studio fringe) and the candidate restored it onto the [interior, background]
+          // blend segment without brightening past the rim.
+          const isForeignRim = distSI >= 15 && (ls > refMaxL + 8 || distSI >= 20);
+          if (isForeignRim && distCI <= 0.45 * distSI && distCI <= 12 && lc <= Math.max(ls, refMaxL) + 4) {
             matteRestored[i] = 1;
             matteRestoredCount++;
             continue;
@@ -1588,11 +1615,6 @@ function evaluatePeopleWithSurroundings(
   const guardPx = Math.max(3, Math.min(6, Math.round(0.004 * Math.max(w, h))));
   const allPeopleDilated = allPeopleRaw.some(Boolean) ? dilate(allPeopleRaw, w, h, guardPx) : new Uint8Array(N);
   const targetExcluded = unionMask(targetMasks, N);
-  let candidateAchromaticCached: boolean | null = null;
-  const getCandidateAchromatic = () => {
-    if (candidateAchromaticCached === null) candidateAchromaticCached = isCandidateAchromatic(candidate, w, h);
-    return candidateAchromaticCached;
-  };
 
   let personPx = 0;
   let abMean = 0, hueDeg = 0, chromaLoss = 0, tileAbP95 = 0, tileAbMax = 0, combinedMax = 0;
@@ -1650,7 +1672,7 @@ function evaluatePeopleWithSurroundings(
     }
 
     const fit = estimateLocalSurroundingsExpected(
-      source, candidate, w, h, mask, bbox, allPeopleDilated, allPeopleRaw, targetExcluded, getCandidateAchromatic(),
+      source, candidate, w, h, mask, bbox, allPeopleDilated, allPeopleRaw, targetExcluded,
     );
     if (fit.kind === 'no-reference') {
       anyUnchecked = true;
