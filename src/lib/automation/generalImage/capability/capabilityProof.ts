@@ -2430,7 +2430,8 @@ export function freezeCapabilityPhotoSplit(
   }
 
   // When measure samples split into >= 2 disjoint expected [min, max] bands, require heldOut to
-  // include >= 1 distinct (non-look-alike) photo matching every minority band.
+  // include >= 1 distinct (non-look-alike) photo whose expected range lies wholly inside one
+  // unambiguous minority band (never spanning into another band or extending outside the band).
   if (frozenTask.kind === 'measure' && samples.length >= 2) {
     const rangesOverlap = (
       a: Extract<CapabilityExpectedAnswer, { kind: 'measure' }>,
@@ -2485,19 +2486,57 @@ export function freezeCapabilityPhotoSplit(
 
     if (bandsByRoot.size >= 2) {
       const bands = Array.from(bandsByRoot.values());
+      const bandEnvelopes = bands.map((band) => {
+        const firstExp = samples[band[0]!]!.expected;
+        const dims = firstExp.kind === 'measure' ? firstExp.min.length : 0;
+        const min = new Array<number>(dims).fill(Number.POSITIVE_INFINITY);
+        const max = new Array<number>(dims).fill(Number.NEGATIVE_INFINITY);
+        for (const sIdx of band) {
+          const sExp = samples[sIdx]!.expected;
+          if (sExp.kind !== 'measure') continue;
+          for (let k = 0; k < dims; k += 1) {
+            if (sExp.min[k]! < min[k]!) min[k] = sExp.min[k]!;
+            if (sExp.max[k]! > max[k]!) max[k] = sExp.max[k]!;
+          }
+        }
+        return { min, max };
+      });
       const minBandSize = Math.min(...bands.map((b) => b.length));
-      for (const band of bands) {
+      for (let bIdx = 0; bIdx < bands.length; bIdx += 1) {
+        const band = bands[bIdx]!;
         if (band.length !== minBandSize) continue;
+        const env = bandEnvelopes[bIdx]!;
         let hasDistinctHeldOutInBand = false;
         for (let h = 0; h < heldOut.length; h += 1) {
           if (heldOutLookAlike[h] === true) continue;
           const hExp = heldOut[h]!.expected;
-          if (hExp.kind !== 'measure') continue;
-          const matchesBand = band.some((sIdx) => {
+          if (hExp.kind !== 'measure' || hExp.min.length !== env.min.length) continue;
+          let whollyInside = true;
+          for (let k = 0; k < env.min.length; k += 1) {
+            if (hExp.min[k]! < env.min[k]! || hExp.max[k]! > env.max[k]!) {
+              whollyInside = false;
+              break;
+            }
+          }
+          if (!whollyInside) continue;
+          const overlapsThisBand = band.some((sIdx) => {
             const sExp = samples[sIdx]!.expected;
             return sExp.kind === 'measure' && rangesOverlap(sExp, hExp);
           });
-          if (matchesBand) {
+          if (!overlapsThisBand) continue;
+          let overlapsOtherBand = false;
+          for (let otherIdx = 0; otherIdx < bands.length; otherIdx += 1) {
+            if (otherIdx === bIdx) continue;
+            const otherBand = bands[otherIdx]!;
+            if (otherBand.some((sIdx) => {
+              const sExp = samples[sIdx]!.expected;
+              return sExp.kind === 'measure' && rangesOverlap(sExp, hExp);
+            })) {
+              overlapsOtherBand = true;
+              break;
+            }
+          }
+          if (!overlapsOtherBand) {
             hasDistinctHeldOutInBand = true;
             break;
           }

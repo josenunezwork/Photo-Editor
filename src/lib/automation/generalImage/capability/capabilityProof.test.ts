@@ -1407,7 +1407,44 @@ function run(photo, std) {
     expect(refused.refusalReason).toBe('held-out-missing-minority-band');
     expect(authorCalls).toBe(0);
 
-    // Adding 1 distinct held-out photo in the minority dark band allows authoring and verification to prove!
+    // Widening one bright held-out row to [0, 255] (spanning both bands) or [0, 120] (extending outside
+    // the minority band [0, 80]) MUST NOT satisfy the minority-band witness rule in authoring or verification.
+    const heldOutBroadSpan = [
+      { photo: makeTone('h-b1', 3, 215), expected: { kind: 'measure' as const, min: [0], max: [255] } },
+      { photo: makeTone('h-b2', 4, 225), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('h-b3', 5, 235), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+    ];
+    let broadAuthorCalls = 0;
+    const broadRefused = await authorCapability({
+      task: measTask,
+      samples,
+      heldOut: heldOutBroadSpan,
+      openSandbox,
+      author: async () => {
+        broadAuthorCalls += 1;
+        return { source: measSource };
+      },
+    });
+    expect(broadRefused.status).toBe('refused');
+    expect(broadRefused.refusalReason).toBe('held-out-missing-minority-band');
+    expect(broadAuthorCalls).toBe(0);
+
+    const heldOutOverhanging = [
+      { photo: makeTone('h-b1', 3, 70), expected: { kind: 'measure' as const, min: [0], max: [120] } },
+      { photo: makeTone('h-b2', 4, 225), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('h-b3', 5, 235), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+    ];
+    const overhangRefused = await authorCapability({
+      task: measTask,
+      samples,
+      heldOut: heldOutOverhanging,
+      openSandbox,
+      author: async () => ({ source: measSource }),
+    });
+    expect(overhangRefused.status).toBe('refused');
+    expect(overhangRefused.refusalReason).toBe('held-out-missing-minority-band');
+
+    // Adding 1 distinct held-out photo whose expected range lies wholly inside the minority dark band proves!
     const heldOutWithMinority = [
       { photo: makeTone('h-dark', 3, 55), expected: { kind: 'measure' as const, min: [0], max: [80] } },
       { photo: makeTone('h-b2', 4, 225), expected: { kind: 'measure' as const, min: [180], max: [255] } },
@@ -1423,5 +1460,11 @@ function run(photo, std) {
     expect(proven.status).toBe('proven');
     const verified = await verifyCapabilityProof(proven.saved!, { samples, heldOut: heldOutWithMinority }, measTask, { openSandbox });
     expect(verified.valid).toBe(true);
+
+    // Verification MUST also refuse a broad-range [0, 255] held-out split with insufficient-held-out.
+    const verifiedBroad = await verifyCapabilityProof(proven.saved!, { samples, heldOut: heldOutBroadSpan }, measTask, { openSandbox });
+    expect(verifiedBroad.status).toBe('stale');
+    expect(verifiedBroad.valid).toBe(false);
+    expect(verifiedBroad.reasons).toContain('insufficient-held-out');
   });
 });
