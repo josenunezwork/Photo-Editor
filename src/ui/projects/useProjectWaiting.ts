@@ -62,7 +62,12 @@ const NO_JOBS: readonly AutomationJobRecord[] = [];
 export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, looks }: ProjectWaitingInputs = {}, allowNewPhotos = true) {
   const method = projectWaitingMethod(jobs);
   const [review, setReview] = useState<{ method: AutomationJobRecord; ledger: AutomationJobItemsResult }>();
-  const [newPhotos, setNewPhotos] = useState<{ project: LibraryProject; looks: readonly ProjectLookLabel[]; waiting: ProjectWaiting }>();
+  const [newPhotos, setNewPhotos] = useState<{
+    project: LibraryProject;
+    looks: readonly ProjectLookLabel[];
+    replacedOnly: boolean;
+    waiting: ProjectWaiting;
+  }>();
   const [dismissed, setDismissed] = useState<{ projectId: string; signature: string }>();
   useEffect(() => {
     if (!method) return;
@@ -80,7 +85,15 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     [looks, method, project, review],
   );
   const staleWaiting = looks && projectStaleLookWaiting(looks);
-  const canOfferNewPhotos = allowNewPhotos && !staleWaiting && (!method || review?.method === method && !reviewWaiting);
+  const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
+  const hasReplacedPhotos = useMemo(
+    () => project.documents.some(ref => photoReplacementEpoch(ref) > 0),
+    [project.documents],
+  );
+  // While a finished review still has other photos waiting, freshly replaced originals must still surface "Apply to N Photos".
+  const replacedOnlyMode = Boolean(reviewWaiting && !reviewIsLive && hasReplacedPhotos);
+  const canOfferNewPhotos = allowNewPhotos && !staleWaiting
+    && (!method || (review?.method === method && (!reviewWaiting || replacedOnlyMode)));
   useEffect(() => {
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
@@ -90,7 +103,11 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         listItems: id => review && review.method === method && id === method?.id
           ? Promise.resolve(review.ledger) : automationJobsDatabase.listItems(id),
       });
-      const { look, photoIds } = projectNewLookPhotos(looks, coverage);
+      const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
+      const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
+      const photoIds = replacedOnlyMode
+        ? rawPhotoIds.filter(id => photoReplacementEpoch(refsById.get(id)) > 0)
+        : rawPhotoIds;
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
       const heads = new Map(project.documents.map(ref => [ref.id, [
@@ -101,13 +118,14 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         photoReplacementEpoch(ref),
       ]]));
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
-      if (current) setNewPhotos({ project, looks, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
+      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };
-  }, [canOfferNewPhotos, jobs, looks, method, project, review]);
+  }, [canOfferNewPhotos, jobs, looks, method, project, replacedOnlyMode, review]);
 
-  const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks ? newPhotos.waiting : null;
+  const newWaiting = canOfferNewPhotos && newPhotos?.project === project && newPhotos.looks === looks
+    && newPhotos.replacedOnly === replacedOnlyMode ? newPhotos.waiting : null;
   const signature = newWaiting?.destination.kind === 'new-photos' ? newWaiting.destination.signature : null;
   const hidden = signature && signature === (dismissed?.projectId === project.id
     ? dismissed.signature : readProjectGridView(project.id).dismissedNewLookPhotos);
@@ -116,5 +134,11 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     writeProjectGridView(project.id, { dismissedNewLookPhotos: signature });
     setDismissed({ projectId: project.id, signature });
   };
-  return { waiting: reviewWaiting ?? staleWaiting ?? (hidden ? null : newWaiting), dismissNewPhotos };
+  const visibleNewWaiting = hidden ? null : newWaiting;
+  return {
+    waiting: reviewIsLive
+      ? reviewWaiting
+      : (replacedOnlyMode && visibleNewWaiting ? visibleNewWaiting : (reviewWaiting ?? staleWaiting ?? visibleNewWaiting)),
+    dismissNewPhotos,
+  };
 }

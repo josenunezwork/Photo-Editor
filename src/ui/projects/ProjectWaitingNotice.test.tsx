@@ -222,3 +222,79 @@ it('drops a ready waiting prompt and re-offers the saved look as new when an unk
   fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
 });
+
+it('offers Apply to N new photos for replaced originals even while an earlier finished review is still waiting', async () => {
+  const initialProject: LibraryProject = {
+    id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [
+      { id: 'ready-1', title: 'ready-1.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-ready-1' } },
+      { id: 'check-1', title: 'check-1.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-check-1' } },
+      { id: 'small-1', title: 'small-1.jpg', width: 320, height: 320, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-small-1' } },
+      { id: 'unrun-1', title: 'unrun-1.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+        layerCount: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-unrun-1' } },
+    ],
+  };
+  const job = {
+    id: 'run-mixed', status: 'succeeded', createdAt: 2, updatedAt: 2,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: initialProject.id },
+      projectMethod: {
+        projectCreatedAt: initialProject.createdAt,
+        targets: [
+          { documentRefId: 'ready-1', headTileDocumentId: 'tile-ready-1', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+          { documentRefId: 'check-1', headTileDocumentId: 'tile-check-1', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+          { documentRefId: 'small-1', headTileDocumentId: 'tile-small-1', revisionAtAdd: 1, versionCount: 0, sourceJson: '{}' },
+        ],
+      },
+    },
+    batchSummary: { processed: 1, needsCheck: 2, nextOrdinal: 3 },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({
+    items: [
+      { ordinal: 0, documentRefId: 'ready-1', startedAt: 2, status: 'succeeded', methodResult: {} } as unknown as AutomationJobItem,
+      { ordinal: 1, documentRefId: 'check-1', startedAt: 2, status: 'skipped', needsCheck: true } as unknown as AutomationJobItem,
+      { ordinal: 2, documentRefId: 'small-1', startedAt: 2, status: 'skipped', needsCheck: true } as unknown as AutomationJobItem,
+    ],
+    corruptCount: 0,
+  });
+
+  function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
+    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+      onDismissNewPhotos={dismissNewPhotos} /> : null;
+  }
+
+  const onOpen = vi.fn();
+  const { rerender } = render(<DynamicNotice current={initialProject} onOpen={onOpen} />);
+  await screen.findByRole('group', { name: COPY.ready(1) });
+
+  // Replace small-1 with a 1000 px original while ready-1 and check-1 still have a finished review waiting.
+  const afterReplace: LibraryProject = {
+    ...initialProject,
+    updatedAt: 3,
+    documents: initialProject.documents.map(doc => doc.id !== 'small-1' ? doc : {
+      ...doc,
+      width: 1000,
+      height: 1000,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-small-1-1000' },
+      versions: [{ id: 'replace-archive-1', tileDocumentId: 'tile-small-1', savedAt: 3, estimatedBytes: 100, revisionAtSave: 1 }],
+      replacedSource: {
+        tileDocumentId: 'tile-small-1-1000',
+        archivedVersionId: 'replace-archive-1',
+        priorVersionIds: ['replace-archive-1'],
+      },
+    }),
+  };
+  rerender(<DynamicNotice current={afterReplace} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['small-1'] } });
+
+  // Dismissing the replaced-photos reminder falls back to the waiting review.
+  fireEvent.click(screen.getByRole('button', { name: COPY.dismissNewPhotos }));
+  expect(await screen.findByRole('group', { name: COPY.ready(1) })).toBeTruthy();
+});
