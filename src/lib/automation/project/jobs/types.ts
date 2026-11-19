@@ -2,7 +2,12 @@ import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodR
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
-import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { hasPortableCredentialOrToken, inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import {
+  inspectPlainPngBase64,
+  PLAIN_PNG_DEFAULT_MAX_BYTES,
+  PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+} from '@/lib/image/plainPng';
 import {
   assertLookPresetSnapshotCoverage,
   type LookPresetSnapshotV1,
@@ -612,12 +617,19 @@ export function assertAutomationMetadataSafe(value: unknown, path = 'value'): vo
   }
 }
 
-const BOUNDED_REPLACEMENT_MARK_PNG_BASE64 = /^iVBORw0KGgo[A-Za-z0-9+/]{33,43681}={0,2}$/;
+function bytesToLatin1(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += String.fromCharCode(bytes[i]!);
+  }
+  return out;
+}
 
 /**
- * Exempts only a strictly-bounded PNG `pngBase64` inside a `project-method-v1` look's `replace` mark from
- * the generic opaque-payload check, while still inspecting every other field of `versionJson` for credentials
- * and forbidden payloads. Any malformed, oversized, or non-PNG string stays unexempt and fails closed.
+ * Exempts ONLY the generic opaque/long-payload rule for a structurally plain, bounded PNG `pngBase64`
+ * inside a canonical `project-method-v1` look's `replace` mark. Every credential-pattern rule still runs
+ * on both the base64 text and its decoded bytes read as Latin-1, and non-canonical `versionJson` (duplicate
+ * keys, odd whitespace, or anything whose re-serialization differs from the stored bytes) fails closed.
  */
 function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
@@ -628,14 +640,34 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   } catch {
     return plan;
   }
-  if (!isObject(parsed)) return plan;
+  if (!isObject(parsed) || JSON.stringify(parsed) !== raw) return plan;
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'definition')) return plan;
   const def = parsed.definition;
-  if (!isObject(def) || def.schema !== 'general-image-method-v6') return plan;
+  if (!isObject(def) || def.schema !== 'general-image-method-v6' || !Object.prototype.hasOwnProperty.call(def, 'artifact')) return plan;
   const artifact = def.artifact;
-  if (!isObject(artifact) || !isObject(artifact.logos) || artifact.logos.policy !== 'replace') return plan;
-  const mark = artifact.logos.mark;
-  if (!isObject(mark) || typeof mark.pngBase64 !== 'string') return plan;
-  if (mark.pngBase64.length % 4 !== 0 || !BOUNDED_REPLACEMENT_MARK_PNG_BASE64.test(mark.pngBase64)) return plan;
+  if (!isObject(artifact) || !Object.prototype.hasOwnProperty.call(artifact, 'logos')) return plan;
+  const logos = artifact.logos;
+  if (!isObject(logos) || logos.policy !== 'replace' || !Object.prototype.hasOwnProperty.call(logos, 'mark')) return plan;
+  const mark = logos.mark;
+  if (!isObject(mark) || !Object.prototype.hasOwnProperty.call(mark, 'pngBase64') || typeof mark.pngBase64 !== 'string') return plan;
+
+  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
+    maxBytes: PLAIN_PNG_DEFAULT_MAX_BYTES,
+    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+  });
+  if (!plainPng) return plan;
+  if (mark.width !== plainPng.width || mark.height !== plainPng.height) return plan;
+
+  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
+  // and on its decoded bytes read as Latin-1.
+  const latin1 = bytesToLatin1(plainPng.bytes);
+  if (hasPortableCredentialOrToken(mark.pngBase64)
+    || DURABLE_BEARER_VALUE.test(mark.pngBase64)
+    || hasPortableCredentialOrToken(latin1)
+    || DURABLE_BEARER_VALUE.test(latin1)) {
+    return plan;
+  }
+
   const { pngBase64: _boundedLogoPng, ...markRest } = mark;
   return {
     ...plan,
@@ -647,7 +679,7 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
           ...def,
           artifact: {
             ...artifact,
-            logos: { ...artifact.logos, mark: markRest },
+            logos: { ...logos, mark: markRest },
           },
         },
       }),

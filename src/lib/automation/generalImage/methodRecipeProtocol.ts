@@ -2,6 +2,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import type { GeneralImageMethodParameter } from './methodTypes';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS as MARK_LIMIT,
@@ -21,12 +22,14 @@ function validLogos(value: unknown): boolean {
   if (!logos || !oneOf(logos.policy, ['keep', 'remove', 'replace'])) return false;
   if (logos.policy !== 'replace') return !Object.hasOwn(logos, 'mark');
   const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset'] });
-  if (!mark || typeof mark.pngBase64 !== 'string' || mark.pngBase64.length < 44 || mark.pngBase64.length > MARK_LIMIT.maxPngBase64Length
-    || mark.pngBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(mark.pngBase64)) return false;
-  const padding = mark.pngBase64.endsWith('==') ? 2 : mark.pngBase64.endsWith('=') ? 1 : 0;
-  const decodedBytes = (mark.pngBase64.length * 3) / 4 - padding;
-  return decodedBytes >= 33 && decodedBytes <= MARK_LIMIT.maxPngBytes && hash(mark.sha256)
+  if (!mark || typeof mark.pngBase64 !== 'string') return false;
+  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
+    maxBytes: MARK_LIMIT.maxPngBytes,
+    maxDimension: MARK_LIMIT.maxDimension,
+  });
+  return plainPng !== null && hash(mark.sha256)
     && integer(mark.width, MARK_LIMIT.maxDimension) && integer(mark.height, MARK_LIMIT.maxDimension)
+    && plainPng.width === mark.width && plainPng.height === mark.height
     && oneOf(mark.corner, LOGO_CORNERS) && number(mark.size, MARK_LIMIT.minSizeFraction, MARK_LIMIT.maxSizeFraction)
     && (mark.inset === undefined || number(mark.inset, 0, MARK_LIMIT.maxInsetFraction));
 }

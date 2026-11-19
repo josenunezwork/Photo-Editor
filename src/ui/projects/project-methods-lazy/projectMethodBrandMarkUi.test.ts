@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodBrandMarks';
+import * as pngDecoder from '@/lib/image/pngDecoder';
 import {
   decodeReplacementLogoFile,
   decodeReplacementMarkRgba,
@@ -42,6 +44,67 @@ function makeNoisyPngFile(width: number, height: number, name = 'noisy.png'): Fi
   const png = encodeRgba8Png({ width, height, data });
   return new File([png], name, { type: 'image/png' });
 }
+
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length + 12);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length, false);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8);
+  let crc = 0xffffffff;
+  for (let i = 4; i < data.length + 8; i += 1) crc = CRC_TABLE[(crc ^ out[i]!) & 0xff]! ^ (crc >>> 8);
+  view.setUint32(data.length + 8, (crc ^ 0xffffffff) >>> 0, false);
+  return out;
+}
+
+function concatBytes(...parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(parts.reduce((sum, p) => sum + p.byteLength, 0));
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.byteLength; }
+  return out;
+}
+
+function makeJpegHeaderOnly(width: number, height: number): Uint8Array<ArrayBuffer> {
+  // SOI + SOF0 (precision=8, height, width, 1 component) + EOI
+  const buf = new Uint8Array(2 + 2 + 11 + 2);
+  const view = new DataView(buf.buffer);
+  buf[0] = 0xff; buf[1] = 0xd8;
+  buf[2] = 0xff; buf[3] = 0xc0;
+  view.setUint16(4, 11, false);
+  buf[6] = 8;
+  view.setUint16(7, height, false);
+  view.setUint16(9, width, false);
+  buf[11] = 1; buf[12] = 1; buf[13] = 0x11; buf[14] = 0;
+  buf[15] = 0xff; buf[16] = 0xd9;
+  return buf;
+}
+
+function makeWebpVp8xHeader(width: number, height: number, animated = false): Uint8Array<ArrayBuffer> {
+  const buf = new Uint8Array(12 + 8 + 10);
+  const view = new DataView(buf.buffer);
+  buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  view.setUint32(4, buf.byteLength - 8, true);
+  buf.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  buf.set([0x56, 0x50, 0x38, 0x58], 12); // VP8X
+  view.setUint32(16, 10, true);
+  buf[20] = animated ? 0x02 : 0x00;
+  const wm1 = width - 1;
+  const hm1 = height - 1;
+  buf[24] = wm1 & 0xff; buf[25] = (wm1 >>> 8) & 0xff; buf[26] = (wm1 >>> 16) & 0xff;
+  buf[27] = hm1 & 0xff; buf[28] = (hm1 >>> 8) & 0xff; buf[29] = (hm1 >>> 16) & 0xff;
+  return buf;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('projectMethodBrandMarkUi', () => {
   it('decodes a valid straight-alpha PNG on device and round-trips its pixels', async () => {
@@ -100,6 +163,67 @@ describe('projectMethodBrandMarkUi', () => {
       expect(badResult.error).toBe('unsupported');
       expect(badResult.message).toBe(COPY.logoUnreadableError);
     }
+  });
+
+  it('refuses oversized PNGs with >512 KiB text chunks, oversized JPEG/WebP, and animated PNG/WebP BEFORE any pixel decode', async () => {
+    const decodePngSpy = vi.spyOn(pngDecoder, 'decodePngPixels');
+    const createBitmapSpy = vi.fn(async () => { throw new Error('bitmap decode must not be reached'); });
+    vi.stubGlobal('createImageBitmap', createBitmapSpy);
+
+    // Reviewer construction: valid 2,048 × 4 PNG with a 512 KiB tEXt chunk before IDAT.
+    const baseWide = encodeRgba8Png({ width: 2048, height: 4, data: new Uint8Array(2048 * 4 * 4).fill(255) });
+    const bigTextPayload = new Uint8Array(512 * 1024);
+    bigTextPayload.set(new TextEncoder().encode('Comment\0'), 0);
+    bigTextPayload.fill(0x41, 8);
+    const wideWithBigText = concatBytes(baseWide.subarray(0, 33), pngChunk('tEXt', bigTextPayload), baseWide.subarray(33));
+    const wideRes = await decodeReplacementLogoFile(new File([wideWithBigText], 'wide-text.png', { type: 'image/png' }));
+    expect(wideRes.ok).toBe(false);
+    if (!wideRes.ok) expect(wideRes.error).toBe('too-large-dimensions');
+
+    // Oversized JPEG must be refused from header before createImageBitmap.
+    const bigJpeg = new File([makeJpegHeaderOnly(2048, 64)], 'wide.jpg', { type: 'image/jpeg' });
+    const jpegRes = await decodeReplacementLogoFile(bigJpeg);
+    expect(jpegRes.ok).toBe(false);
+    if (!jpegRes.ok) expect(jpegRes.error).toBe('too-large-dimensions');
+
+    // Oversized WebP must be refused from header before createImageBitmap.
+    const bigWebp = new File([makeWebpVp8xHeader(2048, 64, false)], 'wide.webp', { type: 'image/webp' });
+    const webpRes = await decodeReplacementLogoFile(bigWebp);
+    expect(webpRes.ok).toBe(false);
+    if (!webpRes.ok) expect(webpRes.error).toBe('too-large-dimensions');
+
+    // Animated PNG (APNG with acTL chunk) must be refused before decode.
+    const smallPng = encodeRgba8Png({ width: 40, height: 20, data: new Uint8Array(40 * 20 * 4).fill(255) });
+    const actlData = new Uint8Array(8);
+    new DataView(actlData.buffer).setUint32(0, 2, false);
+    const apng = concatBytes(smallPng.subarray(0, 33), pngChunk('acTL', actlData), smallPng.subarray(33));
+    const apngRes = await decodeReplacementLogoFile(new File([apng], 'anim.png', { type: 'image/png' }));
+    expect(apngRes.ok).toBe(false);
+
+    // Animated WebP must be refused before createImageBitmap.
+    const animWebp = new File([makeWebpVp8xHeader(64, 64, true)], 'anim.webp', { type: 'image/webp' });
+    const animWebpRes = await decodeReplacementLogoFile(animWebp);
+    expect(animWebpRes.ok).toBe(false);
+
+    // Unrecognized bytes claiming image/png must be refused before createImageBitmap.
+    const fakePng = new File([new TextEncoder().encode('GIF89a\x01\x00\x01\x00')], 'fake.png', { type: 'image/png' });
+    const fakeRes = await decodeReplacementLogoFile(fakePng);
+    expect(fakeRes.ok).toBe(false);
+
+    // Embedded mark pre-draw check refuses a PNG carrying an ancillary text chunk before pixel decode.
+    const withText = concatBytes(smallPng.subarray(0, 33), pngChunk('tEXt', new TextEncoder().encode('Comment\0hi')), smallPng.subarray(33));
+    const predraw = await decodeReplacementMarkRgba({
+      pngBase64: bytesToBase64(withText),
+      sha256: 'a'.repeat(64),
+      width: 40,
+      height: 20,
+      corner: 'bottom-right',
+      size: 0.2,
+    });
+    expect(predraw).toBeNull();
+
+    expect(decodePngSpy).not.toHaveBeenCalled();
+    expect(createBitmapSpy).not.toHaveBeenCalled();
   });
 
   it('computes corner placement boxes, inset clamping, and height/bounds checks', async () => {

@@ -10,9 +10,9 @@ import {
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { deriveClassicalSubject, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { inspectPlainPngBase64, probeStillLogoHeader } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -207,8 +207,23 @@ export async function decodeReplacementLogoFile(
     return { ok: false, error: 'unreadable', message: COPY.logoUnreadableError };
   }
 
+  // Always verify container header, still-image status, and dimensions BEFORE any pixel decode or allocation.
+  const header = probeStillLogoHeader(bytes);
+  if (!header.ok) {
+    return header.reason === 'animated'
+      ? { ok: false, error: 'unsupported', message: COPY.logoAnimatedError }
+      : { ok: false, error: 'unreadable', message: COPY.logoUnreadableError };
+  }
+  if (header.width > maxDimension || header.height > maxDimension) {
+    return {
+      ok: false,
+      error: 'too-large-dimensions',
+      message: COPY.logoTooLargeDimensions(header.width, header.height, maxDimension, LIMIT_KB),
+    };
+  }
+
   let pixels: RgbaPixels | null = null;
-  if (isPngBytes(bytes) && canDecodePngWithoutColorConversion(bytes)) {
+  if (header.format === 'png' && isPngBytes(bytes) && canDecodePngWithoutColorConversion(bytes)) {
     try {
       const decoded = await decodePngPixels(bytes);
       pixels = {
@@ -260,14 +275,15 @@ export async function decodeReplacementLogoFile(
 
 /** Decodes an embedded replacement mark's PNG bytes back to straight-alpha RGBA for swatch and corner previews. */
 export async function decodeReplacementMarkRgba(mark: GeneralImageMethodReplacementMark): Promise<RgbaPixels | null> {
-  const byteLength = base64DecodedBytes(mark.pngBase64);
-  if (!Number.isSafeInteger(byteLength) || byteLength < 33 || byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) {
+  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
+    maxBytes: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes,
+    maxDimension: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension,
+  });
+  if (!plainPng || plainPng.width !== mark.width || plainPng.height !== mark.height) {
     return null;
   }
-  const pngBytes = decodeGeneralImageBytes(mark.pngBase64, byteLength);
-  if (!pngBytes) return null;
   try {
-    const decoded = await decodePngPixels(pngBytes);
+    const decoded = await decodePngPixels(plainPng.bytes);
     if (decoded.width !== mark.width || decoded.height !== mark.height) return null;
     return {
       width: decoded.width,

@@ -1,6 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
@@ -178,6 +179,13 @@ export async function encodeReplacementMarkPng(input: {
   const pngBytes = encodeRgba8Png({ width, height, data: rgba });
   if (pngBytes.byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) {
     throw new Error(`Replacement mark PNG exceeds the ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes}-byte limit.`);
+  }
+  const verified = inspectPlainPngBytes(pngBytes, {
+    maxBytes: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes,
+    maxDimension: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension,
+  });
+  if (!verified || verified.width !== width || verified.height !== height) {
+    throw new Error('Replacement mark PNG failed plain-PNG verification.');
   }
   const sha256 = await sha256Bytes(pngBytes);
   return {

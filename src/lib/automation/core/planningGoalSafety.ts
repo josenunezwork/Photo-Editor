@@ -164,6 +164,15 @@ export function snapshotPlainData(value: unknown): PlainDataSnapshot {
   } catch { return { ok: false }; }
 }
 
+/** Tests every credential and token pattern without applying length or opaque-payload limits. */
+export function hasPortableCredentialOrToken(value: string): boolean {
+  return PROVIDER_KEY.test(value)
+    || BEARER_TOKEN.test(value)
+    || JWT.test(value)
+    || PEM_PRIVATE_KEY.test(value)
+    || EXPLICIT_SECRET_ASSIGNMENT.test(value);
+}
+
 /**
  * Bounded, provider-neutral string policy for detached portable metadata.
  * It returns fixed reasons only and never returns or echoes submitted text.
@@ -172,7 +181,7 @@ export function inspectPortableStringSafety(value: unknown, maximum = PORTABLE_S
   if (typeof value !== 'string') return { safe: true };
   if (!Number.isSafeInteger(maximum) || maximum < 1 || value.length > maximum) return blocked('opaque-payload');
   if (hasUnsafeFormatting(value)) return blocked('unsafe-formatting');
-  if (PROVIDER_KEY.test(value) || BEARER_TOKEN.test(value) || JWT.test(value) || PEM_PRIVATE_KEY.test(value) || EXPLICIT_SECRET_ASSIGNMENT.test(value)) return blocked('credential-or-token');
+  if (hasPortableCredentialOrToken(value)) return blocked('credential-or-token');
   if (DATA_URL_PAYLOAD.test(value) || BLOB_URL_PAYLOAD.test(value) || IMAGE_MAGIC_BASE64.test(value) || hasOpaquePayload(value)) return blocked('opaque-payload');
   return { safe: true };
 }

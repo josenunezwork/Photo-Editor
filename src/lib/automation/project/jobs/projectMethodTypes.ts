@@ -104,6 +104,13 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
   if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))) return null;
+  // Canonical form ensures the parsed object checked by metadata safety guards matches the exact stored bytes
+  // (refusing duplicate keys, odd whitespace, or non-canonical encodings).
+  try {
+    if (JSON.stringify(JSON.parse(v.versionJson)) !== v.versionJson) return null;
+  } catch {
+    return null;
+  }
   const parsed: ProjectMethodTarget[] = [];
   for (const target of targets) {
     const t = readExactDataRecord(target, { required: ['documentRefId', 'headTileDocumentId', 'revisionAtAdd', 'versionCount', 'sourceJson'] });

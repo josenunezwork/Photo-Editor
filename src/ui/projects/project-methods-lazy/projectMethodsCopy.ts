@@ -179,6 +179,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `This logo is too large (${dimensionText(width, height)}). Use an image up to ${maxEdge.toLocaleString('en-US')} px on each side and ${limitKb} KB.`,
   logoBlankError: 'This image looks blank. Choose a visible logo.',
   logoUnreadableError: 'Couldn’t read that file. Choose a PNG, JPEG, or WebP logo.',
+  logoAnimatedError: 'Animated images aren’t supported for logos. Choose a still PNG, JPEG, or WebP image.',
   logoTooTallError: 'At this size the logo is taller than a quarter of the photo. Make it smaller.',
   logoOutOfBoundsError: 'The logo doesn’t fit inside the corner at this size and edge distance.',
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
