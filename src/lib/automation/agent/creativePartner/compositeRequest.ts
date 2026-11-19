@@ -16,16 +16,18 @@ const COMPOSITE_MATCH_RE = new RegExp(
   'iu',
 );
 
-const COMPOSITE_SHADOW_RE = new RegExp(
+const COMPOSITE_SHADOW_ACTION_RE = new RegExp(
   [
     // Adding, casting, or painting new shadows (distinct from tone edits like "lift/deepen/soften the shadows").
     '\\b(?:add|adding|create|creating|put|putting|paint|painting|draw|drawing|generate|generating|render|rendering|cast|casting|drop|dropping|give|giving)\\s+(?:(?:a|an|some|the|soft|subtle|natural|realistic|gentle|dark|floor|ground|contact|cast|drop)\\s+){0,3}shadows?\\b',
     '\\b(?:contact|floor|ground)\\s+shadows?\\b',
-    '\\bshadows?\\s+(?:on\\s+the\\s+(?:floor|ground|table|surface|wall)|under(?:neath)?|beneath|behind)\\b',
     '\\bground\\s+(?:the\\s+|these\\s+|those\\s+|every\\s+|all\\s+)?(?:[\\w\'-]+\\s+){0,3}(?:with\\s+shadows?|on\\s+the\\s+(?:floor|ground))\\b',
   ].join('|'),
   'iu',
 );
+
+const COMPOSITE_SHADOW_PLACEMENT_RE = /\bshadows?\s+(?:on\s+the\s+(?:floor|ground|table|surface|wall)|under(?:neath)?|beneath|behind)\b/iu;
+const TONE_SHADOW_EDIT_RE = /\b(?:lift|brighten|lighten|open(?:\s+up)?|deepen|darken|crush|recover|boost|raise|reduce|bring\s+up|pull\s+up|soften)\s+(?:the\s+|those\s+|these\s+)?shadows?\b/iu;
 
 const COMPOSITE_EDGE_RE = new RegExp(
   [
@@ -38,14 +40,17 @@ const COMPOSITE_EDGE_RE = new RegExp(
 );
 
 /**
- * True when the request asks to composite or integrate elements into a scene — matching elements'
+ * True when the clause or request asks to composite or integrate elements into a scene — matching elements'
  * lighting or colour to a scene, adding contact or floor shadows, or softening/blending cut-out edges.
+ * Tone edits to existing shadows (such as "lift the shadows under the bridge") are excluded.
  */
 export function isCompositeIntegrationRequestV1(text: string): boolean {
   if (typeof text !== 'string') return false;
   const cleaned = text.trim().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ');
   if (!cleaned || cleaned.length > 2000) return false;
+  const hasShadowComposite = COMPOSITE_SHADOW_ACTION_RE.test(cleaned)
+    || (COMPOSITE_SHADOW_PLACEMENT_RE.test(cleaned) && !TONE_SHADOW_EDIT_RE.test(cleaned));
   return COMPOSITE_MATCH_RE.test(cleaned)
-    || COMPOSITE_SHADOW_RE.test(cleaned)
+    || hasShadowComposite
     || COMPOSITE_EDGE_RE.test(cleaned);
 }

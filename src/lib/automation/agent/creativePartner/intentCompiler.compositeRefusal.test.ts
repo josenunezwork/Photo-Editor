@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1 } from './replyLine';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return {
@@ -91,5 +91,60 @@ describe('on-device Ask refusal for compositing, matching, shadows, and edge ble
     expect(liftShadows.code).toBe('interpreted');
     if (liftShadows.code !== 'interpreted') throw new Error(liftShadows.reason);
     expect(liftShadows.graph.operations).toMatchObject([{ kind: 'shadows-highlights', shadowsPermille: 350 }]);
+  });
+
+  it('keeps main exposure draft for "Brighten the image and lift the shadows under the bridge"', () => {
+    const text = 'Brighten the image and lift the shadows under the bridge';
+    const result = interpretCreativeAssignmentLocallyV1(request(text));
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    expect(result.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 350 }]);
+    expect(result.brief.clauses.some(c => c.support === 'executable' && c.operation?.kind === 'exposure')).toBe(true);
+    expect(result.brief.clauses.some(c => c.support !== 'executable')).toBe(true);
+  });
+
+  it('applies the plain part as a draft and states in plain words which part needs the image engine for mixed plain + compositing requests', () => {
+    const text = 'Brighten the image and add soft shadows under the boots';
+    const req = request(text);
+    const result = interpretCreativeAssignmentLocallyV1(req);
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    expect(result.graph.operations).toMatchObject([{ kind: 'exposure', exposureMilliEv: 350 }]);
+    const skipped = result.brief.clauses.filter(c => c.support !== 'executable').map(c => c.wording);
+    expect(skipped).toEqual(['add soft shadows under the boots']);
+    const reply = describeCreativeAssignmentDraftReplyV1({
+      text,
+      before: req.graph,
+      after: result.graph,
+      skipped,
+    });
+    expect(reply).not.toBeNull();
+    expect(reply?.text).toContain('Brighter');
+    expect(reply?.text).toContain('image engine');
+    expect(reply?.text).toContain('add soft shadows under the boots');
+  });
+
+  it.each([
+    ['More colour', [{ kind: 'vibrance', saturationPermille: 150 }]],
+    ['Make the colours pop', [{ kind: 'vibrance', vibrancePermille: 320 }]],
+    ['Brighten the image', [{ kind: 'exposure', exposureMilliEv: 350 }]],
+    ['Make this photo black and white', [{ kind: 'vibrance', saturationPermille: -1000, vibrancePermille: 0 }]],
+    ['Warm the whole photo', [{ kind: 'temperature', temperaturePermille: 480 }]],
+    ['Increase saturation a little', [{ kind: 'vibrance', saturationPermille: 50 }]],
+    ['Make the image more vivid', [{ kind: 'vibrance', vibrancePermille: 300, saturationPermille: 120 }]],
+    ['Lift the shadows', [{ kind: 'shadows-highlights', shadowsPermille: 350 }]],
+    ['Match the people to the warehouse lighting', []],
+    ['Add soft shadows under the boots and blend the cut-out edges', []],
+  ] as const)('compiles reviewer sentence as expected: %s', (sentence, expectedOps) => {
+    const result = interpretCreativeAssignmentLocallyV1(request(sentence));
+    expect(result.code).toBe('interpreted');
+    if (result.code !== 'interpreted') throw new Error(result.reason);
+    if (expectedOps.length === 0) {
+      expect(result.graph.operations).toEqual([]);
+      expect(result.brief.clauses.every(c => c.support === 'unsupported')).toBe(true);
+    } else {
+      expect(result.graph.operations).toMatchObject(expectedOps);
+      expect(result.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    }
   });
 });

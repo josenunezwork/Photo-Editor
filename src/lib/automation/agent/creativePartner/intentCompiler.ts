@@ -1269,6 +1269,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const explicitWhole = /\b(?:whole|entire) (?:photo|image)|\b(?:globally|overall)\b/u.test(text);
   const scope = explicitWhole ? { kind: 'whole-photo' as const } : request.scope;
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
+  if (isCompositeIntegrationRequestV1(wording)) return failure('unsupported');
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
     const cast = readColourCastRequest(wording);
@@ -1729,9 +1730,16 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
-  if (isCompositeIntegrationRequestV1(input.text)) {
-    // Compositing requests (matching elements to a scene, adding shadows, or blending cut-out edges)
-    // require the image engine; never split them so an isolated noun becomes a whole-photo adjustment.
+  const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
+  // Wording that splits into nothing at all is not a request this grammar can read; it was never
+  // a budget question, so it does not borrow a budget's answer either.
+  if (words.length === 0) return refuse('invalid-input');
+  const isSteeringFollowUp = route === 'local' && words.length === 1 && creativeAssignmentContextualFollowUpV1(words[0]!, request) !== null;
+  let activeWords = words;
+  let parsed = combineClauses(activeWords, request, isSteeringFollowUp);
+  if (isCompositeIntegrationRequestV1(input.text) && parsed.every(item => item.operation === null)) {
+    // Pure compositing requests (matching elements to a scene, adding shadows, or blending cut-out edges)
+    // collapse to one clean unsupported clause so the refusal names the whole request and points to the engine.
     const wording = input.text.trim();
     const clauseId = `intent-${attempt.intentRevision}-0`;
     const clauses: CreativeAssignmentClauseV1[] = [
@@ -1764,13 +1772,6 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       submittedClauseIds: Object.freeze([clauseId]),
     };
   }
-  const words = splitSubmission(route === 'local' ? readWholeFrameLook(input.text).text : input.text, route === 'local');
-  // Wording that splits into nothing at all is not a request this grammar can read; it was never
-  // a budget question, so it does not borrow a budget's answer either.
-  if (words.length === 0) return refuse('invalid-input');
-  const isSteeringFollowUp = route === 'local' && words.length === 1 && creativeAssignmentContextualFollowUpV1(words[0]!, request) !== null;
-  let activeWords = words;
-  let parsed = combineClauses(activeWords, request, isSteeringFollowUp);
   let clauseBudgetExceeded = false;
   let appliedWordings: readonly string[] | undefined;
   let overflowWordings: readonly string[] | undefined;

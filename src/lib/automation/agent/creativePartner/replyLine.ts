@@ -105,6 +105,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backToPhoto: 'Back to your photo.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
   skipped: (wordings: readonly string[]) => `These parts weren’t applied here: ${joinWords(wordings, 'or')}.`,
+  /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
+  skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'This part needs' : 'These parts need'} the image engine: ${joinWords(wordings, 'and')}.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
   confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
@@ -330,9 +332,13 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const scopedText = target && scoped ? copy.scoped(target, description) : description;
     const repairedText = input.undone === true ? scopedText : withSpellingRepairs(scopedText, repairedInput.repairs);
     const text = overflow.length > 0 ? copy.appliedPartialBudget(repairedText, overflow) : repairedText;
-    return Object.freeze(skipped.length > 0
-      ? { kind: 'draft' as const, text: `${text.replace(/[.]+$/u, '')}. ${copy.skipped(skipped)}`, parts: replyParts, skipped }
-      : { kind: 'draft' as const, text, parts: replyParts });
+    if (skipped.length === 0) return Object.freeze({ kind: 'draft' as const, text, parts: replyParts });
+    const engineParts = skipped.filter(isCompositeIntegrationRequestV1);
+    const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item));
+    const notes: string[] = [];
+    if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
+    if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
+    return Object.freeze({ kind: 'draft' as const, text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: replyParts, skipped });
   };
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
