@@ -281,7 +281,8 @@ export const GEMINI_REGISTRATION_LIMITS = Object.freeze({
   earlyExitLoss: 1.5,
   minRelativeImprovement: 0.15,
   minAbsoluteImprovement: 1.0,
-  maxAcceptedLoss: 14,
+  maxAcceptedLoss: 10,
+  minScaleImprovementOverTranslation: 0.5,
   minInBoundsFraction: 0.85,
 });
 
@@ -563,12 +564,13 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   const clampShift = (v: number) => Math.max(-maxShift, Math.min(maxShift, v));
   const clampScale = (v: number) => Math.max(minScale, Math.min(maxScale, v));
 
-  // Stage 1: Coarse translation + scale grid on coarse anchors, keeping up to 4 distinct basins.
+  // Stage 1: Coarse translation + scale grid on coarse anchors, keeping up to 4 distinct basins plus the best pure-translation basin.
   const coarseStep = maxShift > 6 ? 2 : 1;
   const coarseScales = [0.96, 0.98, 1.0, 1.02, 1.04];
   const basins: Array<{ dx: number; dy: number; scale: number; loss: number }> = [
     { dx: 0, dy: 0, scale: 1, loss: evalLoss(0, 0, 1, coarseAnchors) },
   ];
+  let bestPureTransCoarse = { dx: 0, dy: 0, loss: basins[0]!.loss };
   const recordBasin = (dx: number, dy: number, scale: number, loss: number) => {
     if (!Number.isFinite(loss)) return;
     for (const existing of basins) {
@@ -585,14 +587,40 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   for (const scale of coarseScales) {
     for (let dy = -maxShift; dy <= maxShift; dy += coarseStep) {
       for (let dx = -maxShift; dx <= maxShift; dx += coarseStep) {
-        recordBasin(dx, dy, scale, evalLoss(dx, dy, scale, coarseAnchors));
+        const loss = evalLoss(dx, dy, scale, coarseAnchors);
+        recordBasin(dx, dy, scale, loss);
+        if (scale === 1.0 && loss < bestPureTransCoarse.loss) {
+          bestPureTransCoarse = { dx, dy, loss };
+        }
       }
     }
   }
 
-  // Stage 2: Integer-pixel and 0.005-scale refinement around each top coarse basin on fine anchors.
-  let bestDx = 0, bestDy = 0, bestScale = 1, bestLoss = identityLoss;
+  // Stage 2: Integer-pixel refinement around pure translation AND each top scale basin on fine anchors.
   const medShiftRadius = Math.max(1, coarseStep);
+  let transDx = 0, transDy = 0, transLoss = identityLoss;
+  for (let oy = -medShiftRadius; oy <= medShiftRadius; oy++) {
+    const y = clampShift(bestPureTransCoarse.dy + oy);
+    for (let ox = -medShiftRadius; ox <= medShiftRadius; ox++) {
+      const x = clampShift(bestPureTransCoarse.dx + ox);
+      const loss = evalLoss(x, y, 1, fineAnchors);
+      if (loss < transLoss) { transLoss = loss; transDx = x; transDy = y; }
+    }
+  }
+  for (const shiftStep of [0.5, 0.25] as const) {
+    const baseDx = transDx, baseDy = transDy;
+    for (let oy = -1; oy <= 1; oy++) {
+      const y = clampShift(Math.round((baseDy + oy * shiftStep) * 100) / 100);
+      for (let ox = -1; ox <= 1; ox++) {
+        const x = clampShift(Math.round((baseDx + ox * shiftStep) * 100) / 100);
+        const loss = evalLoss(x, y, 1, fineAnchors);
+        if (loss < transLoss) { transLoss = loss; transDx = x; transDy = y; }
+      }
+    }
+  }
+
+  let bestDx = transDx, bestDy = transDy, bestScale = 1, bestLoss = transLoss;
+  let scaleDx = 0, scaleDy = 0, scaleVal = 1, scaleLoss = identityLoss;
   for (const basin of basins) {
     for (let ds = -2; ds <= 2; ds++) {
       const s = clampScale(Math.round((basin.scale + ds * 0.005) * 1000) / 1000);
@@ -601,15 +629,15 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
         for (let ox = -medShiftRadius; ox <= medShiftRadius; ox++) {
           const x = clampShift(basin.dx + ox);
           const loss = evalLoss(x, y, s, fineAnchors);
-          if (loss < bestLoss) { bestLoss = loss; bestDx = x; bestDy = y; bestScale = s; }
+          if (loss < scaleLoss) { scaleLoss = loss; scaleDx = x; scaleDy = y; scaleVal = s; }
         }
       }
     }
   }
 
-  // Stage 3: Sub-pixel (0.5 px -> 0.25 px) and fine-scale (0.002 -> 0.001) refinement around the best basin.
+  // Stage 3: Sub-pixel (0.5 px -> 0.25 px) and fine-scale (0.002 -> 0.001) refinement around the best scale basin.
   for (const [shiftStep, scaleStep] of [[0.5, 0.002], [0.25, 0.001]] as const) {
-    const baseDx = bestDx, baseDy = bestDy, baseScale = bestScale;
+    const baseDx = scaleDx, baseDy = scaleDy, baseScale = scaleVal;
     for (let ds = -1; ds <= 1; ds++) {
       const s = clampScale(Math.round((baseScale + ds * scaleStep) * 10000) / 10000);
       for (let oy = -1; oy <= 1; oy++) {
@@ -617,10 +645,15 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
         for (let ox = -1; ox <= 1; ox++) {
           const x = clampShift(Math.round((baseDx + ox * shiftStep) * 100) / 100);
           const loss = evalLoss(x, y, s, fineAnchors);
-          if (loss < bestLoss) { bestLoss = loss; bestDx = x; bestDy = y; bestScale = s; }
+          if (loss < scaleLoss) { scaleLoss = loss; scaleDx = x; scaleDy = y; scaleVal = s; }
         }
       }
     }
+  }
+
+  // Prefer pure translation on one-sided corner crops unless uniform scale clearly improves alignment.
+  if (scaleLoss + GEMINI_REGISTRATION_LIMITS.minScaleImprovementOverTranslation < transLoss) {
+    bestDx = scaleDx; bestDy = scaleDy; bestScale = scaleVal; bestLoss = scaleLoss;
   }
 
   const nonIdentity = Math.abs(bestDx) >= 0.25 || Math.abs(bestDy) >= 0.25 || Math.abs(bestScale - 1) >= 0.002;
