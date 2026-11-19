@@ -367,12 +367,14 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     }
     let failures: string[] = [];
     let subjectRoute: string | undefined;
+    let failureMarkNotCheckedReason: 'too-few-photos' | undefined;
     let derivedSummary: LocalMethodDerivedSummary | undefined;
     let failure: ProjectMethodFailureSummary | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
       const summary = receipt as {
         failures?: unknown;
+        markNotCheckedReason?: unknown;
         outputPixelDigest?: unknown;
         source?: { width?: unknown; height?: unknown };
         subject?: { route?: unknown; confidence?: unknown; borderContact?: unknown };
@@ -380,6 +382,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       } | null;
       const recorded = summary?.failures;
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
+      if (summary?.markNotCheckedReason === 'too-few-photos') failureMarkNotCheckedReason = 'too-few-photos';
       if (Array.isArray(recorded)) failures = recorded.filter((reason): reason is string => typeof reason === 'string');
       if (summary && typeof summary === 'object') {
         const subjectConfidence = typeof summary.subject?.confidence === 'number' && Number.isFinite(summary.subject.confidence)
@@ -426,7 +429,9 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       ...(notes.enlargement !== null && notes.enlargementLabel ? { enlargement: notes.enlargement, enlargementLabel: notes.enlargementLabel } : {}),
       ...(notes.marginAdjusted ? { marginAdjusted: true as const, ...(notes.effectiveMargin !== null ? { effectiveMargin: notes.effectiveMargin } : {}) } : {}),
       ...(notes.markAction ? { markAction: notes.markAction } : {}),
-      ...(notes.markNotCheckedReason ? { markNotCheckedReason: notes.markNotCheckedReason } : {}),
+      ...(notes.markNotCheckedReason ?? failureMarkNotCheckedReason
+        ? { markNotCheckedReason: notes.markNotCheckedReason ?? failureMarkNotCheckedReason }
+        : {}),
       ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
   }

@@ -1,7 +1,7 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { detectEdgeTextOrMarks, findRenderedDetachedIslands, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
+import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -147,6 +147,7 @@ export interface LocalMethodReceipt {
   readonly failures: readonly string[];
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
+  readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
   readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
@@ -460,6 +461,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : null;
     const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot, decodedReplacementMark);
     if (!validatedMark.ok) return refuse(validatedMark.reason);
+    if (validatedMark.markNotCheckedReason) {
+      receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
+    }
     if (validatedMark.overlayText === 'high') {
       return refuse(validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }
@@ -491,7 +495,6 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
-    if (logosPolicy === 'remove' && !verifiedPlainMark) return refuse('mark-not-found');
     for (const helper of artifact.helpers) {
       if ((helper.op === 'subject-evidence' || helper.op === 'cutout-subject') && helper.policy === 'admitted-matte' && !input.evidence?.alpha) return refuse('admitted-matte-required');
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
@@ -500,6 +503,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (subject?.alpha && verifiedPlainMark) {
       const cleared = clearMarkFromAlpha(mask, source.width, verifiedPlainMark, markCleared);
       if (!cleared.ok) return refuse(cleared.reason);
+    }
+    if ((logosPolicy === 'remove' || logosPolicy === 'replace') && !verifiedPlainMark) {
+      const corners = checkSourceCornerZonesEmpty(source, mask);
+      if (!corners.empty) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
@@ -640,7 +647,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       marginAdjusted,
       ...(marginAdjusted ? { effectiveMargin } : {}),
       markAction,
-      ...(markAction === 'not-checked' && validatedMark.markNotCheckedReason
+      ...(validatedMark.markNotCheckedReason
         ? { markNotCheckedReason: validatedMark.markNotCheckedReason }
         : {}),
     };

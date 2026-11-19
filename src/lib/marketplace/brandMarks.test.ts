@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
 import {
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -1058,5 +1059,64 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
     });
     expect(alteredHit?.status).toBe('differs');
+  });
+
+  it('verifies all four corner zones are empty of non-product ink and detached or thinly attached matte components', () => {
+    const maskForRect = (w: number, h: number, rects: readonly { x: number; y: number; w: number; h: number }[]) => {
+      const alpha = new Uint8Array(w * h);
+      for (const r of rects) {
+        for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) alpha[y * w + x] = 255;
+      }
+      return alpha;
+    };
+
+    // 1. Clean product with empty corners -> empty.
+    const clean = canvas(240, 240);
+    paintRect(clean, 50, 44, 140, 152, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(clean, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }])).empty).toBe(true);
+
+    // 2. Solid product entering corner zone with no badge -> empty.
+    const wide = canvas(240, 240);
+    paintRect(wide, 36, 28, 168, 196, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(wide, maskForRect(240, 240, [{ x: 36, y: 28, w: 168, h: 196 }])).empty).toBe(true);
+
+    // 3. Corner badge touching the product (included in matte) -> thinly-attached-matte.
+    const touching = canvas(240, 240);
+    paintRect(touching, 40, 30, 152, 192, [80, 95, 115]);
+    paintPillBadge(touching, 184, 218, 52, 16);
+    const touchRes = checkSourceCornerZonesEmpty(
+      touching,
+      maskForRect(240, 240, [{ x: 40, y: 30, w: 152, h: 192 }, { x: 184, y: 218, w: 52, h: 16 }]),
+    );
+    expect(touchRes).toMatchObject({ empty: false, corner: 'bottom-right', reason: 'thinly-attached-matte' });
+
+    // 4. Detached matte component inside top-left corner -> detached-matte.
+    const detached = canvas(240, 240);
+    paintRect(detached, 60, 50, 120, 140, [80, 95, 115]);
+    paintPillBadge(detached, 6, 6, 48, 14);
+    const detRes = checkSourceCornerZonesEmpty(
+      detached,
+      maskForRect(240, 240, [{ x: 60, y: 50, w: 120, h: 140 }, { x: 6, y: 6, w: 48, h: 14 }]),
+    );
+    expect(detRes).toMatchObject({ empty: false, corner: 'top-left', reason: 'detached-matte' });
+
+    // 5. Non-product ink in top-right corner outside matte -> non-product-ink.
+    const nonProd = canvas(240, 240);
+    paintRect(nonProd, 50, 44, 140, 152, [80, 95, 115]);
+    paintPillBadge(nonProd, 184, 6, 48, 14);
+    const inkRes = checkSourceCornerZonesEmpty(nonProd, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }]));
+    expect(inkRes).toMatchObject({ empty: false, corner: 'top-right', reason: 'non-product-ink' });
+
+    // 6. Transparent photo with empty corners -> empty; transparent photo with corner ink outside matte -> non-product-ink.
+    const transClean = canvas(240, 240, [0, 0, 0], 0);
+    paintRect(transClean, 50, 44, 140, 152, [80, 95, 115]);
+    expect(checkSourceCornerZonesEmpty(transClean, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }])).empty).toBe(true);
+    const transInk = { width: 240, height: 240, rgba: transClean.rgba.slice() };
+    paintRect(transInk, 10, 218, 44, 14, [24, 60, 120]);
+    expect(checkSourceCornerZonesEmpty(transInk, maskForRect(240, 240, [{ x: 50, y: 44, w: 140, h: 152 }]))).toMatchObject({
+      empty: false,
+      corner: 'bottom-left',
+      reason: 'non-product-ink',
+    });
   });
 });

@@ -5,6 +5,7 @@ import {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -23,6 +24,7 @@ import {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CornerZonesEmptyResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type OverlayTextFinding,
@@ -50,6 +52,7 @@ export {
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  checkSourceCornerZonesEmpty,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -69,6 +72,7 @@ export {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CornerZonesEmptyResult,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
   type GeneralImageMethodLogoCorner,
@@ -426,7 +430,8 @@ export interface MethodResultCardNotes {
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
   const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
-  const markNotCheckedReason = markAction === 'not-checked' ? (derived?.markNotCheckedReason ?? 'too-few-photos') : null;
+  const markNotCheckedReason = derived?.markNotCheckedReason
+    ?? (markAction === 'not-checked' ? 'too-few-photos' : null);
   return {
     enlargement,
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,

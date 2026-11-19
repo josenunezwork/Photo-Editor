@@ -146,6 +146,7 @@ describe('projectMethodNeedCheckModel', () => {
       checkRow(3, 'edge-text', { failure: { failures: ['edge-text-or-marks'] } }),
       checkRow(4, 'missing-logo', { failure: { failures: ['mark-not-found'] } }),
       checkRow(5, 'diff-logo', { failure: { failures: ['logo-differs'] } }),
+      checkRow(6, 'uncertain-logo', { failure: { failures: ['logo-uncertain'] } }),
     ]);
     expect(markAndOverlayGroups.map(g => ({ kind: g.kind, title: g.title, canRetry: g.canRetryWithSettings }))).toEqual([
       { kind: 'logo-check', title: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, canRetry: true },
@@ -155,6 +156,7 @@ describe('projectMethodNeedCheckModel', () => {
       { kind: 'edge-text-or-marks', title: PROJECT_METHOD_NEED_CHECK_GROUPS['edge-text-or-marks'].title, canRetry: false },
     ]);
     expect(projectMethodReasonText(['logo-differs'])).toBe('Logo differs from the look’s logo.');
+    expect(projectMethodReasonText(['logo-uncertain'])).toBe('Couldn’t tell whether this photo has a logo.');
   });
 
   it('uses plain shop-owner words without technical jargon in every group title and fix', () => {

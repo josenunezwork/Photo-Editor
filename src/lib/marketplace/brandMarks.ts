@@ -2922,3 +2922,274 @@ export function findRenderedDetachedIslands(
   if (inkPixels < 6 && maxIslandPixels < 4) return null;
   return { islandCount: detComps.length, inkPixels, maxIslandPixels };
 }
+
+export interface CornerZonesEmptyResult {
+  readonly empty: boolean;
+  readonly corner?: BrandMarkCorner;
+  readonly reason?: 'non-plain-corner' | 'non-product-ink' | 'detached-matte' | 'thinly-attached-matte';
+}
+
+/**
+ * Verifies that all four corner zones of `image` (sized to the mark-size limits) are demonstrably empty of any
+ * unlearned logo: no non-product ink outside the product matte, and no detached or thinly attached component of the
+ * matte inside those zones. Used by `remove` and `replace` when a photo has no matched learned mark so a photo with
+ * an unlearned corner logo is never marked Ready.
+ */
+export function checkSourceCornerZonesEmpty(
+  image: BrandMarkRaster,
+  subjectAlpha: Uint8Array,
+): CornerZonesEmptyResult {
+  const { width: sw, height: sh, rgba: srcRgba } = image;
+  if (sw < 32 || sh < 32 || srcRgba.length !== sw * sh * 4 || subjectAlpha.length !== sw * sh) {
+    return { empty: false, reason: 'non-plain-corner' };
+  }
+  const scale = Math.min(1, 500 / Math.max(sw, sh));
+  const w = Math.max(16, Math.round(sw * scale));
+  const h = Math.max(16, Math.round(sh * scale));
+  const n = w * h;
+  const rgba = scale === 1 ? srcRgba : (() => {
+    const out = new Uint8Array(n * 4);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.floor(y * sh / h), y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / h));
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.floor(x * sw / w), x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / w));
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
+          const p = (sy * sw + sx) * 4;
+          r += srcRgba[p]!; g += srcRgba[p + 1]!; b += srcRgba[p + 2]!; a += srcRgba[p + 3]!;
+        }
+        const count = (x1 - x0) * (y1 - y0), o = (y * w + x) * 4;
+        out[o] = Math.round(r / count); out[o + 1] = Math.round(g / count); out[o + 2] = Math.round(b / count); out[o + 3] = Math.round(a / count);
+      }
+    }
+    return out;
+  })();
+
+  const on = new Uint8Array(n);
+  const srcVis = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const sy0 = Math.floor(y * sh / h), sy1 = Math.max(sy0 + 1, Math.ceil((y + 1) * sh / h));
+    for (let x = 0; x < w; x++) {
+      const sx0 = Math.floor(x * sw / w), sx1 = Math.max(sx0 + 1, Math.ceil((x + 1) * sw / w));
+      let hasMatte = 0, hasVis = 0;
+      for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) {
+        const si = sy * sw + sx;
+        if (subjectAlpha[si]! >= 16) hasMatte = 1;
+        if (srcRgba[si * 4 + 3]! >= 16) hasVis = 1;
+        if (hasMatte && hasVis) break;
+      }
+      const i = y * w + x;
+      on[i] = hasMatte;
+      srcVis[i] = hasVis;
+    }
+  }
+
+  const R = BRAND_MARK_RULES;
+  const zoneW = Math.min(w, Math.max(24, Math.round(w * Math.min(0.40, R.maximumWidth + R.maximumInset))));
+  const zoneH = Math.min(h, Math.max(16, Math.round(h * Math.min(0.20, R.maximumHeight + R.maximumInset))));
+  const workingRaster: BrandMarkRaster = { width: w, height: h, rgba };
+  const sweep = estimateStudioSweepField({ width: w, height: h, data: rgba });
+  const prodHalo = dilate(on, w, h, 2);
+  const bPix = new Float64Array(3);
+
+  const zones = CORNERS.map(corner => ({
+    corner,
+    zone: {
+      x: right(corner) ? w - zoneW : 0,
+      y: bottom(corner) ? h - zoneH : 0,
+      width: zoneW,
+      height: zoneH,
+    },
+  }));
+
+  // 1. Check for any non-product ink (or non-plain backdrop where logos cannot be ruled out) in all four corner zones.
+  for (const { corner, zone } of zones) {
+    let outerTotal = 0, outerTransparent = 0;
+    const outerY = bottom(corner) ? [h - 1, Math.max(0, h - 2)] : [0, Math.min(h - 1, 1)];
+    const outerX = right(corner) ? [w - 1, Math.max(0, w - 2)] : [0, Math.min(w - 1, 1)];
+    for (let x = zone.x; x < zone.x + zone.width; x++) for (const y of outerY) {
+      outerTotal++;
+      if (!srcVis[y * w + x]) outerTransparent++;
+    }
+    for (let y = zone.y; y < zone.y + zone.height; y++) for (const x of outerX) {
+      outerTotal++;
+      if (!srcVis[y * w + x]) outerTransparent++;
+    }
+    const transparentCorner = outerTotal > 0 && outerTransparent / outerTotal >= 0.80;
+    const nonProdInk = new Uint8Array(zone.width * zone.height);
+
+    if (transparentCorner) {
+      for (let ly = 0; ly < zone.height; ly++) {
+        const y = zone.y + ly;
+        for (let lx = 0; lx < zone.width; lx++) {
+          const x = zone.x + lx;
+          const idx = y * w + x;
+          if (!prodHalo[idx] && srcVis[idx]) nonProdInk[ly * zone.width + lx] = 1;
+        }
+      }
+    } else {
+      const backdrop = cornerBackdrop(workingRaster, zone, corner);
+      if (!backdrop.plain && !sweep) {
+        return { empty: false, corner, reason: 'non-plain-corner' };
+      }
+      for (let ly = 0; ly < zone.height; ly++) {
+        const y = zone.y + ly;
+        for (let lx = 0; lx < zone.width; lx++) {
+          const x = zone.x + lx;
+          const idx = y * w + x;
+          if (prodHalo[idx] || !srcVis[idx]) continue;
+          const p = idx * 4;
+          let br: number, bg: number, bb: number;
+          if (sweep) {
+            const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / w));
+            const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / h));
+            sampleStudioSweepAt(sweep, wx, wy, bPix);
+            br = bPix[0]!; bg = bPix[1]!; bb = bPix[2]!;
+          } else {
+            br = backdrop.rgb[0]; bg = backdrop.rgb[1]; bb = backdrop.rgb[2];
+          }
+          const dist = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
+          if (dist > R.inkDistance) nonProdInk[ly * zone.width + lx] = 1;
+        }
+      }
+    }
+
+    const inkComps = labelComponents(nonProdInk, zone.width, zone.height, 8);
+    let totalSuspicious = 0;
+    for (const comp of inkComps.components) {
+      if (comp.pixels < 2) continue;
+      // Excuse only a smooth, neutral grounded contact shadow directly attached to the product halo; any detached
+      // ink, chromatic ink, or sharp stroke (including grey corner logos) fails closed.
+      let isSoftAttachedShadow = !transparentCorner;
+      if (isSoftAttachedShadow) {
+        let touchesHalo = false;
+        let maxContrast = 0;
+        let maxChroma = 0;
+        let maxDist = 0;
+        for (let ly = comp.box.y; ly < comp.box.y + comp.box.height && isSoftAttachedShadow; ly++) {
+          const y = zone.y + ly;
+          for (let lx = comp.box.x; lx < comp.box.x + comp.box.width; lx++) {
+            if (inkComps.labels[ly * zone.width + lx] !== comp.id) continue;
+            const x = zone.x + lx;
+            const p = (y * w + x) * 4;
+            const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+            maxChroma = Math.max(maxChroma, Math.max(r, g, b) - Math.min(r, g, b));
+            maxDist = Math.max(maxDist, Math.max(255 - r, 255 - g, 255 - b));
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = y + dy;
+              if (ny < 0 || ny >= h) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = x + dx;
+                if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+                if (prodHalo[ny * w + nx]) touchesHalo = true;
+                else {
+                  const np = (ny * w + nx) * 4;
+                  const step = Math.max(Math.abs(r - rgba[np]!), Math.abs(g - rgba[np + 1]!), Math.abs(b - rgba[np + 2]!));
+                  if (step > maxContrast) maxContrast = step;
+                }
+              }
+            }
+          }
+        }
+        if (!touchesHalo || maxChroma > 16 || maxDist > 48 || maxContrast > 14) {
+          isSoftAttachedShadow = false;
+        }
+      }
+      if (!isSoftAttachedShadow) {
+        if (comp.pixels >= 8) return { empty: false, corner, reason: 'non-product-ink' };
+        totalSuspicious += comp.pixels;
+      }
+    }
+    if (totalSuspicious >= 12) return { empty: false, corner, reason: 'non-product-ink' };
+  }
+
+  // 2. Check for any detached matte component wholly inside a corner zone.
+  let anyCornerHasMatte = false;
+  for (const { corner, zone } of zones) {
+    const zoneMatte = new Uint8Array(zone.width * zone.height);
+    let count = 0;
+    for (let ly = 0; ly < zone.height; ly++) {
+      const row = (zone.y + ly) * w + zone.x;
+      const zRow = ly * zone.width;
+      for (let lx = 0; lx < zone.width; lx++) {
+        if (on[row + lx]) { zoneMatte[zRow + lx] = 1; count++; }
+      }
+    }
+    if (count < 8) continue;
+    anyCornerHasMatte = true;
+    const zLabeled = labelComponents(zoneMatte, zone.width, zone.height, 8);
+    for (const comp of zLabeled.components) {
+      if (comp.pixels < 8) continue;
+      const touchesInwardX = right(corner) ? comp.box.x === 0 : comp.box.x + comp.box.width === zone.width;
+      const touchesInwardY = bottom(corner) ? comp.box.y === 0 : comp.box.y + comp.box.height === zone.height;
+      if (!touchesInwardX && !touchesInwardY) {
+        return { empty: false, corner, reason: 'detached-matte' };
+      }
+    }
+  }
+  if (!anyCornerHasMatte) return { empty: true };
+
+  // 3. Check for any thinly attached matte component inside a corner zone (such as a corner badge touching the product).
+  const minEdge = Math.min(w, h);
+  const radii = [...new Set([
+    Math.max(3, Math.round(minEdge * 0.015)),
+    Math.max(5, Math.round(minEdge * 0.025)),
+    Math.max(7, Math.round(minEdge * 0.032)),
+  ])];
+  const minResidualPixels = Math.max(20, Math.round(n * 0.0004));
+  const minResidualWidth = Math.max(10, Math.round(w * R.minimumWidth * 0.5));
+  const minResidualHeight = Math.max(4, Math.round(h * R.minimumHeight * 0.5));
+
+  for (const radius of radii) {
+    const eroded = erode(on, w, h, radius);
+    const erodedLabeled = labelComponents(eroded, w, h, 8);
+    if (!erodedLabeled.components.length) continue;
+
+    for (const { corner, zone } of zones) {
+      const zx0 = zone.x, zy0 = zone.y, zx1 = zone.x + zone.width, zy1 = zone.y + zone.height;
+      const outsideIds = new Set<number>();
+      for (const comp of erodedLabeled.components) {
+        const b = comp.box;
+        if (b.x < zx0 || b.y < zy0 || b.x + b.width > zx1 || b.y + b.height > zy1) {
+          outsideIds.add(comp.id);
+        }
+      }
+      if (outsideIds.size === 0) continue;
+
+      // A solid core wholly inside the corner zone that broke off under neck erosion was thinly attached.
+      for (const comp of erodedLabeled.components) {
+        if (!outsideIds.has(comp.id) && comp.pixels >= 4) {
+          return { empty: false, corner, reason: 'thinly-attached-matte' };
+        }
+      }
+
+      // A thinner badge dissolved by erosion leaves a mark-sized residual outside the dilated main product core.
+      const coreOutside = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        if (outsideIds.has(erodedLabeled.labels[i]!)) coreOutside[i] = 1;
+      }
+      const reconstructed = dilate(coreOutside, w, h, Math.ceil(radius * Math.SQRT2) + 1);
+      const residual = new Uint8Array(zone.width * zone.height);
+      let residualCount = 0;
+      for (let ly = 0; ly < zone.height; ly++) {
+        const y = zy0 + ly;
+        for (let lx = 0; lx < zone.width; lx++) {
+          const idx = y * w + (zx0 + lx);
+          if (on[idx] && !reconstructed[idx]) {
+            residual[ly * zone.width + lx] = 1;
+            residualCount++;
+          }
+        }
+      }
+      if (residualCount < minResidualPixels) continue;
+      const resComps = labelComponents(residual, zone.width, zone.height, 8).components;
+      for (const comp of resComps) {
+        if (comp.pixels >= minResidualPixels && comp.box.width >= minResidualWidth && comp.box.height >= minResidualHeight) {
+          return { empty: false, corner, reason: 'thinly-attached-matte' };
+        }
+      }
+    }
+  }
+
+  return { empty: true };
+}

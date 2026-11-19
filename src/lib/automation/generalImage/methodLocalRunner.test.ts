@@ -343,7 +343,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(Array.from(removed.candidate.preview.rgba.slice(pIdx, pIdx + 4))).toEqual([255, 255, 255, 255]);
     }
 
-    // Corner ink touching the product with NO learned mark: keep leaves as-is with markAction='none'; remove refuses mark-not-found.
+    // Corner ink touching the product with NO learned mark: keep leaves as-is with markAction='none'; remove holds as logo-uncertain.
     const touchingUnlearned = studioProductWithCornerMark({ productBox: { x: 40, y: 30, w: 152, h: 192 }, withMark: true });
     const keptUnlearned = await runLocalMethod(noLogosMethod, touchingUnlearned);
     expect(keptUnlearned.status).toBe('checks-passed');
@@ -353,7 +353,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
     const removeUnlearned = await runLocalMethod(removeMethod, touchingUnlearned);
     expect(removeUnlearned.status).toBe('needs-check');
-    expect(removeUnlearned.receipt.failures).toEqual(['mark-not-found']);
+    expect(removeUnlearned.receipt.failures).toEqual(['logo-uncertain']);
 
     // Detached corner ink with NO learned mark still triggers more-than-one-product even under logos: 'remove'.
     const detachedUnlearned = await runLocalMethod(removeMethod, s1);
@@ -1606,6 +1606,115 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(refAlteredRes.receipt.failures).toEqual(['logo-differs']);
     }
   }, 30_000);
+
+  it('holds remove/replace without a matched learned mark unless all four corner zones are demonstrably empty, and preserves too-few-photos', async () => {
+    // Reviewer's case: two distinct photos (too few to learn -> zero templates), one with a corner badge touching
+    // the product and one clean product photo with empty corners.
+    const touchingBadge = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 40, y: 30, w: 152, h: 192, rgb: [72, 92, 118] },
+      withMark: true,
+    });
+    const cleanEmpty = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
+      withMark: false,
+    });
+    const smallSet = learnBrandMarks([touchingBadge, cleanEmpty]);
+    expect(smallSet.templates).toHaveLength(0);
+    expect(smallSet.distinctPhotos).toBe(2);
+
+    const badgeEvidence = await buildLocalMethodMarkEvidence(touchingBadge, smallSet);
+    const cleanEvidence = await buildLocalMethodMarkEvidence(cleanEmpty, smallSet);
+    expect(badgeEvidence?.notCheckedReason).toBe('too-few-photos');
+    expect(cleanEvidence?.notCheckedReason).toBe('too-few-photos');
+
+    const base = await whiteMethod();
+    base.artifact.targetProfile.width = 240;
+    base.artifact.targetProfile.height = 240;
+    const shopRgba = new Uint8Array(40 * 16 * 4);
+    for (let i = 0; i < 40 * 16; i++) shopRgba.set([24, 48, 96, 255], i * 4);
+    const shopMark = await encodeReplacementMarkPng({ width: 40, height: 16, rgba: shopRgba, corner: 'bottom-left', size: 0.2, inset: 0.025 });
+
+    const replaceMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'replace' as const, mark: shopMark }, maxEnlargement: 1.25 } };
+    const removeMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'remove' as const }, maxEnlargement: 1.25 } };
+    const keepMethod = { ...base, artifact: { ...base.artifact, logos: { policy: 'keep' as const }, maxEnlargement: 1.25 } };
+
+    // Reviewer's case under replace: held with logo-uncertain, never Ready with both logos, and too-few-photos carried.
+    const replaceBadge = await runLocalMethod(replaceMethod, { ...touchingBadge, markEvidence: badgeEvidence });
+    expect(replaceBadge.status).toBe('needs-check');
+    expect(replaceBadge.receipt.failures).toEqual(['logo-uncertain']);
+    expect(replaceBadge.receipt.markNotCheckedReason).toBe('too-few-photos');
+
+    // Same touching-badge photo under remove: held with logo-uncertain and too-few-photos carried.
+    const removeBadge = await runLocalMethod(removeMethod, { ...touchingBadge, markEvidence: badgeEvidence });
+    expect(removeBadge.status).toBe('needs-check');
+    expect(removeBadge.receipt.failures).toEqual(['logo-uncertain']);
+    expect(removeBadge.receipt.markNotCheckedReason).toBe('too-few-photos');
+
+    // Keep policy is unaffected.
+    const keepBadge = await runLocalMethod(keepMethod, { ...touchingBadge, markEvidence: badgeEvidence });
+    expect(keepBadge.status).toBe('checks-passed');
+    if (keepBadge.status === 'checks-passed') {
+      expect(keepBadge.receipt.derived?.markAction).toBe('not-checked');
+      expect(keepBadge.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+    }
+
+    // Clean product photo with empty corners under replace with zero templates: still Ready, and too-few-photos is NOT dropped.
+    const replaceClean = await runLocalMethod(replaceMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
+    expect(replaceClean.status).toBe('checks-passed');
+    if (replaceClean.status === 'checks-passed') {
+      expect(replaceClean.receipt.derived?.markAction).toBe('replaced');
+      expect(replaceClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+      expect(replaceClean.receipt.markNotCheckedReason).toBe('too-few-photos');
+    }
+
+    // Clean product photo with empty corners under remove with zero templates: Ready, carrying too-few-photos.
+    const removeClean = await runLocalMethod(removeMethod, { ...cleanEmpty, markEvidence: cleanEvidence });
+    expect(removeClean.status).toBe('checks-passed');
+    if (removeClean.status === 'checks-passed') {
+      expect(removeClean.receipt.derived?.markAction).toBe('not-checked');
+      expect(removeClean.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
+    }
+
+    // Non-product ink sitting inside a corner zone (outside an admitted product matte) -> held as logo-uncertain.
+    const withCornerInk = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 48, y: 40, w: 144, h: 160, rgb: [130, 82, 68] },
+      withMark: true,
+    });
+    const admittedAlpha = new Uint8Array(240 * 240);
+    for (let y = 40; y < 200; y++) for (let x = 48; x < 192; x++) admittedAlpha[y * 240 + x] = 255;
+    const cornerInkRes = await runLocalMethod(replaceMethod, {
+      ...withCornerInk,
+      evidence: {
+        width: 240,
+        height: 240,
+        pixelDigest: await sha256Bytes(withCornerInk.rgba),
+        alpha: admittedAlpha,
+        confidence: 0.99,
+      },
+      markEvidence: await buildLocalMethodMarkEvidence(withCornerInk, smallSet),
+    });
+    expect(cornerInkRes.status).toBe('needs-check');
+    expect(cornerInkRes.receipt.failures).toEqual(['logo-uncertain']);
+
+    // Solid rectangular product entering a corner zone with no badge and no thin attachment -> still Ready.
+    const wideClean = studioProductWithCornerMark({
+      width: 240,
+      height: 240,
+      productBox: { x: 40, y: 30, w: 152, h: 192, rgb: [72, 92, 118] },
+      withMark: false,
+    });
+    const replaceWideClean = await runLocalMethod(replaceMethod, {
+      ...wideClean,
+      markEvidence: await buildLocalMethodMarkEvidence(wideClean, smallSet),
+    });
+    expect(replaceWideClean.status).toBe('checks-passed');
+  });
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
