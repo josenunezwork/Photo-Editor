@@ -180,4 +180,41 @@ describe('device-enforced pixel lock (guard on what a paid edit may change)', ()
       expect(measureOutsideFeatherMaxDelta(source, restored.pixels, weights)).toBe(0);
     }
   });
+
+  it('does not falsely reject a strictly in-mask edit whose bilinear/JPEG resampling blurs 1 px outside the boundary', () => {
+    const width = 96;
+    const height = 96;
+    const inside = (x: number, y: number) => x >= 24 && x < 72 && y >= 24 && y < 72;
+    const source = makeRgba(width, height, () => [60, 80, 110, 255]);
+    const mask = makeMaskRgba(width, height, inside);
+
+    // Paint bright red inside the mask and add a 1-px resampling halo just outside the mask edge,
+    // leaving 2+ px outside identical to source (the exact pattern produced by full-frame JPEG carriers).
+    const resampledInMask = makeRgba(width, height, (x, y) => {
+      if (inside(x, y)) return [230, 20, 20, 255];
+      if (x >= 23 && x <= 72 && y >= 23 && y <= 72) return [145, 50, 65, 255];
+      return [60, 80, 110, 255];
+    });
+
+    const spill = detectBoundarySpillDiscontinuity(source, resampledInMask, mask, width, height);
+    expect(spill.rejected).toBe(false);
+  });
+
+  it('measures boundary discontinuity on the composited result against the source’s own edge contrast there', () => {
+    const width = 96;
+    const height = 96;
+    const inside = (x: number, y: number) => x >= 24 && x < 72 && y >= 24 && y < 72;
+    // Source already has strong natural contrast at the boundary: dark interior [40, 44, 48] vs bright exterior [200, 200, 200] (srcSeam = 160).
+    const source = makeRgba(width, height, (x, y) => (inside(x, y) ? [40, 44, 48, 255] : [200, 200, 200, 255]));
+    const mask = makeMaskRgba(width, height, inside);
+
+    // Even if raw candidate spilled a mid-tone [130, 130, 130] across the edge, locking back produces
+    // composited edge contrast (200 - 70 = 130) that is LOWER than the source's own natural contrast (160).
+    const acrossHighContrastEdge = makeRgba(width, height, (x, y) => (
+      x >= 40 && x < 90 && y >= 28 && y < 68 ? [130, 130, 130, 255] : inside(x, y) ? [40, 44, 48, 255] : [200, 200, 200, 255]
+    ));
+
+    const spill = detectBoundarySpillDiscontinuity(source, acrossHighContrastEdge, mask, width, height);
+    expect(spill.rejected).toBe(false);
+  });
 });

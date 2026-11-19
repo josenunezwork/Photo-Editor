@@ -267,6 +267,8 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
   }
   let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
   let alignedPixels: Uint8Array | null = null;
+  let guarded: ReturnType<typeof guardGenerativeDetail>;
+  let output: Uint8Array;
   try {
     // Measurement only: applying the outside-mask fit under the mask raised interior error on saved carriers.
     drift = correctGenerativeDrift(target.source, frame, target.mask, target.width, target.height, { apply: false });
@@ -274,25 +276,29 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
       ? alignCandidateToSourceOutsideMask(target.source, drift.pixels, target.mask, target.width, target.height)
       : { pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false };
     alignedPixels = registration.reRegistered ? registration.pixels : null;
-    if (target.mask !== null) {
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height);
-      if (spill.rejected) {
-        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
-      }
-    }
     // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
     // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
     restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
+    // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
+    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
+    input.checkpoint?.();
+    output = guarded.pixels;
+    if (focus) {
+      output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
+    }
+    if (target.mask !== null) {
+      const compositedTarget = focus ? cropGeminiFocusWindow(output, focus) : output;
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, compositedTarget);
+      if (focus) compositedTarget.fill(0);
+      if (spill.rejected) {
+        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
+      }
+    }
+    if (focus) {
+      guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
+    }
   } finally { frame.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
-  // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
-  const guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
-  input.checkpoint?.();
-  let output = guarded.pixels;
-  if (focus) {
-    output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
-    guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
-  }
   if (mask !== null) {
     verifyCandidatePixelLock(source, output, inwardFeatherWeights(mask, width, height, GEMINI_PASTE_FEATHER_PIXELS));
   }

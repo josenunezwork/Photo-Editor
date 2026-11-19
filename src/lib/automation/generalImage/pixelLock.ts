@@ -27,7 +27,7 @@ export interface GeneralImagePixelLockSummary {
 
 export const PIXEL_LOCK_INWARD_FEATHER_PX = 2;
 export const BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD = 28;
-export const BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD = 32;
+export const BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD = 44;
 export const BOUNDARY_SPILL_MIN_RUN_PX = 12;
 export const BOUNDARY_SPILL_MIN_PERIMETER_FRACTION = 0.15;
 
@@ -305,8 +305,12 @@ function maxRgbDelta(a: Uint8Array, aOff: number, b: Uint8Array, bOff: number): 
 }
 
 /**
- * Detects whether a raw uncomposited model output painted a continuous structure across the region
- * boundary so that restoring the outside from source introduces a visible artificial cut along the edge.
+ * Detects whether locking a candidate to `mask` introduces a visible artificial discontinuity at the
+ * region edge on the COMPOSITED result compared to the source's own edge contrast there.
+ *
+ * Requires genuine spill extending beyond 1-px resampling bleed (at least 2 px outside when in bounds)
+ * AND a newly introduced edge jump on the composited image exceeding `BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD`
+ * above both the source's natural edge contrast and the raw model output's edge contrast.
  */
 export function detectBoundarySpillDiscontinuity(
   sourceRgba: Uint8Array,
@@ -314,16 +318,21 @@ export function detectBoundarySpillDiscontinuity(
   mask: Uint8Array,
   width: number,
   height: number,
+  compositedRgba?: Uint8Array,
 ): BoundarySpillReport {
   const count = width * height;
   const isRgba = mask.length === count * 4;
   if (
     sourceRgba.length !== count * 4
     || rawCandidateRgba.length !== count * 4
+    || (compositedRgba !== undefined && compositedRgba.length !== count * 4)
     || (!isRgba && mask.length !== count)
   ) {
     throw new RangeError('Boundary-spill inputs do not match their declared dimensions.');
   }
+
+  const composited = compositedRgba
+    ?? compositeWithInwardMaskLock(sourceRgba, rawCandidateRgba, mask, width, height, PIXEL_LOCK_INWARD_FEATHER_PX).pixels;
 
   const bridged = new Uint8Array(count);
   let boundaryPixels = 0;
@@ -339,10 +348,12 @@ export function detectBoundarySpillDiscontinuity(
 
       let isBoundary = false;
       let isBridged = false;
-      const neighbors: readonly (readonly [number, number])[] = [
-        [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1],
+      const directions: readonly (readonly [number, number])[] = [
+        [-1, 0], [1, 0], [0, -1], [0, 1],
       ];
-      for (const [nx, ny] of neighbors) {
+      for (const [dx, dy] of directions) {
+        const nx = x + dx;
+        const ny = y + dy;
         if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
         const nIdx = ny * width + nx;
         if (maskAlphaAt(mask, nIdx, isRgba) !== 0) continue;
@@ -352,13 +363,24 @@ export function detectBoundarySpillDiscontinuity(
 
         const rawOutDelta = maxRgbDelta(rawCandidateRgba, outOff, sourceRgba, outOff);
         if (rawOutDelta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
+        // Distinguish real continuous spill from 1-px bilinear/JPEG resampling ringing of a strictly in-mask edit.
+        const nx2 = x + dx * 2;
+        const ny2 = y + dy * 2;
+        if (nx2 >= 0 && nx2 < width && ny2 >= 0 && ny2 < height) {
+          const n2Idx = ny2 * width + nx2;
+          if (maskAlphaAt(mask, n2Idx, isRgba) === 0 && sourceRgba[n2Idx * 4 + 3]! > 0) {
+            const rawOut2Delta = maxRgbDelta(rawCandidateRgba, n2Idx * 4, sourceRgba, n2Idx * 4);
+            if (rawOut2Delta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
+          }
+        }
         const rawInDelta = maxRgbDelta(rawCandidateRgba, inOff, sourceRgba, inOff);
         if (rawInDelta < BOUNDARY_SPILL_OUTSIDE_DELTA_THRESHOLD) continue;
 
+        // Measure the visible discontinuity on the COMPOSITED image against source's own edge contrast there.
         const rawSeam = maxRgbDelta(rawCandidateRgba, inOff, rawCandidateRgba, outOff);
         const srcSeam = maxRgbDelta(sourceRgba, inOff, sourceRgba, outOff);
-        const cutSeam = maxRgbDelta(rawCandidateRgba, inOff, sourceRgba, outOff);
-        if (cutSeam - Math.max(rawSeam, srcSeam) >= BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD) {
+        const compSeam = maxRgbDelta(composited, inOff, composited, outOff);
+        if (compSeam - Math.max(rawSeam, srcSeam) >= BOUNDARY_DISCONTINUITY_DELTA_THRESHOLD) {
           isBridged = true;
           break;
         }
@@ -531,16 +553,16 @@ export function enforceServiceCandidatePixelLock(
   const aligned = options.mutate === false
     ? { pixels: candidateBytes, shiftX: 0, shiftY: 0, reRegistered: false }
     : alignCandidateToSourceOutsideMask(sourceBytes, candidateBytes, maskBytes, source.width, source.height);
-  const spill = detectBoundarySpillDiscontinuity(sourceBytes, aligned.pixels, maskBytes, source.width, source.height);
-  if (spill.rejected) {
-    return { ok: false, reason: 'boundary-spill-rejected', message: spill.message ?? PIXEL_LOCK_COPY.boundarySpillRejected };
-  }
   if (options.mutate === false) {
     const weights = inwardFeatherWeights(maskBytes, source.width, source.height, featherPx);
     try {
       verifyCandidatePixelLock(sourceBytes, candidateBytes, weights);
     } catch {
       return { ok: false, reason: 'outside-violation', message: PIXEL_LOCK_COPY.outsideViolation };
+    }
+    const spill = detectBoundarySpillDiscontinuity(sourceBytes, candidateBytes, maskBytes, source.width, source.height, candidateBytes);
+    if (spill.rejected) {
+      return { ok: false, reason: 'boundary-spill-rejected', message: spill.message ?? PIXEL_LOCK_COPY.boundarySpillRejected };
     }
     let editableAreaPixels = 0;
     let insideAreaChangedPixels = 0;
@@ -573,6 +595,10 @@ export function enforceServiceCandidatePixelLock(
     };
   }
   const composite = compositeWithInwardMaskLock(sourceBytes, aligned.pixels, maskBytes, source.width, source.height, featherPx);
+  const spill = detectBoundarySpillDiscontinuity(sourceBytes, aligned.pixels, maskBytes, source.width, source.height, composite.pixels);
+  if (spill.rejected) {
+    return { ok: false, reason: 'boundary-spill-rejected', message: spill.message ?? PIXEL_LOCK_COPY.boundarySpillRejected };
+  }
   const encoded = encodeGeneralImagePixels(source.width, source.height, composite.pixels);
   if (!encoded) {
     return { ok: false, reason: 'invalid-pixels', message: PIXEL_LOCK_COPY.outsideViolation };
