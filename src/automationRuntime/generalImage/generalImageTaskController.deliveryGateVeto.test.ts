@@ -18,7 +18,7 @@ const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(imag
 const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping here.', unmet: [] };
 const PASS: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['product-hue'] };
 const FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['product-hue'], measured: ['product-hue'] };
-const resultPixels = (index: number) => encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 60 + index, 50, 60, 255]))!;
+const resultPixels = (index: number) => encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 60 + index * 30, 50, 60, 255]))!;
 const review = (request: GeneralImageModelRequest, verdict: 'accept' | 'revise' | 'uncertain' = 'accept', severity?: GeneralImageQualityFinding['severity']): GeneralImageProposal => ({
   kind: 'critique', verdict, summary: 'Reviewed result.', issues: verdict === 'accept' ? [] : ['An inherited issue remains.'], ...(verdict === 'uncertain' ? { uncertainReason: 'ambiguous-result' as const } : {}),
   qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: severity ? [{ requirementId: 'req-1', viewIds: request.qualityEvidence!.views.filter(v => v.kind === 'individual-full').map(v => v.viewId).slice(0, 2), bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Rough edge.', origin: 'inherited', disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing' }] : [] },
@@ -279,8 +279,8 @@ describe('opt-in host identity veto across delivery paths', () => {
       critic: request => review(request, 'revise', 'minor'),
     });
     await f.start;
-    expect(f.planners).toHaveLength(1);
-    await expectHeldUncheckedPeople(f.controller, 'candidate-1');
+    expect(f.planners.map(request => request.routing.route)).toEqual(['routine', 'repair']);
+    await expectHeldUncheckedPeople(f.controller, 'candidate-2');
   });
 
   it('still fails closed on minor delivery when a real product failure accompanies unchecked people', async () => {

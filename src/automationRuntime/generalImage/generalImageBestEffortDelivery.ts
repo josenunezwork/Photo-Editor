@@ -211,13 +211,35 @@ export function generalImageCitedAreaChange(parent: GeneralImagePixels, candidat
   return Object.freeze({ pixels: marked, meanDeltaE, changedShare, activePixels, activeMeanDeltaE, changed: meanDeltaE >= GENERAL_IMAGE_RELAXED_MEAN_DELTA_E || changedShare >= GENERAL_IMAGE_RELAXED_CHANGED_SHARE });
 }
 
+export interface GeneralImageRelaxedAcceptOptions {
+  /** Number of repair turns already attempted after a revise verdict in the current intent. */
+  readonly repairAttempts?: number;
+  /** True when time or the repair budget is exhausted so no free on-device repair turn can run. */
+  readonly repairBudgetExhausted?: boolean;
+}
+
 /**
  * Opt-in relaxed accept: a current-intent revise (or reject) verdict with no open critical or major finding, deliverable under the
  * best-effort checks, that visibly CHANGED the cited area against its parent (or the source for a first candidate). The cited area is
  * the previous review's finding boxes, else the permission or target region, else the frame (an empty `citedBoxes`).
+ * On a revise verdict, at least one free on-device repair turn must be attempted before relaxed acceptance unless time or the repair
+ * budget is exhausted.
  */
-export function generalImageRelaxedAccept(candidate: GeneralImageCandidate, parent: GeneralImagePixels, citedBoxes: readonly GeneralImageInspectionRect[], intentRevision: number, gate?: GeneralImageDeliveryGate | null): boolean {
+export function generalImageRelaxedAccept(
+  candidate: GeneralImageCandidate,
+  parent: GeneralImagePixels,
+  citedBoxes: readonly GeneralImageInspectionRect[],
+  intentRevision: number,
+  gate?: GeneralImageDeliveryGate | null,
+  options?: GeneralImageRelaxedAcceptOptions,
+): boolean {
   if ((candidate.review !== 'revise' && candidate.review !== 'rejected') || candidate.reviewRevision !== intentRevision) return false;
+  if (
+    candidate.review === 'revise'
+    && options?.repairAttempts !== undefined
+    && options.repairAttempts < 1
+    && options.repairBudgetExhausted !== true
+  ) return false;
   if (openFindings(candidate).some(severe)) return false;
   if (generalImageDeliveryRank(candidate, intentRevision, gate) === null) return false;
   return generalImageCitedAreaChange(parent, candidate.pixels, citedBoxes)?.changed === true;
