@@ -8,6 +8,7 @@
  */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { generalImageBase64Alphabet } from './base64Shape';
 import { measureOutsideFeatherMaxDelta, type AreaEditRect } from './areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -1006,9 +1007,31 @@ export function detectBoundarySpillDiscontinuity(
   });
 }
 
+const PIXEL_LOCK_LINEAR_BUCKETS = 4096;
+let cachedSrgb8ToLinear: Float64Array | null = null;
+let cachedLinearToSrgb8: Uint8Array | null = null;
+
+function getPixelLockSrgb8ToLinear(): Float64Array {
+  if (!cachedSrgb8ToLinear) {
+    cachedSrgb8ToLinear = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+  }
+  return cachedSrgb8ToLinear;
+}
+
+function pixelLockLinearToSrgb8(linear: number): number {
+  if (!cachedLinearToSrgb8) {
+    cachedLinearToSrgb8 = Uint8Array.from({ length: PIXEL_LOCK_LINEAR_BUCKETS + 1 }, (_, index) =>
+      Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(index / PIXEL_LOCK_LINEAR_BUCKETS))) * 255),
+    );
+  }
+  const clamped = Math.min(1, Math.max(0, linear));
+  return cachedLinearToSrgb8[Math.round(clamped * PIXEL_LOCK_LINEAR_BUCKETS)]!;
+}
+
 /**
- * Composites `rawCandidateRgba` onto `sourceRgba` strictly inside `mask` with an inward-only feather,
- * restoring every outside-mask pixel bit-identically to `sourceRgba` and asserting `outsideFeatherMaxDelta === 0`.
+ * Composites `rawCandidateRgba` onto `sourceRgba` strictly inside `mask` with a linear-light
+ * raised-cosine inward-only feather, restoring every outside-mask pixel bit-identically to
+ * `sourceRgba` and asserting `outsideFeatherMaxDelta === 0`.
  */
 export function compositeWithInwardMaskLock(
   sourceRgba: Uint8Array,
@@ -1030,6 +1053,7 @@ export function compositeWithInwardMaskLock(
 
   const featherWeights = inwardFeatherWeights(mask, width, height, inwardFeatherPx);
   const pixels = new Uint8Array(sourceRgba);
+  const srgb8ToLinear = getPixelLockSrgb8ToLinear();
 
   let rawOutsideChangedPixels = 0;
   let rawOutsideMaxDelta = 0;
@@ -1052,11 +1076,22 @@ export function compositeWithInwardMaskLock(
     }
     editableAreaPixels += 1;
     if (sourceRgba[off + 3] === 0) continue;
+    // Raised-cosine curve smooths the inward seam in linear light while preserving weight 0 outside the mask.
+    const blend = w >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * w);
     let changed = false;
     for (let c = 0; c < 3; c += 1) {
       const src = sourceRgba[off + c]!;
       const cand = rawCandidateRgba[off + c]!;
-      const next = w >= 1 ? cand : Math.round(src + w * (cand - src));
+      let next: number;
+      if (src === cand) {
+        next = src;
+      } else if (blend >= 1) {
+        next = cand;
+      } else {
+        const linSrc = srgb8ToLinear[src]!;
+        const linCand = srgb8ToLinear[cand]!;
+        next = pixelLockLinearToSrgb8(linSrc + blend * (linCand - linSrc));
+      }
       pixels[off + c] = next;
       if (next !== src) changed = true;
     }

@@ -349,9 +349,9 @@ describe('Keep full-resolution pixel lock (guard on what Keep writes)', () => {
       }
     }
 
-    // Without re-registration, shifting copies exterior red inward at 85/255 on the left boundary (x=16).
+    // Without re-registration, shifting copies exterior red inward on the left boundary (x=16, linear-light raised-cosine blend).
     const unaligned = compositeWithInwardMaskLock(source, shifted, mask, width, height);
-    expect(unaligned.pixels[(32 * width + 16) * 4]!).toBe(85);
+    expect(unaligned.pixels[(32 * width + 16) * 4]!).toBe(137);
 
     // Re-registration detects the (+1, 0) shift from outside-mask pixels and aligns back before compositing.
     const aligned = alignCandidateToSourceOutsideMask(source, shifted, mask, width, height);
@@ -359,9 +359,9 @@ describe('Keep full-resolution pixel lock (guard on what Keep writes)', () => {
     expect(aligned.shiftY).toBe(0);
     const locked = compositeWithInwardMaskLock(source, aligned.pixels, mask, width, height);
     expect(locked.outsideAreaChangedPixels).toBe(0);
-    // Zero red moved inward across the boundary (x=16)!
+    // Zero red moved inward across the boundary (x=16), while the interior blue edit blends smoothly in linear light.
     expect(locked.pixels[(32 * width + 16) * 4]!).toBe(0);
-    expect(locked.pixels[(32 * width + 16) * 4 + 2]!).toBe(60);
+    expect(locked.pixels[(32 * width + 16) * 4 + 2]!).toBe(95);
   });
 
   it('refuses Keep commit verification with a plain reason if even one outside pixel differs by 1/255', () => {
