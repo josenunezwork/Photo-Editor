@@ -27,6 +27,33 @@ export interface MaskCoverageMetrics {
   readonly spillPctOfMask: number | null;
 }
 
+export type CriticVerdictKind = 'accept' | 'revise' | 'none';
+
+export type CriticJudgeAgreement =
+  | 'both-pass'
+  | 'both-fail'
+  | 'critic-false-accept'
+  | 'critic-false-revise'
+  | 'n/a-unsupported'
+  | 'n/a-no-critic';
+
+export type NamedRemovalColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
+
+export interface ResidualNamedColourMetrics {
+  readonly namedColour: NamedRemovalColour;
+  readonly maskBasis: 'effective-mask' | 'target-boxes';
+  readonly maskPixels: number;
+  readonly sourceMeanChroma: number;
+  readonly resultMeanChroma: number;
+  readonly sourceP95Chroma: number;
+  readonly resultP95Chroma: number;
+  readonly resultMaxChroma: number;
+  readonly sourceMatchPct: number;
+  readonly resultMatchPct: number;
+  readonly resultStrictMatchPct: number;
+  readonly residualChromaRatioPct: number | null;
+}
+
 export interface RunSideMetrics {
   readonly phase: string;
   readonly terminalReason: string | null;
@@ -71,6 +98,9 @@ export interface RunSideMetrics {
   readonly usedRegionCoverage: MaskCoverageMetrics | null;
   readonly lastGate: string;
   readonly lastCriticVerdict: string;
+  readonly criticVerdict: CriticVerdictKind;
+  readonly criticJudgeAgreement: CriticJudgeAgreement;
+  readonly residualNamedColour: ResidualNamedColourMetrics | null;
 }
 
 export interface RunComparisonEntry {
@@ -209,9 +239,24 @@ async function extractRunSideMetrics(
 
   const critiques = criticTurns.filter(t => t.verdict !== null);
   const lastCritique = critiques[critiques.length - 1] ?? null;
+  const criticVerdict: CriticVerdictKind = lastCritique?.verdict === 'accept'
+    ? 'accept'
+    : lastCritique?.verdict === 'revise'
+      ? 'revise'
+      : 'none';
   const lastCriticVerdict = !lastCritique
     ? 'none'
     : `${lastCritique.verdict}${lastCritique.summary ? `: ${lastCritique.summary}` : ''}`;
+  const criticJudgeAgreement = computeCriticJudgeAgreement({
+    phase: record.finalPhase,
+    criticVerdict,
+    judge: record.judge,
+  });
+  const residualNamedColour = await computeResidualNamedColour({
+    rootDir,
+    record,
+    targetAlpha,
+  });
 
   const judgeMicros = record.judge?.settledMicros ?? 0;
 
@@ -259,6 +304,193 @@ async function extractRunSideMetrics(
     usedRegionCoverage,
     lastGate,
     lastCriticVerdict,
+    criticVerdict,
+    criticJudgeAgreement,
+    residualNamedColour,
+  });
+}
+
+const SRGB_TO_LINEAR_LUT = (() => {
+  const lut = new Float32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    const c = i / 255;
+    lut[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+  return lut;
+})();
+
+const NAMED_COLOUR_PATTERNS: readonly (readonly [NamedRemovalColour, RegExp])[] = [
+  ['red', /\b(red|crimson|scarlet|salmon|coral)\b/i],
+  ['green', /\b(green|emerald|lime)\b/i],
+  ['blue', /\b(blue|navy|cyan|azure)\b/i],
+  ['yellow', /\b(yellow|gold|golden|amber)\b/i],
+  ['orange', /\b(orange)\b/i],
+  ['purple', /\b(purple|violet|magenta|pink)\b/i],
+];
+
+function labF(t: number): number {
+  return t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116;
+}
+
+function rgbToLab(r8: number, g8: number, b8: number): readonly [number, number, number] {
+  const r = SRGB_TO_LINEAR_LUT[r8]!;
+  const g = SRGB_TO_LINEAR_LUT[g8]!;
+  const b = SRGB_TO_LINEAR_LUT[b8]!;
+  const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
+  const y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+  const z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
+  const fx = labF(x);
+  const fy = labF(y);
+  const fz = labF(z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)] as const;
+}
+
+function namedColourDirectionalChroma(L: number, a: number, b: number, colour: NamedRemovalColour): number {
+  // Measures positive projection along the named colour's CIE Lab axis matching service.ts chroma gates.
+  switch (colour) {
+    case 'red':
+      return a > 0 && b > -10 && L > 12 && L < 95 ? a : 0;
+    case 'green':
+      return a < 0 && L > 12 && L < 95 ? -a : 0;
+    case 'blue':
+      return b < 0 && L > 10 && L < 95 ? -b : 0;
+    case 'yellow':
+      return b > 0 && a > -18 && a < 30 && L > 30 && L < 97 ? b : 0;
+    case 'orange':
+      return a > 0 && b > 0 && L > 20 && L < 95 ? Math.min(a, b) : 0;
+    case 'purple':
+      return a > 0 && b < 0 && L > 12 && L < 95 ? Math.min(a, -b) : 0;
+  }
+}
+
+function matchesNamedColourChroma(
+  L: number,
+  a: number,
+  b: number,
+  colour: NamedRemovalColour,
+  strict: boolean,
+): boolean {
+  switch (colour) {
+    case 'red':
+      return strict ? a > 24 && b > -8 && L > 15 && L < 92 : a > 14 && b > -10 && L > 12 && L < 95;
+    case 'green':
+      return strict ? a < -20 && L > 15 && L < 92 : a < -12 && L > 12 && L < 95;
+    case 'blue':
+      return strict ? b < -22 && L > 12 && L < 92 : b < -14 && L > 10 && L < 95;
+    case 'yellow':
+      return strict ? b > 28 && a > -16 && a < 28 && L > 35 && L < 96 : b > 18 && a > -18 && a < 30 && L > 30 && L < 97;
+    case 'orange':
+      return strict ? a > 16 && b > 24 && L > 25 && L < 92 : a > 10 && b > 16 && L > 20 && L < 95;
+    case 'purple':
+      return strict ? a > 20 && b < -10 && L > 15 && L < 92 : a > 12 && b < -6 && L > 12 && L < 95;
+  }
+}
+
+export function detectNamedRemovalColour(
+  category: EvalTaskDefinition['category'],
+  prompt: string,
+): NamedRemovalColour | null {
+  if (category !== 'overlay-text' && category !== 'old-badge') return null;
+  if (!/\b(remove|erase|delete|clean|strip)\b/i.test(prompt)) return null;
+  for (const [colour, pattern] of NAMED_COLOUR_PATTERNS) {
+    if (pattern.test(prompt)) return colour;
+  }
+  return null;
+}
+
+export function computeCriticJudgeAgreement(input: {
+  readonly phase: string;
+  readonly criticVerdict: CriticVerdictKind;
+  readonly judge: EvalTaskRunRecord['judge'];
+}): CriticJudgeAgreement {
+  if (!input.judge) {
+    return input.phase === 'unsupported' ? 'n/a-unsupported' : 'n/a-no-critic';
+  }
+  if (input.criticVerdict === 'none') return 'n/a-no-critic';
+  if (input.criticVerdict === 'accept') {
+    return input.judge.overallPass ? 'both-pass' : 'critic-false-accept';
+  }
+  return input.judge.overallPass ? 'critic-false-revise' : 'both-fail';
+}
+
+function percentileSorted(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+  return sorted[idx]!;
+}
+
+async function computeResidualNamedColour(input: {
+  readonly rootDir: string;
+  readonly record: EvalTaskRunRecord;
+  readonly targetAlpha: Uint8Array | null;
+}): Promise<ResidualNamedColourMetrics | null> {
+  const { rootDir, record, targetAlpha } = input;
+  const namedColour = detectNamedRemovalColour(record.category, record.prompt);
+  if (!namedColour || !record.resultFile) return null;
+
+  let maskBasis: 'effective-mask' | 'target-boxes' = 'effective-mask';
+  let maskAlpha: Uint8Array | null = record.effectiveMaskFile
+    ? await loadAlpha8Aligned(join(rootDir, record.effectiveMaskFile), record.sourceWidth, record.sourceHeight)
+    : null;
+  if (!maskAlpha && targetAlpha) {
+    maskAlpha = targetAlpha;
+    maskBasis = 'target-boxes';
+  }
+  if (!maskAlpha) return null;
+
+  const source = await readImageRgba(join(rootDir, record.sourceFile));
+  const rawResult = await readImageRgba(join(rootDir, record.resultFile));
+  const result = alignToSource(rawResult, source);
+  if (!result) return null;
+
+  const total = source.width * source.height;
+  const srcChromas: number[] = [];
+  const resChromas: number[] = [];
+  let srcSum = 0;
+  let resSum = 0;
+  let resMax = 0;
+  let srcMatches = 0;
+  let resMatches = 0;
+  let resStrictMatches = 0;
+
+  for (let i = 0; i < total; i += 1) {
+    if (maskAlpha[i]! <= 127) continue;
+    const off = i * 4;
+    const [sL, sA, sB] = rgbToLab(source.data[off]!, source.data[off + 1]!, source.data[off + 2]!);
+    const [rL, rA, rB] = rgbToLab(result.data[off]!, result.data[off + 1]!, result.data[off + 2]!);
+    const sC = namedColourDirectionalChroma(sL, sA, sB, namedColour);
+    const rC = namedColourDirectionalChroma(rL, rA, rB, namedColour);
+    srcChromas.push(sC);
+    resChromas.push(rC);
+    srcSum += sC;
+    resSum += rC;
+    if (rC > resMax) resMax = rC;
+    if (matchesNamedColourChroma(sL, sA, sB, namedColour, false)) srcMatches += 1;
+    if (matchesNamedColourChroma(rL, rA, rB, namedColour, false)) resMatches += 1;
+    if (matchesNamedColourChroma(rL, rA, rB, namedColour, true)) resStrictMatches += 1;
+  }
+
+  const maskPixels = srcChromas.length;
+  if (maskPixels === 0) return null;
+
+  srcChromas.sort((a, b) => a - b);
+  resChromas.sort((a, b) => a - b);
+  const srcMean = srcSum / maskPixels;
+  const resMean = resSum / maskPixels;
+
+  return Object.freeze({
+    namedColour,
+    maskBasis,
+    maskPixels,
+    sourceMeanChroma: Number(srcMean.toFixed(2)),
+    resultMeanChroma: Number(resMean.toFixed(2)),
+    sourceP95Chroma: Number(percentileSorted(srcChromas, 0.95).toFixed(2)),
+    resultP95Chroma: Number(percentileSorted(resChromas, 0.95).toFixed(2)),
+    resultMaxChroma: Number(resMax.toFixed(2)),
+    sourceMatchPct: Number(((srcMatches / maskPixels) * 100).toFixed(2)),
+    resultMatchPct: Number(((resMatches / maskPixels) * 100).toFixed(2)),
+    resultStrictMatchPct: Number(((resStrictMatches / maskPixels) * 100).toFixed(2)),
+    residualChromaRatioPct: srcMean > 0.01 ? Number(((resMean / srcMean) * 100).toFixed(2)) : null,
   });
 }
 
@@ -267,6 +499,13 @@ function alignToSource(img: RgbaImage | null, source: RgbaImage): RgbaImage | nu
   return img.width === source.width && img.height === source.height
     ? img
     : resizeRgbaBilinear(img, source.width, source.height);
+}
+
+function formatJudgeBadge(metrics: RunSideMetrics): string {
+  if (metrics.judgeTotal === 0) {
+    return metrics.phase === 'unsupported' ? 'UNSUP' : 'N/A';
+  }
+  return `${metrics.judgePass ? 'PASS' : 'FAIL'} ${metrics.judgePassed}/${metrics.judgeTotal}`;
 }
 
 export async function buildSideBySideCompareSheet(input: {
@@ -279,6 +518,7 @@ export async function buildSideBySideCompareSheet(input: {
   readonly baselineMetrics: RunSideMetrics;
   readonly combinedMetrics: RunSideMetrics;
   readonly sheetPath: string;
+  readonly combinedLabel?: string;
 }): Promise<void> {
   const {
     runKey,
@@ -290,6 +530,7 @@ export async function buildSideBySideCompareSheet(input: {
     baselineMetrics,
     combinedMetrics,
     sheetPath,
+    combinedLabel = 'CX/ENGINE1',
   } = input;
 
   const source = await readImageRgba(join(combinedDir, combinedRecord.sourceFile));
@@ -333,9 +574,9 @@ export async function buildSideBySideCompareSheet(input: {
   const canvas = createCanvas(canvasW, canvasH, [20, 22, 26]);
   fillRect(canvas, 0, 0, canvasW, headerH, [28, 32, 40]);
 
-  const bJudge = `${baselineMetrics.judgePass ? 'PASS' : 'FAIL'} ${baselineMetrics.judgePassed}/${baselineMetrics.judgeTotal}`;
-  const cJudge = `${combinedMetrics.judgePass ? 'PASS' : 'FAIL'} ${combinedMetrics.judgePassed}/${combinedMetrics.judgeTotal}`;
-  const title = `${runKey} | BASELINE VS COMBINED (CX/ENGINE1)`;
+  const bJudge = formatJudgeBadge(baselineMetrics);
+  const cJudge = formatJudgeBadge(combinedMetrics);
+  const title = `${runKey} | BASELINE VS COMBINED (${combinedLabel.toUpperCase()})`;
   const baseLine = `BASE: ${bJudge} | ${baselineMetrics.phase} | CALLS:${baselineMetrics.paidCalls} | $${baselineMetrics.totalSpendUsd.toFixed(4)} | ${baselineMetrics.totalSec}S | OUT:${baselineMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${baselineMetrics.lastGate}`;
   const combLine = `COMB: ${cJudge} | ${combinedMetrics.phase} | CALLS:${combinedMetrics.paidCalls} | $${combinedMetrics.totalSpendUsd.toFixed(4)} | ${combinedMetrics.totalSec}S | OUT:${combinedMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${combinedMetrics.lastGate}`;
   const promptLine = `PROMPT: ${combinedRecord.prompt.slice(0, 180)}`;
@@ -431,6 +672,7 @@ export async function buildComparisonSheetsAndMetrics(options: {
   readonly combinedDir: string;
   readonly outRoot: string;
   readonly tasksPath: string;
+  readonly combinedLabel?: string;
 }): Promise<readonly RunComparisonEntry[]> {
   const taskFile = await loadEvalTasks(options.tasksPath);
   const taskMap = new Map(taskFile.tasks.map(t => [t.id, t] as const));
@@ -474,6 +716,7 @@ export async function buildComparisonSheetsAndMetrics(options: {
       baselineMetrics,
       combinedMetrics,
       sheetPath: join(options.outRoot, compareSheetFile),
+      ...(options.combinedLabel ? { combinedLabel: options.combinedLabel } : {}),
     });
 
     entries.push(Object.freeze({
@@ -500,17 +743,19 @@ async function main(): Promise<void> {
   const combinedDir = val('--combined');
   if (!baselineDir || !combinedDir) {
     process.stderr.write(
-      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--out <dir>] [--tasks <tasks.json>]\n',
+      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--out <dir>] [--tasks <tasks.json>] [--label <label>]\n',
     );
     process.exit(2);
   }
   const outRoot = resolve(val('--out') ?? combinedDir);
   const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
+  const combinedLabel = val('--label') ?? undefined;
   const entries = await buildComparisonSheetsAndMetrics({
     baselineDir: resolve(baselineDir),
     combinedDir: resolve(combinedDir),
     outRoot,
     tasksPath,
+    ...(combinedLabel ? { combinedLabel } : {}),
   });
   process.stdout.write(`Built ${entries.length} side-by-side comparison sheet(s) and compare.json under ${join(outRoot, 'sheets')}\n`);
 }

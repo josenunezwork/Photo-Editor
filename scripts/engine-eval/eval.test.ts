@@ -8,7 +8,11 @@ import {
   EvalBudgetTracker,
   EvalTaskCallCapError,
 } from './budget';
-import { buildComparisonSheetsAndMetrics } from './compare';
+import {
+  buildComparisonSheetsAndMetrics,
+  computeCriticJudgeAgreement,
+  detectNamedRemovalColour,
+} from './compare';
 import { writePngRgba } from './imageIo';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
@@ -325,6 +329,7 @@ describe('buildComparisonSheetsAndMetrics', () => {
         combinedDir: combDir,
         outRoot: combDir,
         tasksPath,
+        combinedLabel: 'CX/ENGINE3',
       });
 
       expect(entries).toHaveLength(1);
@@ -333,8 +338,218 @@ describe('buildComparisonSheetsAndMetrics', () => {
       expect(entries[0]!.combined.timeSplitSec.planner).toBe(3);
       expect(entries[0]!.combined.timeSplitSec.critic).toBe(2);
       expect(entries[0]!.combined.unionMaskCoverage?.targetCovPct).toBe(50);
+      expect(entries[0]!.combined.criticVerdict).toBe('accept');
+      expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
       await access(join(combDir, 'sheets/T1-demo-compare.png'));
       await access(join(combDir, 'sheets/compare.json'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('computes critic-vs-judge agreement and residual named-colour chroma for removal tasks', async () => {
+    expect(detectNamedRemovalColour('overlay-text', 'Remove the red promotional text.')).toBe('red');
+    expect(detectNamedRemovalColour('color-variant', 'Make this locker dark blue.')).toBeNull();
+    expect(
+      computeCriticJudgeAgreement({ phase: 'unsupported', criticVerdict: 'none', judge: null }),
+    ).toBe('n/a-unsupported');
+    expect(
+      computeCriticJudgeAgreement({
+        phase: 'ready',
+        criticVerdict: 'accept',
+        judge: {
+          model: 'gemini-4-carbon',
+          overallPass: false,
+          checks: [],
+          summary: 'fail',
+          inputTokens: 1,
+          outputTokens: 1,
+          settledMicros: 1,
+          durationMs: 1,
+          error: null,
+        },
+      }),
+    ).toBe('critic-false-accept');
+    expect(
+      computeCriticJudgeAgreement({
+        phase: 'ready',
+        criticVerdict: 'revise',
+        judge: {
+          model: 'gemini-4-carbon',
+          overallPass: false,
+          checks: [],
+          summary: 'fail',
+          inputTokens: 1,
+          outputTokens: 1,
+          settledMicros: 1,
+          durationMs: 1,
+          error: null,
+        },
+      }),
+    ).toBe('both-fail');
+
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-chroma-'));
+    try {
+      const baseDir = join(root, 'base');
+      const combDir = join(root, 'comb');
+      const tasksPath = join(root, 'tasks.json');
+      await writeFile(
+        tasksPath,
+        JSON.stringify({
+          version: 1,
+          defaultPhotoRoot: root,
+          tasks: [
+            {
+              id: 'T3-red',
+              category: 'overlay-text',
+              photoPaths: ['a.png'],
+              prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+              approvedArea: 'engine-finds-it',
+              evaluationTargetBoxes: [{ x: 0, y: 0, width: 8, height: 8 }],
+              cropBoxes: [{ label: 'c', x: 0, y: 0, width: 8, height: 8 }],
+              paidCallCap: 3,
+              rubric: [
+                { id: 'c1', check: 'a' },
+                { id: 'c2', check: 'b' },
+                { id: 'c3', check: 'c' },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+
+      const makeSolid = (r: number, g: number, b: number) => {
+        const data = new Uint8Array(8 * 8 * 4);
+        for (let i = 0; i < 64; i += 1) {
+          data[i * 4] = r;
+          data[i * 4 + 1] = g;
+          data[i * 4 + 2] = b;
+          data[i * 4 + 3] = 255;
+        }
+        return { width: 8, height: 8, data };
+      };
+      const makeFullMask = () => makeSolid(255, 255, 255);
+
+      const seedRemoval = async (dir: string, resRgb: readonly [number, number, number], overallPass: boolean) => {
+        await mkdir(join(dir, 'runs', 'T3-red'), { recursive: true });
+        await writePngRgba(join(dir, 'runs/T3-red/source.png'), makeSolid(220, 60, 60));
+        await writePngRgba(join(dir, 'runs/T3-red/result.png'), makeSolid(resRgb[0], resRgb[1], resRgb[2]));
+        await writePngRgba(join(dir, 'runs/T3-red/effective-mask.png'), makeFullMask());
+        const record: EvalTaskRunRecord = {
+          schemaVersion: 1,
+          runKey: 'T3-red',
+          taskId: 'T3-red',
+          runTag: null,
+          category: 'overlay-text',
+          dryRun: false,
+          startedAt: '2026-11-19T00:00:00.000Z',
+          finishedAt: '2026-11-19T00:00:10.000Z',
+          sourcePhoto: join(root, 'a.png'),
+          sourceWidth: 8,
+          sourceHeight: 8,
+          workingWidth: 8,
+          workingHeight: 8,
+          prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+          approvedArea: 'engine-finds-it',
+          paidCallCap: 3,
+          imageHoldMicrosPerCall: 1_500_000,
+          plannerProvider: 'codex-cli',
+          plannerModel: 'gpt-6.2-sol',
+          imageProvider: 'gemini',
+          imageModel: 'gemini-nano-banana-2.1',
+          finalPhase: 'ready',
+          terminalReason: 'accepted',
+          finalSummary: 'ok',
+          deliveryBasis: 'accepted',
+          selectedCandidateId: 'candidate-1',
+          resultFile: 'runs/T3-red/result.png',
+          resultWidth: 8,
+          resultHeight: 8,
+          sourceFile: 'runs/T3-red/source.png',
+          effectiveMaskFile: 'runs/T3-red/effective-mask.png',
+          firstResultMs: 1_000,
+          totalMs: 2_000,
+          paidImageCalls: 1,
+          settledImageMicros: 50_000,
+          heldImageMicros: 0,
+          modelCalls: 1,
+          experimentsCount: 0,
+          regionCallsCount: 1,
+          wholePhotoPauses: [],
+          autonomousAnswers: [],
+          cappedReason: null,
+          plannerTurns: [
+            {
+              turnIndex: 1,
+              role: 'critic',
+              route: 'critic',
+              startedAtMs: 0,
+              durationMs: 1_000,
+              model: 'gpt-6.2-sol',
+              proposalKind: 'critique',
+              explanation: null,
+              summary: overallPass ? 'clean' : 'residual red',
+              prompt: null,
+              program: null,
+              verdict: overallPass ? 'accept' : 'revise',
+              issues: [],
+              metRequirementIds: [],
+              unmetRequirementIds: [],
+              targetRegionId: null,
+              maskAssetId: null,
+              inspectViewsCount: 0,
+              error: null,
+            },
+          ],
+          regions: [],
+          experiments: [],
+          imageEdits: [],
+          deliveryGateResults: [],
+          candidates: [],
+          outsideChange: null,
+          judge: {
+            model: 'gemini-4-carbon',
+            overallPass,
+            checks: [
+              { id: 'c1', pass: overallPass, reason: 'ok' },
+              { id: 'c2', pass: true, reason: 'ok' },
+              { id: 'c3', pass: true, reason: 'ok' },
+            ],
+            summary: overallPass ? 'pass' : 'fail',
+            inputTokens: 10,
+            outputTokens: 10,
+            settledMicros: 15_000,
+            durationMs: 500,
+            error: null,
+          },
+          error: null,
+        };
+        await writeFile(join(dir, 'runs/T3-red.json'), JSON.stringify(record), 'utf8');
+      };
+
+      // Baseline retains faint pink residue; combined is clean neutral grey.
+      await seedRemoval(baseDir, [210, 140, 140], false);
+      await seedRemoval(combDir, [200, 200, 200], true);
+
+      const entries = await buildComparisonSheetsAndMetrics({
+        baselineDir: baseDir,
+        combinedDir: combDir,
+        outRoot: combDir,
+        tasksPath,
+        combinedLabel: 'CX/ENGINE3',
+      });
+
+      const baseChroma = entries[0]!.baseline.residualNamedColour;
+      const combChroma = entries[0]!.combined.residualNamedColour;
+      expect(baseChroma?.namedColour).toBe('red');
+      expect(baseChroma!.sourceMeanChroma).toBeGreaterThan(50);
+      expect(baseChroma!.resultMeanChroma).toBeGreaterThan(20);
+      expect(baseChroma!.resultMatchPct).toBe(100);
+      expect(combChroma!.resultMeanChroma).toBe(0);
+      expect(combChroma!.resultMatchPct).toBe(0);
+      expect(entries[0]!.baseline.criticJudgeAgreement).toBe('both-fail');
+      expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
