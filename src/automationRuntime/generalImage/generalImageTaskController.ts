@@ -114,7 +114,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
 import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
-import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionReference, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   copyGeneralImagePreviewMemo,
   createGeneralImagePreviewCrop,
@@ -331,10 +331,23 @@ function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegi
   return renderRegionOverlayPixels(source, region);
 }
 
-function regionOutcomeSummary(outcome: GeneralImageRegionOutcome): string {
+export function regionOutcomeSummary(
+  outcome: GeneralImageRegionOutcome,
+  regions: readonly GeneralImageRegionReference[] = [],
+): string {
   const noun = outcome.kind === 'alternatives' ? 'alternative' : outcome.kind === 'instances' ? 'instance' : 'derived region';
   if (outcome.returnedCount === 0) return `No object ${noun}${noun === 'derived region' ? '' : 's'} matched the requested prompt.`;
   const returned = countNoun(outcome.returnedCount, noun);
+  const allInstancesUnion = regions.find(
+    (region): region is Extract<GeneralImageRegionReference, { provenance: 'model' }> =>
+      region.provenance === 'model' && region.detectionUnion?.basis === 'all-instances',
+  );
+  if (allInstancesUnion && (outcome.hasMore || allInstancesUnion.detectionUnion!.instances > 1)) {
+    const combined = countNoun(allInstancesUnion.detectionUnion!.instances, 'match', 'matches');
+    return outcome.hasMore
+      ? `Object segmentation retained ${returned} from ${countNoun(outcome.matchedCount, 'match', 'matches')}; combined all ${combined} into one area.`
+      : `Object segmentation retained ${returned}; combined all ${combined} into one area.`;
+  }
   return outcome.hasMore
     ? `Object segmentation retained ${returned} from ${countNoun(outcome.matchedCount, 'match', 'matches')}; additional matches were not retained.`
     : `Object segmentation retained ${returned}.`;
@@ -3834,7 +3847,7 @@ export function createGeneralImageTaskController(
           if (result.evictedRegionIds?.length) retireRegions(result.evictedRegionIds);
           if (requestRevision !== view.intentRevision || current && !current.isCurrent()) { feedback = 'Direction changed. Re-plan before using the returned object region.'; continue; }
           const evictionNote = result.evictedRegionIds?.length ? ` To stay within the task region limit the worker retired the least recently used regions ${result.evictedRegionIds.join(', ')}; they can no longer be referenced.` : '';
-          const outcomeSummary = regionOutcomeSummary(result.outcome);
+          const outcomeSummary = regionOutcomeSummary(result.outcome, result.regions);
           const validOutcome = result.outcome.returnedCount === result.regions.length
             && result.outcome.matchedCount >= result.outcome.returnedCount
             && result.outcome.hasMore === (result.outcome.matchedCount > result.outcome.returnedCount)
