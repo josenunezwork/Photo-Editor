@@ -712,6 +712,12 @@ function run(photo, std, summary) {
     }
   }, 30_000);
 
+  it('documents the CMYK loopback HTTP listener and transient Chromium profile in CLI help, including with --work', () => {
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/127\.0\.0\.1|loopback/i);
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/chromium.*profile|transient.*profile/i);
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/--work/);
+  });
+
   it('opens a verified saved capability end to end through the production Node sandbox entrypoint', async () => {
     const makeTilePhoto = (id: string, variant: number, withBlueCorner: boolean): CapabilityNamedPhoto => {
       const width = 48;

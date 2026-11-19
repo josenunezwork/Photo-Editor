@@ -1274,6 +1274,28 @@ function validTaskOutputStage(
   return outputKind === 'verdict' && stage === 'pre-check';
 }
 
+/**
+ * Projects an untrusted saved capability onto its executable fields (`schema`, `source`,
+ * `setReducerSource`, `sourceDigest`, `proof`), excluding display-only metadata (`capabilityId`,
+ * `name`, `sentence`) so display edits or overlength labels never affect verification while unknown
+ * keys and getters are still rejected fail-closed.
+ */
+function parseExecutableSavedCapability(value: unknown): SavedCapability | null {
+  const rec = readExactDataRecord(value, {
+    required: ['schema', 'source', 'sourceDigest', 'proof'],
+    optional: ['setReducerSource', 'capabilityId', 'name', 'sentence'],
+  });
+  if (!rec) return null;
+  const executableProjection: Record<string, unknown> = {
+    schema: rec.schema,
+    source: rec.source,
+    sourceDigest: rec.sourceDigest,
+    proof: rec.proof,
+    ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
+  };
+  return parseSavedCapabilityStructure(executableProjection, false);
+}
+
 function parseSavedCapabilityStructure(
   value: unknown,
   checkDigests: boolean,
@@ -3307,7 +3329,7 @@ export async function verifyCapabilityProof(
     ? freezeCapabilityPhotoSplit(normalized.samples, normalized.heldOut, frozenTaskRes.task)
     : null;
 
-  const parsed = parseSavedCapabilityStructure(saved, false);
+  const parsed = parseExecutableSavedCapability(saved);
 
   return verifySnapshottedCapabilityProof({
     parsed,
@@ -3373,7 +3395,7 @@ export async function verifyAndOpenSavedCapabilitySandbox<
     ? (limitsProp.value as Partial<CapabilityLimits> | undefined)
     : undefined;
 
-  const parsedSnapshot = parseSavedCapabilityStructure(saved, false);
+  const parsedSnapshot = parseExecutableSavedCapability(saved);
   const normalizedSnapshot = normalizeVerificationPhotos(photos);
   const frozenTaskRes = freezeCapabilityTask(task, {
     requireSentence: false,

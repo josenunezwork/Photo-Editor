@@ -931,12 +931,45 @@ describe('capabilityProof', () => {
       { openSandbox: baseSandbox },
     );
     expect(verifiedRelabeled.valid).toBe(true);
-    // Display-only fields are strictly credential-scanned and length-capped by the parser.
-    expect(parseSavedCapability({ ...saved, name: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxNameChars + 1) })).toBeNull();
-    expect(parseSavedCapability({ ...saved, sentence: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxSentenceChars + 1) })).toBeNull();
+    // Display-only fields are strictly credential-scanned and length-capped by the public parser.
+    const overlongNameSaved = { ...saved, name: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxNameChars + 1) };
+    const overlongSentenceSaved = { ...saved, sentence: 'x'.repeat(SAVED_CAPABILITY_DISPLAY_LIMITS.maxSentenceChars + 1) };
+    expect(parseSavedCapability(overlongNameSaved)).toBeNull();
+    expect(parseSavedCapability(overlongSentenceSaved)).toBeNull();
     expect(parseSavedCapability({ ...saved, capabilityId: 'INVALID_UPPER_ID' })).toBeNull();
     expect(parseSavedCapability({ ...saved, name: 'Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig' })).toBeNull();
     expect(parseSavedCapability({ ...saved, sentence: 'Use key sk-proj-1234567890abcdefghijklmnop' })).toBeNull();
+
+    // Verification operates on an executable projection excluding display-only fields, so an overlength
+    // display name or sentence never invalidates verification or verified open, while unknown keys still fail.
+    const verifiedOverlongName = await verifyCapabilityProof(
+      overlongNameSaved,
+      { samples: refSamples, heldOut: refHeldOut },
+      baseTask,
+      { openSandbox: baseSandbox },
+    );
+    expect(verifiedOverlongName.status).toBe('valid');
+    expect(verifiedOverlongName.valid).toBe(true);
+    const verifiedOverlongOpen = await verifyAndOpenSavedCapabilitySandbox(
+      overlongNameSaved,
+      { samples: refSamples, heldOut: refHeldOut },
+      baseTask,
+      { openSandbox: baseSandbox },
+    );
+    expect(verifiedOverlongOpen.valid).toBe(true);
+    if (verifiedOverlongOpen.valid) {
+      expect(verifiedOverlongOpen.definition.name).toBe(baseTask.sentence);
+      expect(verifiedOverlongOpen.definition.name).not.toContain('xxxx');
+      await verifiedOverlongOpen.session.close();
+    }
+    const verifiedUnknownKey = await verifyCapabilityProof(
+      { ...saved, unexpectedExtraKey: 'bad' },
+      { samples: refSamples, heldOut: refHeldOut },
+      baseTask,
+      { openSandbox: baseSandbox },
+    );
+    expect(verifiedUnknownKey.status).toBe('stale');
+    expect(verifiedUnknownKey.reasons).toContain('invalid-saved-capability');
 
     // 2. Task limits are authoritative: permissive runtimeOptions.limits CANNOT loosen task.limits.maxCodeBytes: 1.
     const strictLimitTask = {
