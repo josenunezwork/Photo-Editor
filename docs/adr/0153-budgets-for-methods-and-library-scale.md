@@ -1,6 +1,7 @@
 # ADR 0153 — Budgets for project methods, library scale and Ask's on-device drafts
 
 Status: Accepted — decided by the planning session under the owner's delegation, 2026-11-17.
+Superseded (constant aggregate JavaScript budget amendments): replaced by [ADR 0162](0162-experience-tied-bundle-guards.md) on 2026-11-18.
 
 ## Decision
 
