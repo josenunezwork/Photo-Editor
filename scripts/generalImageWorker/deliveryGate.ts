@@ -113,6 +113,11 @@ export class GeneralImageDeliveryGateCache {
     return promise;
   }
 
+  /**
+   * Evaluates a candidate against the prepared source instances. Protects detected people from being changed
+   * differently from their surroundings and from local damage; a one-pixel change is below what it detects, and it
+   * cannot judge likeness or expression changes produced by a generative model beyond pixel and structure measures.
+   */
   evaluate(request: GeneralImageDeliveryGateEvaluateRequest): GeneralImageDeliveryGateEvaluateResult | 'unprepared' {
     const key = keyOf(request), entry = this.entries.get(key);
     if (!entry) return 'unprepared';

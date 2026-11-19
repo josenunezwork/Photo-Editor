@@ -1,49 +1,44 @@
 /**
- * Deterministic identity gate for generated deliverables (pure, CPU only): hard-blocks only obvious failures, namely
- * product hue drift, product lettering loss and a changed person. It is a TypeScript port of the runner's offline scorer
- * eval/pool/identity_score.py (X5 salsbury-pool, 2026-11-05) and reuses collateralGate.ts for the colour science,
- * blur, erosion, dilation and Canny edges.
+ * Deterministic identity gate for generated deliverables (pure, CPU only): hard-blocks obvious failures, namely
+ * product hue drift, product lettering loss (measurement-only by default), and person damage. Reuses collateralGate.ts
+ * for colour science, blur, erosion, dilation and Canny edges, while keeping parity with eval/pool/identity_score.py
+ * for product/lettering metrics and golden fixtures.
  *
- * Measurement (identical to the Python scorer). Each region is the union of its protected instance masks, eroded by
- * e = max(2, round(0.004 * max(H, W))) px (Python round: half to even), so the subject edge band where defringe and halo
- * fixes are allowed is excluded. Inside the region: CIEDE2000 per pixel after a sigma-1 Gaussian of both images
- * (de_median, de_p95, de_frac_gt5), the signed mean Lab shift (dL, da, db), the mean SSIM of unblurred L* (data range
- * 100, Gaussian window sigma 1.5, truncate 3.5, reflect), and a lettering proxy: 16 px tiles at least 75% inside the
- * region whose source Canny edge density is at least max(0.08, the region's 80th percentile); edge_change is the mean
- * |density_cand - density_src| / density_src and edge_f1 the F1 of candidate against source edges with 1 px tolerance.
- * Canny is a port of skimage.feature.canny(sigma 1, low 4, high 10) on unblurred L*: constant-mode Gaussian with
- * bleed-over normalisation, unscaled scipy Sobel, bilinear non-maximum suppression inside a 1 px frame, 8-connected
- * hysteresis. collateralGate's cannyEdges (nearest-direction suppression, reflect border) is a different detector: on
- * noisy content its edge_f1 differed from the scorer's by up to 0.03, outside the 0.01 parity bound, so it is not reused
- * here. The parity script eval/pool/identity-gate-parity.mjs reports the agreement on the pool.
+ * Person protection (v2). Every detected person is checked independently across their entire mask with one strict
+ * local-tile budget (no head/body split, so pose, rotation, hats, raised arms and crops never loosen checks on real
+ * faces). When a person changed from the source, a smooth spatial+colour field is fitted to their immediate
+ * surroundings ring (excluding other people and declared target masks) and extended across the person: a person
+ * changed the same way as what surrounds them passes, while a person changed differently fails. Regional edits that
+ * change a person together with their surrounding area pass with the plain note
+ * "people in the edited area were changed with it". When no usable ring exists, the gate falls back to a uniform
+ * transform from whatever non-person pixels remain, and holds as "people could not be checked" when none exist.
+ * The outer edge band allows only bounded defringing toward the local background or restoration of a stark matte rim
+ * toward clean subject interior; brightening an outline, exceeding the defringe bound, or moving away from both source
+ * and background fails as "edges damaged". On large photographs (long edge > IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE),
+ * the person check runs on a downscaled working copy with scaled pixel thresholds and per-person padded crops while
+ * reusing the working Lab conversion across checks.
  *
- * HARD rules (frozen 2026-11-06, calibrated on eval/pool/scores/backfill.json: 224 delivered images over 43 runs, and
- * eval/pool/product-drift-pairs.json: 12 frozen drift pairs, plus the 67 non-tie control label pairs):
- * - product-hue: protected products de_p95 >= 5. Pre-registered 2026-11-05: the loser is flagged on 9/9 colour or
- *   lettering drift pairs and on 1/67 control pairs (pair 22, lost on shadows, with faint product changes); it flags
- *   12/224 delivered backfill images (whole-product re-grades on s05, s02 and s04).
- * - product-lettering: products edge_f1 < 0.9945 on text tiles. MEASUREMENT ONLY. Pre-registered rule: the largest
- *   T_l that flags at most 1/67 control losers. Control losers' edge_f1 starts 0.9908, 0.9945, 0.9949, so T_l = 0.9945
- *   (flags 1/67). The drift losers not already caught by product-hue are the three s08 smudge pairs at edge_f1 0.9986,
- *   0.9986 and 0.9995, so T_l separates no drift pair beyond product-hue and the rule ships measured, not hard.
- *   Delivered backfill edge_f1 min 0.8829 (13/224 under T_l; the lowest values are product-hue catches).
- * - person-identity: protected people ssim < 0.6 OR de_p95 >= 15 ("obvious only": there are no labelled person-drift
- *   pairs yet). Backfill people (129 delivered images with a person mask): ssim p50 0.9968, p1 0.9659, min 0.9291;
- *   de_p95 p50 0.457, p99 6.64, max 8.13. The rule flags 0 delivered images.
- * - collateral-strong (only when the caller passes collateral regions): any collateralGate v2 strong finding on
- *   a_task_comparea or c_halo_dL_max, the tier calibrated at 0/42 blind winners, so visible new artifacts are blocked
- *   deterministically instead of by the critic.
- *
- * Limits. There is no face detector: the eroded SAM 'person' mask stands in for the face and body. A region with no mask,
- * or one that becomes empty after erosion, is unmeasured: it is left out of `measured` and never fails. A lettering proxy
- * with no qualifying text tile is unmeasured. Mismatched buffer sizes fail as 'dimensions'; the function never throws.
- * Instances marked role 'target' (for a colorway or recolor job, the recolored product) are exempt from the hue and
- * identity checks; target products still count for lettering, which is measured over every product.
+ * Limits (plain words):
+ * - This gate protects detected people from being changed differently from their surroundings and from local damage
+ *   (colour shift, greying, interior seams, outer edge damage, inner edge smear, and shifted local structure).
+ * - A one-pixel change is below what it detects (single-pixel probes pass; 3x3 or larger distinct defects are caught).
+ * - It cannot judge likeness or expression changes produced by a generative model beyond pixel, colour, edge, and
+ *   local structure measures.
+ * - Edits outside every detected instance are outside the person check's scope (handled by collateral checks when
+ *   collateral regions are supplied).
+ * - Detected people are never exempted by role: 'target' or covering masks; only target products are exempted from
+ *   the product-hue check (while still counting toward product lettering).
+ * - Mismatched buffer sizes fail as 'dimensions'; the function never throws on valid buffers.
  */
 import { blurredLab, ciede2000, dilate, erode, evaluateCollateralGate, lightnessPlane, toBinary, type CollateralGateReport, type CollateralMetric, type CollateralRegions } from './collateralGate';
 import { squaredDistanceTransform } from './targetBoxes';
 
 export const IDENTITY_GATE_VERSION = 2;
+/**
+ * Maximum long edge for the person check working image. Keeps local 8–16 px tiles meaningful and preserves verdicts
+ * on recorded and synthetic tests while keeping 12 MP evaluation fast.
+ */
+export const IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE = 1400;
 /**
  * Thresholds for product identity and person safety.
  * Person safety applies one strict threshold across every interior pixel of every detected person (no head/body split,
@@ -935,7 +930,7 @@ function measurePersonTiles(
   let toneTriggered = false, greyTriggered = false;
 
   const evalBox = (bx0: number, by0: number, bx1: number, by1: number, requiredPx: number): boolean => {
-    let n = 0, abSum = 0, csSum = 0, ccSum = 0, asSum = 0, bsSum = 0, acSum = 0, bcSum = 0;
+    let n = 0, abSum = 0, csSum = 0, ccSum = 0, chromN = 0, asSum = 0, bsSum = 0, acSum = 0, bcSum = 0;
     for (let y = by0; y < by1; y++) {
       const row = y * w;
       for (let x = bx0; x < bx1; x++) {
@@ -946,7 +941,7 @@ function measurePersonTiles(
         const ac = labCand[i * 3 + 1]!, bc = labCand[i * 3 + 2]!;
         abSum += Math.hypot(ac - as, bc - bs);
         const cs = Math.hypot(as, bs), cc = Math.hypot(ac, bc);
-        if (cs >= 8) { csSum += cs; ccSum += cc; }
+        if (cs >= 8) { csSum += cs; ccSum += cc; chromN++; }
         asSum += as; bsSum += bs; acSum += ac; bcSum += bc;
       }
     }
@@ -956,7 +951,10 @@ function measurePersonTiles(
     const hue = Math.hypot(meanAs, meanBs) >= 8 && Math.hypot(meanAc, meanBc) >= 4
       ? wrapAngle180((Math.atan2(meanBc, meanAc) - Math.atan2(meanBs, meanAs)) * (180 / Math.PI))
       : 0;
-    const chromaLoss = csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
+    // Require a meaningful share of chromatic pixels in the tile so 1-2 borderline pixels in a neutral/black tile
+    // cannot amplify sub-1-Lab quantization noise into a false chroma-loss alarm.
+    const minChromPx = Math.max(8, Math.ceil(0.15 * n));
+    const chromaLoss = chromN >= minChromPx && csSum > 1e-6 ? Math.max(0, (csSum - ccSum) / csSum) : 0;
     const combined = Math.hypot(ab / tAb, hue / tHue, chromaLoss / tChromaLoss);
     abList.push(ab);
     if (ab > abMax) abMax = ab;
@@ -1737,6 +1735,84 @@ function evaluatePeopleWithSurroundings(
   };
 }
 
+/** Fast area-box downscale for RGBA buffers (no per-pixel allocations). */
+function downscaleRgbaBox(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  const out = new Uint8Array(dw * dh * 4);
+  const scaleX = sw / dw, scaleY = sh / dh;
+  for (let dy = 0; dy < dh; dy++) {
+    const sy0 = Math.floor(dy * scaleY);
+    const sy1 = Math.min(sh, Math.max(sy0 + 1, Math.ceil((dy + 1) * scaleY)));
+    const dRow = dy * dw;
+    for (let dx = 0; dx < dw; dx++) {
+      const sx0 = Math.floor(dx * scaleX);
+      const sx1 = Math.min(sw, Math.max(sx0 + 1, Math.ceil((dx + 1) * scaleX)));
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
+      for (let sy = sy0; sy < sy1; sy++) {
+        let p = (sy * sw + sx0) * 4;
+        for (let sx = sx0; sx < sx1; sx++, p += 4) {
+          r += src[p]!; g += src[p + 1]!; b += src[p + 2]!; a += src[p + 3]!; n++;
+        }
+      }
+      const dp = (dRow + dx) * 4;
+      const inv = 1 / n;
+      out[dp] = Math.round(r * inv);
+      out[dp + 1] = Math.round(g * inv);
+      out[dp + 2] = Math.round(b * inv);
+      out[dp + 3] = Math.round(a * inv);
+    }
+  }
+  return out;
+}
+
+/**
+ * Area-box downscale for a binary or RGBA mask, falling back to point projection when a tiny mask would vanish so
+ * small distant people are never dropped by downscaling.
+ */
+function downscaleMask(mask: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  const bin = toBinary(mask, sw * sh);
+  const out = new Uint8Array(dw * dh);
+  const scaleX = sw / dw, scaleY = sh / dh;
+  let dstCount = 0;
+  for (let dy = 0; dy < dh; dy++) {
+    const sy0 = Math.floor(dy * scaleY);
+    const sy1 = Math.min(sh, Math.max(sy0 + 1, Math.ceil((dy + 1) * scaleY)));
+    const dRow = dy * dw;
+    for (let dx = 0; dx < dw; dx++) {
+      const sx0 = Math.floor(dx * scaleX);
+      const sx1 = Math.min(sw, Math.max(sx0 + 1, Math.ceil((dx + 1) * scaleX)));
+      let hits = 0, total = 0;
+      for (let sy = sy0; sy < sy1; sy++) {
+        const sRow = sy * sw;
+        for (let sx = sx0; sx < sx1; sx++) { hits += bin[sRow + sx]!; total++; }
+      }
+      if (hits * 2 >= total) { out[dRow + dx] = 1; dstCount++; }
+    }
+  }
+  if (dstCount === 0) {
+    for (let sy = 0; sy < sh; sy++) {
+      const sRow = sy * sw;
+      const dy = Math.min(dh - 1, Math.floor(sy * dh / sh));
+      for (let sx = 0; sx < sw; sx++) {
+        if (!bin[sRow + sx]) continue;
+        const dx = Math.min(dw - 1, Math.floor(sx * dw / sw));
+        out[dy * dw + dx] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function buildFrame(src: Uint8Array, cand: Uint8Array, w: number, h: number): { frame: Frame; Lc: Float32Array } {
+  const n = w * h;
+  const labS = blurredLab(src, w, h), labC = blurredLab(cand, w, h), de = new Float32Array(n);
+  for (let i = 0; i < n; i++) de[i] = ciede2000(labS[i * 3]!, labS[i * 3 + 1]!, labS[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
+  const Ls = lightnessPlane(src, n), Lc = lightnessPlane(cand, n);
+  return {
+    frame: { w, h, rgbaS: src, rgbaC: cand, labS, labC, de, ssim: ssimMap(Ls, Lc, w, h), edgesS: skimageCanny(Ls, w, h), edgesC: skimageCanny(Lc, w, h) },
+    Lc,
+  };
+}
+
 function emptyMetrics(width: number, height: number, reason?: string): IdentityGateMetrics {
   return { width, height, erode_px: 0, frame_de_p95: null, frame_de_median: null, products: null, lettering: null, people: null, personSafety: null, collateral: null, unmeasured: {}, ...(reason ? { reason } : {}) };
 }
@@ -1762,38 +1838,111 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
   const regionOf = (masks: readonly Uint8Array[]) => { const union = unionMask(masks, N); return union && union.some(Boolean) ? erode(union, W, H, e) : null; };
   const hueRegion = regionOf(productsAll.filter(instance => !isTarget(instance)).map(instance => instance.mask));
   const letteringRegion = productsAll.some(isTarget) ? regionOf(productsAll.map(instance => instance.mask)) : hueRegion;
-  const rawPeopleUnion = unionMask(protectedPeopleMasks, N);
-  const erodedPeopleRegion = rawPeopleUnion && rawPeopleUnion.some(Boolean) ? erode(rawPeopleUnion, W, H, e) : null;
   const nonEmpty = (region: Uint8Array | null) => !!region && region.some(Boolean);
-  // Never drop a detected person when erosion empties a small mask; fall back to the uneroded region.
-  const peopleRegion = nonEmpty(erodedPeopleRegion) ? erodedPeopleRegion : (nonEmpty(rawPeopleUnion) ? rawPeopleUnion : null);
+  const hasProducts = nonEmpty(hueRegion) || nonEmpty(letteringRegion);
+  const hasAnyPersonPixels = protectedPeopleMasks.some(mask => toBinary(mask, N).some(Boolean));
 
   let products: IdentityRegionMetrics | null = null, lettering: IdentityTextProxy | null = null, people: IdentityRegionMetrics | null = null;
   let personSafety: IdentityPersonSafetyMetrics | null = null;
   let peopleFailed = false;
   let peopleUnchecked = false;
   let frameP95: number | null = null, frameMedian: number | null = null;
-  if (nonEmpty(hueRegion) || nonEmpty(letteringRegion) || nonEmpty(peopleRegion)) {
-    const labS = blurredLab(source, W, H), labC = blurredLab(candidate, W, H), de = new Float32Array(N);
-    for (let i = 0; i < N; i++) de[i] = ciede2000(labS[i * 3]!, labS[i * 3 + 1]!, labS[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
-    const Ls = lightnessPlane(source, N), Lc = lightnessPlane(candidate, N);
-    const frame: Frame = { w: W, h: H, rgbaS: source, rgbaC: candidate, labS, labC, de, ssim: ssimMap(Ls, Lc, W, H), edgesS: skimageCanny(Ls, W, H), edgesC: skimageCanny(Lc, W, H) };
-    const sorted = Float32Array.from(de).sort();
-    frameP95 = round(sortedPercentile(sorted, 95), 3); frameMedian = round(sortedPercentile(sorted, 50), 3);
-    if (hueRegion) products = regionMetrics(frame, hueRegion);
-    if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
-    if (peopleRegion) {
-      people = regionMetrics(frame, peopleRegion);
-      if (people) {
-        const allPersonMasks = protectedPeopleInstances.map(instance => instance.mask);
-        const targetMasks = productsAll.filter(isTarget).map(instance => instance.mask);
-        if (input.targetMask) targetMasks.push(input.targetMask);
-        const evalRes = evaluatePeopleWithSurroundings(
-          source, candidate, frame, Lc, protectedPeopleInstances, allPersonMasks, targetMasks, e, thresholds,
-        );
-        personSafety = evalRes.safety;
-        peopleFailed = evalRes.anyFailed;
-        peopleUnchecked = evalRes.anyUnchecked;
+  const maxDim = Math.max(W, H);
+  const needsPersonDownscale = maxDim > IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE;
+
+  if (!needsPersonDownscale) {
+    // Native resolution path (long edge <= 1400 px): exact parity with identity_score.py and single reused Lab frame.
+    const rawPeopleUnion = unionMask(protectedPeopleMasks, N);
+    const erodedPeopleRegion = rawPeopleUnion && rawPeopleUnion.some(Boolean) ? erode(rawPeopleUnion, W, H, e) : null;
+    // Never drop a detected person when erosion empties a small mask; fall back to the uneroded region.
+    const peopleRegion = nonEmpty(erodedPeopleRegion) ? erodedPeopleRegion : (nonEmpty(rawPeopleUnion) ? rawPeopleUnion : null);
+    if (hasProducts || nonEmpty(peopleRegion)) {
+      const { frame, Lc } = buildFrame(source, candidate, W, H);
+      const sorted = Float32Array.from(frame.de).sort();
+      frameP95 = round(sortedPercentile(sorted, 95), 3); frameMedian = round(sortedPercentile(sorted, 50), 3);
+      if (hueRegion) products = regionMetrics(frame, hueRegion);
+      if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
+      if (peopleRegion) {
+        people = regionMetrics(frame, peopleRegion);
+        if (people) {
+          const allPersonMasks = protectedPeopleInstances.map(instance => instance.mask);
+          const targetMasks = productsAll.filter(isTarget).map(instance => instance.mask);
+          if (input.targetMask) targetMasks.push(input.targetMask);
+          const evalRes = evaluatePeopleWithSurroundings(
+            source, candidate, frame, Lc, protectedPeopleInstances, allPersonMasks, targetMasks, e, thresholds,
+          );
+          personSafety = evalRes.safety;
+          peopleFailed = evalRes.anyFailed;
+          peopleUnchecked = evalRes.anyUnchecked;
+        }
+      }
+    }
+  } else if (hasProducts || hasAnyPersonPixels) {
+    // Large photograph path (long edge > 1400 px):
+    // - Products (when present) run at full resolution inside a TILE-aligned padded crop around the product union.
+    // - People and frame-level dE run on a bounded working size (long edge <= 1400 px) with scaled pixel thresholds
+    //   and a single reused Lab conversion, avoiding multi-second 12 MP full-frame SSIM/Canny/distance passes.
+    if (hasProducts) {
+      const prodUnion = unionMask([hueRegion, letteringRegion].filter((m): m is Uint8Array => nonEmpty(m)), N)!;
+      const pb = maskBBox(prodUnion, W, H);
+      const pad = 16;
+      const px0 = Math.floor(Math.max(0, pb.minX - pad) / TILE) * TILE;
+      const py0 = Math.floor(Math.max(0, pb.minY - pad) / TILE) * TILE;
+      const px1 = Math.min(W, Math.ceil(Math.min(W, pb.maxX + 1 + pad) / TILE) * TILE);
+      const py1 = Math.min(H, Math.ceil(Math.min(H, pb.maxY + 1 + pad) / TILE) * TILE);
+      const pw = px1 - px0, ph = py1 - py0;
+      const prodSrc = sliceRgba(source, W, px0, py0, pw, ph);
+      const prodCand = sliceRgba(candidate, W, px0, py0, pw, ph);
+      const { frame: prodFrame } = buildFrame(prodSrc, prodCand, pw, ph);
+      const hueCrop = hueRegion ? sliceU8(hueRegion, W, px0, py0, pw, ph) : null;
+      const letCrop = letteringRegion === hueRegion ? hueCrop : (letteringRegion ? sliceU8(letteringRegion, W, px0, py0, pw, ph) : null);
+      if (hueCrop) products = regionMetrics(prodFrame, hueCrop);
+      if (letCrop) lettering = letCrop === hueCrop ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letCrop) ? textProxy(prodFrame, letCrop) : null);
+    }
+
+    const scale = IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE / maxDim;
+    const workW = Math.max(1, Math.round(W * scale));
+    const workH = Math.max(1, Math.round(H * scale));
+    const workN = workW * workH;
+    const workE = identityErodeRadius(workW, workH);
+    const workSrc = downscaleRgbaBox(source, W, H, workW, workH);
+    const workCand = downscaleRgbaBox(candidate, W, H, workW, workH);
+    const { frame: workFrame, Lc: workLc } = buildFrame(workSrc, workCand, workW, workH);
+    const sortedWork = Float32Array.from(workFrame.de).sort();
+    frameP95 = round(sortedPercentile(sortedWork, 95), 3);
+    frameMedian = round(sortedPercentile(sortedWork, 50), 3);
+
+    if (hasAnyPersonPixels) {
+      const workPeopleInstances: IdentityInstance[] = protectedPeopleInstances.map(instance => {
+        const fb = instance.faceBox;
+        return {
+          ...instance,
+          mask: downscaleMask(instance.mask, W, H, workW, workH),
+          ...(fb ? { faceBox: { x0: fb.x0 * workW / W, y0: fb.y0 * workH / H, x1: fb.x1 * workW / W, y1: fb.y1 * workH / H } } : {}),
+        };
+      });
+      const workPeopleMasks = workPeopleInstances.map(instance => instance.mask);
+      const rawWorkUnion = unionMask(workPeopleMasks, workN);
+      const erodedWorkPeople = rawWorkUnion && rawWorkUnion.some(Boolean) ? erode(rawWorkUnion, workW, workH, workE) : null;
+      const workPeopleRegion = nonEmpty(erodedWorkPeople) ? erodedWorkPeople : (nonEmpty(rawWorkUnion) ? rawWorkUnion : null);
+      if (workPeopleRegion) {
+        people = regionMetrics(workFrame, workPeopleRegion);
+        if (people) {
+          const workTargetMasks: Uint8Array[] = productsAll.filter(isTarget).map(instance => downscaleMask(instance.mask, W, H, workW, workH));
+          if (input.targetMask) workTargetMasks.push(downscaleMask(input.targetMask, W, H, workW, workH));
+          const scaledThresholds: IdentityGateThresholds = {
+            ...thresholds,
+            personEdgeBandNominalPx: Math.max(1, Math.round(thresholds.personEdgeBandNominalPx * scale)),
+            personEdgeBandMaxPx: Math.max(3, Math.round(thresholds.personEdgeBandMaxPx * scale)),
+            personSeamMinPixels: Math.max(6, Math.round(thresholds.personSeamMinPixels * scale * scale)),
+          };
+          const evalRes = evaluatePeopleWithSurroundings(
+            workSrc, workCand, workFrame, workLc, workPeopleInstances, workPeopleMasks, workTargetMasks, workE, scaledThresholds,
+          );
+          personSafety = evalRes.safety;
+          peopleFailed = evalRes.anyFailed;
+          peopleUnchecked = evalRes.anyUnchecked;
+        }
       }
     }
   }
@@ -1823,7 +1972,7 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     }
   } else unmeasured['person-identity'] = input.expectPeople
     ? 'people could not be checked'
-    : peopleRegion ? 'protected person region is empty after erosion' : 'no protected person mask';
+    : hasAnyPersonPixels ? 'protected person region is empty after erosion' : 'no protected person mask';
 
   let collateral: IdentityGateMetrics['collateral'] = null;
   if (input.collateralRegions) {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { buildCollateralRegions } from './collateralGate';
-import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_REASONS, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
+import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE, IDENTITY_GATE_REASONS, IDENTITY_GATE_THRESHOLDS, type IdentityInstance } from './identityGate';
 
 // 128 px synthetic scene written by __fixtures__/identityGate/make-golden.py: a textured blue product with a lettering plate
 // (rows 8..72, cols 8..80), a skin-tone person (cols 88..122) and a background; golden.json is identity_score.py's output.
@@ -864,5 +864,65 @@ describe('identity gate', () => {
     expect(res.pass).toBe(false);
     expect(res.failures).toContain('person-identity');
     expect(res.measured).toContain('person-identity');
+  });
+
+  it('evaluates large images above the bounded working size with matching verdicts for uniform edits, local person damage, and small people', () => {
+    expect(IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE).toBeGreaterThanOrEqual(1024);
+    expect(IDENTITY_GATE_PERSON_WORK_MAX_LONG_EDGE).toBeLessThanOrEqual(1600);
+    const lw = 1800, lh = 1200, ln = lw * lh;
+    const src = new Uint8Array(ln * 4);
+    const bigPerson = new Uint8Array(ln);
+    const smallPerson = new Uint8Array(ln);
+    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+      const i = y * lw + x;
+      let r = 158, g = 166, b = 176;
+      if (x < 600 && y < 500) { r = 192; g = 92; b = 68; }
+      else if (x >= 1200 && y >= 600) { r = 72; g = 120; b = 182; }
+      if (x >= 700 && x < 1000 && y >= 150 && y < 1050) {
+        bigPerson[i] = 1;
+        r = y < 400 ? 214 : 52;
+        g = y < 400 ? 170 : 78;
+        b = y < 400 ? 140 : 108;
+      } else if (x >= 250 && x < 262 && y >= 700 && y < 760) {
+        smallPerson[i] = 1;
+        r = 214; g = 170; b = 140;
+      }
+      src.set([r, g, b, 255], i * 4);
+    }
+    const inst: IdentityInstance[] = [
+      { kind: 'person', id: 'p0', mask: bigPerson },
+      { kind: 'person', id: 'p1', mask: smallPerson },
+    ];
+    // 1. Uniform warm edit -> PASS
+    const warm = new Uint8Array(src.length);
+    for (let i = 0; i < ln; i++) {
+      const p = i * 4;
+      warm[p] = Math.min(255, src[p]! + 12);
+      warm[p + 1] = Math.min(255, src[p + 1]! + 3);
+      warm[p + 2] = Math.max(0, src[p + 2]! - 10);
+      warm[p + 3] = 255;
+    }
+    const warmRes = evaluateIdentityGate({ source: src, candidate: warm, width: lw, height: lh, instances: inst });
+    expect(warmRes.pass, 'downscaled uniform warm edit must pass').toBe(true);
+
+    // 2. Local cooling/greying on bigPerson -> FAIL
+    const dmgBig = new Uint8Array(src);
+    for (let y = 150; y < 400; y++) for (let x = 700; x < 1000; x++) {
+      const p = (y * lw + x) * 4;
+      dmgBig[p] = 188; dmgBig[p + 1] = 166; dmgBig[p + 2] = 158;
+    }
+    const dmgBigRes = evaluateIdentityGate({ source: src, candidate: dmgBig, width: lw, height: lh, instances: inst });
+    expect(dmgBigRes.pass, 'downscaled local person damage must fail').toBe(false);
+    expect(dmgBigRes.failures).toContain('person-identity');
+
+    // 3. Local damage on small distant person -> FAIL (not lost to downscale)
+    const dmgSmall = new Uint8Array(src);
+    for (let y = 700; y < 760; y++) for (let x = 250; x < 262; x++) {
+      const p = (y * lw + x) * 4;
+      dmgSmall[p] = 185; dmgSmall[p + 1] = 165; dmgSmall[p + 2] = 160;
+    }
+    const dmgSmallRes = evaluateIdentityGate({ source: src, candidate: dmgSmall, width: lw, height: lh, instances: inst });
+    expect(dmgSmallRes.pass, 'downscaled small distant person damage must fail').toBe(false);
+    expect(dmgSmallRes.failures).toContain('person-identity');
   });
 });
