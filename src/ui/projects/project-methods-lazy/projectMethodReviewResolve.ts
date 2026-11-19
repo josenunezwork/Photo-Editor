@@ -11,7 +11,7 @@ import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/l
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { projectMethodSource, type ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { methodReviewFailureDigest, projectMethodSource, type ProjectMethodReviewOverride } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { learnProjectBrandMarks } from './projectMethodBrandMarks';
 import {
@@ -77,12 +77,15 @@ export async function resolveNeedCheckGroupInReview(input: {
   let stillNeedsCheck = 0;
   const total = ordinals.length;
 
+  const expectedFailureToken = override === 'margin-text-leave-out' ? 'margin-text' : 'source-enlargement-required';
+
   for (let i = 0; i < total; i++) {
     signal?.throwIfAborted();
     const ordinal = ordinals[i]!;
     const target = scope.targets[ordinal];
     const item = itemByOrdinal.get(ordinal);
-    if (!target || !item || item.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson) {
+    if (!target || !item || item.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson
+      || methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null) {
       stillNeedsCheck++;
       onProgress?.(i + 1, total);
       continue;
@@ -119,15 +122,18 @@ export async function resolveNeedCheckGroupInReview(input: {
         if (stored.status === 'updated') promoted++;
         else stillNeedsCheck++;
       } else {
-        const nextFailureJson = methodJobJson(result.receipt);
-        if (nextFailureJson !== item.methodFailureJson) {
-          await database.updateReviewedMethodFailure(
-            jobId,
-            ordinal,
-            item.methodFailureJson,
-            nextFailureJson,
-            PROJECT_METHOD_COPY.failedChecks,
-          ).catch(() => undefined);
+        if (override === 'margin-text-leave-out' && !result.receipt.failures.includes('margin-text')) {
+          const nextFailureJson = methodJobJson(result.receipt);
+          if (nextFailureJson !== item.methodFailureJson) {
+            await database.updateReviewedMethodFailure(
+              jobId,
+              ordinal,
+              override,
+              item.methodFailureJson,
+              nextFailureJson,
+              PROJECT_METHOD_COPY.failedChecks,
+            ).catch(() => undefined);
+          }
         }
         stillNeedsCheck++;
       }

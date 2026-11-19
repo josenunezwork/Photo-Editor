@@ -1,5 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
+import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
@@ -188,6 +189,8 @@ export interface AutomationJobsDatabaseOptions {
   policy?: Partial<AutomationJobsPolicy>;
   /** Test seam for deterministic blocked/timeout behavior. */
   openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
+  /** Optional project head reader (defaults to Library storage in method review writes). */
+  readProject?: (projectId: string) => Promise<LibraryProject | null>;
 }
 
 export interface AutomationJobListResult {
@@ -1368,6 +1371,7 @@ export class AutomationJobsDatabase {
       bumpedTime,
       isLeaseCurrent,
       validateRecord: record => assertRecordStorable(record, this.policy),
+      readProject: this.options.readProject,
     });
   }
 
@@ -1393,11 +1397,12 @@ export class AutomationJobsDatabase {
   async updateReviewedMethodFailure(
     jobId: string,
     ordinal: number,
+    override: ProjectMethodReviewOverride,
     expectedFailureJson: string,
     nextFailureJson: string,
     nextReason: string,
   ): Promise<AutomationJobMutationResult> {
-    return (await this.loadMethodStorage()).updateReviewedMethodFailure(jobId, ordinal, expectedFailureJson, nextFailureJson, nextReason);
+    return (await this.loadMethodStorage()).updateReviewedMethodFailure(jobId, ordinal, override, expectedFailureJson, nextFailureJson, nextReason);
   }
 
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {

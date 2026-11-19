@@ -20,7 +20,7 @@ export async function methodJobTestSetup(now?: () => number, handleSource = fals
   const submission = await createProjectMethodSubmission({ id: 'method-job', dedupeKey: 'run-1', project, version, proof,
     targets: witnesses.map((source, index) => ({ documentRefId: sources[index]!.identity, source: source! })) });
   const indexedDb = new IDBFactory(), databaseName = `method-${crypto.randomUUID()}`;
-  const database = new AutomationJobsDatabase({ indexedDb, databaseName, now });
+  const database = new AutomationJobsDatabase({ indexedDb, databaseName, now, readProject: async () => project });
   await database.submit(submission);
   const readSource = vi.fn(async (_project: LibraryProject, id: string) => sources.find(source => source.identity === id)!);
   const coordinator = new AutomationJobCoordinator({ database, ownerId: 'tab', getRuntime: () => null, getProject: async () => project,

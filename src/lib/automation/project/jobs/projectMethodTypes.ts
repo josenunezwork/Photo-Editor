@@ -26,9 +26,8 @@ export function methodReviewFailureDigest(
   if (!receipt) return null;
   try {
     const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
-    if (!Array.isArray(failures) || typeof pixelDigest !== 'string' || !/^[0-9a-f]{64}$/.test(pixelDigest)) return null;
-    const matched = failures.some(entry => typeof entry === 'string' && entry.split('; ').includes(expectedToken));
-    return matched ? pixelDigest : null;
+    return Array.isArray(failures) && failures.length === 1 && failures[0] === expectedToken
+      && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
   } catch { return null; }
 }
 /** Thrown only when nothing was published and this Keep's own History command was compensated. */

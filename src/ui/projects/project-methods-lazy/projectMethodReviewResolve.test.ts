@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -190,5 +191,125 @@ describe('resolveNeedCheckGroupInReview', () => {
     const s2Items = (await s2.database.listItems('method-job')).items;
     expect(s2Items[ord]!.status).toBe('skipped');
     expect(s2Items[ord]!.methodFailureJson).toBe(failureJson);
+  });
+
+  it('R5 refuses promotion when a second failure is present on the receipt (enforced directly in storage)', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-two-fail', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-two-fail');
+    const origFailureJson = initialItems[ord]!.methodFailureJson!;
+
+    // Compute a valid keep-size candidate first on a sibling setup so we can test direct storage rejection too.
+    const sValid = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await sValid.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    expect(await resolveNeedCheckGroupInReview({
+      jobId: 'method-job', ordinals: [ord], override: 'keep-size',
+      project: sValid.project, database: sValid.database, readSource: sValid.publication.readSource,
+    })).toMatchObject({ promoted: 1 });
+    const validCandidate = (await sValid.database.readMethodCandidate('method-job', ord))!;
+
+    // Seed a stored receipt with two failures directly in IDB (simulating a multi-failure run receipt).
+    const parsedFailure = JSON.parse(origFailureJson) as { failures: string[] };
+    const twoFailureJson = methodJobJson({
+      ...parsedFailure,
+      failures: [...parsedFailure.failures, 'source-preservation:outside-method-threshold'],
+    });
+    await new Promise<void>((resolve, reject) => {
+      const req = s.indexedDb.open(s.databaseName);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
+        const store = tx.objectStore(AUTOMATION_JOB_ITEMS_STORE);
+        const getReq = store.get(['method-job', ord]);
+        getReq.onsuccess = () => {
+          store.put({ ...getReq.result, methodFailureJson: twoFailureJson });
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    // Direct storage call must refuse promoting a two-failure receipt.
+    expect(await s.database.stageReviewedMethodCandidate('method-job', twoFailureJson, validCandidate)).toEqual({ status: 'invalid-transition' });
+
+    // Resolver must also refuse promoting it.
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]!.status).toBe('skipped');
+    expect(afterItems[ord]!.methodFailureJson).toBe(twoFailureJson);
+  });
+
+  it('R5 refuses staging when the photo head is replaced during the asynchronous source read (enforced in storage)', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-race-head', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-race-head');
+    const origFailureJson = initialItems[ord]!.methodFailureJson!;
+
+    // Pass a stale snapshot of `project` to the resolver while replacing the live photo head during async readSource.
+    const staleProjectSnapshot = structuredClone(s.project);
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: staleProjectSnapshot,
+      database: s.database,
+      readSource: async (proj, id) => {
+        const src = await s.publication.readSource(proj, id);
+        // Simulate replacing the live photo head in Library while readSource was awaiting.
+        const liveRef = s.project.documents.find(d => d.id === id)!;
+        liveRef.source = { kind: 'snapshot', tileDocumentId: 'replaced-head-during-read', fidelity: 'editable' };
+        return src;
+      },
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]!.status).toBe('skipped');
+    expect(afterItems[ord]!.methodFailureJson).toBe(origFailureJson);
+  });
+
+  it('R5 writes nothing at all (no receipt rewrite or digest change) when an action is applied to a row it does not fit', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-wrong-action', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const beforeJob = (await s.database.load('method-job')).job!;
+    const beforeItems = (await s.database.listItems('method-job')).items;
+    const ord = beforeItems.findIndex(item => item.documentRefId === 'small-wrong-action');
+    const beforeItem = structuredClone(beforeItems[ord]!);
+
+    // Direct storage call to rewrite a too-small row via margin-text-leave-out or keep-size must be refused without writes.
+    expect(await s.database.updateReviewedMethodFailure(
+      'method-job', ord, 'margin-text-leave-out', beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
+    )).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.updateReviewedMethodFailure(
+      'method-job', ord, 'keep-size', beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
+    )).toEqual({ status: 'invalid-transition' });
+
+    // Apply margin-text-leave-out to a too-small row via resolver: must refuse AND write nothing at all.
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'margin-text-leave-out',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterJob = (await s.database.load('method-job')).job!;
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]).toEqual(beforeItem);
+    expect(afterJob.updatedAt).toBe(beforeJob.updatedAt);
   });
 });
