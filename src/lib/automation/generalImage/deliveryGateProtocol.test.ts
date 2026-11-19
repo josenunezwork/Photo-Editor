@@ -54,11 +54,16 @@ describe('delivery gate exact wire protocol', () => {
     expect(evaluated({ ...result, unmeasured: { 'person-identity': 'x'.repeat(201) } })).toBeNull();
     expect(evaluated({ ...result, targetInstanceIds: ['product-0', 'product-0'] })).toBeNull();
     expect(evaluated({ ...result, pass: false, failures: ['dimensions'] })).not.toBeNull();
-    // Strict v1 never carries failureReasons (older v1 readers use exact-key parsing and would reject it); v2 carries it.
+    // Strict v1 never carries failureReasons or notes (older v1 readers use exact-key parsing and would reject them); v2 carries both.
     expect(evaluated({ ...result, pass: false, failures: ['person-identity'], failureReasons: ['person colour tone shifted'] })).toBeNull();
+    expect(evaluated({ ...result, pass: true, notes: ['people in the edited area were changed with it'] })).toBeNull();
     expect(evaluate({ ...request, version: version2 })).toMatchObject({ version: version2 });
     const v2Fail = evaluated({ ...result, version: version2, pass: false, failures: ['person-identity'], failureReasons: ['person colour tone shifted', 'edges smeared into the subject'] });
     expect(v2Fail).toMatchObject({ version: version2, pass: false, failureReasons: ['person colour tone shifted', 'edges smeared into the subject'] });
+    const v2PassWithNotes = evaluated({ ...result, version: version2, pass: true, notes: ['people in the edited area were changed with it'] });
+    expect(v2PassWithNotes).toMatchObject({ version: version2, pass: true, notes: ['people in the edited area were changed with it'] });
+    expect(evaluated({ ...result, version: version2, pass: true, notes: [''] })).toBeNull();
+    expect(evaluated({ ...result, version: version2, pass: true, notes: ['dup', 'dup'] })).toBeNull();
     expect(evaluated({ ...result, version: version2, pass: true, failureReasons: ['person colour tone shifted'] })).toBeNull();
     expect(evaluated({ ...result, version: version2, pass: false, failures: ['person-identity'], failureReasons: [''] })).toBeNull();
     // Prove an older strict v1 reader accepts the v1 failure payload verbatim.

@@ -52,10 +52,10 @@ export function parseGeneralImageDeliveryGateEvaluateRequest(value: unknown): Ge
 }
 
 export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): GeneralImageDeliveryGateEvaluateResult | null {
-  const v = readExactDataRecord(value, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'], optional: ['failureReasons'] });
+  const v = readExactDataRecord(value, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'], optional: ['failureReasons', 'notes'] });
   if (!v || !isEvaluateVersion(v.version) || !version(v.gateVersion) || typeof v.pass !== 'boolean') return null;
-  // Older v1 readers use exact-key parsing without failureReasons; refuse failureReasons on v1 so v1 payloads stay strictly compatible.
-  if (v.version === SCHEMA && Object.hasOwn(v, 'failureReasons')) return null;
+  // Older v1 readers use exact-key parsing without failureReasons or notes; refuse both on v1 so v1 payloads stay strictly compatible.
+  if (v.version === SCHEMA && (Object.hasOwn(v, 'failureReasons') || Object.hasOwn(v, 'notes'))) return null;
   const failures = uniqueList(v.failures, FAILURES), measured = uniqueList(v.measured, CHECKS);
   const reasons = readExactDataRecord(v.unmeasured, { required: [], optional: CHECKS });
   const ids = readDenseDataArray(v.targetInstanceIds, LIMITS.maxInstances);
@@ -65,6 +65,12 @@ export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): Gen
     const rawReasons = readDenseDataArray(v.failureReasons, LIMITS.maxFailureReasons);
     if (!rawReasons || v.pass || !rawReasons.every((item): item is string => typeof item === 'string' && item.trim().length > 0 && item.length <= LIMITS.maxFailureReasonCharacters) || new Set(rawReasons).size !== rawReasons.length) return null;
     failureReasons = Object.freeze([...rawReasons]);
+  }
+  let notes: readonly string[] | undefined;
+  if (Object.hasOwn(v, 'notes')) {
+    const rawNotes = readDenseDataArray(v.notes, LIMITS.maxNotes);
+    if (!rawNotes || !rawNotes.every((item): item is string => typeof item === 'string' && item.trim().length > 0 && item.length <= LIMITS.maxNoteCharacters) || new Set(rawNotes).size !== rawNotes.length) return null;
+    notes = Object.freeze([...rawNotes]);
   }
   const unmeasured: Partial<Record<GeneralImageDeliveryGateCheck, string>> = {};
   for (const key of CHECKS) {
@@ -77,7 +83,7 @@ export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): Gen
   const person = v.people === null ? null : readExactDataRecord(v.people, { required: ['dePixelP95', 'ssim'] });
   if (v.products !== null && (!product || !finite(product.dePixelP95) || !finite(product.ssim) || !(product.edgeF1 === null || finite(product.edgeF1)))) return null;
   if (v.people !== null && (!person || !finite(person.dePixelP95) || !finite(person.ssim))) return null;
-  return Object.freeze({ version: v.version, gateVersion: v.gateVersion, pass: v.pass, failures, ...(failureReasons ? { failureReasons } : {}), measured, unmeasured: Object.freeze(unmeasured), targetInstanceIds: Object.freeze(ids),
+  return Object.freeze({ version: v.version, gateVersion: v.gateVersion, pass: v.pass, failures, ...(failureReasons ? { failureReasons } : {}), ...(notes ? { notes } : {}), measured, unmeasured: Object.freeze(unmeasured), targetInstanceIds: Object.freeze(ids),
     products: product ? Object.freeze({ dePixelP95: product.dePixelP95 as number, ssim: product.ssim as number, edgeF1: product.edgeF1 as number | null }) : null,
     people: person ? Object.freeze({ dePixelP95: person.dePixelP95 as number, ssim: person.ssim as number }) : null });
 }

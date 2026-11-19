@@ -183,4 +183,53 @@ describe('worker delivery identity gate', () => {
     expect(ev.pass).toBe(false);
     expect(ev.failures).toContain('person-identity');
   });
+
+  it('carries regional-edit plain notes in v2 responses while leaving strict v1 responses untouched', async () => {
+    const rw = 240, rh = 200, rn = rw * rh;
+    const srcBytes = new Uint8Array(rn * 4);
+    const candBytes = new Uint8Array(rn * 4);
+    const personBytes = new Uint8Array(rn);
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const i = y * rw + x;
+      let r = 160, g = 166, b = 172;
+      if (y < 70 && x < 70) { r = 195; g = 88; b = 62; }
+      else if (y >= 70 && y < 140 && x < 70) { r = 74; g = 148; b = 82; }
+      else if (y < 70 && x >= 110 && x < 145) { r = 68; g = 115; b = 186; }
+      else if (y >= 70 && y < 140 && x >= 110 && x < 145) { r = 208; g = 180; b = 76; }
+      if (x >= 150 && x < 210 && y >= 24 && y < 180) {
+        personBytes[i] = 255;
+        r = y < 74 ? 216 : 190;
+        g = y < 74 ? 170 : 176;
+        b = y < 74 ? 140 : 122;
+      }
+      srcBytes.set([r, g, b, 255], i * 4);
+      if (x >= 80) {
+        const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        candBytes.set([lum, lum, lum, 255], i * 4);
+      } else {
+        candBytes.set([r, g, b, 255], i * 4);
+      }
+    }
+    const regionalSrc = encodeGeneralImagePixels(rw, rh, srcBytes)!;
+    const regionalCand = encodeGeneralImagePixels(rw, rh, candBytes)!;
+    const personMask: Sam31Mask = { alpha8Base64: Buffer.from(personBytes).toString('base64'), score: 0.95, scoreKind: 'detector-confidence' };
+    const f = fixture(text => text === 'person' ? [personMask] : []);
+    const prepared = await f.cache.prepare({ version, taskId: 'task', source: regionalSrc, productPrompts: [] }, signal);
+
+    const v1Res = measured(f.evaluate(prepared, regionalCand));
+    expect(v1Res.pass).toBe(true);
+    expect(v1Res).not.toHaveProperty('notes');
+    expect(readExactDataRecord(v1Res, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
+
+    const v2Res = measured(f.cache.evaluate({
+      version: version2,
+      taskId: 'task',
+      sourceSha256: prepared.sourceSha256,
+      promptsSha256: prepared.promptsSha256,
+      candidate: regionalCand,
+      targetAlpha8Base64: null,
+    }));
+    expect(v2Res.pass).toBe(true);
+    expect(v2Res.notes).toContain('people in the edited area were changed with it');
+  });
 });

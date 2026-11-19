@@ -45,14 +45,23 @@ export interface GeneralImageDeliveryGatePeopleMeta {
   /** True when people were detected in the source or reported unchecked and could not be measured in the candidate. */
   readonly peopleUnchecked: boolean;
 }
+const EMPTY_NOTES: readonly string[] = Object.freeze([]);
 const gateNumericMetrics = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGateNumericMetrics>();
 const gatePeopleMeta = new WeakMap<GeneralImageDeliveryGateResult, GeneralImageDeliveryGatePeopleMeta>();
+const gateNotes = new WeakMap<GeneralImageDeliveryGateResult, readonly string[]>();
 export const readGeneralImageDeliveryGateNumericMetrics = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGateNumericMetrics | null =>
   result ? gateNumericMetrics.get(result) ?? null : null;
 export const readGeneralImageDeliveryGatePeopleMeta = (result: GeneralImageDeliveryGateResult | null | undefined): GeneralImageDeliveryGatePeopleMeta | null =>
   result ? gatePeopleMeta.get(result) ?? null : null;
+export const readGeneralImageDeliveryGateNotes = (result: GeneralImageDeliveryGateResult | null | undefined): readonly string[] =>
+  result ? gateNotes.get(result) ?? EMPTY_NOTES : EMPTY_NOTES;
 export function attachGeneralImageDeliveryGatePeopleMeta<T extends GeneralImageDeliveryGateResult>(result: T, meta: GeneralImageDeliveryGatePeopleMeta): T {
   gatePeopleMeta.set(result, Object.freeze({ sourceDetectedPerson: meta.sourceDetectedPerson, peopleUnchecked: meta.peopleUnchecked }));
+  return result;
+}
+export function attachGeneralImageDeliveryGateNotes<T extends GeneralImageDeliveryGateResult>(result: T, notes: readonly string[]): T {
+  const clean = [...new Set(notes.map(note => note.trim()).filter(Boolean))];
+  if (clean.length > 0) gateNotes.set(result, Object.freeze(clean));
   return result;
 }
 
@@ -70,6 +79,8 @@ export function checkedGeneralImageDeliveryGateResult(value: unknown): GeneralIm
   if (metrics) gateNumericMetrics.set(out, metrics);
   const peopleMeta = gatePeopleMeta.get(value as GeneralImageDeliveryGateResult);
   if (peopleMeta) gatePeopleMeta.set(out, peopleMeta);
+  const notes = gateNotes.get(value as GeneralImageDeliveryGateResult);
+  if (notes) gateNotes.set(out, notes);
   return out;
 }
 
@@ -125,6 +136,7 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
           const peopleUnchecked = result.unmeasured['person-identity'] === 'people could not be checked'
             || (sourceDetectedPerson && !result.measured.includes('person-identity'));
           gatePeopleMeta.set(out, Object.freeze({ sourceDetectedPerson, peopleUnchecked }));
+          if (result.notes && result.notes.length > 0) attachGeneralImageDeliveryGateNotes(out, result.notes);
           return out;
         } catch (error) {
           if (!signal.aborted && error instanceof Error) {

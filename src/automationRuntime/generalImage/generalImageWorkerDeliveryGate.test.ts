@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { checkedGeneralImageDeliveryGateResult, createGeneralImageWorkerDeliveryGate, isGeneralImagePersonSegmentationClass, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, createGeneralImageWorkerDeliveryGate, isGeneralImagePersonSegmentationClass, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const candidate = { id: 'candidate-1', pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 } } as GeneralImageCandidate;
@@ -107,5 +107,22 @@ describe('browser worker delivery gate', () => {
     expect(isGeneralImagePersonSegmentationClass('the workers')).toBe(true);
     expect(isGeneralImagePersonSegmentationClass('Brighten this model train')).toBe(false);
     expect(isGeneralImagePersonSegmentationClass('Sharpen the watch face')).toBe(false);
+  });
+
+  it('carries v2 informational notes through the delivery gate while keeping the persisted three-key result shape', async () => {
+    const f = fixture();
+    f.worker.evaluateDeliveryGate.mockResolvedValueOnce({
+      ...result,
+      version: version2,
+      pass: true,
+      failures: [],
+      notes: ['people in the edited area were changed with it'],
+      measured: ['person-identity'],
+      unmeasured: {},
+    });
+    const out = await f.gate(candidate, context());
+    expect(Object.keys(out).sort()).toEqual(['failures', 'measured', 'pass']);
+    expect(readGeneralImageDeliveryGateNotes(out)).toEqual(['people in the edited area were changed with it']);
+    expect(readGeneralImageDeliveryGateNotes(checkedGeneralImageDeliveryGateResult(out))).toEqual(['people in the edited area were changed with it']);
   });
 });

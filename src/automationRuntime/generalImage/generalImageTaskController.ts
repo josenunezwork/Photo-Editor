@@ -5,7 +5,7 @@ import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automatio
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
-import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, isGeneralImagePersonSegmentationClass, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, readGeneralImageDeliveryGateNumericMetrics, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, isGeneralImagePersonSegmentationClass, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGateNumericMetrics, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
 import { parseGeneralImageImageVariantsCapability } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -1805,10 +1805,15 @@ export function createGeneralImageTaskController(
     pending?.push(result); return GATE_PENDING;
   };
   const minorDelivery = () => generalImageMinorFindingDelivery(gateVetoesAccept ? view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || settledGate(candidate).pass) : view.candidates, view.intentRevision);
-  const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => Object.freeze({
-    candidateId: candidate.id, basis, source: 'controller' as const, stopReason, gate: pick?.gate ?? (gateVetoesAccept ? settledGate(candidate) : GENERAL_IMAGE_DELIVERY_NO_GATE),
-    rank: Object.freeze([...(pick?.rank ?? generalImageDeliveryRank(candidate, view.intentRevision) ?? [])]),
-  });
+  const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => {
+    const gate = pick?.gate ?? (gateVetoesAccept ? settledGate(candidate) : GENERAL_IMAGE_DELIVERY_NO_GATE);
+    const notes = readGeneralImageDeliveryGateNotes(gate);
+    return Object.freeze({
+      candidateId: candidate.id, basis, source: 'controller' as const, stopReason, gate,
+      rank: Object.freeze([...(pick?.rank ?? generalImageDeliveryRank(candidate, view.intentRevision) ?? [])]),
+      ...(notes.length > 0 ? { notes: Object.freeze([...notes]) } : {}),
+    });
+  };
   const acceptedDelivery = (stopReason: string | null = null): GeneralImageDelivery | null => {
     const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
     return selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? deliveryOf(selected, 'accepted', stopReason) : null;
@@ -1923,7 +1928,8 @@ export function createGeneralImageTaskController(
     }
     if (verdict.verdict === 'accept') { retireDiagnostics(); syncDiagnostics(); }
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
-    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}) });
+    const gateNotes = readGeneralImageDeliveryGateNotes(gate);
+    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}) });
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     settleCycle();
     if (verdict.verdict === 'uncertain') {
@@ -2169,7 +2175,8 @@ export function createGeneralImageTaskController(
     }
     const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
     const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
-    const reviewed: GeneralImageCandidate = Object.freeze({ ...candidate, ...(result.quality ?? {}), review: verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : verdict.verdict === 'uncertain' ? 'unreviewed' : 'rejected', reviewSummary: verdict.summary, reviewRevision: result.revision, metRequirementIds: Object.freeze(met) });
+    const gateNotes = readGeneralImageDeliveryGateNotes(gate);
+    const reviewed: GeneralImageCandidate = Object.freeze({ ...candidate, ...(result.quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}), review: verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : verdict.verdict === 'uncertain' ? 'unreviewed' : 'rejected', reviewSummary: verdict.summary, reviewRevision: result.revision, metRequirementIds: Object.freeze(met) });
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? reviewed : entry)) });
     if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
     updateAttempt(reviewed); journal('review', verdict.summary, candidate.id, candidate.measurement);
