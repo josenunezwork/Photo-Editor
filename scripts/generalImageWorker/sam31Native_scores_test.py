@@ -137,6 +137,69 @@ class DetectionScoreTransferParity(unittest.TestCase):
         self.assertEqual(len(bounded_boxes), 1)
         self.assertLessEqual(bounded_union['areaFraction'], native.MAX_UNION_AREA_FRACTION)
 
+    def test_adaptive_secondary_admission_matches_seed_cluster_and_rejects_outliers(self):
+        import numpy as np
+        h, w = 100, 100
+        def rect_inst(x0, y0, bw, bh, score):
+            mask = np.zeros((h, w), dtype=bool)
+            mask[y0:y0 + bh, x0:x0 + bw] = True
+            return native.extract_instance(mask, score)
+
+        seed = rect_inst(10, 10, 10, 20, 0.72)              # area=200, aspect=0.50
+        peer = rect_inst(30, 10, 10, 20, 0.28)              # area=200, aspect=0.50 -> admitted
+        too_small = rect_inst(50, 10, 3, 5, 0.40)           # area=15 (0.075x) -> rejected
+        wrong_aspect = rect_inst(10, 50, 40, 5, 0.35)       # area=200, aspect=8.0 (16x) -> rejected
+        below_floor = rect_inst(70, 10, 10, 20, 0.21)       # score < 0.22 -> rejected
+
+        admitted = native.filter_adaptive_instances([seed, peer, too_small, wrong_aspect, below_floor])
+        self.assertEqual([round(inst['score'], 2) for inst in admitted], [0.72, 0.28])
+
+        # Without any >= 0.45 seed, sub-0.45 candidates are never admitted.
+        self.assertEqual(native.filter_adaptive_instances([peer, too_small]), [])
+
+    def test_strict_threshold_guard_for_hardware_and_person_prompts(self):
+        small_boxes = [{'score': 0.8, 'bbox': {'x': 10, 'y': 10, 'width': 12, 'height': 24}, 'area': 288}]
+        for strict in ('keypad', 'handle', 'hinge', 'lock', 'latch', 'nameplate', 'person'):
+            self.assertFalse(native.should_run_adaptive_text(small_boxes, 1380, 698, strict))
+        for adaptive in ('window', 'glass window', 'glass window pane', 'badge', 'logo'):
+            self.assertTrue(native.should_run_adaptive_text(small_boxes, 1380, 698, adaptive))
+        # Large single product box (>= 15% of frame) does not trigger small-target tiling.
+        big_box = [{'score': 0.9, 'bbox': {'x': 100, 'y': 100, 'width': 500, 'height': 500}, 'area': 250000}]
+        self.assertFalse(native.should_run_adaptive_text(big_box, 1000, 1000, 'mailbox'))
+
+    def test_2x2_tiles_overlap_and_nms_prefers_unclipped_detections(self):
+        import numpy as np
+        tiles = native.compute_2x2_tiles(1000, 1000)
+        self.assertEqual(len(tiles), 4)
+        # Left/right tiles overlap by 20% of frame width (200 px).
+        self.assertEqual(tiles[0][2] - tiles[1][0], 200)
+        self.assertEqual(tiles[0][3] - tiles[2][1], 200)
+
+        h, w = 100, 100
+        full_mask = np.zeros((h, w), dtype=bool)
+        full_mask[20:40, 45:55] = True
+        full_inst = native.extract_instance(full_mask, 0.70, interior_edges=(False, False, False, False))
+
+        # Clipped half-pane touching the right interior tile cut edge at x=50 with slightly higher score
+        # must be suppressed by the unclipped full pane covering it.
+        tile_mask = np.zeros((100, 50), dtype=bool)
+        tile_mask[20:40, 45:50] = True
+        clipped_inst = native.extract_instance(
+            tile_mask, 0.85, offset_x=0, offset_y=0, full_width=w, full_height=h,
+            interior_edges=(False, False, True, False),
+        )
+        self.assertTrue(clipped_inst['edge_clipped'])
+
+        # Duplicate overlapping detection with IoU >= 0.45 is suppressed too.
+        dup_mask = np.zeros((h, w), dtype=bool)
+        dup_mask[21:41, 45:55] = True
+        dup_inst = native.extract_instance(dup_mask, 0.65)
+
+        merged = native.nms_merge_instances([clipped_inst, full_inst, dup_inst])
+        self.assertEqual(len(merged), 1)
+        self.assertAlmostEqual(merged[0]['score'], 0.70)
+        self.assertEqual(merged[0]['area'], 200)
+
 
 if __name__ == '__main__':
     unittest.main()
