@@ -52,7 +52,7 @@ describe('local detail guard', () => {
       const unchanged = source[i * 4] === candidate[i * 4] && source[i * 4 + 1] === candidate[i * 4 + 1] && source[i * 4 + 2] === candidate[i * 4 + 2];
       if (unchanged) expect(Array.from(result.pixels.subarray(i * 4, i * 4 + 3))).toEqual(Array.from(candidate.subarray(i * 4, i * 4 + 3)));
     }
-    expect(result.fact).toMatch(/Worker detail guard v1: .* re-injected under the edit in \d+ tiles/);
+    expect(result.fact).toMatch(/Worker detail guard v2: .* re-injected under the edit in \d+ tiles/);
     expect(result.fact).toContain(LOCAL_DETAIL_GUARD_OPT_OUT);
   });
 
@@ -107,8 +107,8 @@ describe('local detail guard', () => {
     const guarded = applyLocalDetailGuard(outcome, input);
     if (guarded.kind !== 'candidate') throw new Error('candidate expected');
     expect(guarded.pixels).not.toEqual(pixels);
-    expect(guarded.report.summary.startsWith('Cleaned the area. Worker detail guard v1:')).toBe(true);
-    expect(guarded.report.measurements).toMatchObject({ residual: 0.1, detailGuardVersion: 1 });
+    expect(guarded.report.summary.startsWith('Cleaned the area. Worker detail guard v2:')).toBe(true);
+    expect(guarded.report.measurements).toMatchObject({ residual: 0.1, detailGuardVersion: 2 });
     expect(guarded.report.measurements.detailTilesRestored).toBeGreaterThan(0);
     expect(decodeGeneralImagePixels(guarded.pixels)).not.toBeNull();
 
@@ -121,7 +121,7 @@ describe('local detail guard', () => {
     const long = applyLocalDetailGuard({ ...outcome, report: { summary: 'y'.repeat(4000), measurements: full } }, input);
     if (long.kind !== 'candidate') throw new Error('candidate expected');
     expect(long.report.summary.length).toBeLessThanOrEqual(4000);
-    expect(long.report.summary).toContain('Worker detail guard v1:');
+    expect(long.report.summary).toContain('Worker detail guard v2:');
     expect(long.report.measurements).toEqual(full);
   });
 

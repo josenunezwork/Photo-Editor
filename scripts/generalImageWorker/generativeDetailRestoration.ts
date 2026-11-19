@@ -2,7 +2,7 @@ import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flat
 import { inwardFeatherWeights, PIXEL_LOCK_INWARD_FEATHER_PX } from '@/lib/automation/generalImage/pixelLock';
 
 /** Generative re-rendering softens detail it was never asked to edit; source detail returns wherever no structural change is measured. */
-export const GENERATIVE_DETAIL_RESTORATION_VERSION = 2;
+export const GENERATIVE_DETAIL_RESTORATION_VERSION = 3;
 export type DetailRestorationIntent = 'removal' | 'uniform-fill' | 'recolor' | 'tone' | 'structural';
 export interface GenerativeDetailRestorationOptions {
   readonly prompt?: string;

@@ -647,7 +647,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(result).toMatchObject({ chargedMicros: 214_270, reservedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 2, detailSourceFraction: 0, detailCandidateFraction: 1 } });
+    expect(result).toMatchObject({ chargedMicros: 214_270, reservedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 }, measurements: { detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
     expect(form).toBeInstanceOf(FormData);
     expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
@@ -728,7 +728,7 @@ describe('general image provider backend', () => {
     expect(Array.from(image.data.slice(lastOffset, lastOffset + 4))).toEqual([99, 88, 77, 66]);
     expect(Array.from(image.data.slice(0, 4))).toEqual([11, 22, 33, 44]);
     expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([90, 80, 70, 44]);
-    expect(edited.measurements.detailRestorationVersion).toBe(2);
+    expect(edited.measurements.detailRestorationVersion).toBe(3);
     expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
     expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
     expect((await provider(vi.fn<typeof fetch>(), true).status(signal)).imageService?.executionRevision).toBe('openai-image-png-v5');

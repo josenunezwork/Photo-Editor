@@ -10,7 +10,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import type { GeneralImageExperimentOutcome, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { classifyDetailRestorationIntent, isNoSourceRestoreIntent, type DetailRestorationIntent } from './generativeDetailRestoration';
 
-export const LOCAL_DETAIL_GUARD_VERSION = 1;
+export const LOCAL_DETAIL_GUARD_VERSION = 2;
 /** A program that intends smoothing opts out by reporting this measurement as 1. */
 export const LOCAL_DETAIL_GUARD_OPT_OUT = 'detailGuardOptOut';
 
