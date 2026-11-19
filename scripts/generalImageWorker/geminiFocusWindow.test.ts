@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiFocusWindowMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { GEMINI_FOCUS_WINDOW_LIMITS, createGeminiFrameMapping, cropGeminiFocusWindow, geminiFocusWindowMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 
 function boxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number, alpha = 255): Uint8Array {
   const mask = new Uint8Array(width * height * 4);
@@ -9,26 +9,29 @@ function boxMask(width: number, height: number, x0: number, y0: number, x1: numb
 const contains = (window: GeminiFocusWindow, x0: number, y0: number, x1: number, y1: number) => window.x <= x0 && window.y <= y0 && window.x + window.width >= x1 && window.y + window.height >= y1;
 
 describe('Gemini focus window planning', () => {
-  it('keeps the full frame for no mask, an empty mask, a large box or a long thin box', () => {
+  it('keeps the full frame for no mask, an empty mask, an oversized box or a window under 1.25x gain', () => {
     expect(planGeminiFocusWindow(null, 1000, 800, 1024, 1024)).toBeNull();
     expect(planGeminiFocusWindow(new Uint8Array(1000 * 800 * 4), 1000, 800, 1024, 1024)).toBeNull();
-    // 500 x 400 is exactly a quarter of the frame.
-    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 600, 500), 1000, 800, 1024, 1024)).toBeNull();
-    // A compact box over a quarter of the frame whose long side is still under half the frame's.
-    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 599, 520), 1000, 800, 1024, 1024)).toBeNull();
-    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 599, 500), 1000, 800, 1024, 1024)).not.toBeNull();
-    // Small area, but the long side is half the frame's long side.
-    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 600, 104), 1000, 800, 1024, 1024)).toBeNull();
-    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 599, 104), 1000, 800, 1024, 1024)).not.toBeNull();
+    // 850 x 640 is exactly 68% of the 1000 x 800 frame (at maxBoxAreaFraction).
+    expect(planGeminiFocusWindow(boxMask(1000, 800, 50, 50, 900, 690), 1000, 800, 1024, 1024)).toBeNull();
+    // 500 x 400 (25% of frame) is under 68% and gains 1000 / 720 = 1.39x linear over full frame.
+    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 600, 500), 1000, 800, 1024, 1024)).not.toBeNull();
+    // Long thin box whose 24%-padded span (820 px) falls under the 1.25x linear scale gain gate.
+    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 680, 104), 1000, 800, 1024, 1024)).toBeNull();
+    // Narrower thin box whose 24%-padded span (770 px) clears 1.25x linear scale gain.
+    expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 640, 104), 1000, 800, 1024, 1024)).not.toBeNull();
   });
   it('adds the minimum 64-pixel margin and snaps a square carrier about the box centre', () => {
     const window = planGeminiFocusWindow(boxMask(1000, 800, 400, 300, 420, 310), 1000, 800, 1024, 1024)!;
     expect({ x: window.x, y: window.y, width: window.width, height: window.height }).toEqual({ x: 336, y: 231, width: 148, height: 148 });
     expect(window.mapping).toEqual(createGeminiFrameMapping(148, 148, 1024, 1024));
   });
-  it('uses three quarters of the long side as margin and clamps at the frame edge', () => {
-    const window = planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 300, 200), 1000, 800, 1024, 1024)!;
-    expect({ x: window.x, y: window.y, width: window.width, height: window.height }).toEqual({ x: 0, y: 0, width: 450, height: 450 });
+  it('adds 24% per-axis context margin (minimum 64 px) and clamps at the frame edge', () => {
+    const small = planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 300, 200), 1000, 800, 1024, 1024)!;
+    expect({ x: small.x, y: small.y, width: small.width, height: small.height }).toEqual({ x: 36, y: 0, width: 328, height: 328 });
+    // 300 px wide -> ceil(0.24 * 300) = 72 px margin (> 64 px floor), clamped at x = 0 and y = 0.
+    const wider = planGeminiFocusWindow(boxMask(1000, 800, 50, 50, 350, 150), 1000, 800, 1024, 1024)!;
+    expect({ x: wider.x, y: wider.y, width: wider.width, height: wider.height }).toEqual({ x: 0, y: 0, width: 422, height: 422 });
     const corner = planGeminiFocusWindow(boxMask(1000, 800, 960, 770, 990, 790), 1000, 800, 1024, 1024)!;
     expect(corner.x + corner.width).toBe(1000);
     expect(corner.y + corner.height).toBe(800);
@@ -39,23 +42,31 @@ describe('Gemini focus window planning', () => {
     expect(Math.abs(window.width / window.height - 1376 / 768)).toBeLessThan(0.01);
     expect(contains(window, 900 - 64, 500 - 64, 960 + 64, 540 + 64)).toBe(true);
   });
-  it('always contains the box plus its clamped margin inside the frame', () => {
+  it('always contains the mask box inside the frame and enforces area, margin and 1.25x gain limits', () => {
     let seed = 11;
+    let admitted = 0;
     const random = (limit: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % limit;
     for (let trial = 0; trial < 200; trial++) {
       const width = 300 + random(1400), height = Math.round(width * (0.85 + random(30) / 100));
-      const boxWidth = 1 + random(Math.floor(width / 3)), boxHeight = 1 + random(Math.floor(height / 3));
+      const boxWidth = 1 + random(Math.floor(width / 2)), boxHeight = 1 + random(Math.floor(height / 2));
       const x0 = random(width - boxWidth + 1), y0 = random(height - boxHeight + 1);
       const window = planGeminiFocusWindow(boxMask(width, height, x0, y0, x0 + boxWidth, y0 + boxHeight), width, height, 1024, 1024);
-      const qualifies = boxWidth * boxHeight < 0.25 * width * height && Math.max(boxWidth, boxHeight) * 2 < Math.max(width, height);
-      expect(window !== null || !qualifies).toBe(true);
       if (!window) continue;
-      expect(qualifies).toBe(true);
-      const margin = Math.max(64, Math.ceil(0.75 * Math.max(boxWidth, boxHeight)));
+      admitted += 1;
+      expect(boxWidth * boxHeight < GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * width * height).toBe(true);
       expect(window.x >= 0 && window.y >= 0 && window.x + window.width <= width && window.y + window.height <= height).toBe(true);
-      expect(contains(window, Math.max(0, x0 - margin), Math.max(0, y0 - margin), Math.min(width, x0 + boxWidth + margin), Math.min(height, y0 + boxHeight + margin))).toBe(true);
+      expect(contains(window, x0, y0, x0 + boxWidth, y0 + boxHeight)).toBe(true);
+      if (window.width < width && window.height < height) {
+        const marginX = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxWidth));
+        const marginY = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxHeight));
+        expect(contains(window, Math.max(0, x0 - marginX), Math.max(0, y0 - marginY), Math.min(width, x0 + boxWidth + marginX), Math.min(height, y0 + boxHeight + marginY))).toBe(true);
+      }
+      const fullFrameLinearScale = Math.min(1024 / width, 1024 / height);
+      const carrierLinearScale = Math.min(window.mapping.scaleX, window.mapping.scaleY);
+      expect(carrierLinearScale / fullFrameLinearScale).toBeGreaterThanOrEqual(GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain);
       expect(window.width < width || window.height < height).toBe(true);
     }
+    expect(admitted).toBeGreaterThan(50);
   });
 });
 
