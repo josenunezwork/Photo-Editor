@@ -54,6 +54,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     scope
       ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} these logos.`
       : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} these logos.`,
+  detectedLogoTemplateCount: (count: number) => countNoun(count, 'photo'),
+  detectedLogoWillRemove: (count: number) => `This will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogosWillRemove: (count: number) => `These will be removed from ${countNoun(count, 'photo')}.`,
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',

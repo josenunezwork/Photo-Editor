@@ -551,6 +551,31 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
   expect(foundBanner.textContent).toContain('in this project');
   expect(screen.getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
 
+  // Multi-template (including a second scale-band template in the same corner) renders every crop with its photo count.
+  cleanup();
+  const twoBandSet: BrandMarkSet = {
+    photos: 7,
+    distinctPhotos: 7,
+    templates: [
+      { ...foundSet.templates[0]!, id: 'mark-1-bottom-right', witnesses: 7, members: 7 },
+      { ...foundSet.templates[0]!, id: 'mark-2-bottom-right', witnesses: 3, members: 3, sample: { width: 32, height: 10, rgba: new Uint8Array(32 * 10 * 4).fill(200) } },
+    ],
+  };
+  mocks.learnBrandMarks.mockResolvedValueOnce(twoBandSet);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  const multiBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  const templateChips = multiBanner.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(templateChips).toHaveLength(2);
+  expect(templateChips[0]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-1-bottom-right');
+  expect(templateChips[0]?.textContent).toContain('7 photos');
+  expect(templateChips[1]?.getAttribute('data-project-method-brand-mark-template')).toBe('mark-2-bottom-right');
+  expect(templateChips[1]?.textContent).toContain('3 photos');
+  expect(within(multiBanner as HTMLElement).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(2);
+
   cleanup();
   mocks.learnBrandMarks.mockResolvedValueOnce({ ...foundSet, photos: 3, distinctPhotos: 3, templates: [{ ...foundSet.templates[0]!, members: 3 }] });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={ids.slice(0, 3)} /></TooltipProvider>);

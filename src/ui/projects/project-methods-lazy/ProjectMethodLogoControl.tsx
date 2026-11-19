@@ -33,6 +33,49 @@ function roundPercent(fraction: number): number {
   return Math.round(fraction * 1000) / 10;
 }
 
+export function ProjectMethodDetectedMarks({
+  markSet,
+  scopeLabel,
+  willRemove = false,
+}: {
+  readonly markSet: BrandMarkSet;
+  readonly scopeLabel?: string;
+  readonly willRemove?: boolean;
+}) {
+  if (!markSet.templates.length) return null;
+  const affectedCount = markSet.templates.length === 1
+    ? markSet.templates[0]!.members
+    : Math.min(markSet.photos, markSet.templates.reduce((sum, item) => sum + item.members, 0));
+  const summary = willRemove
+    ? (markSet.templates.length === 1
+        ? COPY.detectedLogoWillRemove(affectedCount)
+        : COPY.detectedLogosWillRemove(affectedCount))
+    : (markSet.templates.length === 1
+        ? COPY.detectedLogoCount(affectedCount, scopeLabel)
+        : COPY.detectedLogosCount(affectedCount, scopeLabel));
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-method-brand-marks="found">
+      {markSet.templates.map(template => (
+        <span
+          className="inline-flex items-center gap-1.5 rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] tabular-nums text-secondary"
+          data-project-method-brand-mark-template={template.id}
+          key={template.id}
+        >
+          <span className="inline-flex h-5 items-center overflow-hidden rounded-sm bg-white px-1">
+            <RgbaView
+              className="max-h-4 max-w-[80px] object-contain"
+              label={COPY.detectedLogoAlt(COPY.logoCornersLower[template.corner])}
+              pixels={template.sample}
+            />
+          </span>
+          <span>{COPY.detectedLogoTemplateCount(template.members)}</span>
+        </span>
+      ))}
+      <span>{summary}</span>
+    </div>
+  );
+}
+
 export interface ProjectMethodLogoControlProps {
   readonly logos: GeneralImageMethodLogos | undefined;
   readonly targetSize: Size;
@@ -42,6 +85,7 @@ export interface ProjectMethodLogoControlProps {
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly disabled: boolean;
   readonly markSet?: BrandMarkSet | null;
+  readonly markScopeLabel?: string;
   readonly tooFewPhotos?: boolean;
   readonly firstSample?: LibraryDocumentRef;
   readonly replaceOpen: boolean;
@@ -59,6 +103,7 @@ export function ProjectMethodLogoControl({
   whenTooSmall,
   disabled,
   markSet,
+  markScopeLabel,
   tooFewPhotos = false,
   firstSample,
   replaceOpen,
@@ -226,6 +271,13 @@ export function ProjectMethodLogoControl({
   return (
     <fieldset className="grid gap-2 rounded border border-border bg-panel-raised p-2.5 text-[12px] text-primary" data-project-method-logo-control="true">
       <legend className="px-1 font-medium text-primary">{COPY.logoSectionTitle}</legend>
+      {markSet?.templates.length ? (
+        <ProjectMethodDetectedMarks
+          markSet={markSet}
+          scopeLabel={markScopeLabel}
+          willRemove={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <label className="flex items-center gap-1.5">
           <input

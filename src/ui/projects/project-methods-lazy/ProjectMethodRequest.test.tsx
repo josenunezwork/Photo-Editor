@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { learnBrandMarks, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
@@ -290,4 +290,68 @@ it('shows the minimum-3-photos note on Remove and Replace when fewer than 3 phot
   expect(removeRadio.getAttribute('aria-describedby')).toBe(note.id);
   expect(replaceRadio.getAttribute('aria-describedby')).toBe(note.id);
   expect(keepRadio.getAttribute('aria-describedby')).toBeNull();
+});
+
+it('renders a crop and photo count for every learned template including second scale-band templates and states removal on Remove/Replace', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  // Build a real two-resolution set that causes learnBrandMarks to emit a second scale-band template in the same corner.
+  const makeCanvas = (w: number, h: number) => ({ width: w, height: h, rgba: new Uint8Array(w * h * 4).fill(255) });
+  const paintRect = (img: { width: number; height: number; rgba: Uint8Array }, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+    for (let y = Math.max(0, y0); y < Math.min(img.height, y0 + rh); y++) {
+      for (let x = Math.max(0, x0); x < Math.min(img.width, x0 + rw); x++) img.rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * img.width + x) * 4);
+    }
+  };
+  const paintBadgeVariant = (img: { width: number; height: number; rgba: Uint8Array }, x: number, y: number, w: number, h: number, pillShare: number) => {
+    const pillH = Math.max(8, Math.round(h * pillShare));
+    const border = Math.max(1, Math.round(pillH * 0.09));
+    paintRect(img, x, y, w, pillH, [24, 24, 24]);
+    paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [146, 174, 206]);
+    const letterY = y + Math.round(pillH * 0.28);
+    const letterH = Math.max(2, Math.round(pillH * 0.36));
+    for (let k = 0; k < 7; k++) {
+      paintRect(img, x + Math.round(w * (0.12 + k * 0.11)), letterY, Math.max(2, Math.round(w * 0.06)), letterH, [26, 28, 34]);
+    }
+    const tagY = y + h - Math.max(2, Math.round(h * 0.14));
+    const tagH = Math.max(1, Math.round(h * 0.10));
+    for (let k = 0; k < 14; k++) {
+      paintRect(img, x + Math.round(w * (0.10 + k * 0.056)), tagY, Math.max(1, Math.round(w * 0.025)), tagH, [48, 48, 48]);
+    }
+  };
+  const smallTier = [0, 1, 2, 3].map(i => {
+    const img = makeCanvas(320, 320);
+    paintRect(img, 36 + i * 16, 20 + i * 12, 110 + i * 8, 195 - i * 8, [65 + i * 38, 95 + i * 12, 155 - i * 24]);
+    paintBadgeVariant(img, 256, 294, 61, 22, 0.72);
+    return img;
+  });
+  const largeTier = [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+    const img = makeCanvas(1000, 1000);
+    paintRect(img, 140 + i * 30, 80 + i * 22, 360 + (i % 3) * 40, 620 - i * 18, [80 + i * 20, 130 - i * 10, 70 + (i % 4) * 35]);
+    paintBadgeVariant(img, 744, 912, 247, 82, 0.78);
+    return img;
+  });
+  const learnedTwoBand = learnBrandMarks([...smallTier, ...largeTier]);
+  expect(learnedTwoBand.templates.length).toBeGreaterThanOrEqual(2);
+
+  const view = render(<Request markSet={learnedTwoBand} />);
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  const banner = document.querySelector('[data-project-method-brand-marks="found"]') as HTMLElement | null;
+  expect(banner).not.toBeNull();
+  const chips = banner!.querySelectorAll('[data-project-method-brand-mark-template]');
+  expect(chips).toHaveLength(learnedTwoBand.templates.length);
+  for (let i = 0; i < learnedTwoBand.templates.length; i++) {
+    const tmpl = learnedTwoBand.templates[i]!;
+    expect(chips[i]?.getAttribute('data-project-method-brand-mark-template')).toBe(tmpl.id);
+    expect(chips[i]?.textContent).toContain(COPY.detectedLogoTemplateCount(tmpl.members));
+  }
+  expect(within(banner!).getAllByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toHaveLength(learnedTwoBand.templates.length);
+  const affectedCount = Math.min(learnedTwoBand.photos, learnedTwoBand.templates.reduce((sum, item) => sum + item.members, 0));
+  expect(banner!.textContent).toContain(COPY.detectedLogosCount(affectedCount));
+
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
+  expect(banner!.textContent).toContain(COPY.detectedLogosWillRemove(affectedCount));
+  expect(banner!.textContent).toContain(`These will be removed from ${affectedCount} photos.`);
+
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  expect(banner!.textContent).toContain(`These will be removed from ${affectedCount} photos.`);
 });

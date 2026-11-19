@@ -31,6 +31,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
   readonly markSet?: BrandMarkSet | null;
+  readonly markScopeLabel?: string;
   readonly firstSample?: LibraryDocumentRef;
 }
 
@@ -71,7 +72,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, firstSample, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -250,6 +251,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           firstSample={firstSample}
           logos={settings.logos}
           margin={settings.margin}
+          markScopeLabel={markScopeLabel}
           markSet={markSet}
           maxEnlargement={maxEnlargement}
           onChange={logos => {

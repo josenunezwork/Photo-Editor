@@ -32,6 +32,7 @@ import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUr
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
+import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
 import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubject';
@@ -49,7 +50,6 @@ import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './project
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
-import { RgbaView } from './RgbaView';
 import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
@@ -1330,22 +1330,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           </div> : null}
           <p className="text-[12px] text-secondary">{COPY.samplesHelp} {COPY.scope(scopeIds.length, scopeIds.length < project.documents.length)}</p>
           {markSet?.templates.length ? (
-            <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-method-brand-marks="found">
-              {markSet.templates.map(template => (
-                <span className="inline-flex h-6 items-center overflow-hidden rounded border border-border bg-white px-1 py-0.5" key={template.id}>
-                  <RgbaView
-                    className="max-h-5 max-w-[80px] object-contain"
-                    label={COPY.detectedLogoAlt(COPY.logoCornersLower[template.corner])}
-                    pixels={template.sample}
-                  />
-                </span>
-              ))}
-              <span>
-                {markSet.templates.length === 1
-                  ? COPY.detectedLogoCount(markSet.templates[0]!.members, markScopeLabel)
-                  : COPY.detectedLogosCount(Math.min(markSet.photos, markSet.templates.reduce((sum, item) => sum + item.members, 0)), markScopeLabel)}
-              </span>
-            </div>
+            <ProjectMethodDetectedMarks
+              markSet={markSet}
+              scopeLabel={markScopeLabel}
+              willRemove={settings.logos?.policy === 'remove' || settings.logos?.policy === 'replace'}
+            />
           ) : markSet && markSet.photos > 0 && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses ? (
             <p className="text-[12px] text-secondary" data-project-method-brand-marks="not-checked">{COPY.logosNotCheckedTooFew}</p>
           ) : null}
@@ -1392,6 +1381,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         photoSize={photoDefaults.size} exactPhotoSize={Boolean(photoDefaults.size && sourcePhotos.some(photo => sameProjectMethodSize(photo, photoDefaults.size!)))}
         measuredMargin={automaticSettings && !marginEdited && photoDefaults.measured && Boolean(photoDefaults.size && sameProjectMethodSize(size, photoDefaults.size))}
         measuringMargin={measuringMargin}
+        markScopeLabel={markScopeLabel}
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
         onUsePhotoSize={usePhotoSize} sizeScope={sourcePhotos}
