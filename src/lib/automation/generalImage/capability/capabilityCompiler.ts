@@ -129,6 +129,8 @@ const STD_METHOD_RETURNS: Readonly<Record<string, CapabilityValueKind>> = {
   notMask: 'typedarray',
   andMask: 'typedarray',
   orMask: 'typedarray',
+  iouMasks: 'number',
+  alignPatchSad: 'typedarray',
   labelComponents: 'components',
   distanceTransformSq: 'typedarray',
   fill: 'typedarray',

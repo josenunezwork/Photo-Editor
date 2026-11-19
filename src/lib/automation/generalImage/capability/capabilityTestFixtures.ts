@@ -174,6 +174,8 @@ function reduceSet(rasters, std) {
   const candValid = std.u8(count);
   const used = std.u8(count);
   const patch = std.u8(PPIX);
+  const seedPatch = std.u8(PPIX);
+  const otherPatch = std.u8(PPIX);
   let templateCount = 0;
 
   for (let corner = 0; corner < 4; corner++) {
@@ -217,7 +219,7 @@ function reduceSet(rasters, std) {
         }
       }
       for (let k = 0; k < PPIX; k++) {
-        candInk[idx * PPIX + k] = keepComp[pcc.labels[k]] !== 0 ? 1 : 0;
+        candInk[idx * PPIX + k] = keepComp[pcc.labels[k]] !== 0 ? 255 : 0;
       }
       candInkCount[idx] = inkCount;
       if (lightBg >= std.floor(PPIX * 0.25) && inkCount >= 24 && inkCount <= std.floor(PPIX * 0.58)) {
@@ -239,79 +241,45 @@ function reduceSet(rasters, std) {
 
       const seedOff = seed * W * H * 4;
       const seedInk = candInkCount[seed];
+      for (let k = 0; k < PPIX; k++) { seedPatch[k] = candInk[seed * PPIX + k]; }
 
       for (let other = seed + 1; other < count; other++) {
         if (candValid[other] === 0 || used[other] !== 0) { continue; }
         const otherInk = candInkCount[other];
         if (otherInk * 10 < seedInk * 5 || otherInk * 5 > seedInk * 10) { continue; }
         const otherOff = other * W * H * 4;
-        let coarseBest = -1;
-        let cDx = 0;
-        let cDy = 0;
-        for (let dy = -4; dy <= 4; dy += 2) {
-          for (let dx = -4; dx <= 4; dx += 2) {
-            let agree = 0;
-            let union = 0;
-            for (let py = 0; py < PH; py += 2) {
-              const oy = py + dy;
-              if (oy < 0 || oy >= PH) { continue; }
-              for (let px = 0; px < PW; px += 2) {
-                const ox = px + dx;
-                if (ox < 0 || ox >= PW) { continue; }
-                const sOn = candInk[seed * PPIX + py * PW + px];
-                const oOn = candInk[other * PPIX + oy * PW + ox];
-                if (sOn !== 0 || oOn !== 0) {
-                  union++;
-                  if (sOn !== 0 && oOn !== 0) { agree++; }
+        for (let k = 0; k < PPIX; k++) { otherPatch[k] = candInk[other * PPIX + k]; }
+        const aligned = std.alignPatchSad(seedPatch, PW, PH, otherPatch, PW, PH, 5);
+        const bestDx = aligned[0];
+        const bestDy = aligned[1];
+        let agree = 0;
+        let union = 0;
+        for (let py = 0; py < PH; py++) {
+          const oy = py + bestDy;
+          if (oy < 0 || oy >= PH) { continue; }
+          for (let px = 0; px < PW; px++) {
+            const ox = px + bestDx;
+            if (ox < 0 || ox >= PW) { continue; }
+            const sOn = seedPatch[py * PW + px];
+            const oOn = otherPatch[oy * PW + ox];
+            if (sOn !== 0 || oOn !== 0) {
+              union++;
+              if (sOn !== 0 && oOn !== 0) {
+                const sp = seedOff + ((y0 + py) * W + (x0 + px)) * 4;
+                const op = otherOff + ((y0 + oy) * W + (x0 + ox)) * 4;
+                if (
+                  std.abs(rgba[sp] - rgba[op]) <= 36 &&
+                  std.abs(rgba[sp + 1] - rgba[op + 1]) <= 36 &&
+                  std.abs(rgba[sp + 2] - rgba[op + 2]) <= 36
+                ) {
+                  agree++;
                 }
               }
             }
-            const cScore = union > 0 ? (agree * 1000) / union : 0;
-            if (cScore > coarseBest) { coarseBest = cScore; cDx = dx; cDy = dy; }
           }
         }
-        if (coarseBest < 280) { continue; }
-
-        let bestScore = 0;
-        let bestDx = cDx;
-        let bestDy = cDy;
-        for (let dy = cDy - 1; dy <= cDy + 1; dy++) {
-          for (let dx = cDx - 1; dx <= cDx + 1; dx++) {
-            let agree = 0;
-            let union = 0;
-            for (let py = 0; py < PH; py++) {
-              const oy = py + dy;
-              if (oy < 0 || oy >= PH) { continue; }
-              for (let px = 0; px < PW; px++) {
-                const ox = px + dx;
-                if (ox < 0 || ox >= PW) { continue; }
-                const sOn = candInk[seed * PPIX + py * PW + px];
-                const oOn = candInk[other * PPIX + oy * PW + ox];
-                if (sOn !== 0 || oOn !== 0) {
-                  union++;
-                  if (sOn !== 0 && oOn !== 0) {
-                    const sp = seedOff + ((y0 + py) * W + (x0 + px)) * 4;
-                    const op = otherOff + ((y0 + oy) * W + (x0 + ox)) * 4;
-                    if (
-                      std.abs(rgba[sp] - rgba[op]) <= 36 &&
-                      std.abs(rgba[sp + 1] - rgba[op + 1]) <= 36 &&
-                      std.abs(rgba[sp + 2] - rgba[op + 2]) <= 36
-                    ) {
-                      agree++;
-                    }
-                  }
-                }
-              }
-            }
-            const score = union > 0 ? (agree * 1000) / union : 0;
-            if (score > bestScore) {
-              bestScore = score;
-              bestDx = dx;
-              bestDy = dy;
-            }
-          }
-        }
-        if (bestScore >= 460 && seedInk >= 24) {
+        const score = union > 0 ? (agree * 1000) / union : 0;
+        if (score >= 460 && seedInk >= 24) {
           members[mCount] = other;
           shiftX[mCount] = bestDx;
           shiftY[mCount] = bestDy;
@@ -354,9 +322,7 @@ function reduceSet(rasters, std) {
           }
         }
         if (writtenInk >= 20) {
-          for (let m = 0; m < mCount; m++) {
-            used[members[m]] = 1;
-          }
+          for (let m = 0; m < mCount; m++) { used[members[m]] = 1; }
           templateCount++;
         }
       }
@@ -378,8 +344,11 @@ function run(photo, std, summary) {
   }
   const PW = 88;
   const PH = 36;
-  const strideBytes = 4 + PW * PH * 4;
+  const PPIX = PW * PH;
+  const strideBytes = 4 + PPIX * 4;
   const templateCount = summary[2];
+  const tplMask = std.u8(PPIX);
+  const photoMask = std.u8(PPIX);
 
   for (let t = 0; t < templateCount; t++) {
     const tBase = 4 + t * strideBytes;
@@ -389,33 +358,42 @@ function run(photo, std, summary) {
     const baseY0 = (corner === 2 || corner === 3) ? (256 - PH) : 0;
 
     let tplInkCells = 0;
-    let tplBgCells = 0;
     let pMinX = PW;
     let pMaxX = 0;
     let pMinY = PH;
     let pMaxY = 0;
     for (let py = 0; py < PH; py++) {
+      const sy = std.min(height - 1, std.floor(((baseY0 + py + 0.5) * height) / 256));
       for (let px = 0; px < PW; px++) {
-        const cell = tBase + 4 + (py * PW + px) * 4;
+        const idx = py * PW + px;
+        const cell = tBase + 4 + idx * 4;
         if (summary[cell] > 0) {
+          tplMask[idx] = 255;
           tplInkCells++;
           if (px < pMinX) { pMinX = px; }
           if (px > pMaxX) { pMaxX = px; }
           if (py < pMinY) { pMinY = py; }
           if (py > pMaxY) { pMaxY = py; }
         } else {
-          tplBgCells++;
+          tplMask[idx] = 0;
         }
+        const sx = std.min(width - 1, std.floor(((baseX0 + px + 0.5) * width) / 256));
+        const p = (sy * width + sx) * 4;
+        photoMask[idx] = (rgba[p] < 235 || rgba[p + 1] < 235 || rgba[p + 2] < 235) ? 255 : 0;
       }
     }
     if (tplInkCells < 16) { continue; }
 
+    const aligned = std.alignPatchSad(tplMask, PW, PH, photoMask, PW, PH, 6);
+    const aDx = aligned[0];
+    const aDy = aligned[1];
+
     let bestScore = -1;
-    let bestDx = 0;
-    let bestDy = 0;
+    let bestDx = aDx;
+    let bestDy = aDy;
     let bestBgRatio = 0;
-    for (let dy = -5; dy <= 5; dy++) {
-      for (let dx = -6; dx <= 6; dx++) {
+    for (let dy = aDy - 1; dy <= aDy + 1; dy++) {
+      for (let dx = aDx - 1; dx <= aDx + 1; dx++) {
         let inkMatch = 0;
         let bgWhite = 0;
         let bgChecked = 0;
@@ -433,23 +411,17 @@ function run(photo, std, summary) {
             const b = rgba[p + 2];
             const cell = tBase + 4 + (py * PW + px) * 4;
             if (summary[cell] > 0) {
-              const tr = summary[cell + 1];
-              const tg = summary[cell + 2];
-              const tb = summary[cell + 3];
-              const isDark = (r < 235 || g < 235 || b < 235);
               if (
-                isDark &&
-                std.abs(r - tr) <= 48 &&
-                std.abs(g - tg) <= 48 &&
-                std.abs(b - tb) <= 48
+                (r < 235 || g < 235 || b < 235) &&
+                std.abs(r - summary[cell + 1]) <= 48 &&
+                std.abs(g - summary[cell + 2]) <= 48 &&
+                std.abs(b - summary[cell + 3]) <= 48
               ) {
                 inkMatch++;
               }
             } else {
               bgChecked++;
-              if (r >= 232 && g >= 232 && b >= 232) {
-                bgWhite++;
-              }
+              if (r >= 232 && g >= 232 && b >= 232) { bgWhite++; }
             }
           }
         }
@@ -471,15 +443,10 @@ function run(photo, std, summary) {
       const cMinY = (corner === 2 || corner === 3) ? std.ceil(height * 0.83) : 0;
       const cMaxY = (corner === 2 || corner === 3) ? (height - 1) : (std.ceil(height * 0.17) - 1);
 
-      const rawX0 = std.floor(((baseX0 + pMinX + bestDx - 1) * width) / 256) - padPx;
-      const rawX1 = std.ceil(((baseX0 + pMaxX + bestDx + 2) * width) / 256) + padPx;
-      const rawY0 = std.floor(((baseY0 + pMinY + bestDy - 1) * height) / 256) - padPx;
-      const rawY1 = std.ceil(((baseY0 + pMaxY + bestDy + 2) * height) / 256) + padPx;
-
-      const boxX0 = std.clamp(rawX0, cMinX, cMaxX);
-      const boxX1 = std.clamp(rawX1, cMinX, cMaxX);
-      const boxY0 = std.clamp(rawY0, cMinY, cMaxY);
-      const boxY1 = std.clamp(rawY1, cMinY, cMaxY);
+      const boxX0 = std.clamp(std.floor(((baseX0 + pMinX + bestDx - 1) * width) / 256) - padPx, cMinX, cMaxX);
+      const boxX1 = std.clamp(std.ceil(((baseX0 + pMaxX + bestDx + 2) * width) / 256) + padPx, cMinX, cMaxX);
+      const boxY0 = std.clamp(std.floor(((baseY0 + pMinY + bestDy - 1) * height) / 256) - padPx, cMinY, cMaxY);
+      const boxY1 = std.clamp(std.ceil(((baseY0 + pMaxY + bestDy + 2) * height) / 256) + padPx, cMinY, cMaxY);
 
       const guardMargin = std.max(4, std.ceil(std.max(width, height) * 0.025));
       const gX0 = std.max(0, boxX0 - ((corner === 1 || corner === 3) ? guardMargin : 0));
@@ -505,9 +472,7 @@ function run(photo, std, summary) {
       for (let cid = 1; cid <= cc.count; cid++) {
         const touchesInwardX = (corner === 1 || corner === 3) ? (cc.minX[cid] === 0) : (cc.maxX[cid] === gw - 1);
         const touchesInwardY = (corner === 2 || corner === 3) ? (cc.minY[cid] === 0) : (cc.maxY[cid] === gh - 1);
-        if (touchesInwardX || touchesInwardY) {
-          entersFromProduct[cid] = 1;
-        }
+        if (touchesInwardX || touchesInwardY) { entersFromProduct[cid] = 1; }
       }
 
       const localMask = std.u8(gw * gh);
@@ -541,9 +506,7 @@ function run(photo, std, summary) {
                 }
               }
             }
-            if (nearTpl !== 0) {
-              localMask[li] = 255;
-            }
+            if (nearTpl !== 0) { localMask[li] = 255; }
           }
         }
       }

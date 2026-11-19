@@ -1217,4 +1217,89 @@ describe('capabilityProof', () => {
     expect(verifiedMismatch.valid).toBe(false);
     expect(verifiedMismatch.reasons).toContain('task-digest-mismatch');
   });
+
+  it('refuses measure tasks with disjoint sample bands when held-out lacks the minority band (held-out-missing-minority-band)', async () => {
+    const openSandbox = createVmSandboxFactory();
+    const makeTone = (id: string, layout: number, val: number): CapabilityNamedPhoto => {
+      const rgba = new Uint8Array(32 * 32 * 4).fill(val);
+      for (let y = 0; y < 32; y += 1) {
+        for (let x = 0; x < 32; x += 1) {
+          const hit = (layout === 0 && x < 16)
+            || (layout === 1 && y < 16)
+            || (layout === 2 && ((x + y) % 8) < 4)
+            || (layout === 3 && x > 12 && y > 12)
+            || (layout === 4 && ((x * 2 + y) % 10) < 5)
+            || (layout === 5 && ((x + y * 3) % 9) < 4);
+          if (hit) {
+            const p = (y * 32 + x) * 4;
+            rgba[p] = Math.max(0, val - 30);
+            rgba[p + 1] = Math.max(0, val - 30);
+            rgba[p + 2] = Math.max(0, val - 30);
+          }
+        }
+      }
+      return { id, width: 32, height: 32, rgba };
+    };
+
+    const measTask = {
+      kind: 'measure' as const,
+      sentence: 'Measure average brightness to distinguish minority dark frames from bright frames.',
+      measurementSpec: { count: 1, min: 0, max: 255 },
+    };
+    const measSource = `
+function run(photo, std) {
+  const out = std.f64(1);
+  let sum = 0;
+  const n = photo.width * photo.height;
+  for (let i = 0; i < n; i++) { sum += photo.rgba[i * 4]; }
+  out[0] = sum / n;
+  return out;
+}
+`.trim();
+
+    // Samples have 2 disjoint bands: 1 minority dark [0..80] and 2 majority bright [180..255].
+    const samples = [
+      { photo: makeTone('s-dark', 0, 50), expected: { kind: 'measure' as const, min: [0], max: [80] } },
+      { photo: makeTone('s-bright-1', 1, 220), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('s-bright-2', 2, 230), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+    ];
+    // Held-out has ONLY majority bright frames -> MUST refuse with held-out-missing-minority-band before attempt 1!
+    const heldOutMissingMinority = [
+      { photo: makeTone('h-b1', 3, 215), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('h-b2', 4, 225), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('h-b3', 5, 235), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+    ];
+
+    let authorCalls = 0;
+    const refused = await authorCapability({
+      task: measTask,
+      samples,
+      heldOut: heldOutMissingMinority,
+      openSandbox,
+      author: async () => {
+        authorCalls += 1;
+        return { source: measSource };
+      },
+    });
+    expect(refused.status).toBe('refused');
+    expect(refused.refusalReason).toBe('held-out-missing-minority-band');
+    expect(authorCalls).toBe(0);
+
+    // Adding 1 distinct held-out photo in the minority dark band allows authoring and verification to prove!
+    const heldOutWithMinority = [
+      { photo: makeTone('h-dark', 3, 55), expected: { kind: 'measure' as const, min: [0], max: [80] } },
+      { photo: makeTone('h-b2', 4, 225), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+      { photo: makeTone('h-b3', 5, 235), expected: { kind: 'measure' as const, min: [180], max: [255] } },
+    ];
+    const proven = await authorCapability({
+      task: measTask,
+      samples,
+      heldOut: heldOutWithMinority,
+      openSandbox,
+      author: async () => ({ source: measSource }),
+    });
+    expect(proven.status).toBe('proven');
+    const verified = await verifyCapabilityProof(proven.saved!, { samples, heldOut: heldOutWithMinority }, measTask, { openSandbox });
+    expect(verified.valid).toBe(true);
+  });
 });

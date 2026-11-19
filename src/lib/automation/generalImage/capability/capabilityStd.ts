@@ -58,6 +58,16 @@ export interface CapabilityStdV1 {
   notMask(mask: Uint8Array, out?: Uint8Array): Uint8Array;
   andMask(a: Uint8Array, b: Uint8Array, out?: Uint8Array): Uint8Array;
   orMask(a: Uint8Array, b: Uint8Array, out?: Uint8Array): Uint8Array;
+  iouMasks(a: Uint8Array, b: Uint8Array): number;
+  alignPatchSad(
+    maskA: Uint8Array,
+    wA: number,
+    hA: number,
+    maskB: Uint8Array,
+    wB: number,
+    hB: number,
+    maxShift: number,
+  ): Int32Array;
   labelComponents(mask: Uint8Array, width: number, height: number): CapabilityComponentTable;
   distanceTransformSq(mask: Uint8Array, width: number, height: number, out?: Int32Array): Int32Array;
 }
@@ -70,6 +80,7 @@ export const CAPABILITY_STD_MEMBER_NAMES = Object.freeze([
   'fill', 'set', 'subarray',
   'dilate', 'erode', 'boxFilter', 'rgbToLuma',
   'thresholdAbove', 'thresholdBelow', 'notMask', 'andMask', 'orMask',
+  'iouMasks', 'alignPatchSad',
   'labelComponents', 'distanceTransformSq',
 ] as const);
 
@@ -451,6 +462,89 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       return dst;
     }
 
+    function iouMasksImpl(a, b) {
+      const n = checkU8Vector(a);
+      if (checkU8Vector(b) !== n) {
+        throw new _Error('capability-std-invalid-args');
+      }
+      consumeFuel(_Math.max(1, n));
+      let inter = 0;
+      let uni = 0;
+      for (let i = 0; i < n; i++) {
+        const av = a[i] > 0;
+        const bv = b[i] > 0;
+        if (av || bv) {
+          uni++;
+          if (av && bv) inter++;
+        }
+      }
+      return uni === 0 ? 1 : inter / uni;
+    }
+
+    function alignPatchSadImpl(maskA, wA, hA, maskB, wB, hB, maxShift) {
+      checkMask(maskA, wA, hA);
+      checkMask(maskB, wB, hB);
+      if (typeof maxShift !== 'number' || maxShift !== maxShift) {
+        throw new _Error('capability-std-invalid-args');
+      }
+      const s = _Math.max(0, _Math.min(32, maxShift | 0));
+      const shifts = (2 * s + 1) * (2 * s + 1);
+      const overlapBound = _Math.min(wA, wB) * _Math.min(hA, hB);
+      consumeFuel(_Math.max(1, shifts * overlapBound));
+      const out = alloc(_Int32Array, 4, 4);
+      let bestDx = 0;
+      let bestDy = 0;
+      let bestSad = 0;
+      let bestOverlap = 0;
+      let hasBest = false;
+      for (let dy = -s; dy <= s; dy++) {
+        const y0 = dy < 0 ? -dy : 0;
+        const y1 = _Math.min(hA, hB - dy);
+        if (y0 >= y1) continue;
+        for (let dx = -s; dx <= s; dx++) {
+          const x0 = dx < 0 ? -dx : 0;
+          const x1 = _Math.min(wA, wB - dx);
+          if (x0 >= x1) continue;
+          const overlap = (x1 - x0) * (y1 - y0);
+          let sad = 0;
+          for (let y = y0; y < y1; y++) {
+            const rowA = y * wA;
+            const rowB = (y + dy) * wB + dx;
+            for (let x = x0; x < x1; x++) {
+              const d = maskA[rowA + x] - maskB[rowB + x];
+              sad += d < 0 ? -d : d;
+            }
+          }
+          let better = false;
+          if (!hasBest) {
+            better = true;
+          } else {
+            const lhs = sad * bestOverlap;
+            const rhs = bestSad * overlap;
+            if (lhs < rhs) {
+              better = true;
+            } else if (lhs === rhs) {
+              const mag = _Math.abs(dx) + _Math.abs(dy);
+              const bestMag = _Math.abs(bestDx) + _Math.abs(bestDy);
+              if (mag < bestMag) better = true;
+            }
+          }
+          if (better) {
+            hasBest = true;
+            bestDx = dx;
+            bestDy = dy;
+            bestSad = sad;
+            bestOverlap = overlap;
+          }
+        }
+      }
+      out[0] = bestDx;
+      out[1] = bestDy;
+      out[2] = bestSad > 2147483647 ? 2147483647 : bestSad;
+      out[3] = bestOverlap;
+      return out;
+    }
+
     function labelComponentsImpl(mask, width, height) {
       const n = checkMask(mask, width, height);
       consumeFuel(n * 3);
@@ -697,6 +791,8 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
     const notMaskFn = _freeze((mask, out) => notMaskImpl(mask, out));
     const andMaskFn = _freeze((a, b, out) => andMaskImpl(a, b, out));
     const orMaskFn = _freeze((a, b, out) => orMaskImpl(a, b, out));
+    const iouMasksFn = _freeze((a, b) => iouMasksImpl(a, b));
+    const alignPatchSadFn = _freeze((maskA, wA, hA, maskB, wB, hB, maxShift) => alignPatchSadImpl(maskA, wA, hA, maskB, wB, hB, maxShift));
     const labelComponentsFn = _freeze((mask, width, height) => labelComponentsImpl(mask, width, height));
     const distanceTransformSqFn = _freeze((mask, width, height, out) => distanceTransformSqImpl(mask, width, height, out));
 
@@ -709,6 +805,7 @@ export const CAPABILITY_STD_FACTORY_SOURCE = `
       dilate: dilateFn, erode: erodeFn, boxFilter: boxFilterFn, rgbToLuma: rgbToLumaFn,
       thresholdAbove: thresholdAboveFn, thresholdBelow: thresholdBelowFn,
       notMask: notMaskFn, andMask: andMaskFn, orMask: orMaskFn,
+      iouMasks: iouMasksFn, alignPatchSad: alignPatchSadFn,
       labelComponents: labelComponentsFn,
       distanceTransformSq: distanceTransformSqFn,
     });
@@ -1151,6 +1248,97 @@ export function createCapabilityStd(
     return dst;
   };
 
+  const iouMasksImpl = (a: Uint8Array, b: Uint8Array): number => {
+    const n = checkU8Vector(a);
+    if (checkU8Vector(b) !== n) {
+      throw new Error('capability-std-invalid-args');
+    }
+    consumeFuel(Math.max(1, n));
+    let inter = 0;
+    let uni = 0;
+    for (let i = 0; i < n; i += 1) {
+      const av = a[i]! > 0;
+      const bv = b[i]! > 0;
+      if (av || bv) {
+        uni += 1;
+        if (av && bv) inter += 1;
+      }
+    }
+    return uni === 0 ? 1 : inter / uni;
+  };
+
+  const alignPatchSadImpl = (
+    maskA: Uint8Array,
+    wA: number,
+    hA: number,
+    maskB: Uint8Array,
+    wB: number,
+    hB: number,
+    maxShift: number,
+  ): Int32Array => {
+    checkMask(maskA, wA, hA);
+    checkMask(maskB, wB, hB);
+    if (typeof maxShift !== 'number' || Number.isNaN(maxShift)) {
+      throw new Error('capability-std-invalid-args');
+    }
+    const s = Math.max(0, Math.min(32, maxShift | 0));
+    const shifts = (2 * s + 1) * (2 * s + 1);
+    const overlapBound = Math.min(wA, wB) * Math.min(hA, hB);
+    consumeFuel(Math.max(1, shifts * overlapBound));
+    const out = alloc(Int32Array, 4, 4);
+    let bestDx = 0;
+    let bestDy = 0;
+    let bestSad = 0;
+    let bestOverlap = 0;
+    let hasBest = false;
+    for (let dy = -s; dy <= s; dy += 1) {
+      const y0 = dy < 0 ? -dy : 0;
+      const y1 = Math.min(hA, hB - dy);
+      if (y0 >= y1) continue;
+      for (let dx = -s; dx <= s; dx += 1) {
+        const x0 = dx < 0 ? -dx : 0;
+        const x1 = Math.min(wA, wB - dx);
+        if (x0 >= x1) continue;
+        const overlap = (x1 - x0) * (y1 - y0);
+        let sad = 0;
+        for (let y = y0; y < y1; y += 1) {
+          const rowA = y * wA;
+          const rowB = (y + dy) * wB + dx;
+          for (let x = x0; x < x1; x += 1) {
+            const d = maskA[rowA + x]! - maskB[rowB + x]!;
+            sad += d < 0 ? -d : d;
+          }
+        }
+        let better = false;
+        if (!hasBest) {
+          better = true;
+        } else {
+          const lhs = sad * bestOverlap;
+          const rhs = bestSad * overlap;
+          if (lhs < rhs) {
+            better = true;
+          } else if (lhs === rhs) {
+            const mag = Math.abs(dx) + Math.abs(dy);
+            const bestMag = Math.abs(bestDx) + Math.abs(bestDy);
+            if (mag < bestMag) better = true;
+          }
+        }
+        if (better) {
+          hasBest = true;
+          bestDx = dx;
+          bestDy = dy;
+          bestSad = sad;
+          bestOverlap = overlap;
+        }
+      }
+    }
+    out[0] = bestDx;
+    out[1] = bestDy;
+    out[2] = bestSad > 2147483647 ? 2147483647 : bestSad;
+    out[3] = bestOverlap;
+    return out;
+  };
+
   const labelComponentsImpl = (mask: Uint8Array, width: number, height: number): CapabilityComponentTable => {
     const n = checkMask(mask, width, height);
     consumeFuel(n * 3);
@@ -1413,6 +1601,8 @@ export function createCapabilityStd(
     notMask: Object.freeze(notMaskImpl),
     andMask: Object.freeze(andMaskImpl),
     orMask: Object.freeze(orMaskImpl),
+    iouMasks: Object.freeze(iouMasksImpl),
+    alignPatchSad: Object.freeze(alignPatchSadImpl),
     labelComponents: Object.freeze(labelComponentsImpl),
     distanceTransformSq: Object.freeze(distanceTransformSqImpl),
   });

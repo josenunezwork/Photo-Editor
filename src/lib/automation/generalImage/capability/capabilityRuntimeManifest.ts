@@ -27,8 +27,8 @@ export const CAPABILITY_RUNTIME_SOURCE_FILES = Object.freeze([
 export type CapabilityRuntimeSourceFile = (typeof CAPABILITY_RUNTIME_SOURCE_FILES)[number];
 
 export const CAPABILITY_RUNTIME_FILE_DIGESTS: Readonly<Record<CapabilityRuntimeSourceFile, string>> = Object.freeze({
-  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': '0321e5c6cc8cdb59b9be08ee0024c2b6e09a5be49fee55e4ad3b7974a0a5e806',
-  'src/lib/automation/generalImage/capability/capabilityStd.ts': 'e8121bb4071f7354e9afe9164f96e0ca72937b23ee408f0fc654411382fc8df6',
+  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': '5c765b09cf8b28993f4bc96ab4470c1d2829e8650d56b313ce5f47752a6cf52b',
+  'src/lib/automation/generalImage/capability/capabilityStd.ts': '4370493ef9ce085e741cadb97a366fa2d4c2c620ec18c7a09c807ee4a46eed34',
   'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': '99527a29236737da9e2383ec41734b626d83db295ad5404d4c7a4a93e9905fc4',
   'src/lib/automation/generalImage/capability/capabilityProtocol.ts': 'a971d69a5e44144e2ce5e223ebb281d1a98b14f5f13d1f9e0e10ffe4bc2fcd71',
   'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': '9a0a7fb2af62c1360d90fa9c2e44ff86a6d971c76dbfe2b0ad7e4e75ee524179',

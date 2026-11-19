@@ -303,4 +303,43 @@ describe('capability-std-v1 frozen primitives, determinism, and O(n) fuel accoun
       expect(got.pixels[id]).toBe(exp.pixels[id]);
     }
   });
+
+  it('computes iouMasks and alignPatchSad deterministically with exact fuel and memory accounting', () => {
+    let fuel = 500_000;
+    const { std, getUsedBytes } = createCapabilityStd(64 * 1024, (steps) => {
+      fuel -= steps;
+      if (fuel <= 0) throw new Error('capability-fuel-exhausted');
+    });
+
+    const a = std.u8(16);
+    const b = std.u8(16);
+    expect(std.iouMasks(a, b)).toBe(1); // both empty
+    a[0] = 255;
+    a[1] = 255;
+    b[1] = 255;
+    b[2] = 255;
+    expect(std.iouMasks(a, b)).toBeCloseTo(1 / 3, 10);
+    expect(() => std.iouMasks(a, std.u8(8))).toThrow('capability-std-invalid-args');
+
+    // Align a 16x16 patch shifted by (dx=3, dy=-2) inside a 16x16 target.
+    const w = 16;
+    const h = 16;
+    const pA = std.u8(w * h);
+    const pB = std.u8(w * h);
+    for (let y = 5; y < 10; y += 1) {
+      for (let x = 4; x < 9; x += 1) {
+        pA[y * w + x] = 255;
+        pB[(y - 2) * w + (x + 3)] = 255;
+      }
+    }
+    const beforeMem = getUsedBytes();
+    const res = std.alignPatchSad(pA, w, h, pB, w, h, 4);
+    expect(res).toBeInstanceOf(Int32Array);
+    expect(res.length).toBe(4);
+    expect(res[0]).toBe(3);
+    expect(res[1]).toBe(-2);
+    expect(res[2]).toBe(0); // exact match at (3, -2)
+    expect(res[3]).toBe((16 - 3) * (16 - 2));
+    expect(getUsedBytes() - beforeMem).toBe(16); // Int32Array(4) = 16 bytes
+  });
 });

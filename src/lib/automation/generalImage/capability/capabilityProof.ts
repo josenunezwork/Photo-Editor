@@ -2407,6 +2407,97 @@ export function freezeCapabilityPhotoSplit(
     };
   }
 
+  // When measure samples split into >= 2 disjoint expected [min, max] bands, require heldOut to
+  // include >= 1 distinct (non-look-alike) photo matching every minority band.
+  if (frozenTask.kind === 'measure' && samples.length >= 2) {
+    const rangesOverlap = (
+      a: Extract<CapabilityExpectedAnswer, { kind: 'measure' }>,
+      b: Extract<CapabilityExpectedAnswer, { kind: 'measure' }>,
+    ): boolean => {
+      if (a.min.length !== b.min.length) return false;
+      for (let k = 0; k < a.min.length; k += 1) {
+        if (Math.max(a.min[k]!, b.min[k]!) > Math.min(a.max[k]!, b.max[k]!)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const sCount = samples.length;
+    const bandParent = Array.from({ length: sCount }, (_, idx) => idx);
+    const findBand = (x: number): number => {
+      let cur = x;
+      while (bandParent[cur] !== cur) {
+        bandParent[cur] = bandParent[bandParent[cur]!]!;
+        cur = bandParent[cur]!;
+      }
+      return cur;
+    };
+    for (let i = 0; i < sCount; i += 1) {
+      const expI = samples[i]!.expected;
+      if (expI.kind !== 'measure') continue;
+      for (let j = i + 1; j < sCount; j += 1) {
+        const expJ = samples[j]!.expected;
+        if (expJ.kind !== 'measure') continue;
+        if (rangesOverlap(expI, expJ)) {
+          const ri = findBand(i);
+          const rj = findBand(j);
+          if (ri !== rj) {
+            if (ri < rj) bandParent[rj] = ri;
+            else bandParent[ri] = rj;
+          }
+        }
+      }
+    }
+
+    const bandsByRoot = new Map<number, number[]>();
+    for (let i = 0; i < sCount; i += 1) {
+      const r = findBand(i);
+      let list = bandsByRoot.get(r);
+      if (!list) {
+        list = [];
+        bandsByRoot.set(r, list);
+      }
+      list.push(i);
+    }
+
+    if (bandsByRoot.size >= 2) {
+      const bands = Array.from(bandsByRoot.values());
+      const minBandSize = Math.min(...bands.map((b) => b.length));
+      for (const band of bands) {
+        if (band.length !== minBandSize) continue;
+        let hasDistinctHeldOutInBand = false;
+        for (let h = 0; h < heldOut.length; h += 1) {
+          if (heldOutLookAlike[h] === true) continue;
+          const hExp = heldOut[h]!.expected;
+          if (hExp.kind !== 'measure') continue;
+          const matchesBand = band.some((sIdx) => {
+            const sExp = samples[sIdx]!.expected;
+            return sExp.kind === 'measure' && rangesOverlap(sExp, hExp);
+          });
+          if (matchesBand) {
+            hasDistinctHeldOutInBand = true;
+            break;
+          }
+        }
+        if (!hasDistinctHeldOutInBand) {
+          return {
+            ok: false,
+            reason: 'held-out-missing-minority-band',
+            staleReason: 'insufficient-held-out',
+            statusForAuthoring: 'refused',
+            partial: {
+              taskDigest,
+              distinctHeldOut,
+              samplePhotoDigests: Object.freeze(samplePhotoDigests),
+              heldOutPhotoDigests: Object.freeze(heldOutPhotoDigests),
+            },
+          };
+        }
+      }
+    }
+  }
+
   let cachedSampleSetRasters: CapabilitySetRastersInput | null = null;
   const getSampleSetRasters = (): CapabilitySetRastersInput => {
     if (cachedSampleSetRasters) return cachedSampleSetRasters;
