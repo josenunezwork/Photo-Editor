@@ -104,6 +104,12 @@ export interface LibraryDocumentRef {
    * from Cloud and portable allowlists so manual grouping never uploads.
    */
   productFamily?: LibraryProductFamilyOverride;
+  /**
+   * Local-only lowercase hex SHA-256 of the raw ingested file bytes, used to
+   * recognize re-dropped identical files without duplicating them. Optional so
+   * existing records load unchanged; excluded from Cloud and portable allowlists.
+   */
+  sourceByteHash?: string;
 }
 
 export interface LibraryPhotoReplacementLineage {
@@ -215,6 +221,8 @@ export interface LibraryDocumentVersion {
   layerCount?: number;
   /** When true, this version is pinned (“keep forever”) and never auto-evicted. */
   pinned?: boolean;
+  /** Local-only lowercase hex SHA-256 of the archived head's original file bytes, when known. */
+  sourceByteHash?: string;
 }
 
 export type LibraryDocumentSource =

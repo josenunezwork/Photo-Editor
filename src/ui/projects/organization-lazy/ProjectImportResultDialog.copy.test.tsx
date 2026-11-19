@@ -42,3 +42,27 @@ it('shows only the latest report above the grid and opens older reports inside V
   fireEvent.change(screen.getByRole('combobox', { name: COPY.chooseResult }), { target: { value: older.id } });
   expect(screen.getByText(COPY.summary(older))).toBeTruthy();
 });
+
+it('reports files already in the project in one sentence without counting them as unattempted', () => {
+  const allAlready = projectImportResult(1, {
+    visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Lockers', truncated: false }, route: 'detail-drop', consumed: false,
+  }, {
+    kind: 'returned',
+    summary: { added: 0, alreadyInProject: 27, total: 27, stopped: false, skipped: [] },
+    sources: Array.from({ length: 27 }, (_, i) => ({ file: new File([new Uint8Array([1])], `p${i}.jpg`) })),
+    scanLimitReached: false,
+  });
+  expect(allAlready.unattempted).toBe(0);
+  expect(allAlready.alreadyInProject).toBe(27);
+  expect(COPY.summary(allAlready)).toBe('27 photos are already in this project.');
+
+  const oneAlready = projectImportResult(2, {
+    visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Lockers', truncated: false }, route: 'detail-drop', consumed: false,
+  }, {
+    kind: 'returned',
+    summary: { added: 0, alreadyInProject: 1, total: 1, stopped: false, skipped: [] },
+    sources: [{ file: new File([new Uint8Array([1])], 'p0.jpg') }],
+    scanLimitReached: false,
+  });
+  expect(COPY.summary(oneAlready)).toBe('1 photo is already in this project.');
+});

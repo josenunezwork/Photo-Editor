@@ -1400,11 +1400,13 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       setIngestPhase('adding');
       setIngestProgress({ done: 0, total: sources.length });
       const written: { id: string; fileName?: string }[] = [];
+      const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === owner.projectId)?.documents;
       const summary = await ingestFilesToProject(
         sources,
         owner.projectId,
         { addDocumentToProject, addDocumentsToProject },
         {
+          existingDocuments,
           onProgress: (done, total) => {
             if (isCurrentIngest(owner)) setIngestProgress({ done, total });
           },

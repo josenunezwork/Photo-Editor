@@ -33,6 +33,7 @@
  * remaining file only to skip it.
  */
 
+import { sha256Blob } from '@/lib/automation/core/digest';
 import { formatBytes } from '@/lib/document/documentStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
@@ -69,6 +70,8 @@ export interface IngestSource {
 /** Per-batch outcome: how many refs were added and which files were skipped. */
 export interface IngestSummary {
   added: number;
+  /** Files skipped because an identical photo (same name, pixel size, and bytes) is already in the project. */
+  alreadyInProject?: number;
   skipped: { name: string; reason: string }[];
   /** How many files the batch was asked to process, whether or not it reached them. */
   total: number;
@@ -102,6 +105,11 @@ export interface IngestOptions {
    * {@link discardIngestedSnapshots} if the photos are never kept.
    */
   onWritten?: (written: readonly IngestWritten[]) => void;
+  /**
+   * Photos already in the destination project before this drop. Any incoming file matching one
+   * (or its archived original) by name, pixel size, and raw bytes is skipped rather than duplicated.
+   */
+  existingDocuments?: readonly LibraryDocumentRef[];
 }
 
 /** A photo whose ref was written, with the snapshot it saved when it had no file handle. */
@@ -139,7 +147,58 @@ type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
  * saved so the snapshot can be reclaimed if the ref never lands; a
  * human-readable reason string when skipped.
  */
-type IngestOutcome = { ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot } | string;
+type IngestOutcome =
+  | { ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot }
+  | { alreadyInProject: true }
+  | string;
+
+type ExistingPhotoByteIndex = ReadonlyMap<string, ReadonlySet<string>>;
+
+function normalizeExactFileName(name: string): string {
+  return baseName(name).normalize('NFKC').trim().toLowerCase();
+}
+
+function buildExistingPhotoByteIndex(documents: readonly LibraryDocumentRef[] | undefined): ExistingPhotoByteIndex | null {
+  if (!documents || documents.length === 0) return null;
+  const index = new Map<string, Set<string>>();
+  const record = (name: string, hash: string, width: number, height: number) => {
+    const key = `${normalizeExactFileName(name)}\0${hash}`;
+    let dims = index.get(key);
+    if (!dims) {
+      dims = new Set();
+      index.set(key, dims);
+    }
+    dims.add(`${width}x${height}`);
+  };
+  for (const doc of documents) {
+    const names = new Set<string>([doc.title]);
+    if (doc.source.kind === 'handle') names.add(doc.source.handle.name);
+    if (doc.originalHandle) names.add(doc.originalHandle.name);
+    if (doc.sourceByteHash) {
+      for (const name of names) record(name, doc.sourceByteHash, doc.width, doc.height);
+    }
+    for (const version of doc.versions ?? []) {
+      if (!version.sourceByteHash || !version.width || !version.height) continue;
+      for (const name of names) record(name, version.sourceByteHash, version.width, version.height);
+      if (version.title) record(version.title, version.sourceByteHash, version.width, version.height);
+    }
+  }
+  return index.size > 0 ? index : null;
+}
+
+async function computeSourceByteHash(file: File): Promise<string | undefined> {
+  try {
+    return await sha256Blob(file);
+  } catch {
+    return undefined;
+  }
+}
+
+export function alreadyInProjectSentence(count: number): string {
+  return count === 1
+    ? '1 photo is already in this project.'
+    : `${count.toLocaleString()} photos are already in this project.`;
+}
 
 /** A read photo waiting for its group write. */
 interface PendingRef { name: string; ref: LibraryDocumentRef; receipt?: AuthoritativeSavedProjectDocumentSnapshot }
@@ -169,7 +228,9 @@ export async function ingestFilesToProject(
   const total = sources.length;
   const skipped: { name: string; reason: string }[] = [];
   const pending: PendingRef[] = [];
+  const existingIndex = buildExistingPhotoByteIndex(opts.existingDocuments);
   let added = 0;
+  let alreadyInProject = 0;
   let done = 0;
   let stopped = false;
   let storageFull: string | undefined;
@@ -243,10 +304,12 @@ export async function ingestFilesToProject(
     }
 
     try {
-      const outcome = await ingestOne(source);
+      const outcome = await ingestOne(source, existingIndex);
 
       if (typeof outcome === 'string') {
         skipped.push({ name: source.file.name, reason: outcome });
+      } else if ('alreadyInProject' in outcome) {
+        alreadyInProject += 1;
       } else {
         pending.push({ name: source.file.name, ...outcome });
       }
@@ -270,7 +333,14 @@ export async function ingestFilesToProject(
   // ran out of room while reading the next file: their snapshots are saved.
   await flush();
 
-  return storageFull ? { added, skipped, total, stopped: true, storageFull } : { added, skipped, total, stopped };
+  return {
+    added,
+    ...(alreadyInProject > 0 ? { alreadyInProject } : {}),
+    skipped,
+    total,
+    stopped: storageFull ? true : stopped,
+    ...(storageFull ? { storageFull } : {}),
+  };
 }
 
 /**
@@ -333,21 +403,28 @@ export function ingestStoppedSummary(added: number, total: number, destination =
  */
 export function ingestSummaryToast(summary: IngestSummary, projectName?: string): string {
   const destination = projectName === undefined ? '' : ` to “${projectName}”`;
-  const added = summary.storageFull
-    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + destination + '.'
-    : summary.stopped
-      ? ingestStoppedSummary(summary.added, summary.total, destination)
-      : 'Added ' + summary.added.toString() + destination;
+  const already = summary.alreadyInProject ?? 0;
   // A storage stop already leads with its reason; listing it again as a skip reason would say it twice.
   const skipped = summary.storageFull
     ? summary.skipped.filter((entry) => entry.reason !== summary.storageFull)
     : summary.skipped;
 
-  if (skipped.length === 0) {
-    return added;
+  if (summary.added === 0 && already > 0 && skipped.length === 0 && !summary.stopped && !summary.storageFull) {
+    return alreadyInProjectSentence(already);
   }
 
-  const base = added + ' · Skipped ' + skipped.length.toString();
+  const added = summary.storageFull
+    ? summary.storageFull + ' Added ' + summary.added.toString() + ' of ' + summary.total.toString() + destination + '.'
+    : summary.stopped
+      ? ingestStoppedSummary(summary.added, summary.total, destination)
+      : 'Added ' + summary.added.toString() + destination;
+  const withAlready = already > 0 ? `${added} · ${alreadyInProjectSentence(already)}` : added;
+
+  if (skipped.length === 0) {
+    return withAlready;
+  }
+
+  const base = withAlready + ' · Skipped ' + skipped.length.toString();
 
   const distinctReasons: string[] = [];
   for (const { reason } of skipped) {
@@ -370,16 +447,30 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
  * re-grantable handle is available. Returns the outcome; throws only on
  * unexpected decode/persist failures (the batch loop turns those into skips).
  */
-async function ingestOne(source: IngestSource): Promise<IngestOutcome> {
+async function ingestOne(
+  source: IngestSource,
+  existingIndex: ExistingPhotoByteIndex | null,
+): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
   if (!kind) {
     return 'unsupported file type';
   }
 
+  const sourceByteHash = await computeSourceByteHash(source.file);
+  if (existingIndex && sourceByteHash) {
+    const dims = existingIndex.get(`${normalizeExactFileName(source.file.name)}\0${sourceByteHash}`);
+    if (dims) {
+      const meta = await readHandleMeta(source.file, kind);
+      if (dims.has(`${meta.width}x${meta.height}`)) {
+        return { alreadyInProject: true };
+      }
+    }
+  }
+
   return source.handle
-    ? ingestAsHandle(source, source.handle, kind)
-    : ingestAsSnapshot(source, kind);
+    ? ingestAsHandle(source, source.handle, kind, sourceByteHash)
+    : ingestAsSnapshot(source, kind, sourceByteHash);
 }
 
 /**
@@ -391,6 +482,7 @@ async function ingestAsHandle(
   source: IngestSource,
   handle: FileSystemFileHandle,
   kind: IngestKind,
+  sourceByteHash?: string,
 ): Promise<IngestOutcome> {
   const { file } = source;
   const meta = await readHandleMeta(file, kind);
@@ -407,6 +499,7 @@ async function ingestAsHandle(
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
     ...(capture ? { capture } : {}),
+    ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
   };
 
   return { ref };
@@ -421,6 +514,7 @@ async function ingestAsHandle(
 async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
+  sourceByteHash?: string,
 ): Promise<IngestOutcome> {
   const { file } = source;
   const snap = await readSnapshot(file, kind);
@@ -460,6 +554,7 @@ async function ingestAsSnapshot(
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
     ...(capture ? { capture } : {}),
+    ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
   };
 
   return { ref, receipt: saved };
@@ -549,12 +644,14 @@ export interface SavedIngestFileSnapshot {
   readonly layerCount: number;
   readonly revision: number;
   readonly thumbnail: string | null;
+  readonly sourceByteHash?: string;
 }
 
 /** Captures a linked project file into a fresh snapshot when upgrading or archiving its head. */
 export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFileSnapshot> {
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
+  const sourceByteHash = await computeSourceByteHash(file);
   const snap = await readSnapshot(file, kind);
   if (!snap.composite) throw new Error('no composite preview');
   const thumbnail = pixelsToLibraryThumbnail(snap.composite);
@@ -571,6 +668,7 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
     layerCount: snap.document.layers.length,
     revision: snap.document.revision,
     thumbnail,
+    ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
   };
 }
 

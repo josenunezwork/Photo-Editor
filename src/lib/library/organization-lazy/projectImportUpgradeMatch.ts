@@ -273,6 +273,9 @@ export async function findImportUpgradeMatches(
       incoming.ref.width,
       incoming.ref.height,
     );
+    // Same name and same pixel size (with different bytes, since identical bytes
+    // are skipped at ingest) is kept as a normal import rather than offered as a replace.
+    if (classification.sizeChange === 'same') continue;
     const matchedAsCopy = existing.exactStem !== incoming.exactStem;
     pairs.push({
       stem,

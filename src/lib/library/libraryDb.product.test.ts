@@ -525,4 +525,68 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     expect(serialized).not.toContain('Standard Metal Locker');
     expect(built.manifest.documents[0]).not.toHaveProperty('product');
   });
+
+  it('validates optional sourceByteHash on write and tolerates malformed values on load without dropping photos', async () => {
+    const validHash = 'a1'.repeat(32);
+    const project = makeProject({
+      id: 'proj-hash',
+      documents: [
+        {
+          ...makeProject().documents[0]!,
+          id: 'doc-valid',
+          sourceByteHash: validHash,
+          versions: [
+            {
+              id: 'ver-1',
+              tileDocumentId: 'tile-v1',
+              savedAt: 1,
+              estimatedBytes: 100,
+              revisionAtSave: 1,
+              sourceByteHash: 'b2'.repeat(32),
+            },
+          ],
+        },
+      ],
+    });
+    await saveProject(project);
+    const loadedValid = await loadProject('proj-hash');
+    expect(loadedValid?.documents[0]?.sourceByteHash).toBe(validHash);
+    expect(loadedValid?.documents[0]?.versions?.[0]?.sourceByteHash).toBe('b2'.repeat(32));
+
+    await expect(saveProject({
+      ...project,
+      documents: [{ ...project.documents[0]!, sourceByteHash: 'not-a-sha256' }],
+    })).rejects.toThrow();
+    await expect(saveProject({
+      ...project,
+      documents: [{
+        ...project.documents[0]!,
+        versions: [{ ...project.documents[0]!.versions![0]!, sourceByteHash: 'BAD' }],
+      }],
+    })).rejects.toThrow();
+
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('gimpshop-library');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('projects', 'readwrite');
+        const store = tx.objectStore('projects');
+        const getReq = store.get('proj-hash');
+        getReq.onsuccess = () => {
+          const raw = getReq.result as { documents: Array<Record<string, unknown>> };
+          raw.documents[0]!.sourceByteHash = 'corrupt-hash';
+          (raw.documents[0]!.versions as Array<Record<string, unknown>>)[0]!.sourceByteHash = 12345;
+          store.put(raw);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    const sanitized = await loadProject('proj-hash');
+    expect(sanitized?.documents).toHaveLength(1);
+    expect(sanitized?.documents[0]?.sourceByteHash).toBeUndefined();
+    expect(sanitized?.documents[0]?.versions?.[0]?.sourceByteHash).toBeUndefined();
+  });
 });

@@ -62,6 +62,7 @@ export interface ProjectImportResult {
   stopped: boolean;
   resolvedTotal: number | null;
   reportedAdded: number | null;
+  alreadyInProject?: number;
   skipped: number | null;
   unattempted: number | null;
   rows: readonly ProjectImportResultRow[];
@@ -97,7 +98,8 @@ export function projectImportResult(
       truncatedFields: truncatedFields + Number(failure.truncated), failure };
   }
   const { summary, sources } = settlement;
-  const tailStart = summary.added + summary.skipped.length;
+  const alreadyInProject = summary.alreadyInProject ?? 0;
+  const tailStart = summary.added + alreadyInProject + summary.skipped.length;
   const unattempted = Math.max(0, sources.length - tailStart);
   const retainedSkipped = Math.min(summary.skipped.length, PROJECT_IMPORT_RESULT_LIMITS.rows);
   for (let index = 0; index < retainedSkipped; index += 1) {
@@ -113,9 +115,19 @@ export function projectImportResult(
     truncatedFields += Number(name.truncated);
     rows.push({ kind: 'unattempted', name, reason: null });
   }
-  return { ...common, resolvedTotal: summary.total, reportedAdded: summary.added, skipped: summary.skipped.length,
-    unattempted, rows, omittedSkipped: summary.skipped.length - retainedSkipped,
-    omittedUnattempted: unattempted - retainedTail, truncatedFields, failure: null };
+  return {
+    ...common,
+    resolvedTotal: summary.total,
+    reportedAdded: summary.added,
+    ...(alreadyInProject > 0 ? { alreadyInProject } : {}),
+    skipped: summary.skipped.length,
+    unattempted,
+    rows,
+    omittedSkipped: summary.skipped.length - retainedSkipped,
+    omittedUnattempted: unattempted - retainedTail,
+    truncatedFields,
+    failure: null,
+  };
 }
 
 /** Optional feedback cannot change native settlement or prevent owner release. */

@@ -383,7 +383,7 @@ function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc)) {
+    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc)) {
       throw new Error('Cannot store a malformed library project.');
     }
     if (!hasValidStorableProductFamily(doc)) {
@@ -534,6 +534,30 @@ function hasValidLoadedProductFamily(doc: LibraryDocumentRef): boolean {
   return Boolean(descriptor?.enumerable && 'value' in descriptor && isProductFamilyOverride(descriptor.value));
 }
 
+const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
+
+function isValidSourceByteHash(value: unknown): value is string {
+  return typeof value === 'string' && SOURCE_BYTE_HASH_PATTERN.test(value);
+}
+
+function hasValidLoadedSourceByteHash(entry: { readonly sourceByteHash?: unknown }): boolean {
+  if (!('sourceByteHash' in entry)) return true;
+  const descriptor = Object.getOwnPropertyDescriptor(entry, 'sourceByteHash');
+  return Boolean(descriptor?.enumerable && 'value' in descriptor && isValidSourceByteHash(descriptor.value));
+}
+
+function hasValidStorableSourceByteHash(entry: { readonly sourceByteHash?: unknown }): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(entry, 'sourceByteHash');
+  if (!descriptor) return !('sourceByteHash' in entry);
+  if (!descriptor.enumerable || !('value' in descriptor)) return false;
+  return descriptor.value === undefined || isValidSourceByteHash(descriptor.value);
+}
+
+function hasValidStorableSourceByteHashes(doc: LibraryDocumentRef): boolean {
+  if (!hasValidStorableSourceByteHash(doc)) return false;
+  return !doc.versions || doc.versions.every(hasValidStorableSourceByteHash);
+}
+
 function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
   if (!('replacedSource' in doc)) return true;
   const descriptor = Object.getOwnPropertyDescriptor(doc, 'replacedSource');
@@ -544,18 +568,30 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validProduct = hasValidLoadedProduct(doc);
   const validProductFamily = hasValidLoadedProductFamily(doc);
   const validReplacedSource = hasValidLoadedReplacedSource(doc);
-  if (validProduct && validProductFamily && validReplacedSource) return doc;
+  const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
+  const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
     replacedSource: _ignoredReplacedSource,
+    sourceByteHash: _ignoredSourceByteHash,
     ...rest
   } = doc;
+  const sanitizedVersions = hasInvalidVersionHash && doc.versions
+    ? doc.versions.map((version): LibraryDocumentVersion => {
+        if (hasValidLoadedSourceByteHash(version)) return version;
+        const { sourceByteHash: _ignoredVersionHash, ...keptVersion } = version;
+        return keptVersion;
+      })
+    : doc.versions;
   return {
     ...rest,
+    ...(sanitizedVersions !== undefined ? { versions: sanitizedVersions } : {}),
     ...(validProduct && doc.product !== undefined ? { product: doc.product } : {}),
     ...(validProductFamily && doc.productFamily !== undefined ? { productFamily: doc.productFamily } : {}),
     ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
+    ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
   };
 }
 

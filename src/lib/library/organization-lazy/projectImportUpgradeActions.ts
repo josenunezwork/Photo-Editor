@@ -106,6 +106,7 @@ export interface ImportUpgradeUndoHeadState {
   readonly postReplaceVersionState: readonly { readonly id: string; readonly pinned: boolean }[];
   readonly filledCaptureFromIncoming: boolean;
   readonly replacedSource?: LibraryPhotoReplacement;
+  readonly sourceByteHash?: string;
 }
 
 export interface ImportUpgradeUndoEntry {
@@ -370,6 +371,7 @@ export async function replaceProjectImportUpgrades(
           let nextHeight: number;
           let nextLayerCount: number;
           let nextRevision: number;
+          let nextSourceByteHash: string | undefined;
 
           if (incomingRef.source.kind === 'snapshot') {
             nextTileDocumentId = incomingRef.source.tileDocumentId;
@@ -382,6 +384,7 @@ export async function replaceProjectImportUpgrades(
             nextHeight = incomingRef.height;
             nextLayerCount = incomingRef.layerCount;
             nextRevision = incomingRef.revisionAtAdd ?? 1;
+            nextSourceByteHash = incomingRef.sourceByteHash;
           } else {
             if (!await ensureHandleReadable(incomingRef.source.handle)) {
               return COPY.refusal.unreadableFile;
@@ -399,6 +402,7 @@ export async function replaceProjectImportUpgrades(
             nextHeight = savedNext.height;
             nextLayerCount = savedNext.layerCount;
             nextRevision = savedNext.revision;
+            nextSourceByteHash = incomingRef.sourceByteHash ?? savedNext.sourceByteHash;
           }
 
           const [priorExistingThumb, priorIncomingThumb] = await Promise.all([
@@ -474,6 +478,9 @@ export async function replaceProjectImportUpgrades(
                 },
                 storageBytes: savedPrior.receipt.estimatedBytes,
                 revisionAtAdd: savedPrior.revision,
+                ...((liveExisting.sourceByteHash ?? savedPrior.sourceByteHash) !== undefined
+                  ? { sourceByteHash: liveExisting.sourceByteHash ?? savedPrior.sourceByteHash }
+                  : {}),
               };
               baseProject = {
                 ...fresh,
@@ -494,6 +501,7 @@ export async function replaceProjectImportUpgrades(
                 height: nextHeight,
                 layerCount: nextLayerCount,
                 revision: nextRevision,
+                ...(nextSourceByteHash !== undefined ? { sourceByteHash: nextSourceByteHash } : {}),
               },
               versionId,
               savedAt,
@@ -556,6 +564,7 @@ export async function replaceProjectImportUpgrades(
               postReplaceVersionState,
               filledCaptureFromIncoming: liveExisting.capture === undefined && liveIncoming.capture !== undefined,
               ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
+              ...(liveExisting.sourceByteHash !== undefined ? { sourceByteHash: liveExisting.sourceByteHash } : {}),
             };
 
             return {
@@ -702,6 +711,7 @@ function applyUndoHeadState(
     capture?: LibraryDocumentRef['capture'];
     photoMeasurements?: LibraryDocumentRef['photoMeasurements'];
     replacedSource?: LibraryPhotoReplacement;
+    sourceByteHash?: string;
   } = {
     ...liveExisting,
     source: structuredClone(priorHeadState.source),
@@ -725,6 +735,8 @@ function applyUndoHeadState(
   } else {
     delete next.replacedSource;
   }
+  if (priorHeadState.sourceByteHash !== undefined) next.sourceByteHash = priorHeadState.sourceByteHash;
+  else delete next.sourceByteHash;
   return next;
 }
 

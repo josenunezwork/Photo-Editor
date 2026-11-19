@@ -741,4 +741,84 @@ describe('photos already read when storage runs out', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('skips dropped files matching an existing photo or archived original by name, pixel size, and bytes, while importing different bytes of the same size', async () => {
+    const bytesA = new Uint8Array([10, 20, 30, 40]);
+    const bytesB = new Uint8Array([50, 60, 70, 80]);
+    const bytesDiff = new Uint8Array([99, 98, 97, 96]);
+    const fileA = new File([bytesA], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' });
+    const fileB = new File([bytesB], '02-62362TN-A_f.jpg', { type: 'image/jpeg' });
+    const fileDiff = new File([bytesDiff], '03-63362BL-A_f1.jpg', { type: 'image/jpeg' });
+
+    openImageFileMock.mockImplementation(async (file: File) => {
+      if (file.name.startsWith('01-')) {
+        return { width: 1000, height: 1000, originalWidth: 1000, originalHeight: 1000, pixels: pixels(1, 1) } as never;
+      }
+      return { width: 320, height: 320, originalWidth: 320, originalHeight: 320, pixels: pixels(1, 1) } as never;
+    });
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'snap-new', estimatedBytes: 1024, fidelity: 'editable' });
+
+    // First import establishes sourceByteHash on the ingested refs.
+    const initial = captureRefs();
+    const first = await ingestFilesToProject([{ file: fileA }, { file: fileB }], 'p1', initial.deps);
+    expect(first.added).toBe(2);
+    expect(initial.refs[0]!.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
+    expect(initial.refs[1]!.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
+
+    // Simulate fileB having been replaced by a larger file, archiving original fileB in versions[0].
+    const existingDocuments: LibraryDocumentRef[] = [
+      initial.refs[0]!,
+      {
+        ...initial.refs[1]!,
+        width: 1000,
+        height: 1000,
+        sourceByteHash: 'a'.repeat(64),
+        versions: [
+          {
+            id: 'ver-orig',
+            tileDocumentId: 'tile-orig-b',
+            savedAt: 1,
+            estimatedBytes: 512,
+            revisionAtSave: 1,
+            title: initial.refs[1]!.title,
+            width: 320,
+            height: 320,
+            sourceByteHash: initial.refs[1]!.sourceByteHash,
+          },
+        ],
+      },
+      {
+        ...initial.refs[1]!,
+        id: 'doc-c',
+        title: '03-63362BL-A_f1',
+        width: 320,
+        height: 320,
+        sourceByteHash: 'b'.repeat(64),
+      },
+    ];
+
+    saveSnapshotMock.mockClear();
+    const second = captureRefs();
+    const summary = await ingestFilesToProject(
+      [
+        { file: new File([bytesA], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' }) },
+        { file: new File([bytesB], '02-62362TN-A_f.jpg', { type: 'image/jpeg' }) },
+        { file: fileDiff },
+      ],
+      'p1',
+      second.deps,
+      { existingDocuments },
+    );
+
+    expect(summary.added).toBe(1);
+    expect(summary.alreadyInProject).toBe(2);
+    expect(summary.skipped).toEqual([]);
+    expect(second.refs).toHaveLength(1);
+    expect(second.refs[0]!.title).toBe('03-63362BL-A_f1');
+    expect(saveSnapshotMock).toHaveBeenCalledTimes(1);
+    expect(ingestSummaryToast({ added: 0, alreadyInProject: 27, skipped: [], total: 27, stopped: false }))
+      .toBe('27 photos are already in this project.');
+    expect(ingestSummaryToast({ added: 0, alreadyInProject: 1, skipped: [], total: 1, stopped: false }))
+      .toBe('1 photo is already in this project.');
+  });
 });

@@ -66,10 +66,12 @@ describe('projectImportUpgradeActions', () => {
       colorLabel: 'blue',
       product: { sku: '61362GY', title: 'Single Tier Locker' },
       productFamily: { kind: 'family', id: 'stem:locker', label: 'Lockers' },
+      sourceByteHash: '11'.repeat(32),
     });
     const bystander = makeSnapshotPhoto('keep-me', 'OTHER-SKU', 800, 800, 'tile-other', THUMB_SMALL);
     const incoming1 = makeSnapshotPhoto('in-1', '61362GY', 1200, 1200, 'tile-1200-1', THUMB_LARGE, {
       revisionAtAdd: 3,
+      sourceByteHash: '22'.repeat(32),
     });
 
     const initial: LibraryProject = {
@@ -122,11 +124,13 @@ describe('projectImportUpgradeActions', () => {
     expect(await libraryThumbnailDataUrl(upgraded.thumbnail)).toBe(THUMB_LARGE);
 
     expect(upgraded.versions).toHaveLength(1);
+    expect(upgraded.sourceByteHash).toBe('22'.repeat(32));
     expect(upgraded.versions![0]).toMatchObject({
       tileDocumentId: 'tile-320-1',
       width: 320,
       height: 320,
       revisionAtSave: 1,
+      sourceByteHash: '11'.repeat(32),
     });
     // Neither the incoming 1200 px snapshot nor the archived 320 px snapshot was scheduled for deletion.
     expect(await loadTileMaintenanceRecords()).toEqual([]);
@@ -151,6 +155,7 @@ describe('projectImportUpgradeActions', () => {
     expect(restoredEx.flag).toBe('pick');
     expect(restoredEx.product).toEqual({ sku: '61362GY', title: 'Single Tier Locker' });
     expect(restoredEx.productFamily).toEqual({ kind: 'family', id: 'stem:locker', label: 'Lockers' });
+    expect(restoredEx.sourceByteHash).toBe('11'.repeat(32));
     expect(await libraryThumbnailDataUrl(restoredEx.thumbnail)).toBe(THUMB_SMALL);
 
     expect(restoredIn.width).toBe(1200);

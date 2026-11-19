@@ -84,6 +84,7 @@ export interface ProjectDocumentVersionNextV1 {
   height?: number;
   layerCount?: number;
   revision?: number;
+  sourceByteHash?: string;
 }
 
 export interface VersionSaveEvictionOptionsV1 extends ProjectPhotoWriteExpectation {
@@ -142,6 +143,7 @@ export function planProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   const combined = sortVersionsChronological([...priorVersions, archivedHead]);
   const unpinned = combined.filter((version) => !version.pinned);
@@ -157,8 +159,9 @@ export function planProjectDocumentVersionV1(
   const retainedVersions = evictedIds.size === 0
     ? combined
     : combined.filter((version) => version.pinned || !evictedIds.has(version.id));
+  const { sourceByteHash: _priorHash, ...refWithoutHash } = ref;
   const updatedRef: LibraryDocumentRef = {
-    ...ref,
+    ...refWithoutHash,
     source: {
       kind: 'snapshot',
       tileDocumentId: next.tileDocumentId,
@@ -166,6 +169,7 @@ export function planProjectDocumentVersionV1(
     },
     storageBytes: next.estimatedBytes,
     ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
+    ...(next.sourceByteHash !== undefined ? { sourceByteHash: next.sourceByteHash } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -232,8 +236,9 @@ export function planCapacitySafeProjectDocumentVersionV1(
     if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
       return { project: null, refusal: 'reserved-version-missing' };
     }
+    const { sourceByteHash: _priorInstallHash, ...refWithoutInstallHash } = ref;
     const installedRef: LibraryDocumentRef = {
-      ...ref,
+      ...refWithoutInstallHash,
       source: {
         kind: 'snapshot',
         tileDocumentId: next.tileDocumentId,
@@ -241,6 +246,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
       },
       storageBytes: next.estimatedBytes,
       ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
+      ...(next.sourceByteHash !== undefined ? { sourceByteHash: next.sourceByteHash } : {}),
       title: next.title ?? ref.title,
       width: next.width ?? ref.width,
       height: next.height ?? ref.height,
@@ -269,6 +275,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
     return { project: null, refusal: 'version-already-reserved' };
@@ -292,8 +299,9 @@ export function planCapacitySafeProjectDocumentVersionV1(
     };
   }
 
+  const { sourceByteHash: _priorHeadHash, ...refWithoutHeadHash } = ref;
   const updatedRef: LibraryDocumentRef = {
-    ...ref,
+    ...refWithoutHeadHash,
     source: {
       kind: 'snapshot',
       tileDocumentId: next.tileDocumentId,
@@ -301,6 +309,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     },
     storageBytes: next.estimatedBytes,
     ...(next.thumbnail !== undefined ? { thumbnail: next.thumbnail } : {}),
+    ...(next.sourceByteHash !== undefined ? { sourceByteHash: next.sourceByteHash } : {}),
     title: next.title ?? ref.title,
     width: next.width ?? ref.width,
     height: next.height ?? ref.height,
@@ -467,14 +476,16 @@ export function planRestoreProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
   const nextReplacedSource = restorePhotoReplacement(ref, target, archivedHeadId, versions);
-  const { replacedSource: _clearedReplacement, ...restoredBase } = ref;
+  const { replacedSource: _clearedReplacement, sourceByteHash: _clearedHash, ...restoredBase } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...restoredBase,
     ...(nextReplacedSource !== undefined ? { replacedSource: nextReplacedSource } : {}),
     ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
+    ...(target.sourceByteHash !== undefined ? { sourceByteHash: target.sourceByteHash } : {}),
     title: target.title ?? ref.title,
     width: target.width ?? ref.width,
     height: target.height ?? ref.height,

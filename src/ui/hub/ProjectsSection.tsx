@@ -487,11 +487,13 @@ export function ProjectsSection() {
         ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
         : current);
       const written: { id: string; fileName?: string }[] = [];
+      const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
       const summary = await ingestFilesToProject(
         sources,
         request.projectId,
         { addDocumentToProject, addDocumentsToProject },
         {
+          existingDocuments,
           onProgress: (done, total) => {
             if (!isCurrentIngest(request)) return;
             setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request

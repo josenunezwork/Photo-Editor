@@ -196,4 +196,22 @@ describe('findImportUpgradeMatches', () => {
       { existingId: 'ex-space', matchedAsCopy: true, defaultSelected: false },
     ]);
   });
+
+  it('does not offer a replace match when the incoming file has the same name and pixel size', async () => {
+    const existing = [
+      makePhoto('ex-same', 'SKU-550', 1000, 1000),
+      makePhoto('ex-larger', 'SKU-551', 320, 320),
+    ];
+    const incoming = [
+      makePhoto('in-same', 'SKU-550', 1000, 1000),
+      makePhoto('in-larger', 'SKU-551', 1000, 1000),
+    ];
+    const pairs = await findImportUpgradeMatches({
+      documents: [...existing, ...incoming],
+      priorDocumentIds: new Set(existing.map(doc => doc.id)),
+      written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+    });
+
+    expect(pairs.map(pair => pair.existingId)).toEqual(['ex-larger']);
+  });
 });
