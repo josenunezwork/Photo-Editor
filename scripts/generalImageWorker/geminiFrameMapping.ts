@@ -155,18 +155,34 @@ export interface GeminiFocusWindow {
   readonly height: number;
   readonly mapping: GeminiFrameMapping;
 }
-export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.25, minMarginPixels: 64, marginOfLongSide: 0.75 });
+export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.68, minMarginPixels: 64, marginOfLongSide: 0.24, minLinearScaleGain: 1.25 });
 /** Grows [start, end) to `length` about its centre, then shifts it inside [0, limit) without uncovering the original span. */
 function growSpan(start: number, end: number, length: number, limit: number): readonly [number, number] {
   const size = Math.min(limit, Math.max(end - start, length));
   const first = Math.max(0, Math.min(limit - size, Math.round((start + end - size) / 2)));
   return [first, first + size];
 }
+/** Shrinks [start, end) toward `maxLength` about the mask span without uncovering [maskStart, maskEnd). */
+function trimMarginSpan(start: number, end: number, maskStart: number, maskEnd: number, maxLength: number): readonly [number, number] {
+  const target = Math.max(maskEnd - maskStart, maxLength);
+  if (end - start <= target) return [start, end];
+  const first = Math.max(start, Math.min(maskStart, Math.round((maskStart + maskEnd - target) / 2)));
+  const clampedFirst = Math.min(first, end - target);
+  return [Math.min(clampedFirst, maskStart), Math.max(Math.min(clampedFirst, maskStart) + target, maskEnd)];
+}
 /**
- * The window holds the mask's bounding box plus a context margin, snapped to the carrier aspect ratio and clamped to the
- * frame; null keeps the full-frame transport (no mask, a large box, or a window the fixed mapping does not admit).
+ * The window holds the mask's bounding box plus 24% context padding, snapped to the carrier aspect ratio and clamped to
+ * the frame; null keeps the full-frame transport (no mask, a box over 68% of the frame, less than 1.25x linear pixel
+ * gain over the full-frame carrier, or a window the fixed mapping does not admit).
  */
-export function planGeminiFocusWindow(mask: Uint8Array | null, sourceWidth: number, sourceHeight: number, carrierWidth: number, carrierHeight: number): GeminiFocusWindow | null {
+export function planGeminiFocusWindow(
+  mask: Uint8Array | null,
+  sourceWidth: number,
+  sourceHeight: number,
+  carrierWidth: number,
+  carrierHeight: number,
+  fullFrameCarrier?: Readonly<{ width: number; height: number }>,
+): GeminiFocusWindow | null {
   if (!mask || !geometry(sourceWidth, sourceHeight, GENERAL_IMAGE_LIMITS.maxPixels) || mask.length !== sourceWidth * sourceHeight * 4) return null;
   let minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
   for (let y = 0; y < sourceHeight; y++) for (let x = 0; x < sourceWidth; x++) {
@@ -177,20 +193,36 @@ export function planGeminiFocusWindow(mask: Uint8Array | null, sourceWidth: numb
     if (y > maxY) maxY = y;
   }
   if (maxX < 0) return null;
-  const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1, boxLong = Math.max(boxWidth, boxHeight);
-  if (boxWidth * boxHeight >= GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * sourceWidth * sourceHeight || boxLong * 2 >= Math.max(sourceWidth, sourceHeight)) return null;
-  const margin = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxLong));
-  let [x0, x1] = [Math.max(0, minX - margin), Math.min(sourceWidth, maxX + 1 + margin)];
-  let [y0, y1] = [Math.max(0, minY - margin), Math.min(sourceHeight, maxY + 1 + margin)];
+  const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
+  if (boxWidth * boxHeight >= GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * sourceWidth * sourceHeight) return null;
+  const marginX = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxWidth));
+  const marginY = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxHeight));
+  let [x0, x1] = [Math.max(0, minX - marginX), Math.min(sourceWidth, maxX + 1 + marginX)];
+  let [y0, y1] = [Math.max(0, minY - marginY), Math.min(sourceHeight, maxY + 1 + marginY)];
   // Snap to the carrier aspect, never magnifying past the mapping's 8x limit (a frame-edge clamp can leave a tiny window).
   const ratio = carrierWidth / carrierHeight;
   const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), Math.ceil(carrierWidth / 8));
   const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), Math.ceil(carrierHeight / 8));
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
+  // If one axis hit the frame edge, trim excess context margin on the other axis so aspect stays inside the 1.25x mapping limit.
+  const maxAdmittedWidth = Math.floor((y1 - y0) * ratio * 1.24);
+  if (x1 - x0 > maxAdmittedWidth && boxWidth <= maxAdmittedWidth) {
+    [x0, x1] = trimMarginSpan(x0, x1, minX, maxX + 1, maxAdmittedWidth);
+  }
+  const maxAdmittedHeight = Math.floor((x1 - x0) / ratio * 1.24);
+  if (y1 - y0 > maxAdmittedHeight && boxHeight <= maxAdmittedHeight) {
+    [y0, y1] = trimMarginSpan(y0, y1, minY, maxY + 1, maxAdmittedHeight);
+  }
   if (x1 - x0 === sourceWidth && y1 - y0 === sourceHeight) return null;
   const mapping = createGeminiFrameMapping(x1 - x0, y1 - y0, carrierWidth, carrierHeight);
-  return mapping ? Object.freeze({ sourceWidth, sourceHeight, x: x0, y: y0, width: x1 - x0, height: y1 - y0, mapping }) : null;
+  if (!mapping) return null;
+  const fullW = fullFrameCarrier?.width ?? carrierWidth;
+  const fullH = fullFrameCarrier?.height ?? carrierHeight;
+  const fullFrameLinearScale = Math.min(fullW / sourceWidth, fullH / sourceHeight);
+  const carrierLinearScale = Math.min(mapping.scaleX, mapping.scaleY);
+  if (carrierLinearScale / fullFrameLinearScale < GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain) return null;
+  return Object.freeze({ sourceWidth, sourceHeight, x: x0, y: y0, width: x1 - x0, height: y1 - y0, mapping });
 }
 function admittedWindow(window: GeminiFocusWindow): void {
   admitted(window.mapping);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGeminiFrameMapping, geminiFrameMappingMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFullFrame, restoreGeminiFullFrame } from './geminiFrameMapping';
+import { createGeminiFrameMapping, GEMINI_FOCUS_WINDOW_LIMITS, geminiFrameMappingMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFullFrame, planGeminiFocusWindow, restoreGeminiFullFrame } from './geminiFrameMapping';
 
 const width = 37, height = 29, mapping = createGeminiFrameMapping(width, height, 64, 48)!;
 let seed = 7;
@@ -62,6 +62,55 @@ describe('Gemini full-frame mapping', () => {
       expect(weights[6 * w + 7]).toBeCloseTo(2 / 3, 6);
       expect(weights[6 * w + 8]).toBe(1);
       expect(Array.from(geminiPasteWeights(holed, w, h, 0)).every((weight, pixel) => weight === (holed[pixel * 4 + 3]! > 0 ? 1 : 0))).toBe(true);
+    });
+  });
+
+  describe('adaptive focus window', () => {
+    function boxMask(w: number, h: number, x0: number, y0: number, bw: number, bh: number): Uint8Array {
+      const m = new Uint8Array(w * h * 4);
+      for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) m[(y * w + x) * 4 + 3] = 255;
+      return m;
+    }
+
+    it('admits a 55% warehouse-bank mask up to 0.68 area fraction with 24% context padding when linear gain >= 1.25x', () => {
+      expect(GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction).toBe(0.68);
+      expect(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide).toBe(0.24);
+      expect(GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain).toBe(1.25);
+      // 840x634 locker bank inside 1380x698 warehouse composite (55.3% area), comparing 2K 3:2 crop vs 1K 16:9 full-frame.
+      const bank = boxMask(1380, 698, 500, 32, 840, 634);
+      const win = planGeminiFocusWindow(bank, 1380, 698, 2528, 1696, { width: 1376, height: 768 });
+      expect(win).not.toBeNull();
+      expect(win!.x).toBeLessThanOrEqual(500);
+      expect(win!.x + win!.width).toBeGreaterThanOrEqual(500 + 840);
+      expect(win!.y).toBeLessThanOrEqual(32);
+      expect(win!.y + win!.height).toBeGreaterThanOrEqual(32 + 634);
+      const fullLinear = Math.min(1376 / 1380, 768 / 698);
+      const cropLinear = Math.min(win!.mapping.scaleX, win!.mapping.scaleY);
+      expect(cropLinear / fullLinear).toBeGreaterThanOrEqual(2.0);
+    });
+
+    it('returns null when mask area exceeds 0.68 or linear scale gain is below 1.25x', () => {
+      // > 68% area fraction (85% of 1000x1000).
+      const huge = boxMask(1000, 1000, 40, 40, 920, 920);
+      expect(planGeminiFocusWindow(huge, 1000, 1000, 1024, 1024)).toBeNull();
+      // 44.4% area (400x400 in 600x600), padded to 592x592 -> gain 600/592 = 1.0135 < 1.25x -> returns null.
+      const medium = boxMask(600, 600, 100, 100, 400, 400);
+      expect(planGeminiFocusWindow(medium, 600, 600, 1024, 1024)).toBeNull();
+    });
+
+    it('magnifies small mailbox text lines and locker badges with 24% context padding', () => {
+      const textLine = boxMask(1000, 1000, 280, 720, 360, 28);
+      const textWin = planGeminiFocusWindow(textLine, 1000, 1000, 1264, 848, { width: 1024, height: 1024 });
+      expect(textWin).not.toBeNull();
+      expect(textWin!.x).toBeLessThanOrEqual(280 - 64);
+      expect(textWin!.x + textWin!.width).toBeGreaterThanOrEqual(280 + 360 + 64);
+      expect(Math.min(textWin!.mapping.scaleX, textWin!.mapping.scaleY) / (1024 / 1000)).toBeGreaterThan(2.0);
+
+      const badge = boxMask(1000, 1000, 620, 120, 110, 110);
+      const badgeWin = planGeminiFocusWindow(badge, 1000, 1000, 1024, 1024);
+      expect(badgeWin).not.toBeNull();
+      expect(badgeWin!.width).toBeLessThan(300);
+      expect(Math.min(badgeWin!.mapping.scaleX, badgeWin!.mapping.scaleY) / (1024 / 1000)).toBeGreaterThan(3.5);
     });
   });
 });

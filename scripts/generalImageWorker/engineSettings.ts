@@ -25,7 +25,7 @@ const run = promisify(execFile);
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
   'planner-provider', 'planner-executable', 'planner-executable-profile', 'routine-model', 'model-concurrency', 'model-repair-calls',
-  'image-provider', 'image-cost-micros', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
+  'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
 
@@ -155,12 +155,22 @@ function credentialFailure(error: unknown): CredentialFailure {
 type ImageServiceConfig =
   | { readonly kind: 'off' }
   | { readonly kind: 'invalid'; readonly check: EngineCheck }
-  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number };
+  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number; readonly bestOf?: number };
 
 function parseImageServiceConfig(args: readonly string[], planner: string): ImageServiceConfig {
   const name = 'Image service';
+  const rawBestOf = flag(args, 'image-best-of');
+  const bestOf = rawBestOf === null ? null : Number(rawBestOf);
+  if (bestOf !== null && (!Number.isSafeInteger(bestOf) || bestOf < 1 || bestOf > 3)) {
+    return { kind: 'invalid', check: { name, ok: false, detail: `image-best-of ${rawBestOf} is not valid.`, fix: 'Set image-best-of to 1, 2, or 3, or remove image-best-of.' } };
+  }
   const raw = flag(args, 'image-cost-micros');
-  if (raw === null) return { kind: 'off' };
+  if (raw === null) {
+    if (bestOf !== null && bestOf >= 2) {
+      return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service with image-cost-micros.', fix: 'Set image-provider to gemini and image-cost-micros to at least 1500000, or remove image-best-of.' } };
+    }
+    return { kind: 'off' };
+  }
   const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
   if (provider !== 'openai' && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
@@ -172,7 +182,10 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
   if (provider === 'openai' && planner !== 'openai') {
     return { kind: 'invalid', check: { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' } };
   }
-  return { kind: 'on', provider, ceiling };
+  if (bestOf !== null && bestOf >= 2 && provider !== 'gemini') {
+    return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service.', fix: 'Set image-provider to gemini, or remove image-best-of.' } };
+  }
+  return { kind: 'on', provider, ceiling, ...(bestOf !== null && bestOf >= 2 ? { bestOf } : {}) };
 }
 
 interface ResolvedDoctorCredentials {
@@ -322,7 +335,8 @@ function imageServiceCheck(
     };
   }
   const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
+  const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);

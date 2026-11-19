@@ -191,3 +191,63 @@ it('uses explicit local mask support even when the intended edit dominates that 
   expect(sameRgb(output, candidate, at(128, 128))).toBe(true);
   expect(exactShare(output, source, far)).toBe(1);
 });
+
+it('matches source-ring camera grain only where generated pixels replaced source detail', () => {
+  // Deterministic noisy painted-metal source (~ISO grain sigma ~ 3 L* units).
+  let s = 1337;
+  const rand = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return (s / 4294967295) * 2 - 1; };
+  const noisySource = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const n = Math.round((rand() + rand() + rand()) * 7.5);
+    const v = Math.max(0, Math.min(255, 130 + n));
+    noisySource.set([v, Math.max(0, Math.min(255, 135 + n)), Math.max(0, Math.min(255, 140 + n)), 255], at(x, y));
+  }
+  // Editable mask covers x 32..224, y 32..224; only inner x 96..160, y 96..160 is a smooth AI-erased patch,
+  // while the outer band inside the mask merely softened mildly and has source detail restored.
+  const mask = new Uint8Array(noisySource.length);
+  for (let y = 32; y < 224; y++) for (let x = 32; x < 224; x++) mask[at(x, y) + 3] = 255;
+  const blurred = soften(noisySource);
+  const candidate = new Uint8Array(noisySource.length);
+  for (let i = 0; i < noisySource.length; i++) candidate[i] = i % 4 === 3 ? noisySource[i]! : Math.round(0.6 * noisySource[i]! + 0.4 * blurred[i]!);
+  fill(candidate, 96, 160, () => [175, 180, 185]);
+
+  const first = restoreGenerativeDetail(noisySource, candidate, mask, size, size);
+  const second = restoreGenerativeDetail(noisySource, candidate, mask, size, size);
+  expect(Buffer.from(first.pixels).equals(Buffer.from(second.pixels))).toBe(true);
+
+  const measureHpSigma = (bytes: Uint8Array, x0: number, x1: number, y0: number, y1: number) => {
+    const toLin = (v: number) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const f = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+    const L = (x: number, y: number) => {
+      const o = at(x, y);
+      const Y = 0.2126729 * toLin(bytes[o]! / 255) + 0.7151522 * toLin(bytes[o + 1]! / 255) + 0.072175 * toLin(bytes[o + 2]! / 255);
+      return 116 * f(Y) - 16;
+    };
+    const vals: number[] = [];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += L(x + dx, y + dy);
+      vals.push(Math.abs(L(x, y) - sum / 9));
+    }
+    vals.sort((a, b) => a - b);
+    return (1.4826 * vals[vals.length >> 1]!) / Math.sqrt(8 / 9);
+  };
+
+  const sigmaRing = measureHpSigma(noisySource, 16, 30, 32, 224);
+  const sigmaPatchBefore = measureHpSigma(candidate, 108, 148, 108, 148);
+  const sigmaPatchAfter = measureHpSigma(first.pixels, 108, 148, 108, 148);
+  expect(sigmaRing).toBeGreaterThan(1.5);
+  expect(sigmaPatchBefore).toBeLessThan(0.05);
+  // Ratio lands near 0.85 within the [0.65, 1.15] target band.
+  expect(sigmaPatchAfter / sigmaRing).toBeGreaterThan(0.65);
+  expect(sigmaPatchAfter / sigmaRing).toBeLessThan(1.15);
+
+  // Pixels outside mask stay verbatim source, and alpha is untouched everywhere.
+  for (let offset = 0; offset < noisySource.length; offset += 4) {
+    expect(first.pixels[offset + 3]).toBe(noisySource[offset + 3]);
+    if (mask[offset + 3] === 0) expect(sameRgb(first.pixels, noisySource, offset)).toBe(true);
+  }
+  // Restored-detail band inside mask (far from the smooth generated patch) keeps source pixels without double-graining.
+  const restoredBand = region((x, y) => x >= 36 && x < 56 && y >= 64 && y < 192);
+  expect(exactShare(first.pixels, noisySource, restoredBand)).toBeGreaterThan(0.95);
+});

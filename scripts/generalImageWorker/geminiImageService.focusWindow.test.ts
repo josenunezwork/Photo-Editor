@@ -4,7 +4,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiPasteWeights, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
@@ -111,5 +111,81 @@ describe('Gemini focus window edits', () => {
     expect(auto.identity.executionRevision).toBe('gemini-image-jpeg-full-frame-v4');
     expect(auto.raw).toBe(off.raw);
     expect(auto.result).toEqual(off.result);
+  }, 20000);
+});
+
+describe('Gemini dynamic 2K full-frame service and approved reference gate', () => {
+  it('selects 2K when padded focus crop or unmasked frame exceeds 1024 px or upscale detail is active, and 1K otherwise', () => {
+    const rectMask = (w: number, h: number, x0: number, y0: number, bw: number, bh: number) => {
+      const m = new Uint8Array(w * h * 4);
+      for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) m[(y * w + x) * 4 + 3] = 255;
+      return m;
+    };
+    // T1 warehouse bank (840x634 inside 1380x698): padded crop > 1024 -> 2K 3:2 (2528x1696).
+    const t1 = selectGeminiFullFramePlan(1380, 698, rectMask(1380, 698, 500, 32, 840, 634), 'Make the glass look real.', 'auto', 'auto');
+    expect(t1?.imageSize).toBe('2K');
+    expect(t1?.canvas).toMatchObject({ width: 2528, height: 1696 });
+    expect(t1?.focus).not.toBeNull();
+
+    // Small locker badge (110x110 inside 1000x1000): padded crop <= 1024 -> 1K 1:1 (1024x1024).
+    const badge = selectGeminiFullFramePlan(1000, 1000, rectMask(1000, 1000, 620, 120, 110, 110), 'Remove the old badge.', 'auto', 'auto');
+    expect(badge?.imageSize).toBe('1K');
+    expect(badge?.focus).not.toBeNull();
+
+    // Same small crop with upscale detail mode active -> upgrades to 2K (2528x1696).
+    const upscale = selectGeminiFullFramePlan(1000, 1000, rectMask(1000, 1000, 200, 300, 480, 320), 'Upscale and sharpen locker louvers to 1000 px.', 'auto', 'auto');
+    expect(upscale?.imageSize).toBe('2K');
+    expect(upscale?.canvas).toMatchObject({ width: 2528, height: 1696 });
+
+    // Unmasked 1500x1000 (> 1024) -> 2K full frame; unmasked 1000x1000 (<= 1024) -> 1K full frame.
+    expect(selectGeminiFullFramePlan(1500, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '2K', focus: null });
+    expect(selectGeminiFullFramePlan(1000, 1000, null, 'Harmonize lighting.', 'auto', 'auto')).toMatchObject({ imageSize: '1K', focus: null });
+  });
+
+  it('sends zero reference bytes when approvedReference is absent, attaches only when disclosed, and fails closed if undisclosed', async () => {
+    const plan = selectGeminiFullFramePlan(width, height, stripMask, base.prompt, 'auto', 'auto')!;
+    const edited = new Uint8Array(rgba);
+    for (let offset = 0; offset < edited.length; offset += 4) { edited[offset + 3] = 255; if (stripMask[offset + 3]) edited.set([230, 20, 20], offset); }
+    const idealReply = jpeg.encode({ width: plan.canvas.width, height: plan.canvas.height, data: prepareGeminiFullFrame(cropGeminiFocusWindow(edited, plan.focus!), plan.mapping) }, 100).data;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(idealReply);
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const identity = await adapter.status(signal());
+    expect(identity.executionRevision).toBe(GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION);
+
+    // 1. Default absent approvedReference: strictly source + mask images, zero reference bytes leave.
+    await adapter.imageEdit({ ...base, imageService: identity }, signal());
+    expect(sent).toHaveLength(1);
+    const bodyWithoutRef = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
+    expect(bodyWithoutRef.input.filter(item => item.type === 'image')).toHaveLength(2);
+    expect(bodyWithoutRef.input.some(item => item.text?.includes('selected-reference'))).toBe(false);
+
+    // 2. Undisclosed approvedReference: fails closed BEFORE fetch, zero outbound calls.
+    const refBytes = Uint8Array.from([12, 34, 56, 255, 78, 90, 12, 255, 34, 56, 78, 255, 90, 12, 34, 255]);
+    const refAsset: GeneralImageAsset = { ...encodeGeneralImagePixels(2, 2, refBytes)!, id: 'ref-swatch', name: 'Swatch', role: 'reference' };
+    sent.length = 0;
+    await expect(adapter.imageEdit({
+      ...base,
+      imageService: identity,
+      approvedReference: { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: false as unknown as true },
+    }, signal())).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(sent).toHaveLength(0);
+
+    // 3. Disclosed approvedReference with role 'reference': attached as read-only reference PNG.
+    await adapter.imageEdit({
+      ...base,
+      imageService: identity,
+      approvedReference: { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
+    }, signal());
+    expect(sent).toHaveLength(1);
+    const bodyWithRef = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
+    expect(bodyWithRef.input.filter(item => item.type === 'image')).toHaveLength(3);
+    expect(bodyWithRef.input.some(item => item.text?.includes('read-only selected-reference evidence'))).toBe(true);
+    const sentRef = await decodePngPixels(Buffer.from(bodyWithRef.input.filter(item => item.type === 'image')[2]!.data!, 'base64'));
+    expect(Array.from(sentRef.data)).toEqual(Array.from(refBytes));
   }, 20000);
 });
