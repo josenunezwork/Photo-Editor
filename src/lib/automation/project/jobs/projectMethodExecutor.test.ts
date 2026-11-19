@@ -904,3 +904,37 @@ it('round-trips a multi-template high-resolution learned BrandMarkSet through se
   expect(roundTripped?.templates).toHaveLength(5);
   expect(roundTripped?.templates[0]?.sample.width).toBe(180);
 });
+
+it('enforces a hard 2.5 MB cap directly at detached mark-set storage', async () => {
+  const s = await methodJobTestSetup();
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Expected claimed job');
+  const { sha256Text } = await import('@/lib/automation/core/digest');
+  const photoSetDigest = 'a'.repeat(64);
+
+  // Reviewer construction: 2,500,001 bytes passed directly to storage with a valid digest must be refused.
+  const oversized = 'x'.repeat(2_500_001);
+  const oversizedDigest = await sha256Text(oversized);
+  const refused = await s.database.recordProjectMethodMarkLearning(
+    claimed.job.id,
+    claimed.fence,
+    { status: 'ok', photoSetDigest, markSetDigest: oversizedDigest },
+    false,
+    oversized,
+  );
+  expect(refused).toEqual({ status: 'invalid-transition' });
+  expect(await s.database.readProjectMethodMarkSetJson(claimed.job.id)).toBeNull();
+
+  // Exactly 2,500,000 bytes with matching digest is accepted and readable.
+  const atCap = 'x'.repeat(2_500_000);
+  const atCapDigest = await sha256Text(atCap);
+  const accepted = await s.database.recordProjectMethodMarkLearning(
+    claimed.job.id,
+    claimed.fence,
+    { status: 'ok', photoSetDigest, markSetDigest: atCapDigest },
+    false,
+    atCap,
+  );
+  expect(accepted.status).toBe('updated');
+  expect(await s.database.readProjectMethodMarkSetJson(claimed.job.id)).toBe(atCap);
+});

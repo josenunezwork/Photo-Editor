@@ -775,6 +775,38 @@ describe('project-method-v1 replacement-logo metadata safety', () => {
     expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ pngBase64: `iVBORw0KGgo${'A'.repeat(45000)}` })))).toBeNull();
   });
 
+  it('runs credential patterns on every parsed string value of versionJson so JSON-escaped whitespace and escapes cannot hide secrets', async () => {
+    // Reviewer finding 3a: Bearer followed by a tab (serialized as \\t by JSON.stringify) in definition.purpose.
+    const bearerTabReplace = projectMethodPlan(validVersion({ purpose: 'Bearer\tsynthetic-token-123' }));
+    expect(bearerTabReplace.projectMethod.versionJson).toContain('Bearer\\tsynthetic-token-123');
+    expect(decodeAutomationJobPlan(bearerTabReplace)).toBeNull();
+
+    // Newline-escaped Bearer and non-replace (keep) plans must also fail closed.
+    expect(decodeAutomationJobPlan(projectMethodPlan(validVersion({ purpose: 'Bearer\nsynthetic-token-123' })))).toBeNull();
+    const keepBearerTab = {
+      methodId: 'method-1',
+      version: 1,
+      definition: {
+        schema: 'general-image-method-v6',
+        name: 'Lockers 2026',
+        purpose: 'Bearer\tsynthetic-token-123',
+        artifact: { logos: { policy: 'keep' } },
+      },
+    };
+    expect(decodeAutomationJobPlan(projectMethodPlan(keepBearerTab))).toBeNull();
+
+    // Unicode-escaped credential prefix (\u0041Iza...) inside versionJson must also be caught on parsed values.
+    const unicodeEscapedJson = JSON.stringify(validVersion({ purpose: 'Simple background' })).replace(
+      '"purpose":"Simple background"',
+      `"purpose":"\\u0041Iza${'A'.repeat(35)}"`,
+    );
+    expect(decodeAutomationJobPlan(projectMethodPlan(unicodeEscapedJson))).toBeNull();
+
+    // IndexedDB submit refuses the tab-escaped Bearer payload before persistence.
+    const db = new AutomationJobsDatabase({ databaseName: `brandfix-escaped-${crypto.randomUUID()}`, indexedDb: new IDBFactory() });
+    await expect(db.submit({ dedupeKey: 'bearer-tab-key', plan: bearerTabReplace as never })).rejects.toThrow();
+  });
+
   it('accepts a look saved through the real picker path and round-trips it through IndexedDB byte for byte', async () => {
     const file = new File([makePlainLogoPng(80, 20)], 'shop-logo.png', { type: 'image/png' });
     const picked = await decodeReplacementLogoFile(file, {

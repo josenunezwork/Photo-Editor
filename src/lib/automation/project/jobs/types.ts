@@ -626,10 +626,36 @@ function bytesToLatin1(bytes: Uint8Array): string {
 }
 
 /**
+ * Scans every parsed JSON string value with the credential and bearer rules so JSON escapes
+ * (such as `\\t`, `\\n`, or `\\u0041`) cannot disguise forbidden tokens from raw-text checks.
+ */
+function assertParsedJsonStringValuesCredentialSafe(value: unknown, path: string): void {
+  if (typeof value === 'string') {
+    if (hasPortableCredentialOrToken(value)) {
+      throw new Error(`${path} contains a forbidden credential or token value.`);
+    }
+    if (DURABLE_BEARER_VALUE.test(value)) {
+      throw new Error(`${path} contains a forbidden bearer-labelled durable value.`);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => assertParsedJsonStringValuesCredentialSafe(entry, `${path}[${index}]`));
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [key, entry] of Object.entries(value)) {
+      assertParsedJsonStringValuesCredentialSafe(entry, `${path}.${key}`);
+    }
+  }
+}
+
+/**
  * Exempts ONLY the generic opaque/long-payload rule for a structurally plain, bounded PNG `pngBase64`
  * inside a canonical `project-method-v1` look's `replace` mark. Every credential-pattern rule still runs
- * on both the base64 text and its decoded bytes read as Latin-1, and non-canonical `versionJson` (duplicate
- * keys, odd whitespace, or anything whose re-serialization differs from the stored bytes) fails closed.
+ * on every parsed string value of `versionJson` (and `proofJson`), on the base64 text, and on its decoded
+ * bytes read as Latin-1; non-canonical `versionJson` (duplicate keys, odd whitespace, or anything whose
+ * re-serialization differs from the stored bytes) fails closed.
  */
 function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
@@ -639,6 +665,14 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
     parsed = JSON.parse(raw);
   } catch {
     return plan;
+  }
+  // Scan every parsed string value before any early return so JSON-escaped whitespace or characters are caught on all looks.
+  assertParsedJsonStringValuesCredentialSafe(parsed, 'plan.projectMethod.versionJson');
+  try {
+    const parsedProof: unknown = JSON.parse(plan.projectMethod.proofJson);
+    assertParsedJsonStringValuesCredentialSafe(parsedProof, 'plan.projectMethod.proofJson');
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
   }
   if (!isObject(parsed) || JSON.stringify(parsed) !== raw) return plan;
   if (!Object.prototype.hasOwnProperty.call(parsed, 'definition')) return plan;
