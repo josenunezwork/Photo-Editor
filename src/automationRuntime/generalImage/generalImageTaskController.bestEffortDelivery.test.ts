@@ -12,7 +12,7 @@ import { GENERAL_IMAGE_BEST_EFFORT_COPY } from './generalImageBestEffortDelivery
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 /** Pixel 0 is protected (alpha 0): an edit that changes it fails the hard checks. */
 const protectPixel0: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping here.', unmet: [] };
 const finding = (severity: GeneralImageQualityFinding['severity'], views: readonly string[], origin: GeneralImageQualityFinding['origin'] = 'inherited'): GeneralImageQualityFinding => ({
   requirementId: 'req-1', viewIds: views.slice(0, 2), bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean edge.', candidateObservation: 'Rough edge.', origin, disposition: 'defect', severity, confidence: 'high', suggestedIntervention: 'local-compositing',
@@ -41,7 +41,11 @@ async function run(script: Script, clock = { at: 0 }) {
       if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, (script.planner ?? (() => edit))(request, planners.length)); }
       critics.push(request); return generalImageTestTurn(request, script.critic(request, critics.length));
     }),
-    experiment: vi.fn(),
+    experiment: vi.fn(async () => {
+      edits += 1; script.onEdit?.(edits);
+      const [r, g, b] = script.pixel?.(edits) ?? [20 + edits, 20, 30];
+      return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([r, g, b, 255, 40, 50, 60, 255]))!, report: { summary: 'Edited', measurements: {} } };
+    }),
     imageEdit: vi.fn(async () => {
       edits += 1; script.onEdit?.(edits);
       const [r, g, b] = script.pixel?.(edits) ?? [20 + edits, 20, 30];

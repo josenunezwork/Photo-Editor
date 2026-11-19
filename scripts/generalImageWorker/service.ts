@@ -2,7 +2,6 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { createMethodAuthoringRoute } from './methodAuthoringRoute';
 import { isRecord } from '@/lib/guards';
-import { generalImageReceiptFromResult, parseGeneralImageImageReceipt } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
@@ -10,6 +9,16 @@ import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flat
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
+import { createInMemoryImageReservationLedger, openImageReservationLedger, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
+import { carryAdapterSettlementEvidence, createPaidImageCallRunner } from './paidImageCall';
+import {
+  MAX_SANE_IMAGE_CHARGE_MICROS,
+  serializeGeneralImageClearUnconfirmedHoldResponse,
+  serializeGeneralImageResetUnreadableLedgerResponse,
+  serializeGeneralImageSetAllowanceResponse,
+  serializeGeneralImageWorkerSpendLedgerResponse,
+  type GeneralImageSpendLedgerSnapshot,
+} from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
 // 2. Service state and lifecycle — task ownership and operation preparation
@@ -78,7 +87,6 @@ import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/gener
 import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
 import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, type GeneralImageMethodPreparedReferenceCapability, type GeneralImageMethodRegionPreparationRequest, type GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
-import { ImageServiceFailure } from './imageServiceFailure';
 import { validImageMethodExecution, validMethodExecution } from './methodExecution';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -101,7 +109,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
@@ -127,8 +135,10 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string }
-export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
+export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
+/** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
+export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 32;
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
 const MAX_TASK_TOMBSTONES = 4096;
@@ -145,8 +155,8 @@ class PersonCheckFailedError extends Error {
 }
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
-interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -274,6 +284,11 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const deliveryGateCache = options.sam31 ? new GeneralImageDeliveryGateCache({ segmenter: options.sam31 }) : null;
+  let reservationLedger: ImageReservationLedger = createInMemoryImageReservationLedger();
+  const paidCallRunner = createPaidImageCallRunner(() => reservationLedger, options.imageProviderTimeoutMs);
+  const syncGrantCost = (grant: TaskGrant, taskId: string): void => {
+    grant.cost = reservationLedger.taskCostMicros(taskId);
+  };
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const taskRetirementIdentities=new WeakMap<TaskGrant,object>();
@@ -306,7 +321,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const prewarmShutdown = new AbortController();
   const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler();
-  let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
+  let statusControls = 0; let cancelControls = 0; let spendControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
   const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
@@ -364,7 +379,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       else if(!collection?.hasTask(id)&&!ordinaryTaskIds.has(id)) rememberTaskId(revokedUnknown, id);
       const matching = [...operations].filter(operation => operation.taskId === id);
       for (const operation of matching) operation.controller.abort();
-      const results = await Promise.allSettled(matching.map(settleOperation));
+      const nonDetached = matching.filter(operation => !operation.detachedPaidSettlement);
+      const results = await Promise.allSettled(nonDetached.map(settleOperation));
       const failed = results.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
       await flushRetired(id);
@@ -382,7 +398,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const flushRetired=async(id:string,settling?:Operation):Promise<void>=>{
     const grant=grants.get(id);
     if(grant?.revoked)idleRetirements.add(id);
-    if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&operation!==settling))return;
+    if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&!operation.detachedPaidSettlement&&operation!==settling))return;
     if(grant){retireGrant(grant);grants.delete(id);}wholePhotoGrants.delete(id);idleRetirements.delete(id);
     if(collection?.hasTask(id))await collection.retireTask(id,new AbortController().signal);
   };
@@ -816,7 +832,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
     if (!exactOrigin || !pairing.authorizes(request.headers.authorization ?? '') && (credential.length !== expected.length || !timingSafeEqual(credential, expected))) { send(response, 403, { code: 'forbidden' }); return; }
     if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
-    let operation: Operation | null = null; let control: 'status' | 'cancel' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
+    let operation: Operation | null = null; let control: 'status' | 'cancel' | 'spend' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
     let releaseTask: (() => void) | null = null; let releaseSlot: (() => void) | null = null;
     let variantRecord: VariantRequestRecord | null = null; let releaseVariantPending: (() => void) | null = null;
     let workingExecution:{registry:WorkingInputRegistry;token:WorkingInputExecutionToken}|null=null;
@@ -883,13 +899,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const authorReceiptId = request.method === 'GET' && path.startsWith(authorReceiptPrefix) ? path.slice(authorReceiptPrefix.length) : null;
       const authorStatus = request.method === 'GET' && path === authorPath;
       const authorRun = request.method === 'POST' && path === authorPath;
-      const isControl = authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
+        || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
+      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
       const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
-        control = path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
-        if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
-        if (control === 'status') statusControls += 1; else cancelControls += 1;
+        control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
+        if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
+        if (control === 'status') statusControls += 1; else if (control === 'cancel') cancelControls += 1; else spendControls += 1;
       }
       else { if (pending >= MAX_PENDING) { send(response, 429, { code: 'busy' }, origin); return; } pending += 1; }
       let settle!: () => void;
@@ -936,11 +954,28 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         return;
       }
+      if (path === '/v1/spend/ledger') {
+        const assignmentParam = requestUrl.searchParams.get('assignmentId');
+        if (assignmentParam !== null && !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentParam)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const ledgerHealth = reservationLedger.health();
+        const ledgerMessage = reservationLedger.healthMessage();
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageWorkerSpendLedgerResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          ledgerState: ledgerHealth,
+          ...(ledgerMessage ? { ledgerMessage } : {}),
+          ...(reservationLedger.priorSpendUnknown() ? { priorSpendUnknown: true } : {}),
+          assignment: assignmentParam !== null && ledgerHealth === 'ready' && reservationLedger.hasAssignment(assignmentParam)
+            ? reservationLedger.assignmentSnapshot(assignmentParam)
+            : null,
+          unconfirmed: ledgerHealth === 'ready' ? reservationLedger.allUnconfirmed() : [],
+        }), origin);
+        return;
+      }
       if (path === '/v1/delivery-gate/status') {
         if (beforeDeadline()) send(response, 200, deliveryGateStatus(options.sam31), origin);
         return;
       }
-      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
+      let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       if (!beforeDeadline()) throw new Error('cancelled');
       if (path === '/v1/sam/subject') {
         const parsed = isExactDataRecord(value) && value.version === METHOD_SAM_VERSION
@@ -1055,6 +1090,114 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch)return;
         send(response,200,{...parsed,retired:true},origin);return;
       }
+      if (path === '/v1/spend/clear-unconfirmed') {
+        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'reservationId'] });
+        const reservationId = record?.reservationId;
+        const assignmentId = record?.assignmentId;
+        if (
+          !record
+          || record.version !== GENERAL_IMAGE_PROTOCOL
+          || typeof reservationId !== 'string' || reservationId.length === 0 || reservationId.length > 128
+          || typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)
+        ) {
+          send(response, 400, { code: 'invalid-request' }, origin);
+          return;
+        }
+        const cleared = await reservationLedger.clearUnconfirmed(assignmentId, reservationId);
+        if (!cleared) { send(response, 409, { code: 'unconfirmed-hold-unavailable' }, origin); return; }
+        for (const [taskKey, live] of grants) syncGrantCost(live, taskKey);
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageClearUnconfirmedHoldResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          cleared: true,
+          reservationId,
+          assignmentId,
+          ledgerState: reservationLedger.health(),
+          ...(reservationLedger.priorSpendUnknown() ? { priorSpendUnknown: true } : {}),
+          assignment: reservationLedger.assignmentSnapshot(assignmentId),
+          unconfirmed: reservationLedger.allUnconfirmed(),
+        }), origin);
+        return;
+      }
+      if (path === '/v1/spend/allowance') {
+        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'allowanceMicros'], optional: ['createOnly'] });
+        const assignmentId = record?.assignmentId;
+        const allowanceMicros = record?.allowanceMicros;
+        const createOnly = record?.createOnly;
+        if (
+          !record
+          || record.version !== GENERAL_IMAGE_PROTOCOL
+          || typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)
+          || typeof allowanceMicros !== 'number' || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS
+          || (createOnly !== undefined && typeof createOnly !== 'boolean')
+        ) {
+          send(response, 400, { code: 'invalid-request' }, origin);
+          return;
+        }
+        if (allowanceMicros > 0 && reservationLedger.health() === 'locked') {
+          await reservationLedger.retryLock();
+        }
+        if (reservationLedger.health() !== 'ready') {
+          send(response, 409, {
+            code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+            message: reservationLedger.healthMessage(),
+          }, origin);
+          return;
+        }
+        let updated: GeneralImageSpendLedgerSnapshot | null = null;
+        if (createOnly === true) {
+          const checked = await reservationLedger.checkOrCreateAssignment(assignmentId, allowanceMicros);
+          if (!checked.ok) {
+            if (checked.reason === 'allowance-mismatch') {
+              send(response, 409, {
+                code: 'allowance-mismatch',
+                assignment: checked.snapshot,
+                unconfirmed: reservationLedger.allUnconfirmed(),
+              }, origin);
+              return;
+            }
+            send(response, 409, {
+              code: checked.reason ?? 'spend-allowance-unavailable',
+              message: reservationLedger.healthMessage() ?? undefined,
+            }, origin);
+            return;
+          }
+          updated = checked.snapshot;
+        } else {
+          updated = await reservationLedger.setAllowance(assignmentId, allowanceMicros);
+        }
+        if (!updated) { send(response, 409, { code: 'spend-allowance-unavailable' }, origin); return; }
+        // Assignment allowance and a task's own ceiling stay separate: lowering the assignment allowance
+        // limits new dispatches via the ledger without invalidating an already-admitted task grant.
+        for (const [taskKey, live] of grants) {
+          if (live.assignmentId === assignmentId) {
+            syncGrantCost(live, taskKey);
+          }
+        }
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageSetAllowanceResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          assignment: updated,
+          unconfirmed: reservationLedger.allUnconfirmed(),
+        }), origin);
+        return;
+      }
+      if (path === '/v1/spend/reset-unreadable') {
+        const record = readExactDataRecord(value, { required: ['version'] });
+        if (!record || record.version !== GENERAL_IMAGE_PROTOCOL) {
+          send(response, 400, { code: 'invalid-request' }, origin);
+          return;
+        }
+        const reset = await reservationLedger.resetUnreadable();
+        if (!reset.ok) { send(response, 409, { code: 'spend-ledger-not-unreadable' }, origin); return; }
+        if (beforeDeadline()) send(response, 200, serializeGeneralImageResetUnreadableLedgerResponse({
+          version: GENERAL_IMAGE_PROTOCOL,
+          reset: true,
+          ...(reset.archivedPath ? { archivedPath: reset.archivedPath } : {}),
+          priorSpendUnknown: true,
+          ledgerState: 'ready',
+          unconfirmed: reservationLedger.allUnconfirmed(),
+        }), origin);
+        return;
+      }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -1127,7 +1270,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const manifest=admitted.child.session.manifest,inputs=collection.childAssets(admitted.child);
           if(!inputs){collection.finish(admitted.child);await collection.retireTask(item.taskId,new AbortController().signal);send(response,409,{code:'collection-reference-unavailable'},origin);return;}
           const assets=inputs.map(asset=>({id:asset.id,name:asset.name,role:asset.role,width:asset.width,height:asset.height}));
-          grants.set(item.taskId,{expires:admitted.receipt.deadlineAt,maxCost:admitted.receipt.budgets.imageMicros,maxModelCost:admitted.receipt.budgets.modelMicros,modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:true,identity:JSON.stringify({goal:manifest.goal,assets}),assets,images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,heldModelMicros:0,heldModelCalls:0,experiments:0,imageCalls:0,regionCalls:0,reservedRegionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null,working:null,workingContext:null});
+          await reservationLedger.ensureAssignment(item.taskId, admitted.receipt.budgets.imageMicros);
+          grants.set(item.taskId,{assignmentId:item.taskId,expires:admitted.receipt.deadlineAt,maxCost:admitted.receipt.budgets.imageMicros,maxModelCost:admitted.receipt.budgets.modelMicros,modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:true,identity:JSON.stringify({goal:manifest.goal,assets}),assets,images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,heldModelMicros:0,heldModelCalls:0,experiments:0,imageCalls:0,regionCalls:0,reservedRegionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null,working:null,workingContext:null});
           pairing.protect(request.headers.authorization ?? '', item.taskId, () => liveGrant(item.taskId) !== null);
           send(response,200,admitted.receipt,origin);return;
         }
@@ -1371,7 +1515,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const working=await outputRegistry(grant,generated.taskId,generated.source,generated.mask);
         if(!working||!current()||admittedRecord.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const count=generated.variants.length;
-        const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true);
+        if (reservationLedger.health() === 'locked') {
+          await reservationLedger.retryLock();
+        }
+        if (reservationLedger.health() !== 'ready') {
+          send(response, 409, {
+            code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+            dispatch: 'notSent',
+            message: reservationLedger.healthMessage(),
+          }, origin);
+          return;
+        }
+        const capacity=imageVariantsCapacity(grant,policy,generated.maxCostMicrosPerCall,working.variantCandidateSlots(),generated.source.width,generated.source.height,generated.mask!==null,generated.humanSelection===true,reservationLedger.remainingMicros(grant.assignmentId));
         if((count!==2&&count!==3&&!(generated.humanSelection&&count===1))||capacity.maxVariantsNow<count||!imageVariantsFitBounds({width:generated.source.width,height:generated.source.height,hasMask:generated.mask!==null,variants:count,availableCandidateSlots:capacity.candidateSlots})){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const variantMaskOrigin = resolveGeneralImageAreaOrigin(generated.maskOrigin);
         let effectiveVariantMask: GeneralImageAsset | null = generated.mask;
@@ -1395,9 +1550,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!isAdmittedImageEditScope({ taskId: generated.taskId, intentEpoch: generated.intentEpoch, hasEffectiveMask: effectiveVariantMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveVariantMask, variantMaskOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(generated.taskId, generated.intentEpoch, grant), editScope: generated.editScope })) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
+        const variantReservationIds = await paidCallRunner.reserveMany({ assignmentId: grant.assignmentId, taskId: generated.taskId, count, reservedMicrosPerCall: generated.maxCostMicrosPerCall });
+        if (!variantReservationIds) { working.releaseVariantOutputs(pins); send(response, 409, { code: 'image-variants-unavailable' }, origin); return; }
+        syncGrantCost(grant, generated.taskId);
         const batchCurrent=()=>!closing&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&grant.working===working&&!admittedRecord.revoked;
         const batch=new ImageVariantsBatch(generated,working,grant,policy,batchCurrent,pins,admittedRecord.controller);
         admittedRecord.batch=batch;admittedRecord.generationAdmitted=true;grant.variants=batch;
+        const releaseOnVariantAbort = () => {
+          releaseTask?.(); releaseTask = null;
+          operation?.settle();
+        };
+        operation.detachedPaidSettlement = true;
+        if (controller.signal.aborted) releaseOnVariantAbort();
+        else controller.signal.addEventListener('abort', releaseOnVariantAbort, { once: true });
         try {
           if (generated.humanSelection) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': origin, Vary: 'Origin' });
           let nextVariantPartialIndex = 0;
@@ -1415,19 +1580,33 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             const parsedResult = parseGeneralImageServiceResult(raw);
             if (!parsedResult) return raw;
             // Each option gets the same outside-region restore as a single edit; a padded-looking option is never cropped here,
-            // since this path does not say whether framing was asked for.
+            // since this path does not say whether framing was asked for. Carry adapter settlement evidence across any copy
+            // so flags such as invalidUsageFlag survive into ledger settlement and Details.
             const mask = effectiveVariantMask;
             const critic = runGeneralImageLocalCritic({ source: generated.source, result: parsedResult.pixels, mask, ...(mask ? { restore: (pixels: GeneralImagePixels) => { const checked = enforceEffectiveMask({ kind: 'candidate', pixels, report: { summary: '', measurements: {} } }, regions.sourceAsset(), mask); return checked?.kind === 'candidate' ? checked.pixels : null; } } : {}) });
-            if (critic) return { ...parsedResult, pixels: critic.pixels };
+            if (critic) return carryAdapterSettlementEvidence(raw, { ...parsedResult, pixels: critic.pixels });
             if (!effectiveVariantMask) return raw;
             const checked = enforceEffectiveMask({ kind: 'candidate', pixels: parsedResult.pixels, report: { summary: parsedResult.summary, measurements: parsedResult.measurements } }, regions.sourceAsset(), effectiveVariantMask);
-            return checked?.kind === 'candidate' ? { ...parsedResult, pixels: checked.pixels } : raw;
+            return checked?.kind === 'candidate' ? carryAdapterSettlementEvidence(raw, { ...parsedResult, pixels: checked.pixels }) : raw;
           };
           const outboundVariantRequest = (request: GeneralImageServiceRequest): GeneralImageServiceRequest => ({ ...request, mask: effectiveVariantMask });
-          const result=await batch.generate({imageEdit:(request,signal,onPartial)=>(onPartial?options.backend.imageEdit(outboundVariantRequest(request),signal,onPartial):options.backend.imageEdit(outboundVariantRequest(request),signal)).then(clampVariantResult), ...(generated.humanSelection && count === 3 && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => (onPartial ? options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal, onPartial) : options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal)).then(items => items.map(clampVariantResult)) } : {}), ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}), acquireImage:signal=>scheduler.acquireImage(signal),verifyCurrent,signal:opSignal});
+          const result=await batch.generate({
+            paidCall: paidCallRunner,
+            assignmentId: grant.assignmentId,
+            reservationIds: variantReservationIds,
+            onSyncBudget: () => syncGrantCost(grant, generated.taskId),
+            imageEdit:(request,signal,onPartial)=>(onPartial?options.backend.imageEdit(outboundVariantRequest(request),signal,onPartial):options.backend.imageEdit(outboundVariantRequest(request),signal)).then(clampVariantResult),
+            ...(generated.humanSelection && count === 3 && options.backend.imageEditMany ? { imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => (onPartial ? options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal, onPartial) : options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal)).then(items => items.map(clampVariantResult)) } : {}),
+            ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}),
+            acquireImage:signal=>scheduler.acquireImage(signal),
+            verifyCurrent,
+            signal:opSignal,
+          });
+          syncGrantCost(grant, generated.taskId);
           if(admittedRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted) { if (response.headersSent) response.destroy(); else send(response,409,{code:'image-variants-unavailable'},origin); } return;}
           if (generated.humanSelection) response.end(JSON.stringify({ result }) + '\n'); else send(response,200,result,origin);
         }catch(error){if (response.headersSent) response.destroy(); if(grant.variants===batch)grant.variants=undefined;batch.finish();throw error;}
+        finally { controller.signal.removeEventListener('abort', releaseOnVariantAbort); }
         return;
       }
       if (path === '/v1/native-adjustment/attest-base'||path === '/v1/native-adjustment/consume-base') {
@@ -1516,7 +1695,39 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if(suppliedReference&&(grant?JSON.stringify(suppliedReference)!==JSON.stringify(grant.originalReferenceAdmission):child||!parsed.imageServicesAllowed||!currentReference?.ready||suppliedReference.recipientDigest!==currentReference.recipientDigest||JSON.stringify(suppliedReference.imageService)!==JSON.stringify(currentImageService)||parsed.assets.some(asset=>asset.role==='reference'))){send(response,409,{code:'original-reference-unavailable'},origin);return;}
 
         if (!grant && parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development')) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId) && grants.size < MAX_TASKS) {
-          grant = { ...(suppliedReference?{originalReferenceAdmission:suppliedReference}:{}), expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, ...(parsed.maxModelCalls === undefined ? {} : { maxModelCalls: parsed.maxModelCalls }), modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, heldModelMicros: 0, heldModelCalls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, reservedRegionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null, working: null, workingContext: null };
+          const assignmentId = parsed.assignmentId ?? parsed.taskId;
+          const assignmentAllowance = parsed.assignmentAllowanceMicros ?? parsed.maxImageCostMicros;
+          if (parsed.imageServicesAllowed && reservationLedger.health() === 'locked') {
+            await reservationLedger.retryLock();
+          }
+          if (parsed.imageServicesAllowed && reservationLedger.health() !== 'ready') {
+            send(response, 409, {
+              code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+              message: reservationLedger.healthMessage(),
+            }, origin);
+            return;
+          }
+          if (reservationLedger.health() === 'ready') {
+            const allowanceCheck = await reservationLedger.checkOrCreateAssignment(assignmentId, assignmentAllowance);
+            if (!allowanceCheck.ok) {
+              if (allowanceCheck.reason === 'allowance-mismatch') {
+                send(response, 409, {
+                  code: 'allowance-mismatch',
+                  assignment: allowanceCheck.snapshot,
+                  unconfirmed: reservationLedger.allUnconfirmed(),
+                }, origin);
+                return;
+              }
+              if (parsed.imageServicesAllowed) {
+                send(response, 409, {
+                  code: allowanceCheck.reason ?? 'task-unavailable',
+                  message: reservationLedger.healthMessage() ?? undefined,
+                }, origin);
+                return;
+              }
+            }
+          }
+          grant = { assignmentId, ...(suppliedReference?{originalReferenceAdmission:suppliedReference}:{}), expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, ...(parsed.maxModelCalls === undefined ? {} : { maxModelCalls: parsed.maxModelCalls }), modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, heldModelMicros: 0, heldModelCalls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, reservedRegionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null, working: null, workingContext: null };
           rememberTaskId(ordinaryTaskIds, parsed.taskId);grants.set(parsed.taskId, grant);
           pairing.protect(request.headers.authorization ?? '', parsed.taskId, () => liveGrant(parsed.taskId) === grant);
         }
@@ -1526,7 +1737,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
         let variantReviewRequest: GeneralImageModelRequest | null = null;
-        const {originalReferenceAdmission:_submittedReferenceAdmission,...withoutSubmittedAdmission}=parsed;
+        const {originalReferenceAdmission:_submittedReferenceAdmission, assignmentId:_submittedAssignmentId, assignmentAllowanceMicros:_submittedAssignmentAllowance,...withoutSubmittedAdmission}=parsed;
         let providerRequest: GeneralImageModelRequest={...withoutSubmittedAdmission};
         if (!child) {
           if(parsed.role==='planner'){const {diagnosticCandidateSelection:_transientSelection,...workingContext}=parsed;grant.workingContext=workingContext;grant.diagnosticCandidateBlocked=!diagnosticCandidateContext(parsed);grant.diagnosticBlocked=!diagnosticRasterOriginalContext(parsed);}
@@ -1571,7 +1782,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const {imageVariants:_submittedVariantsCapacity,...withoutVariants}=backendRequest;
         const variantsSource=grant.assets.find(asset=>asset.role==='source');
         const variantsCapacity=parsed.imageVariants&&parsed.role==='planner'&&!child&&!grant.imageBlocked&&!grant.variants?.active&&grant.images&&grant.sharing&&currentImageService&&variantsSource&&typeof options.backend.selectImageVariant==='function'&&!grant.assets.some(asset=>asset.role==='reference')
-          ? imageVariantsCapacity({...grant,calls:grant.calls+1,modelCost:grant.modelCost+admittedPolicy[parsed.routing.route].maxCostMicrosPerCall},admittedPolicy,currentImageService.maxCostMicrosPerCall,grant.working?.variantCandidateSlots()??GENERAL_IMAGE_LIMITS.maxCandidates,variantsSource.width,variantsSource.height,grant.assets.some(asset=>asset.role==='mask')) : null;
+          ? imageVariantsCapacity({...grant,calls:grant.calls+1,modelCost:grant.modelCost+admittedPolicy[parsed.routing.route].maxCostMicrosPerCall},admittedPolicy,currentImageService.maxCostMicrosPerCall,grant.working?.variantCandidateSlots()??GENERAL_IMAGE_LIMITS.maxCandidates,variantsSource.width,variantsSource.height,grant.assets.some(asset=>asset.role==='mask'),false,reservationLedger.remainingMicros(grant.assignmentId)) : null;
         const variantsProjection:GeneralImageModelRequest={...withoutVariants,...(variantsCapacity?{imageVariants:variantsCapacity}:{})};
         copyVerifiedContinuationReview(backendRequest,variantsProjection);backendRequest=variantsProjection;
         if(parsed.continuationReview&&!getVerifiedContinuationReview(backendRequest)){send(response,409,{code:'working-input-unavailable'},origin);return;}
@@ -1986,7 +2197,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (reservationLedger.health() === 'locked') {
+        await reservationLedger.retryLock();
+      }
+      if (reservationLedger.health() !== 'ready') {
+        if (child) child.finish();
+        send(response, 409, {
+          code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
+          dispatch: 'notSent',
+          message: reservationLedger.healthMessage(),
+        }, origin);
+        return;
+      }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
@@ -2030,8 +2253,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const reservation = child ? await child.reserve('image', ceiling, controller.signal) : null;
       if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      const reservationId = await paidCallRunner.reserveSingle({ assignmentId: grant.assignmentId, taskId: parsed.taskId, reservedMicros: ceiling });
+      if (!reservationId) {
+        if (reservation) await reservation.settle(0).catch(() => undefined);
+        if (child) child.finish();
+        send(response, 409, { code: 'task-unavailable' }, origin);
+        return;
+      }
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
-      grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+      syncGrantCost(grant, parsed.taskId);
+      grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const restoreMask=repairInput?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
@@ -2046,15 +2277,6 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         response.write(JSON.stringify(line) + '\n');
       };
       let spendReceipt: GeneralImageImageReceipt | null = null;
-      const settleSpend = async (receipt: GeneralImageImageReceipt): Promise<void> => {
-        spendReceipt = receipt;
-        grant.cost -= ceiling - receipt.chargedMicros;
-        if (receipt.chargedMicros > ceiling) grant.imageBlocked = true;
-        if (reservation) {
-          if (receipt.costStatus === 'actual') await reservation.settleImage(receipt);
-          else await reservation.settle(receipt.chargedMicros);
-        }
-      };
       const sendImageOutcome = (statusCode: number, body: unknown): void => {
         if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
 
@@ -2072,22 +2294,84 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
       } : undefined;
-      let rawResult: GeneralImageServiceResult;
-      try { rawResult = referenceCall ? await options.backend.imageEditWithOriginalReference!(outbound,controller.signal,referenceCall) : emitPartial ? await options.backend.imageEdit(outbound,controller.signal,emitPartial) : await options.backend.imageEdit(outbound,controller.signal); }
-      catch (error) {
-        const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
-        if (failure.receipt) await settleSpend(failure.receipt);
-        if (reservation) { if (!failure.receipt) await reservation.settle(ceiling).catch(() => undefined); if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block(); else if (child) child.finish(); }
-        if ((parsed.workingInput||parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked=true;grant.working?.revoke(); }
-        if (failure.dispatch === 'notSent' && !child) { grant.cost -= ceiling; grant.imageCalls -= 1; }
+      const releaseOnEditAbort = () => {
+        releaseSlot?.(); releaseSlot = null;
+        releaseTask?.(); releaseTask = null;
+        operation?.settle();
+      };
+      operation.detachedPaidSettlement = true;
+      if (controller.signal.aborted) releaseOnEditAbort();
+      else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
+      let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
+      try {
+        callOutcome = await paidCallRunner.dispatchReserved({
+          reservationId,
+          assignmentId: grant.assignmentId,
+          reservedMicros: ceiling,
+          signal: controller.signal,
+          dispatch: adapterSignal => referenceCall
+            ? options.backend.imageEditWithOriginalReference!(outbound, adapterSignal, referenceCall)
+            : emitPartial
+              ? options.backend.imageEdit(outbound, adapterSignal, emitPartial)
+              : options.backend.imageEdit(outbound, adapterSignal),
+          callbacks: {
+            onOverCap: () => { grant.imageBlocked = true; },
+            onNotSent: () => {
+              if (!child) grant.imageCalls = Math.max(0, grant.imageCalls - 1);
+              syncGrantCost(grant, parsed.taskId);
+            },
+            onSettled: async receipt => {
+              spendReceipt = receipt;
+              syncGrantCost(grant, parsed.taskId);
+              if (reservation) {
+                if (receipt.costStatus === 'actual') await reservation.settleImage(receipt).catch(() => undefined);
+                else await reservation.settle(receipt.chargedMicros).catch(() => undefined);
+              }
+            },
+            onUnconfirmed: async reserved => {
+              syncGrantCost(grant, parsed.taskId);
+              if (reservation) await reservation.settle(reserved).catch(() => undefined);
+            },
+          },
+        });
+      } finally {
+        controller.signal.removeEventListener('abort', releaseOnEditAbort);
+        if (referenceCall) referenceHost?.release(referenceCall);
+      }
+      syncGrantCost(grant, parsed.taskId);
+      if (callOutcome.kind !== 'ok') {
+        const failure = callOutcome.failure;
+        if (reservation && callOutcome.kind === 'notSent') await reservation.settle(0).catch(() => undefined);
+        if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block();
+        else if (child) child.finish();
+        if ((parsed.workingInput || parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked = true; grant.working?.revoke(); }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
+        const settledReceipt = callOutcome.kind === 'failed-settled' && failure.receipt ? callOutcome.receipt : undefined;
+        spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
-        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(failure.receipt ? { receipt: failure.receipt } : {}) });
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
+        } else if (callOutcome.kind === 'failed-settled' && !failure.receipt && failure.diagnostic) {
+          // A cancelled task with a late diagnostic refusal and no explicit provider receipt stays settled in the ledger and suppresses the refusal body.
+          sendImageOutcome(409, { code: 'task-cancelled' });
+        } else if (callOutcome.kind === 'failed-settled') {
+          spendReceipt = callOutcome.receipt;
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'sent', receipt: callOutcome.receipt });
+        } else if (failure.dispatch === 'notSent') {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: 'notSent', ...(failure.reason ? { reason: failure.reason } : {}) });
+        } else {
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'unknown' });
+        }
         return;
       }
-      finally {if(referenceCall)referenceHost?.release(referenceCall);}
-      const observedReceipt = isRecord(rawResult) ? parseGeneralImageImageReceipt(generalImageReceiptFromResult(rawResult)) : null;
-      if (observedReceipt && (observedReceipt.costStatus === 'actual' || observedReceipt.chargedMicros <= ceiling)) await settleSpend(observedReceipt);
+      const rawResult = callOutcome.rawResult;
+      const observedReceipt = callOutcome.receipt;
+      // Stopped or expired tasks still settle usage in the background, then discard the pixels so nothing revives.
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) {
+        if (child) child.finish();
+        sendImageOutcome(422, { code: 'image-service-failed', kind: 'unknown', dispatch: 'sent', receipt: observedReceipt });
+        return;
+      }
       try {
         const parsedResult = parseGeneralImageServiceResult(rawResult);
         const restoreOutside = (pixels: GeneralImagePixels): GeneralImagePixels | null => { const checked = restoreMask ? enforceEffectiveMask({kind:'candidate',pixels,report:{summary:'',measurements:{}}},restoreSource,{id:'mask',name:'Mask',role:'mask',...restoreMask}) : null; return checked?.kind==='candidate' ? checked.pixels : null; };
@@ -2177,6 +2461,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       } else releaseVariantPending?.();
       if (control === 'status') statusControls -= 1;
       else if (control === 'cancel') cancelControls -= 1;
+      else if (control === 'spend') spendControls -= 1;
       else if (operation) pending -= 1;
     }
   }
@@ -2185,19 +2470,37 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 65_000; server.maxConnections = 64;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
-    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); }),
+    unconfirmedOnStartup: () => reservationLedger.unconfirmedOnStartup(),
+    spendLedgerSnapshot: (assignmentId: string) => reservationLedger.assignmentSnapshot(assignmentId),
+    allUnconfirmedHolds: () => reservationLedger.allUnconfirmed(),
+    listen: async () => {
+      reservationLedger = options.reservationLedgerPath
+        ? await openImageReservationLedger(options.reservationLedgerPath)
+        : createInMemoryImageReservationLedger();
+      await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); });
+    },
     async close() {
       imageCache.clear();
       wholePhotoGrants.clear();
       closing = true;
+      paidCallRunner.beginShutdown();
       prewarmShutdown.abort();
       clearInterval(expirySweep);
       collection?.revokeAll();
       for (const [id,grant] of grants) {retireGrant(grant);const child=finiteChild(id);if(child)child.finish();idleRetirements.add(id);}
       const activeOperations = [...operations];
-      for (const operation of activeOperations) operation.controller.abort();
+      const nonDetachedOperations = activeOperations.filter(operation => !operation.detachedPaidSettlement);
+      for (const operation of nonDetachedOperations) operation.controller.abort();
       // Operation settlement includes retirement writes; closing rejects only after every journal producer drains.
-      const cleanupResults = await Promise.allSettled(activeOperations.map(settleOperation));
+      const cleanupResults = await Promise.allSettled(nonDetachedOperations.map(settleOperation));
+      // Graceful shutdown keeps the ledger lock while waiting for in-flight upstream calls to settle up to the bounded deadline.
+      await paidCallRunner.drain(options.shutdownDrainTimeoutMs ?? WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS);
+      for (const operation of activeOperations) {
+        if (operation.detachedPaidSettlement) operation.controller.abort();
+      }
+      // Anything still open after the drain deadline stays counted as unconfirmed at its hold on disk across restarts.
+      await reservationLedger.markAllHeldUnconfirmed().catch(() => undefined);
+      await reservationLedger.close().catch(() => undefined);
       await Promise.allSettled([...backgroundRetirements]);
       const collectionCleanup=await Promise.allSettled(collection?[collection.close()]:[]);
       if(collectionCleanup.some(result=>result.status==='rejected'))closing=true;

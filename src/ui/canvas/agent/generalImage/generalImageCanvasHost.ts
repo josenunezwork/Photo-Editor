@@ -1130,7 +1130,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           canonicalRegionOrigin = resolveGeneralImageAreaOrigin(inheritedArea.origin);
           selectionName = inheritedArea.selectionName;
         } else {
-          canonicalRegionOrigin = 'person';
           const totalPixels = source.width * source.height;
           const rawEditable = new Float32Array(totalPixels);
           const inputWeights = explicitMask ?? selection!.data;
@@ -1140,6 +1139,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           // Store the canonical approved region ONCE at document source resolution before any feathering.
           canonicalRegion = await createCanonicalApprovedRegion(rawEditable, source.width, source.height);
+          // Protecting a small spot leaves 90%+ of the photo editable; that complement is not a person-drawn whole-photo
+          // mask and still requires the explicit whole-photo click.
+          canonicalRegionOrigin = selectionMode === 'protected' && explicitMask === null && isWholePhotoCanonicalRegion(canonicalRegion)
+            ? 'engine'
+            : 'person';
           const alreadyFeathered = explicitMask !== null || (selection?.feather ?? 0) > 0;
           if (alreadyFeathered) {
             const normalized = ensureFeatheredAreaMask(rawEditable, source.width, source.height, { alreadyFeathered: true });
@@ -1354,7 +1358,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           // Store the canonical approved region ONCE at full document resolution with its digest.
           canonicalRegion = await createCanonicalApprovedRegion(fullResSelectionAlpha8, source.width, source.height);
-          canonicalRegionOrigin = 'person';
+          canonicalRegionOrigin = selectionMode === 'protected' && isWholePhotoCanonicalRegion(canonicalRegion) ? 'engine' : 'person';
           canonicalRegionKey = storeCanonicalRegion(source.id, canonicalRegion, canonicalRegionOrigin);
           // Working-size mask is derived from the canonical region for provider sends only.
           const maskRgba = deriveWorkingMaskFromCanonicalRegion(
@@ -1463,7 +1467,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           mask[offset] = 255; mask[offset + 1] = 255; mask[offset + 2] = 255; mask[offset + 3] = alpha;
         }
         canonicalRegion = await createCanonicalApprovedRegion(mask, source.width, source.height);
-        canonicalRegionOrigin = 'person';
+        canonicalRegionOrigin = selectionMode === 'protected' && isWholePhotoCanonicalRegion(canonicalRegion) ? 'engine' : 'person';
         canonicalRegionKey = storeCanonicalRegion(source.id, canonicalRegion, canonicalRegionOrigin);
         bindingCanonicalRegionKeys.set(binding, canonicalRegionKey);
         selectionMask = encodeGeneralImagePixels(source.width, source.height, mask);

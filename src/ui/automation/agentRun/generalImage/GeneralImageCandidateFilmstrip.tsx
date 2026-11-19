@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
+import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary } from './generalImagePaidDisclosure';
 
 function Thumbnail({ candidate, number, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; selected: boolean; disabled: boolean; onSelect: () => void }>) {
   const url = useCandidateImageUrl(candidate.pixels);
@@ -17,6 +18,11 @@ export function GeneralImageCandidateFilmstrip({ compact = false, candidates, se
 }>) {
   const strip = useRef<HTMLDivElement>(null);
   if (candidates.length === 0 || candidates.length < 2 && !onTryMore) return null;
+  const tryMoreSummary = pendingPaidActionSummary({
+    entry: 'try-more',
+    allowImageServices: Boolean(cost && cost > 0),
+    perImageMicros: cost,
+  });
   return <div className={compact ? 'flex shrink-0 items-center' : 'grid gap-1'} data-general-image-filmstrip="true">
     <div ref={strip} role="group" aria-label={COPY.filmstrip} className="flex items-center gap-1" onKeyDown={event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -27,8 +33,10 @@ export function GeneralImageCandidateFilmstrip({ compact = false, candidates, se
       if (!busy) { onSelect(candidates[next]!.id); strip.current?.querySelectorAll('button')[next]?.focus(); }
     }}>
       {candidates.map((candidate, index) => <Thumbnail key={candidate.id} candidate={candidate} number={candidate.humanOptionNumber ?? index + 1} selected={selectedId === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} />)}
-      {onTryMore ? <button type="button" className="focus-ring h-8 whitespace-nowrap rounded px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50" disabled={busy || !canTryMore} onClick={onTryMore}>{COPY.tryMore}</button> : null}
+      {onTryMore ? <button type="button" className="focus-ring h-8 whitespace-nowrap rounded px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50" title={tryMoreSummary ?? undefined} disabled={busy || !canTryMore} onClick={onTryMore}>{COPY.tryMore}</button> : null}
+      {compact && onTryMore && tryMoreSummary ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={tryMoreSummary} inline /> : null}
     </div>
+    {!compact && onTryMore && tryMoreSummary ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={tryMoreSummary} /> : null}
     {!compact ? <GeneralImageCandidateNotes cost={onTryMore ? cost : undefined} /> : null}
   </div>;
 }

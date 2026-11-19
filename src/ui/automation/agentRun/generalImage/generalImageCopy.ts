@@ -1,6 +1,6 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { generalImageMoney } from './generalImageMoney';
 export { generalImageMoney } from './generalImageMoney';
-import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, string>> = Object.freeze({ idle: 'Setup', planning: 'Planning', experimenting: 'Trying an edit', reviewing: 'Checking the result', 'needs-input': 'Needs your answer', ready: 'Result ready', partial: 'Partial result', unsupported: 'Unsupported request', expired: 'Time limit reached', stopped: 'Stopped', held: 'Paused', failed: 'Could not finish', publishing: 'Saving to your document', published: 'Result kept' });
@@ -32,6 +32,20 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newTask: 'New Request',
   title: 'Engine',
   start: 'Start',
+  startAgain: 'Start Again',
+  makeThreeOptions: 'Make 3 Options',
+  unconfirmedHoldsHeading: 'Unconfirmed holds',
+  clearUnconfirmedHold: (amount: string) => `I checked my provider account: clear this (${amount})`,
+  spendLedgerUnreadable: "The spending record couldn't be read, so nothing was sent.",
+  startNewSpendingRecord: 'Start a new spending record',
+  priorSpendUnknown: 'Earlier spending on this allowance is unknown.',
+  invalidUsageNotice: 'The service returned an unusable usage figure for an image, so it was settled at the estimated price.',
+  conflictingReceiptNotice: 'Conflicting receipts arrived for an image; the larger amount is counted.',
+  unmatchedReceiptsNotice: (amount: string) => `${amount} from an unmatched service receipt is counted against this allowance.`,
+  updateAllowanceLabel: 'Spending limit for this request',
+  updateAllowanceAction: 'Update Limit',
+  nothingHeld: 'Nothing is held.',
+  lastResult: 'Last result',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
   keep: 'Keep This Result',
@@ -96,18 +110,85 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   decodeFailed: 'This image could not be decoded.',
 });
 
-function serviceReservation(service: GeneralImageWorkerStatus['imageService'], allowance: number): string {
-  return service ? ` ${service.provider} / ${service.model}: ${generalImageMoney(Math.min(service.maxCostMicrosPerCall, allowance))} reserved per image (your cap). The provider’s charge is calculated afterward and could exceed it; you’ll be told.` : '';
+export function generalImagePaidHoldSummary(count: number, perImageMicros: number): string {
+  const images = Math.max(1, Math.floor(count));
+  const hold = generalImageMoney(Math.max(0, images * perImageMicros));
+  return `${countNoun(images, 'image')} · up to ${hold} held`;
 }
 
-export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
-  return `${generalImageMoney(micros)} total image-service allowance.${serviceReservation(service, micros)}`;
+export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number }>): string | null {
+  if (description.images <= 0 || description.heldMicros <= 0) return null;
+  const hold = generalImageMoney(description.heldMicros);
+  return `${countNoun(description.images, 'image')} · up to ${hold} held`;
 }
 
-export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
+export function generalImageServiceHoldCopy(
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  if (!service) return '';
+  const typical = typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0
+    ? ` (about ${generalImageMoney(typicalMicros)} so far)`
+    : '';
+  return `Up to ${generalImageMoney(service.maxCostMicrosPerCall)} is held for each image; you pay what the service reports${typical}.`;
+}
+
+export function generalImageAllowanceInsufficientReason(
+  remainingMicros: number,
+  allowanceMicros: number,
+  requiredHoldMicros: number,
+  count: 1 | 3 = 1,
+): string {
+  const left = generalImageMoney(Math.max(0, remainingMicros), 'left');
+  const total = generalImageMoney(Math.max(0, allowanceMicros));
+  const needed = generalImageMoney(Math.max(0, requiredHoldMicros));
+  const subject = count === 3 ? 'three images need' : 'one image needs';
+  return `${left} left of ${total}; ${subject} ${needed} held.`;
+}
+
+export function generalImageTerminalSpentCopy(
+  spentMicros: number,
+  allowanceMicros: number | null,
+  estimated = false,
+): string {
+  if (spentMicros <= 0) return 'Nothing was spent.';
+  const word = estimated ? 'estimated' : 'spent';
+  if (allowanceMicros !== null && allowanceMicros > 0) {
+    return `${generalImageMoney(spentMicros)} ${word} of ${generalImageMoney(allowanceMicros)}.`;
+  }
+  return `${generalImageMoney(spentMicros)} ${word}.`;
+}
+
+export function generalImageTerminalHeldCopy(heldMicros: number): string {
+  return heldMicros > 0
+    ? `${generalImageMoney(heldMicros)} held temporarily while checking the final cost.`
+    : GENERAL_IMAGE_COPY.nothingHeld;
+}
+
+function serviceReservation(
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  return service ? ` ${service.provider} / ${service.model}: ${generalImageServiceHoldCopy(service, typicalMicros)}` : '';
+}
+
+export function generalImageCostDisclosure(
+  micros: number,
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
+  return `${generalImageMoney(micros)} total image-service allowance.${serviceReservation(service, typicalMicros)}`;
+}
+
+export function generalImageAssignmentCostDisclosure(
+  reservedMicros: number,
+  allowanceMicros: number,
+  service: GeneralImageWorkerStatus['imageService'],
+  typicalMicros: number | null = null,
+): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
   const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the image-service limit this request and its follow-ups share; ${generalImageMoney(remaining, 'left')} remains.`;
-  return `${reservation}${serviceReservation(service, allowanceMicros)}`;
+  return `${reservation}${serviceReservation(service, typicalMicros)}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;

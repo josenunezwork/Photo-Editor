@@ -15,7 +15,7 @@ import { GENERAL_IMAGE_BUDGET_DELIVERY_COPY } from './generalImageDeadlineReserv
  */
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const PLANNER_STOP = 'No accepted improvement within the attempts.';
 const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: PLANNER_STOP, unmet: [] };
 type Origin = GeneralImageQualityFinding['origin'];
@@ -64,7 +64,7 @@ describe('a planner question under the autonomous until-complete pace', () => {
     expect(f.planners[1]!.feedback).toContain(Q1);
     // The host answer costs no model call of its own: the question turn is followed directly by the next planner turn.
     expect(f.plannerCalls[1]).toBe(f.plannerCalls[0]! + 1);
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(1);
     const view = f.controller.getSnapshot();
     expect(view.candidates).toHaveLength(1);
     expect(view.phase).not.toBe('needs-input');
@@ -77,7 +77,7 @@ describe('a planner question under the autonomous until-complete pace', () => {
   it('ends on a second question by delivering the best minor-only candidate, never needs-input', async () => {
     const f = await run({ pace: 'until-complete', planner: (_request, index) => index === 1 ? edit : index === 2 ? question(Q1) : index === 3 ? question(Q2) : edit, critic: minorCritic });
     expect(f.planners).toHaveLength(3);
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(1);
     expect(f.planners[2]!.feedback).toContain(HOST_ANSWER);
     const view = f.controller.getSnapshot();
     expect(view).toMatchObject({ phase: 'partial', terminalReason: 'budget-minor', selectedCandidateId: 'candidate-1', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, question: null });

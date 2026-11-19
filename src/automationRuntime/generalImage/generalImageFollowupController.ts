@@ -59,6 +59,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let keptPixels: GeneralImagePixels | null = null;
   let notice: string | null = null;
   let spentImage = 0, spentModel = 0, passes = 0;
+  let sharedAssignmentId: string | null = null;
+  let sharedLedgerBacked = false;
   let request = '';
   let retrySource: GeneralImageAsset | null = null;
   let generation = 0;
@@ -125,12 +127,19 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (disposed) return { ...view, source: null, candidates: [], selectedCandidateId: null, steps: [] };
     const step = chosen();
     const activeRefreshing = step?.owner === active && ['planning', 'experimenting', 'reviewing'].includes(view.phase) && !view.selectedCandidateId;
-    const fallback = !activeRefreshing && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
+    const waitingForInput = !pending && !publishing && !kept && view.phase === 'needs-input' && view.question !== null;
+    const activeWorking = !kept && !stoppedByKeep && ['planning', 'experimenting', 'reviewing'].includes(view.phase);
+    const activeStopped = !kept && !stoppedByKeep && !pending && !publishing && view.phase === 'stopped';
+    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && !activeStopped && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
     const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
     const activeOwnsCandidates = showing !== null && step?.owner === active && selected > 0 && view.selectedCandidateId === showing.id && view.candidates.some(item => item.id === showing.id);
-    const settled = !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
+    const settled = !waitingForInput && !activeWorking && !activeStopped && !pending && !publishing && steps.length > 0 && !activeRefreshing && (fallback || selected === 0 || (!kept && (view.phase === 'published' || stoppedByKeep)));
+    const priorImageMicros = sharedLedgerBacked || view.spendSnapshot != null ? 0 : spentImage;
+    const combinedStopSettlement = view.stopSettlement && priorImageMicros > 0
+      ? Object.freeze({ ...view.stopSettlement, totalSpentMicros: priorImageMicros + view.stopSettlement.totalSpentMicros })
+      : view.stopSettlement;
     return { ...view, ...(showing ? {
       candidates: activeOwnsCandidates ? view.candidates.map(item => item.id === showing.id ? showing : item) : [showing],
       selectedCandidateId: showing.id,
@@ -139,7 +148,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       pendingDirection: activeOwnsCandidates ? view.pendingDirection : null,
     } : {}),
       ...(kept ? { phase: 'published' as const, terminalReason: 'accepted' as const, error: null } : publishing ? { phase: 'publishing' as const } : settled ? { phase: 'ready' as const, ...(stoppedByKeep ? { terminalReason: null } : {}) } : {}),
-      transitionPending: pending || publishing || view.transitionPending, imageCostMicros: spentImage + view.imageCostMicros, modelCostMicros: spentModel + view.modelCostMicros,
+      ...(combinedStopSettlement !== undefined ? { stopSettlement: combinedStopSettlement } : {}),
+      transitionPending: pending || publishing || view.transitionPending, imageCostMicros: priorImageMicros + view.imageCostMicros, modelCostMicros: spentModel + view.modelCostMicros,
       modelAllowanceMicros: original?.maxModelCostMicros ?? view.modelAllowanceMicros, goal: original?.goal ?? view.goal,
       ...(notice ? { summary: notice } : {}),
       ...(sourceChanged ? { phase: 'failed' as const, terminalReason: 'source-changed' as const, canContinue: false } : {}),
@@ -149,7 +159,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   function clear() {
     generation += 1; publishAbort?.abort(); publishAbort = null;
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
-    sourceChanged = false; original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null;
+    sourceChanged = false; original = null; publicationBase = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
   }
   async function send(text: string) {
     const words = text.trim();
@@ -160,7 +170,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     if (action.kind === 'blend') { if (isNative(step)) { notice = COPY.native; emit(); return; } if (step && await prepareKept()) applyStrength(Math.max(0, Math.min(1, step.strength + action.delta))); return; }
     if (!step && selected !== 0) return;
     const view = active.getSnapshot();
-    const imageRemainder = original.maxImageCostMicros - spentImage - view.imageCostMicros;
+    const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
+    const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
     if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
     const nextRequest = generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
@@ -195,7 +206,9 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       const source = action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
-      spentImage += view.imageCostMicros; spentModel += view.modelCostMicros;
+      sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
+      spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
+      spentModel += view.modelCostMicros;
       // Stop before replacing the subscription so a late review cannot extend the frozen step or its costs.
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
@@ -212,8 +225,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const inheritedAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(step?.areaOrigin ?? original.areaOrigin);
       const assets = [...original.assets.filter(asset => asset.role !== 'mask').map(asset => asset.role === 'source' ? source : asset), ...(permission ? [permission] : [])];
       const { canonicalRegionKey: _k, canonicalRegion: _r, areaEdit: _ae, areaOrigin: _ao, ...passBase } = original;
+      const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
         ...passBase,
+        candidateCount: 1,
+        ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         originalReferenceSharing: undefined,
         goal: nextRequest,
         assets,
@@ -222,8 +238,14 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         maxModelCostMicros: modelRemainder,
       });
       if (disposed || ticket !== generation) return;
+      if (sharedAssignmentId && pass.refreshSpendLedger) {
+        sharedLedgerBacked = await pass.refreshSpendLedger().catch(() => false);
+      }
+      if (disposed || ticket !== generation) return;
       const next = pass.getSnapshot();
-      if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
+      if (next.phase === 'needs-input' && next.question !== null) notice = null;
+      else if (next.phase === 'stopped') notice = null;
+      else if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
     } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
@@ -336,9 +358,32 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         return { status: 'uncertain' };
       } finally { publishing = false; publishAbort = null; if (!disposed && ticket === generation) emit(); }
     },
-    authorizeWholePhoto: () => active.authorizeWholePhoto?.() ?? Promise.resolve(),
+    async authorizeWholePhoto() {
+      const pass = active;
+      if (disposed || !pass.authorizeWholePhoto) return;
+      notice = null;
+      const ticket = ++generation;
+      emit();
+      try {
+        await pass.authorizeWholePhoto();
+        if (disposed || ticket !== generation || pass !== active) return;
+        const next = pass.getSnapshot();
+        if (next.phase !== 'needs-input' && next.phase !== 'stopped' && !next.candidates.some(item => item.hardChecks === 'passed')) {
+          notice = COPY.unsupported;
+        }
+      } catch {
+        if (!disposed && ticket === generation && pass === active) notice = COPY.unsupported;
+      } finally {
+        if (!disposed && ticket === generation && pass === active) emit();
+      }
+    },
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
+    continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
+    clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),
+    setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
+    resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),
+    refreshSpendLedger: assignmentId => active.refreshSpendLedger?.(assignmentId) ?? Promise.resolve(false),
     answer: (text, references) => {
       const before = active.getSnapshot().intentRevision;
       const completion = active.answer(text, references);
@@ -371,7 +416,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     exportMethod: (id, digest) => active.exportMethod?.(id, digest) ?? Promise.resolve(null),
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
-  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - spentImage - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isNative(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

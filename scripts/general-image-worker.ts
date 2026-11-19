@@ -62,7 +62,8 @@ const collectionJournal = await openCollectionJournal(port === 48732
 const methodAuthor = backendConfiguration.plannerProvider === 'openai' && backendEnvironment.OPENAI_API_KEY
   ? (await import('./generalImageWorker/methodAuthoringProvider')).createOpenAIMethodAuthor({ key: backendEnvironment.OPENAI_API_KEY }) : undefined;
 const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor,
-  methodAuthoringDirectory: join(stateDirectory, 'method-authoring') });
+  methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
+  reservationLedgerPath: join(stateDirectory, 'image-reservations.json') });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.
   const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);

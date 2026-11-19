@@ -1,7 +1,8 @@
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
-import type { GeneralImageImageReceipt, GeneralImageModelReceipt } from './types';
+import { formatGeneralImageMoney } from './money';
+import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSpendCallEntry, GeneralImageSpendLedgerSnapshot } from './types';
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
@@ -86,6 +87,21 @@ export class GeneralImageWorkerUpdateRequiredError extends Error {
   }
 }
 
+/** Worker refused a Start or setup request because the stored assignment allowance differs from the tab's stale value. */
+export class GeneralImageAllowanceMismatchError extends Error {
+  constructor(
+    readonly assignment: GeneralImageSpendLedgerSnapshot | null,
+    readonly unconfirmed: readonly GeneralImageSpendCallEntry[] = Object.freeze([]),
+  ) {
+    super(
+      assignment
+        ? `The spending limit for this request is now ${formatGeneralImageMoney(assignment.allowanceMicros)}. Review the updated limit before starting.`
+        : 'The spending limit for this request changed in another tab. Review the updated limit before starting.',
+    );
+    this.name = 'GeneralImageAllowanceMismatchError';
+  }
+}
+
 export type GeneralImageImageServiceFailureKind = 'billing' | 'auth' | 'model-unavailable' | 'input' | 'rate' | 'content' | 'invalid' | 'unknown';
 export type GeneralImageDispatchState = 'sent' | 'notSent' | 'unknown';
 
@@ -114,6 +130,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
   'misaligned-candidate': 'The result did not line up with your photo.',
   'people-check-failed': "Couldn't check this photo for people, so nothing was sent.",
+  'cancel-timeout': 'The image service did not reply after stopping, so the hold was released.',
 });
 export type GeneralImageServiceFailureReason = keyof typeof GENERAL_IMAGE_SERVICE_FAILURE_COPY;
 export function isGeneralImageServiceFailureReason(value: unknown): value is GeneralImageServiceFailureReason {

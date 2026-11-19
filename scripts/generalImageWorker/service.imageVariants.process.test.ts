@@ -132,18 +132,31 @@ describe('image variant attachment lifetime over authenticated loopback', () => 
     expect(parseGeneralImageImageVariantsRevokeResult(await response.json())).toMatchObject({ drained: true, generationAdmitted: false, imageReceipts: [] });
   });
 
-  it.each(['image-variants/revoke', 'cancel'] as const)('waits for dispatched image arms before %s acknowledgment and aborts their linked signals', async action => {
+  it('waits for dispatched image arms before image-variants/revoke acknowledgment and aborts their linked signals', async () => {
     const f = await fixture(), entered = gate(), release = gate(), revoked = gate(); let calls = 0;
     vi.mocked(f.backend.imageEdit).mockImplementation(async (_request, signal) => { void aborted(signal).then(revoked.resolve); if (++calls === 2) entered.resolve(); await release.promise; throw new ImageServiceFailure('unknown', 'unknown'); });
     const pending = f.call('image-variants', request); await entered.promise;
     let acknowledged = false;
-    const drain = f.call(action, action === 'cancel' ? { taskId: 'task' } : revokeRequest).then(response => { acknowledged = true; return response; });
+    const drain = f.call('image-variants/revoke', revokeRequest).then(response => { acknowledged = true; return response; });
     await revoked.promise; expect((await f.call('status')).status).toBe(200); expect(acknowledged).toBe(false); release.resolve();
     expect((await pending).status).toBe(409); const response = await drain; expect(response.status).toBe(200);
-    if (action !== 'cancel') {
-      const result = parseGeneralImageImageVariantsRevokeResult(await response.json()); expect(result).not.toBeNull(); expect(result!.imageReceipts).toHaveLength(2);
-      expect(result!.imageReceipts.every(receipt => receipt.dispatch === 'unknown' && receipt.retainedMicros === 100)).toBe(true);
-    }
+    const result = parseGeneralImageImageVariantsRevokeResult(await response.json()); expect(result).not.toBeNull(); expect(result!.imageReceipts).toHaveLength(2);
+    expect(result!.imageReceipts.every(receipt => receipt.dispatch === 'unknown' && receipt.retainedMicros === 100)).toBe(true);
+    expect(f.backend.imageEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it('acknowledges cancel promptly for dispatched image arms, aborts their linked signals, and keeps holds counted in the ledger until settled', async () => {
+    const f = await fixture(), entered = gate(), release = gate(), revoked = gate(); let calls = 0;
+    vi.mocked(f.backend.imageEdit).mockImplementation(async (_request, signal) => { void aborted(signal).then(revoked.resolve); if (++calls === 2) entered.resolve(); await release.promise; throw new ImageServiceFailure('unknown', 'unknown'); });
+    const pending = f.call('image-variants', request); await entered.promise;
+    const cancelResponse = await f.call('cancel', { taskId: 'task' });
+    await revoked.promise;
+    expect(cancelResponse.status).toBe(200);
+    // While the detached upstream arms are still running, both holds remain counted in the worker ledger.
+    expect(service?.spendLedgerSnapshot?.('task')).toMatchObject({ heldMicros: 200, settledMicros: 0 });
+    release.resolve();
+    expect((await pending).status).toBe(409);
+    expect(service?.spendLedgerSnapshot?.('task')).toMatchObject({ heldMicros: 0, unconfirmedMicros: 200 });
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(2);
   });
 

@@ -227,7 +227,8 @@ describe('general image repair continuity boundaries', () => {
 
     controller.setPace('until-complete');
     await controller.start(input(source, { maxImageCostMicros: 10 }));
-    const planner = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'planner' && request.feedback.includes('service result'))?.[0];
+    await controller.proceed();
+    const planner = vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner' && request.feedback.includes('accepted working result')).at(-1)?.[0];
     expect(planner?.feedback).toContain('accepted working result');
     expect(planner?.feedback).not.toContain('Method matches previousProgram.');
     expect(planner?.previousProgram).toBe('local-code');

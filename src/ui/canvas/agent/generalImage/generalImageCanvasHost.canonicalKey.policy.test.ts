@@ -700,11 +700,9 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
           const step = repairPlannerStep++;
           if (step === 0) {
             return generalImageTestTurn(req, {
-              kind: 'image-edit',
-              prompt: 'First edit.',
-              sourceAssetId: 'source',
-              maskAssetId: 'mask',
-              explanation: 'First pass.',
+              kind: 'experiment',
+              program: 'first_pass',
+              explanation: 'First local pass.',
             });
           }
           if (step === 1) {
@@ -759,48 +757,45 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
           issues: [],
         });
       }),
-      experiment: vi.fn(),
+      experiment: vi.fn(async req => {
+        const pixels = editInside(30);
+        const candidatePixelDigest = await digestGeneralImagePixelBytes(decodeGeneralImagePixels(pixels)!);
+        const scopeDigest = await digestGeneralImageWorkingScope({
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          width,
+          height,
+          sourceSha256,
+          protectionMaskSha256,
+          serviceContextDigest,
+          goal: repairPlanner.goal,
+          userDirections: repairPlanner.userDirections,
+          requirements: repairPlanner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })),
+        });
+        firstProof = {
+          version: 'general-image-working-input-v1',
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          outputId: 'out-1',
+          kind: 'python',
+          sourceSha256,
+          protectionMaskSha256,
+          scopeDigest,
+          serviceContextDigest,
+          width,
+          height,
+          candidatePixelDigest,
+          candidatePngDigest: 'c'.repeat(64),
+          effectiveMaskSha256: protectionMaskSha256,
+        };
+        return {
+          kind: 'candidate' as const,
+          pixels,
+          workingOutput: firstProof,
+          report: { summary: 'First pass.', measurements: {} },
+        };
+      }),
       imageEdit: vi.fn()
-        .mockImplementationOnce(async req => {
-          const pixels = editInside(30);
-          const candidatePixelDigest = await digestGeneralImagePixelBytes(decodeGeneralImagePixels(pixels)!);
-          const scopeDigest = await digestGeneralImageWorkingScope({
-            taskId: req.taskId,
-            intentEpoch: req.intentEpoch,
-            width,
-            height,
-            sourceSha256,
-            protectionMaskSha256,
-            serviceContextDigest,
-            goal: repairPlanner.goal,
-            userDirections: repairPlanner.userDirections,
-            requirements: repairPlanner.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })),
-          });
-          firstProof = {
-            version: 'general-image-working-input-v1',
-            taskId: req.taskId,
-            intentEpoch: req.intentEpoch,
-            outputId: 'out-1',
-            kind: 'image-service',
-            sourceSha256,
-            protectionMaskSha256,
-            scopeDigest,
-            serviceContextDigest,
-            width,
-            height,
-            candidatePixelDigest,
-            candidatePngDigest: 'c'.repeat(64),
-            effectiveMaskSha256: protectionMaskSha256,
-          };
-          return {
-            pixels,
-            summary: 'First pass.',
-            measurements: {},
-            chargedMicros: 10,
-            costStatus: 'actual' as const,
-            workingOutput: firstProof,
-          };
-        })
         .mockImplementationOnce(async () => ({
           pixels: editInside(55),
           summary: 'Repaired pass.',

@@ -8,6 +8,10 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
+import { geminiImageCostBound } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -135,7 +139,11 @@ describe('Gemini image service', () => {
     await dispatched;
     abort.abort();
     release(output(image));
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(pending).rejects.toMatchObject({
+      name: 'ImageServiceFailure',
+      dispatch: 'sent',
+      receipt: { chargedMicros: 795_456, costStatus: 'upper-bound', reservedMicros: cap },
+    });
   });
   it('aborts the catalog lookup when its last waiter cancels', async () => {
     let catalogSignal: AbortSignal | null = null;
@@ -379,4 +387,272 @@ it('refuses an insufficient computed image allowance before any provider request
   const fetcher = vi.fn<typeof fetch>();
   await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: 795_455 }, signal())).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('drains an already-sent Gemini call after Stop to read usage, settles receipt, and discards pixels without decoding', async () => {
+  let resolveFetch!: (response: Response) => void;
+  let fetchStarted!: () => void;
+  const started = new Promise<void>(resolve => { fetchStarted = resolve; });
+  const decode = vi.spyOn(jpegDecode, 'decodeGeminiJpeg');
+  const abort = new AbortController();
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    fetchStarted();
+    return new Promise<Response>(resolve => { resolveFetch = resolve; });
+  });
+  try {
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
+    await started;
+    abort.abort();
+    const reply = output(Buffer.from('not-even-decoded').toString('base64'), { usage: capturedUsage });
+    resolveFetch(reply);
+    await expect(pending).rejects.toMatchObject({
+      name: 'ImageServiceFailure',
+      dispatch: 'sent',
+      receipt: {
+        chargedMicros: 41_942,
+        costStatus: 'actual',
+        reservedMicros: cap,
+      },
+    });
+    expect(decode).not.toHaveBeenCalled();
+  } finally {
+    decode.mockRestore();
+  }
+});
+
+it('settles usage carried on a Gemini HTTP 500 error reply both normally and after Stop', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({ model, error: { code: 500, message: 'internal error' }, usage: capturedUsage }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+  await expect(adapter.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'unknown',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: 41_942,
+      costStatus: 'actual',
+      reservedMicros: cap,
+    },
+  });
+});
+
+it('does not abort an already-sent Gemini fetch on Stop, letting a 25s or 2m late reply settle; only the provider request timeout ends it as unknown', async () => {
+  vi.useFakeTimers();
+  try {
+    let fetchStarted!: () => void;
+    const started = new Promise<void>(resolve => { fetchStarted = resolve; });
+    let resolveFetch!: (response: Response) => void;
+    let upstreamAborted = false;
+    const abort = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      fetchStarted();
+      return new Promise<Response>((resolve, reject) => {
+        resolveFetch = resolve;
+        init.signal?.addEventListener('abort', () => {
+          upstreamAborted = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        }, { once: true });
+      });
+    });
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, requestTimeoutMs: 180_000 });
+    const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
+    const settled = pending.catch((error: unknown) => error);
+    await started;
+    abort.abort();
+    // 25 seconds after Stop: upstream fetch is STILL alive (never killed by a 20s timer).
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(upstreamAborted).toBe(false);
+    // 2 minutes after Stop: upstream reply arrives and settles at actual usage.
+    await vi.advanceTimersByTimeAsync(95_000);
+    expect(upstreamAborted).toBe(false);
+    resolveFetch(output(Buffer.from('ignored').toString('base64'), { usage: capturedUsage }));
+    expect(await settled).toMatchObject({
+      name: 'ImageServiceFailure',
+      dispatch: 'sent',
+      receipt: { chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reports dispatch unknown (unconfirmed) without cancel-timeout release when the provider request timeout fires with no reply', async () => {
+  let fetchStarted!: () => void;
+  const started = new Promise<void>(resolve => { fetchStarted = resolve; });
+  let upstreamAborted = false;
+  const abort = new AbortController();
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    fetchStarted();
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        upstreamAborted = true;
+        reject(new DOMException('aborted', 'AbortError'));
+      }, { once: true });
+    });
+  });
+  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, requestTimeoutMs: 40 });
+  const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
+  await started;
+  abort.abort();
+  const err = await pending.catch((error: unknown) => error);
+  expect(err).toMatchObject({
+    name: 'ImageServiceFailure',
+    dispatch: 'unknown',
+  });
+  expect(err).not.toMatchObject({ reason: 'cancel-timeout' });
+  expect(upstreamAborted).toBe(true);
+});
+
+it('Ruling 7: settles Gemini HTTP 500 and invalid HTTP 200 image replies without usage at the request pricing bound (not the hold)', async () => {
+  const expectedBound = geminiImageCostBound(model, '1K')!;
+  expect(expectedBound).toBeLessThan(cap);
+
+  // Case 1: HTTP 500 without usage
+  const fetcher500 = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({ model, error: { code: 500, message: 'internal error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapter500 = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcher500 });
+  await expect(adapter500.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'unknown',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: expectedBound,
+      costStatus: 'upper-bound',
+      reservedMicros: cap,
+    },
+  });
+
+  // Case 2: Invalid HTTP 200 image reply without usage (bad image envelope / empty steps)
+  const fetcherInvalid200 = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({ model, status: 'completed', steps: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapterInvalid200 = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcherInvalid200 });
+  await expect(adapterInvalid200.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'invalid',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: expectedBound,
+      costStatus: 'upper-bound',
+      reservedMicros: cap,
+    },
+  });
+
+  // Case 3: Invalid JSON on HTTP 200 without usage
+  const fetcherBadJson = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response('{not valid json', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapterBadJson = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcherBadJson });
+  await expect(adapterBadJson.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'invalid',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: expectedBound,
+      costStatus: 'upper-bound',
+      reservedMicros: cap,
+    },
+  });
+});
+
+it('settles the $0.041942 parsed usage receipt ($0 unconfirmed) when Stop arrives during JPEG decoding or decoding fails', async () => {
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return output(image, { usage: capturedUsage });
+  });
+
+  // Case 1: Stop arrives while decodeGeminiJpeg is running -> $0.041942 settled, $0 unconfirmed.
+  let decodeStarted!: () => void;
+  const started = new Promise<void>(resolve => { decodeStarted = resolve; });
+  const decodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockImplementationOnce(async (_bytes, _w, _h, decodeSignal) => {
+    decodeStarted();
+    return await new Promise<Uint8Array>((_resolve, reject) => {
+      const onAbort = () => reject(new DOMException('Request cancelled.', 'AbortError'));
+      if (decodeSignal.aborted) { onAbort(); return; }
+      decodeSignal.addEventListener('abort', onAbort, { once: true });
+    });
+  });
+
+  try {
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('asg-decode-stop', 2_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'asg-decode-stop', taskId: 'task-1', reservedMicros: cap }))!;
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const abort = new AbortController();
+
+    const pending = runner.dispatchReserved({
+      reservationId,
+      assignmentId: 'asg-decode-stop',
+      reservedMicros: cap,
+      signal: abort.signal,
+      dispatch: adapterSignal => adapter.imageEdit({ ...request, mask: null }, adapterSignal),
+    });
+
+    await started;
+    abort.abort();
+
+    const outcome = await pending;
+    expect(outcome.kind).toBe('failed-settled');
+    if (outcome.kind === 'failed-settled') {
+      expect(outcome.receipt).toMatchObject({
+        chargedMicros: 41_942,
+        costStatus: 'actual',
+        reservedMicros: cap,
+      });
+      expect(getAdapterSettlementEvidence(outcome.failure)?.reportedUsage?.chargedMicros).toBe(41_942);
+    }
+    const snap = ledger.assignmentSnapshot('asg-decode-stop')!;
+    expect(snap.settledMicros).toBe(41_942);
+    expect(snap.unconfirmedMicros).toBe(0);
+    expect(snap.heldMicros).toBe(0);
+    expect(snap.remainingMicros).toBe(2_000_000 - 41_942);
+  } finally {
+    decodeSpy.mockRestore();
+  }
+
+  // Case 2: decodeGeminiJpeg fails locally (e.g. decoder timeout / exit without receipt) -> $0.041942 still settled, $0 unconfirmed.
+  const failDecodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockRejectedValueOnce(
+    new ImageServiceFailure('unknown', 'sent', 'Gemini JPEG decode timed out.'),
+  );
+  try {
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('asg-decode-fail', 2_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'asg-decode-fail', taskId: 'task-2', reservedMicros: cap }))!;
+    const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+
+    const outcome = await runner.dispatchReserved({
+      reservationId,
+      assignmentId: 'asg-decode-fail',
+      reservedMicros: cap,
+      signal: signal(),
+      dispatch: adapterSignal => adapter.imageEdit({ ...request, mask: null }, adapterSignal),
+    });
+
+    expect(outcome.kind).toBe('failed-settled');
+    if (outcome.kind === 'failed-settled') {
+      expect(outcome.receipt).toMatchObject({
+        chargedMicros: 41_942,
+        costStatus: 'actual',
+        reservedMicros: cap,
+      });
+    }
+    const snap = ledger.assignmentSnapshot('asg-decode-fail')!;
+    expect(snap.settledMicros).toBe(41_942);
+    expect(snap.unconfirmedMicros).toBe(0);
+    expect(snap.heldMicros).toBe(0);
+  } finally {
+    failDecodeSpy.mockRestore();
+  }
 });

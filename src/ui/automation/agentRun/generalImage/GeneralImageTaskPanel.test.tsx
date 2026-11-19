@@ -16,7 +16,8 @@ import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY, generalImagePaidHoldSummary } from './generalImageCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
@@ -37,7 +38,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAI
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); generalImageSessionSetup.clear(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
@@ -1385,13 +1386,13 @@ describe('GeneralImageTaskPanel', () => {
       return Object.assign(task.controller, { setView: task.setView });
     }
 
-    it('remembers the image-service choice, its $1.00 first limit and the service it named (GIA-ASK decisions 1–2)', async () => {
+    it('remembers the image-service choice, its $2.00 first limit and the service it named', async () => {
       const task = await handStart(serviceWorker, () => {
         fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
-        expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('1');
+        expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
       });
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_000_000, originalReferenceSharing: referenceIntake.sentinel }));
-      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' })));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000, originalReferenceSharing: referenceIntake.sentinel }));
+      await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / image-model' })));
     });
 
     it('remembers an edited image limit, and an unticked choice as off', async () => {
@@ -1407,11 +1408,23 @@ describe('GeneralImageTaskPanel', () => {
       await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining(off)));
     });
 
-    it('starts from Ask with the remembered image service and limit, through the same intake', async () => {
+    it('opens the disclosed Send card from Ask when the remembered setup is paid, and starts only after clicking Send on the card', async () => {
       generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_500_000, imageServiceName: 'gemini / image-model' });
       referenceIntake.calls.length = 0;
       const task = controller();
       express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
+      // Must open the Send card with the paid hold disclosure instead of auto-dispatching on the Ask click.
+      await waitFor(() => {
+        expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull();
+        expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent)
+          .toBe(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall));
+      });
+      expect(task.start).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+      // Clicking the disclosed Send button on the card starts with the remembered paid setup through the same intake.
+      const sendWithoutPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithoutPhoto });
+      await waitFor(() => expect(sendWithoutPhoto).toHaveProperty('disabled', false));
+      fireEvent.click(sendWithoutPhoto);
       await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
       expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, originalReferenceSharing: referenceIntake.sentinel, maxModelCostMicros: 900_000 }));
       expect(referenceIntake.calls).toEqual([true]);
@@ -1447,7 +1460,7 @@ describe('GeneralImageTaskPanel', () => {
       expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
-      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,1000000));
+      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,2000000));
       // Once activity ends the status line is gone and the spend is inside Details.
       expect(screen.queryByLabelText(PROGRESS_COPY.progress)).toBeNull();
       expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line()[0]!)).toBe(true);

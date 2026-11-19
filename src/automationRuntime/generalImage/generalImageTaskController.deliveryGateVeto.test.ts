@@ -14,7 +14,7 @@ import { attachGeneralImageDeliveryGatePeopleMeta, GENERAL_IMAGE_DELIVERY_GATE_U
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
-const edit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Improve appearance', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' };
+const edit: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): return images', explanation: 'One local result' };
 const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Stopping here.', unmet: [] };
 const PASS: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['product-hue'] };
 const FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['product-hue'], measured: ['product-hue'] };
@@ -44,12 +44,12 @@ function fixture(script: { goal?: string; gate?: Gate; flag?: boolean; mask?: bo
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'planner', providerReady: true, modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 1 }, imageService: service, generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true }, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true }, ...(script.variants ? { imageVariants: { version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, executionRevision: GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, ready: true, maxVariants: 3 as const, selection: GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, revocation: GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION } } : {}) })),
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
-      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, (script.planner ?? (() => ({ ...edit, maskAssetId: script.mask ? 'mask' : null })))(request, planners.length)); }
+      if (request.role === 'planner') { planners.push(request); return generalImageTestTurn(request, (script.planner ?? (() => edit))(request, planners.length)); }
       critics.push(request); notifyCriticStarted(); const turn = generalImageTestTurn(request, (script.critic ?? (request => review(request)))(request, critics.length));
       const proof = request.workingReview ? outputs.get(request.workingReview.outputId) : null;
       return proof ? { ...turn, workingAcceptedReview: { version: 'general-image-working-input-v1', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, acceptedReviewId: `${proof.outputId}-review`, scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, reviewInputDigest: 'c'.repeat(64), routingPolicyId: request.routingPolicyId, model: turn.receipt.model, metRequirementIds: [], unmetRequirementIds: [] } } : turn;
     }),
-    experiment: vi.fn(),
+    experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: resultPixels(++edits), report: { summary: 'Edited.', measurements: {} } })),
     imageEdit: vi.fn(async () => ({ pixels: resultPixels(++edits), summary: 'Edited.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
     cancel: vi.fn(async () => undefined),
   };
@@ -156,19 +156,11 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(f.controller.getSnapshot()).toMatchObject({ delivery: { candidateId: 'candidate-1', basis: 'accepted', gate: { pass: true } } });
     expect(f.planners).toHaveLength(1);
   });
-  it('delivers best effort when no variant in the batch is accepted', async () => {
-    const f = fixture({ variants: true, gate: () => PASS, critic: request => review(request, 'revise', 'major'), planner: () => ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) });
+  it('refuses an autonomous multi-variant paid batch when the person did not opt into 3 options', async () => {
+    const f = fixture({ variants: true, gate: () => PASS, critic: request => review(request, 'revise', 'major'), planner: (_r, index) => index === 1 ? ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) : finish });
     await f.start;
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'variants-partial', delivery: { basis: 'best-effort', stopReason: 'variants-partial', gate: PASS } });
+    expect(f.worker.imageVariants).not.toHaveBeenCalled();
     expect(f.worker.selectImageVariants).not.toHaveBeenCalled();
-    expect(f.controller.getSnapshot().selectedCandidateId).toBe(f.controller.getSnapshot().delivery!.candidateId); f.invariant();
-  });
-  it('vetoes a drifted accepted variant and delivers the passing variant', async () => {
-    const f = fixture({ variants: true, gate: c => c.id === 'candidate-1' ? FAIL : PASS, planner: () => ({ kind: 'image-edit-variants', sourceAssetId: 'source', maskAssetId: null, variants: [{ prompt: 'First edit', explanation: 'First option' }, { prompt: 'Second edit', explanation: 'Second option' }], explanation: 'Compare two options' }) });
-    await f.start;
-    expect(f.worker.imageVariants).toHaveBeenCalledOnce(); expect(f.critics).toHaveLength(2);
-    expect(f.controller.getSnapshot().candidates[0]).toMatchObject({ review: 'revise', metRequirementIds: [], reviewSummary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY });
-    expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS }); f.invariant();
   });
   it('passes plain identity-gate reasons to the planner even when the critic already returned revise', async () => {
     const SKIN_FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['person-identity', 'skin tone shifted', 'edges smeared into the subject'], measured: ['person-identity'] };
@@ -251,22 +243,22 @@ describe('opt-in host identity veto across delivery paths', () => {
     await expectHeldUncheckedPeople(f.controller, 'candidate-2');
   });
 
-  it('holds accepted variants with the real worker unchecked-people response and keeps human Keep available', async () => {
+  it('refuses autonomous multi-variant spend even with an unchecked-people gate', async () => {
     const f = fixture({
       goal: 'Improve the light on the workers',
       variants: true,
       gate: makeUncheckedSourcePersonGate(),
-      planner: () => ({
+      planner: (_r, index) => index === 1 ? ({
         kind: 'image-edit-variants',
         sourceAssetId: 'source',
         maskAssetId: null,
         variants: [{ prompt: 'Option 1', explanation: 'First' }, { prompt: 'Option 2', explanation: 'Second' }],
         explanation: 'Compare two options',
-      }),
+      }) : finish,
       critic: request => review(request, 'accept'),
     });
     await f.start;
-    await expectHeldUncheckedPeople(f.controller);
+    expect(f.worker.imageVariants).not.toHaveBeenCalled();
   });
 
   it('holds minor delivery with the real worker unchecked-people response instead of filtering the candidate out at repair-limit', async () => {

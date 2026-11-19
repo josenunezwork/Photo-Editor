@@ -55,13 +55,13 @@ function enableTextPeopleCheck(sam: { status: ReturnType<typeof vi.fn<Sam31Worke
   ? { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
   : (base ? base(request, signal) : interactiveSam(request.requestId, request.source.sha256, request.source.width, request.source.height, ['/w=='])));
 }
-async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false) {
+async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false,shutdownDrainTimeoutMs?:number) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  // An interactive-only SAM 3.1 runner: selection and geometric regions, but no text-backed method preparation.
  const sam = { status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive' as const] })), segment: vi.fn<Sam31WorkerRunner['segment']>(async request => interactiveSam(request.requestId, request.source.sha256, 1, 1, ['/w=='])), close: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ backend, runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal }); await service.listen();
+ service = createGeneralImageWorkerService({ backend, runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam, port };
 }
@@ -427,7 +427,8 @@ describe('paired worker HTTP boundary', () => {
   releaseLocal(); expect((await local).status).toBe(200);
  });
  it('drains four active image edits and a fifth queued edit when the worker shuts down', async () => {
-  const {call,backend}=await fixture();
+  // A graceful shutdown waits for paid calls to settle up to its deadline, then aborts them; a short deadline keeps this fast.
+  const {call,backend}=await fixture(undefined,undefined,false,50);
   const activeIds=['a','b','c','d'];
   for(const taskId of [...activeIds,'e']) {
    expect((await call('turn',{...payload,taskId})).status).toBe(200);
@@ -1129,7 +1130,11 @@ describe('paired worker HTTP boundary', () => {
   await started;
   const stopped=call('cancel',{taskId:'task'}); await cancelled; release();
   expect((await stopped).status).toBe(200);
-  expect((await result).status).toBe(409);
+  const late = await result;
+  expect(late.status).toBe(422);
+  const lateBody = await late.json() as Record<string, unknown>;
+  expect(lateBody).toMatchObject({ code: 'image-service-failed', dispatch: 'sent', receipt: { chargedMicros: 250000, costStatus: 'upper-bound' } });
+  expect(lateBody).not.toHaveProperty('pixels');
  });
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);

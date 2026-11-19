@@ -20,6 +20,8 @@ function fixture(options: Readonly<{ observations?: number; globalBoundary?: boo
       if (request.role === 'planner') {
         if (options.pauseBetweenCandidates && images === 1 && !paused) { paused = true; return generalImageTestTurn(request, { kind: 'question', question: 'Continue the same task?', options: ['Continue'] }); }
         if (observations++ < (options.observations ?? 0)) return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return {"summary": "Measured"}', explanation: 'Measure source' });
+        // Candidate 1 is an unpaid local experiment; candidate 2 uses the turn's single allowed paid image edit.
+        if (images === 0) return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images # 1', explanation: 'One local result' });
         return generalImageTestTurn(request, { kind: 'image-edit', prompt: `Improve appearance ${images + 1}`, sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
       }
       critics.push(request);
@@ -33,7 +35,10 @@ function fixture(options: Readonly<{ observations?: number; globalBoundary?: boo
       if (options.ninthInspection && images === 2) return generalImageTestTurn(request, inspect(inspections));
       return generalImageTestTurn(request, { kind: 'critique', verdict: images === 1 && !options.keepPrior || options.finalRevise ? 'revise' : 'accept', summary: 'Checked', issues: [], metRequirementIds: images === 2 && !options.finalRevise ? ['req-1'] : [], unmetRequirementIds: images === 1 || options.finalRevise ? ['req-1'] : [] });
     }),
-    experiment: vi.fn(async () => ({ kind: 'observation' as const, report: { summary: 'Measured', measurements: {} } })),
+    experiment: vi.fn(async request => {
+      if (request.program.includes('"Measured"')) return { kind: 'observation' as const, report: { summary: 'Measured', measurements: {} } };
+      images += 1; inspections = 0; return { kind: 'candidate' as const, pixels: row(20 + images), report: { summary: 'Edited', measurements: {} } };
+    }),
     imageEdit: vi.fn(async () => { images += 1; inspections = 0; return { pixels: row(20 + images), summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
     cancel: vi.fn(async () => undefined),
   };
@@ -61,16 +66,16 @@ describe('ordinary task capacity captured at admission', () => {
   it('refuses an inspection after the critic allowance is exhausted without resetting the task', async () => {
     const f = fixture({ ninthInspection: true }); await f.start();
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, inspections: 4, modelCalls: 8 });
-    expect(f.critics.at(-1)!.remainingInspections).toBe(0); expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+    expect(f.critics.at(-1)!.remainingInspections).toBe(0); expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
     f.controller.dispose();
   });
   it.each([false, true])('allows the final expert as the 24th total call, final revise=%s', async finalRevise => {
     const f = fixture({ globalBoundary: true, observations: 15, finalRevise }); await f.start();
     expect(f.worker.propose).toHaveBeenCalledTimes(24); expect(f.critics).toHaveLength(7);
-    expect(f.critics.every(request => request.routing.route === 'expert-critic')).toBe(true);
+    expect(f.critics.at(-1)!.routing.route).toBe('expert-critic');
     expect(f.critics.at(-1)!.remainingInspections).toBe(0);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: finalRevise ? 'partial' : 'ready', modelCalls: 24, modelCostMicros: 24_000, inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, inspections: 4 });
-    expect(f.worker.imageEdit).toHaveBeenCalledTimes(2); expect(f.worker.experiment).toHaveBeenCalledTimes(15);
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1); expect(f.worker.experiment).toHaveBeenCalledTimes(16);
     f.controller.dispose();
   });
   it('reserves no seventeenth task inspection even when calls and budget remain', () => {

@@ -14,6 +14,7 @@ import { guardGenerativeDetail } from './localDetailGuard';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
+import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -85,6 +86,8 @@ export interface GeminiImageServiceOptions {
    * mismatch is ignored and measured (taskRegionsMismatch).
    */
   readonly taskRegions?: GeminiTaskRegions | null;
+  /** Provider request timeout in milliseconds; Stop never cuts off an already-sent call early. */
+  readonly requestTimeoutMs?: number;
 }
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
 export interface GeminiTaskRegions {
@@ -163,7 +166,29 @@ async function boundedJson(response: Response, limit: number, diagnoseJson = fal
   try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
   catch (error) { if (diagnoseJson && error instanceof SyntaxError) throw responseFailure('response-json'); throw error; }
 }
-// Lite documents no 1:4, 4:1, 1:8 or 8:1 sizes; it keeps the ten ratios every Gemini 3 image model shares.
+async function boundedJsonAllowNonOk(response: Response, limit: number, signal?: AbortSignal): Promise<unknown> {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const item = await reader.read();
+      if (item.done) break;
+      size += item.value.byteLength;
+      if (size > limit) { await reader.cancel().catch(() => undefined); return null; }
+      parts.push(item.value);
+    }
+  } catch {
+    return null;
+  } finally { reader.releaseLock(); }
+  if (signal?.aborted) return null;
+  const result = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { result.set(part, offset); offset += part.byteLength; }
+  try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
+  catch { return null; }
+}
 function canvasFor(width: number, height: number, imageSize: '1K' | '2K', lite = false): Canvas | null {
   const canvases = imageSize === '2K' ? [{ ratio: '3:2', width: 2528, height: 1696 }] : lite ? CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)) : CANVASES;
   const candidates = canvases.filter(canvas => canvas.width >= width && canvas.height >= height);
@@ -386,6 +411,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
   const cap = options.maxCostMicrosPerCall;
   if (!key || !Number.isSafeInteger(cap) || cap < (lite ? GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS : GEMINI_IMAGE_MIN_RESERVATION_MICROS) || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
   const fetcher = options.fetcher ?? fetch;
+  const requestTimeoutMs = Math.max(10, Math.round(options.requestTimeoutMs ?? 300_000));
   // The opaque recipient instance expires with its immutable credential/transport closure.
   const recipientDigest = originalReferenceEnabled ? createHash('sha256').update(INTERACTIONS + '\n' + imageModel + '\n').update(randomBytes(32)).digest('hex') : null;
   const referenceCapability: GeneralImageOriginalReferenceCapability | null = recipientDigest ? Object.freeze({ version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision, recipientDigest, ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS }) : null;
@@ -496,49 +522,133 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if ((selectedReference || originalReferenceEnabled) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
       abortIfNeeded(signal);
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
+      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
+      const upstreamAbort = new AbortController();
+      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, requestTimeoutMs);
+      timeoutTimer.unref?.();
       let response: Response;
-      try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal,
-        body }); }
-      catch { throw new ImageServiceFailure('unknown', 'unknown'); }
-      if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
-      const payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, signal);
-      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, payload.usage, imageSize) : null;
-      const receipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : undefined;
-      const bindingFailure = () => new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt);
-      if (!stillBound()) throw bindingFailure();
-      abortIfNeeded(signal);
-      const bytes = imageBytes(payload, model, canvas, receipt);
-      let decoded: Uint8Array;
-      try { decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize); }
-      catch (error) { if (!signal.aborted && error instanceof GeminiJpegDecodeFailure) throw responseFailure('image-decode', receipt); throw error; }
-      abortIfNeeded(signal);
-      // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
-      // it only in 'apply' mode), then structurally unedited areas regain source detail.
-      // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
-      const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
-      const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-      let composed: ReturnType<typeof composeGeminiCarrierResult>;
+      let payload: unknown;
       try {
-        composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
-          checkpoint: () => { abortIfNeeded(signal); if (!stillBound()) throw bindingFailure(); } });
-      } catch (error) {
-        if (error instanceof ImageServiceFailure && receipt && !error.receipt) {
-          throw new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, receipt);
+        try {
+          response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json', 'Api-Revision': INTERACTIONS_API_REVISION }, redirect: 'error', signal: upstreamAbort.signal,
+            body });
+        } catch {
+          throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply.');
         }
-        throw error;
+        if (!response.ok) {
+          const errorPayload = await boundedJsonAllowNonOk(response, MAX_CATALOG_BYTES, upstreamAbort.signal);
+          const errorUsage = isRecord(errorPayload)
+            ? (errorPayload.usage ?? (isRecord(errorPayload.error) ? errorPayload.error.usage : undefined))
+            : undefined;
+          const modelMatches = !isRecord(errorPayload) || errorPayload.model === undefined || errorPayload.model === model;
+          const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, imageSize) : null;
+          const invalidErrorUsage = errorUsage !== undefined && errorActual === null;
+          const baseFailure = imageFailureForStatus(response.status);
+          const errorReceipt: GeneralImageImageReceipt = errorActual
+            ? { ...errorActual, costStatus: 'actual', reservedMicros }
+            : pricingReceipt;
+          const errEvidence: AdapterSettlementEvidence = {
+            quoteMicros: boundMicros,
+            ...(errorActual
+              ? { reportedUsage: { ...errorActual, costStatus: 'actual' as const } }
+              : { invalidUsageFlag: invalidErrorUsage }),
+          };
+          throw attachAdapterSettlementEvidence(
+            new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt),
+            errEvidence,
+          );
+        }
+        try {
+          payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, upstreamAbort.signal);
+        } catch (error) {
+          if (upstreamAbort.signal.aborted) throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply.');
+          abortIfNeeded(signal);
+          if (error instanceof ImageServiceFailure && error.dispatch === 'sent' && !error.receipt) {
+            throw attachAdapterSettlementEvidence(
+              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, pricingReceipt),
+              { quoteMicros: boundMicros, invalidUsageFlag: false },
+            );
+          }
+          throw error;
+        }
+      } finally {
+        clearTimeout(timeoutTimer);
       }
-      const output = composed.pixels;
-      const pixels = encodeGeneralImagePixels(width, height, output);
-      if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt);
-      // Carrier coverage describes the input transport, never proof that the model preserves registration.
-      // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
-      // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
-      const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
-        carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
-        providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-        ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
-      return { pixels, summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.', measurements,
-        ...(receipt ?? { chargedMicros: boundMicros, costStatus: 'upper-bound' }) };
+      const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
+      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, rawPayloadUsage, imageSize) : null;
+      const invalidUsage = rawPayloadUsage !== undefined && actual === null;
+      const receipt: GeneralImageImageReceipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : pricingReceipt;
+      const settlementEvidence: AdapterSettlementEvidence = {
+        quoteMicros: boundMicros,
+        ...(actual
+          ? { reportedUsage: { ...actual, costStatus: 'actual' as const } }
+          : { invalidUsageFlag: invalidUsage }),
+      };
+      const stoppedFailure = () => attachAdapterSettlementEvidence(
+        new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
+        settlementEvidence,
+      );
+      const wrapPostResponseError = (error: unknown): ImageServiceFailure => {
+        if (signal.aborted) return stoppedFailure();
+        if (error instanceof GeminiJpegDecodeFailure) {
+          return attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
+        }
+        if (error instanceof ImageServiceFailure) {
+          const withReceipt = error.receipt && error.dispatch === 'sent'
+            ? error
+            : new ImageServiceFailure(error.kind, 'sent', error.message, error.diagnostic, error.reason, error.receipt ?? receipt);
+          return attachAdapterSettlementEvidence(withReceipt, settlementEvidence);
+        }
+        return attachAdapterSettlementEvidence(
+          new ImageServiceFailure('unknown', 'sent', error instanceof Error ? error.message : 'Image edit post-processing failed.', undefined, undefined, receipt),
+          settlementEvidence,
+        );
+      };
+      // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or request pricing bound) and discard pixels.
+      if (signal.aborted) throw stoppedFailure();
+      const bindingFailure = () => attachAdapterSettlementEvidence(
+        new ImageServiceFailure('invalid', 'sent', fullFrame ? 'Gemini full-frame target binding changed.' : 'Gemini original detail target binding changed.', undefined, undefined, receipt),
+        settlementEvidence,
+      );
+      if (!stillBound()) throw bindingFailure();
+      // Once usage is parsed from the provider response, Stop or any local decode/post-processing failure
+      // must still settle that parsed receipt and evidence instead of falling back to an unconfirmed hold.
+      try {
+        const bytes = imageBytes(payload, model, canvas, receipt);
+        const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize);
+        if (signal.aborted) throw stoppedFailure();
+        // Every carrier re-renders through the model and JPEG: colour drift is calibrated outside the mask (and removed under
+        // it only in 'apply' mode), then structurally unedited areas regain source detail.
+        // A focus window runs drift, restoration and the detail guard inside the window, then pastes under (mask ∩ window).
+        const frame = mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y);
+        const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
+        const composed = composeGeminiCarrierResult({ frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt,
+          checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); } });
+        const output = composed.pixels;
+        const pixels = encodeGeneralImagePixels(width, height, output);
+        if (!pixels) {
+          throw attachAdapterSettlementEvidence(
+            new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.', undefined, undefined, receipt),
+            settlementEvidence,
+          );
+        }
+        // Carrier coverage describes the input transport, never proof that the model preserves registration.
+        // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
+        // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
+        const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+          carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
+          providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
+          ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
+        const result: GeneralImageServiceResult = {
+          pixels,
+          summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
+          measurements,
+          ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }),
+        };
+        return attachAdapterSettlementEvidence(result, settlementEvidence);
+      } catch (error) {
+        throw wrapPostResponseError(error);
+      }
   }
   return Object.freeze({
     status,

@@ -1,8 +1,9 @@
-import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageReceipt, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 
 export interface EngineEstimate { readonly minutes: number | null; readonly costMicros: number | null }
 export const ENGINE_ESTIMATE_STORAGE_KEY = 'gimpshop.engine.estimates.v1';
+export const ENGINE_IMAGE_RECEIPT_STORAGE_KEY = 'gimpshop.engine.imageReceipts.v1';
 const MAX_SAMPLES = 20;
 const MAX_EXPECTED_DURATION_WINDOW = 6;
 const MIN_EXPECTED_DURATION_MS = 1_000;
@@ -80,4 +81,91 @@ export function formatExpectedEngineDuration(durationsMs: readonly number[]): st
 export function expectedEngineDurationLabel(worker: EstimateWorker | null): string {
   const matching = worker ? samples.filter(sample => sample.identity === identity(worker)) : [];
   return formatExpectedEngineDuration(matching.map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW));
+}
+
+type ImageServiceIdentity = Pick<NonNullable<GeneralImageWorkerStatus['imageService']>, 'provider' | 'model'>;
+interface SettledImageReceiptSample { readonly service: string; readonly key: string; readonly chargedMicros: number }
+
+const imageServiceKey = (service: ImageServiceIdentity) => `${service.provider}/${service.model}`;
+
+function validImageReceiptSample(value: unknown): value is SettledImageReceiptSample {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.service === 'string'
+    && typeof candidate.key === 'string'
+    && typeof candidate.chargedMicros === 'number'
+    && Number.isSafeInteger(candidate.chargedMicros)
+    && candidate.chargedMicros > 0;
+}
+
+let memoryImageReceipts: SettledImageReceiptSample[] = [];
+
+function readStoredImageReceipts(): SettledImageReceiptSample[] {
+  try {
+    if (typeof localStorage === 'undefined') return memoryImageReceipts;
+    const raw = localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY);
+    if (raw === null) {
+      memoryImageReceipts = [];
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    const valid = Array.isArray(parsed) ? parsed.filter(validImageReceiptSample).slice(-MAX_SAMPLES) : [];
+    memoryImageReceipts = valid;
+    return valid;
+  } catch {
+    return memoryImageReceipts;
+  }
+}
+
+/**
+ * Records provider-reported settled image receipts on this device only, deduplicated per task and receipt index.
+ * Upper-bound holds without reported usage are excluded so the typical figure reflects real settled charges.
+ */
+export function recordImageServiceReceipts(
+  service: ImageServiceIdentity | null | undefined,
+  taskId: string | null | undefined,
+  receipts: readonly GeneralImageImageReceipt[] | undefined,
+): void {
+  if (!service || !taskId || !receipts || receipts.length === 0) return;
+  const current = readStoredImageReceipts();
+  const seen = new Set(current.map(entry => entry.key));
+  const id = imageServiceKey(service);
+  let next = current;
+  let changed = false;
+  receipts.forEach((receipt, index) => {
+    if ((receipt.costStatus !== 'actual' && receipt.costStatus !== 'reported')
+      || !Number.isSafeInteger(receipt.chargedMicros)
+      || receipt.chargedMicros <= 0) {
+      return;
+    }
+    const key = `${id}:${taskId}:${String(index)}:${String(receipt.chargedMicros)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    next = [...next, { service: id, key, chargedMicros: receipt.chargedMicros }].slice(-MAX_SAMPLES);
+    changed = true;
+  });
+  if (!changed) return;
+  memoryImageReceipts = next;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    /* Settled receipts remain available in memory when device storage is unavailable. */
+  }
+}
+
+/** Median settled cost in microdollars from this device's own receipts for `service`, or null when none exist yet. */
+export function typicalImageCostMicros(service: ImageServiceIdentity | null | undefined): number | null {
+  if (!service) return null;
+  const id = imageServiceKey(service);
+  const matching = readStoredImageReceipts()
+    .filter(entry => entry.service === id)
+    .map(entry => entry.chargedMicros)
+    .sort((left, right) => left - right);
+  if (matching.length === 0) return null;
+  const middle = Math.floor(matching.length / 2);
+  return matching.length % 2 === 1
+    ? matching[middle]!
+    : Math.round((matching[middle - 1]! + matching[middle]!) / 2);
 }

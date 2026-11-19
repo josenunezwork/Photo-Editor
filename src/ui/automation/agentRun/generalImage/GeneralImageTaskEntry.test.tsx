@@ -50,7 +50,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     // How long and how much, from the limits chosen at setup, before anything is sent.
     expect(screen.getByText(COPY.engineBounds(20, '$0.90'))).toBeTruthy();
     act(() => generalImageSessionSetup.set({ ...setup, maxModelCostMicros: 1_999_000 }));
-    expect(screen.getByText(COPY.engineBounds(20, '$1.99'))).toBeTruthy();
+    expect(screen.getByText(COPY.engineBounds(20, '$1.999'))).toBeTruthy();
     act(() => generalImageSessionSetup.set(setup));
     expect(screen.getByText(/on the model\. You can stop/)).toBeTruthy();
     // With the image service allowed, the line names both limits.

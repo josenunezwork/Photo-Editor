@@ -1,26 +1,98 @@
 import { expect, it } from 'vitest';
-import { generalImageSpendCopy, generalImageSpendMoney } from './imageSpend';
+import { generalImageSpendCopy, generalImageSpendMoney, generalImageStopSettlementCopy } from './imageSpend';
+import { formatGeneralImageMoney } from './money';
 import { parseGeneralImageServiceResult } from './protocol';
 
 const usage = { textInputTokens: 500, imageInputTokens: 1000, cachedTextInputTokens: 100, cachedImageInputTokens: 200, imageOutputTokens: 1000 };
-const result = { pixels: {width: 1, height: 1, rgbaBase64: 'AAAAAA=='}, summary: 'Edited', measurements: {}, chargedMicros: 38925, reservedMicros: 250000, costStatus: 'actual' as const, usage };
+const result = { pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'Edited', measurements: {}, chargedMicros: 47_000, reservedMicros: 1_500_000, costStatus: 'actual' as const, usage };
+
 it('preserves actual receipts through the closed wire parser and rejects incomplete usage', () => {
- expect(parseGeneralImageServiceResult(result)).toEqual(result);
- expect(parseGeneralImageServiceResult({...result,usage:undefined})).toBeNull();
- expect(parseGeneralImageServiceResult({...result,usage:{...usage,cachedTextInputTokens:501}})).toBeNull();
-});
-it('shows exact spend and token counts, an honest fallback, and the precise cap overage', () => {
- expect(generalImageSpendMoney(38925)).toBe('$0.038925');
- expect(generalImageSpendCopy(result)).toContain('$0.038925 spent.');
- expect(generalImageSpendCopy(result)).toContain('100 cached text, 200 cached image');
- expect(generalImageSpendCopy({...result,chargedMicros:308925})).toContain('$0.058925 more than your $0.25 cap. Further paid images are stopped');
- expect(generalImageSpendCopy({chargedMicros:250000,costStatus:'upper-bound'})).toContain('provider usage is missing or malformed');
+  expect(parseGeneralImageServiceResult(result)).toEqual(result);
+  expect(parseGeneralImageServiceResult({ ...result, usage: undefined })).toBeNull();
+  expect(parseGeneralImageServiceResult({ ...result, usage: { ...usage, cachedTextInputTokens: 501 } })).toBeNull();
 });
 
-it('distinguishes an adapter without usage from a malformed usage response',()=>{
- const upper={chargedMicros:250000,costStatus:'upper-bound' as const,usageStatus:'unavailable' as const};
- expect(parseGeneralImageServiceResult({...result,...upper,usage:undefined})).toMatchObject(upper);
- expect(generalImageSpendCopy(upper)).toContain('does not report usage');
- expect(generalImageSpendCopy(upper)).not.toContain('malformed');
- expect(parseGeneralImageServiceResult({...result,usageStatus:'unavailable'})).toBeNull();
+it('formats all spend figures through the single shared money formatter and states overages plainly', () => {
+  expect(generalImageSpendMoney(47_000)).toBe('$0.047');
+  expect(generalImageSpendMoney(47_000)).toBe(formatGeneralImageMoney(47_000));
+  expect(generalImageSpendMoney(141_000)).toBe('$0.141');
+  expect(generalImageSpendMoney(2_100_000)).toBe('$2.10');
+  expect(generalImageSpendCopy(result)).toContain('$0.047 spent.');
+  expect(generalImageSpendCopy(result)).toContain('100 cached text, 200 cached image');
+  expect(generalImageSpendCopy({ ...result, chargedMicros: 2_100_000, reservedMicros: 1_500_000 }))
+    .toContain('The service reported $2.10 for a $1.50 hold.');
+});
+
+it('labels pricing-code figures as estimated when the service did not report usage', () => {
+  const missing = generalImageSpendCopy({ chargedMicros: 795_456, costStatus: 'upper-bound', reservedMicros: 1_500_000 });
+  expect(missing).toContain('$0.796 estimated');
+  expect(missing).toContain('did not report usage');
+
+  const upper = { chargedMicros: 250_000, costStatus: 'upper-bound' as const, usageStatus: 'unavailable' as const };
+  expect(parseGeneralImageServiceResult({ ...result, ...upper, usage: undefined })).toMatchObject(upper);
+  const unavailable = generalImageSpendCopy(upper);
+  expect(unavailable).toContain('$0.25 estimated');
+  expect(unavailable).toContain('does not report usage');
+  expect(unavailable).not.toContain('malformed');
+  expect(parseGeneralImageServiceResult({ ...result, usageStatus: 'unavailable' })).toBeNull();
+});
+
+it('formats stopped settlement as one sentence without repeating Stopped, including earlier spend, estimated figures, unconfirmed holds, and overages', () => {
+  const withEarlier = generalImageStopSettlementCopy({
+    status: 'settled',
+    totalSpentMicros: 547_000,
+    stoppedCallMicros: 47_000,
+    stoppedCallCount: 1,
+    heldMicros: 0,
+    unconfirmedMicros: 0,
+  });
+  expect(withEarlier).not.toMatch(/^Stopped/);
+  expect(withEarlier).toContain('$0.547');
+  expect(withEarlier).toContain('$0.047');
+  expect(withEarlier).toContain('nothing is held');
+
+  const threeOptions = generalImageStopSettlementCopy({
+    status: 'settled',
+    totalSpentMicros: 141_000,
+    stoppedCallMicros: 141_000,
+    stoppedCallCount: 3,
+    heldMicros: 0,
+    unconfirmedMicros: 0,
+  });
+  expect(threeOptions).not.toMatch(/^Stopped/);
+  expect(threeOptions).toContain('$0.141');
+  expect(threeOptions).toContain('3 stopped images');
+
+  const estimated = generalImageStopSettlementCopy({
+    status: 'settled-estimated',
+    totalSpentMicros: 795_456,
+    stoppedCallMicros: 795_456,
+    stoppedCallCount: 1,
+    estimated: true,
+    heldMicros: 0,
+    unconfirmedMicros: 0,
+  });
+  expect(estimated).toContain('$0.796');
+  expect(estimated).toContain('estimated');
+
+  const unconfirmed = generalImageStopSettlementCopy({
+    status: 'unconfirmed',
+    totalSpentMicros: 0,
+    stoppedCallMicros: 0,
+    stoppedCallCount: 1,
+    heldMicros: 0,
+    unconfirmedMicros: 1_500_000,
+  });
+  expect(unconfirmed).toContain('$1.50 is counted for an image the service has not confirmed.');
+
+  const overage = generalImageStopSettlementCopy({
+    status: 'settled',
+    totalSpentMicros: 2_100_000,
+    stoppedCallMicros: 2_100_000,
+    stoppedCallCount: 1,
+    heldMicros: 0,
+    unconfirmedMicros: 0,
+    overage: { reportedMicros: 2_100_000, heldMicros: 1_500_000 },
+  });
+  expect(overage).toContain('The service reported $2.10 for a $1.50 hold.');
 });

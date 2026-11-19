@@ -641,28 +641,22 @@ describe('general image task controller', () => {
     controller.dispose();
   });
 
-  it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
+  it('stops after one paid image-service draft when the critic returns revise instead of chaining an automatic repair loop', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true }, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' }))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] }))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'paste reference', explanation: 'Refine the service result locally.' }))
-      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] }));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 50, 60, 255]), summary: 'Service result.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
-    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Local repair.', measurements: {} } });
 
     await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
-    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic').map(([request]) => request.routing)).toEqual([{ route: 'expert-critic', reason: 'generative-review' }, { route: 'critic', reason: 'critic' }]);
-    const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic').map(([request]) => request.routing)).toEqual([{ route: 'expert-critic', reason: 'generative-review' }]);
     expect(vi.mocked(worker.propose).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' });
     expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].browserCompositionEvidence).toBeUndefined();
-    expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
-    expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('“previous-candidate”');
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].assets).toEqual([{ id: 'source', name: 'source.png', role: 'source', width: 1, height: 1 }]);
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'previous-candidate' })]));
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1' });
+    controller.dispose();
   });
 
   it.each([true, false])('returns a fixed diagnostic and prior method to the same planner with visual sharing %s', async (sharePreviews) => {
@@ -1636,15 +1630,22 @@ it('retains an actual over-cap receipt in the panel state and blocks further pai
  controller.dispose();
 });
 
-it.each([8,12])('settles a failed image response to %i and refuses a second dispatch on overage',async chargedMicros=>{
+it.each([8,12])('settles a failed image response to %i and refuses a second dispatch on overage even after an explicit correction',async chargedMicros=>{
  const {controller,worker,source}=fixture();
  const descriptor={provider:'image-test',model:'image-model',maxCostMicrosPerCall:10,executionRevision:'fixture-image-v1'};
  vi.mocked(worker.status).mockResolvedValue({version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'test-model',providerReady:true,modelRouting:GENERAL_IMAGE_TEST_POLICY,imageService:descriptor});
  const edit={kind:'image-edit' as const,prompt:'Warm',sourceAssetId:'source',maskAssetId:null,explanation:'Warm'};
- vi.mocked(worker.propose).mockImplementationOnce(async request=>generalImageTestTurn(request,edit)).mockImplementationOnce(async request=>generalImageTestTurn(request,edit)).mockImplementation(async request=>generalImageTestTurn(request,{kind:'question',question:'Stop?',options:[]}));
+ vi.mocked(worker.propose)
+   .mockImplementationOnce(async request=>generalImageTestTurn(request,edit))
+   .mockImplementationOnce(async request=>generalImageTestTurn(request,{kind:'finish',outcome:'partial',summary:'First failed.',unmet:[]}))
+   .mockImplementationOnce(async request=>generalImageTestTurn(request,generalImageTestReconciliation(request)))
+   .mockImplementationOnce(async request=>generalImageTestTurn(request,edit))
+   .mockImplementation(async request=>generalImageTestTurn(request,{kind:'question',question:'Stop?',options:[]}));
  const receipt={chargedMicros,reservedMicros:10,costStatus:'actual' as const,usage:{textInputTokens:1,imageInputTokens:1,cachedTextInputTokens:0,cachedImageInputTokens:0,imageOutputTokens:1}};
  vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('invalid','sent',undefined,undefined,receipt));
  await controller.start({...input(source),maxImageCostMicros:100});
+ expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+ await controller.correct('Try again');
  expect(worker.imageEdit).toHaveBeenCalledTimes(chargedMicros>10?1:2);
  expect(controller.getSnapshot()).toMatchObject({imageCostMicros:chargedMicros*(chargedMicros>10?1:2)});
  expect(controller.getSnapshot().imageReceipts).toContainEqual(receipt);

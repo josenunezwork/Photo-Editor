@@ -17,6 +17,8 @@ export interface GeneralImageServiceAvailabilityInput {
   readonly taskImageCeilings: number;
   readonly taskImageCalls: number;
   readonly callLimit: number;
+  readonly turnPaidImageCalls?: number;
+  readonly turnPaidImageCallLimit?: number;
 }
 
 // Original assignment consent survives continuation; taskAllowance is only the current remainder.
@@ -27,6 +29,8 @@ export function generalImageServiceAvailability(input: GeneralImageServiceAvaila
   if (ceiling === null || !Number.isSafeInteger(ceiling) || ceiling <= 0) return 'service-unavailable';
   if (input.providerBlocked) return 'provider-blocked';
   if (!(input.taskImageCalls < input.callLimit)) return 'call-limit';
+  if (input.turnPaidImageCalls !== undefined && input.turnPaidImageCallLimit !== undefined
+    && !(input.turnPaidImageCalls < input.turnPaidImageCallLimit)) return 'call-limit';
   if (input.taskAllowance === null || !(input.assignmentAllowance - input.assignmentReserved >= ceiling)
     || !(input.taskAllowance - input.taskImageCeilings >= ceiling)) return 'allowance-exhausted';
   return 'available';
