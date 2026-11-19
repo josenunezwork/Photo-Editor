@@ -3104,7 +3104,7 @@ export function createGeneralImageTaskController(
           const notSentCount = failures.filter(failure => failure.dispatch === 'notSent').length;
           const sent = Math.max(0, requested - notSentCount);
           const phase = ready === requested ? 'ready' : 'partial';
-          running = false; set({ phase, humanCandidateBatch: { requested, ready, sent, failures, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.kind === 'selected' ? VARIANTS_COPY.humanChoice : outcome.summary, question: null }); recordTask(phase); return;
+          running = false; set({ phase, humanCandidateBatch: { requested, ready, ...(sent < requested ? { sent } : {}), failures, ...(imageBoundMicros > 0 ? { imageBoundMicros } : {}) }, terminalReason: 'planner-complete', summary: outcome.kind === 'selected' ? VARIANTS_COPY.humanChoice : outcome.summary, question: null }); recordTask(phase); return;
         }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;

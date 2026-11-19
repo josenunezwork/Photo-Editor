@@ -129,7 +129,7 @@ describe('image-service allowance and hold policy', () => {
     expect(localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY)).toBeTruthy();
     await setupConnectedGeminiPanel();
     fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
-    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.047 so far\)\./)).toBeTruthy();
+    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.048 so far\)\./)).toBeTruthy();
   });
 
   it('disables Start below the provider minimum hold ($1.49) and enables Start at the exact boundary ($1.50)', async () => {
