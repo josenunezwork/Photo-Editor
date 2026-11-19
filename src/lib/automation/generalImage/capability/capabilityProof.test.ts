@@ -1188,4 +1188,33 @@ describe('capabilityProof', () => {
     expect(staleOpen.definition).toBeNull();
     expect(staleOpen.session).toBeNull();
   });
+
+  it('binds boxTargetMode: non-background-ink into taskDigest and rejects verifying against full-box', async () => {
+    const { authored: fullAuth, task, samples, heldOut, openSandbox } = await authorProvenSampleFixture();
+    expect(fullAuth.status).toBe('proven');
+
+    const inkTask = {
+      ...task,
+      boxTargetMode: 'non-background-ink' as const,
+    };
+    const inkAuth = await authorCapability({
+      task: inkTask,
+      samples,
+      heldOut,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE }),
+      openSandbox,
+    });
+    expect(inkAuth.status).toBe('proven');
+    expect(inkAuth.proof.boxTargetMode).toBe('non-background-ink');
+    expect(inkAuth.proof.taskDigest).not.toBe(fullAuth.proof.taskDigest);
+
+    const verifiedSame = await verifyCapabilityProof(inkAuth.saved!, { samples, heldOut }, inkTask, { openSandbox });
+    expect(verifiedSame.valid).toBe(true);
+
+    // Verifying a non-background-ink proof against a default full-box task MUST fail with task-digest-mismatch.
+    const verifiedMismatch = await verifyCapabilityProof(inkAuth.saved!, { samples, heldOut }, task, { openSandbox });
+    expect(verifiedMismatch.status).toBe('stale');
+    expect(verifiedMismatch.valid).toBe(false);
+    expect(verifiedMismatch.reasons).toContain('task-digest-mismatch');
+  });
 });

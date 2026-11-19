@@ -89,6 +89,7 @@ import {
   resolveMaskThresholdPolicy,
   scoreValidatedResult,
   type CapabilityExpectedAnswer,
+  type CapabilityMaskBoxTargetMode,
   type CapabilityMaskScore,
   type CapabilityMaskThresholds,
   type CapabilityMeasureScore,
@@ -194,6 +195,7 @@ export interface CapabilityProof {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -277,6 +279,7 @@ export interface CapabilityVerificationTaskSpec {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -717,6 +720,7 @@ export function computeCapabilityTaskDigest(input: {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -751,6 +755,7 @@ export function computeCapabilityTaskDigest(input: {
         ? {
             maskMustStayNearCover: Boolean(input.maskMustStayNearCover === true),
             negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty === true),
+            ...(input.boxTargetMode === 'non-background-ink' ? { boxTargetMode: 'non-background-ink' } : {}),
           }
         : {}),
       ...(measurementSpec ? { measurementSpec: { count: measurementSpec.count, min: measurementSpec.min, max: measurementSpec.max } } : {}),
@@ -864,6 +869,9 @@ function toPlainProofCore(
     ...(proof.negativesMustBeEmpty !== undefined
       ? { negativesMustBeEmpty: Boolean(proof.negativesMustBeEmpty) }
       : {}),
+    ...(proof.boxTargetMode !== undefined
+      ? { boxTargetMode: proof.boxTargetMode }
+      : {}),
     ...(proof.measurementSpec !== undefined
       ? {
           measurementSpec: {
@@ -941,6 +949,9 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
       : {}),
     ...(input.negativesMustBeEmpty !== undefined
       ? { negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty) }
+      : {}),
+    ...(input.boxTargetMode !== undefined
+      ? { boxTargetMode: input.boxTargetMode }
       : {}),
     ...(input.measurementSpec !== undefined
       ? {
@@ -1297,7 +1308,7 @@ function parseSavedCapabilityStructure(
       'status', 'attemptsUsed', 'distinctHeldOut',
       'samplePhotoDigests', 'heldOutPhotoDigests', 'samples', 'heldOut', 'proofDigest',
     ],
-    optional: ['regionBound', 'maskMustStayNearCover', 'negativesMustBeEmpty', 'measurementSpec', 'maskThresholds'],
+    optional: ['regionBound', 'maskMustStayNearCover', 'negativesMustBeEmpty', 'boxTargetMode', 'measurementSpec', 'maskThresholds'],
   });
   if (!proofRec) return null;
   if (proofRec.schema !== CAPABILITY_PROOF_SCHEMA) return null;
@@ -1357,6 +1368,7 @@ function parseSavedCapabilityStructure(
   let regionBound: CapabilityRegionBound | undefined;
   let maskMustStayNearCover: boolean | undefined;
   let negativesMustBeEmpty: boolean | undefined;
+  let boxTargetMode: CapabilityMaskBoxTargetMode | undefined;
   let maskThresholds: CapabilityMaskThresholds | undefined;
   if (proofRec.taskKind === 'mask') {
     const rb = readExactDataRecord(proofRec.regionBound, { required: ['scope', 'maxChangedFraction'] });
@@ -1373,6 +1385,11 @@ function parseSavedCapabilityStructure(
 
     if (typeof proofRec.negativesMustBeEmpty !== 'boolean') return null;
     negativesMustBeEmpty = proofRec.negativesMustBeEmpty;
+
+    if (proofRec.boxTargetMode !== undefined) {
+      if (proofRec.boxTargetMode !== 'full-box' && proofRec.boxTargetMode !== 'non-background-ink') return null;
+      boxTargetMode = proofRec.boxTargetMode;
+    }
 
     const mt = readExactDataRecord(proofRec.maskThresholds, {
       required: [
@@ -1396,6 +1413,7 @@ function parseSavedCapabilityStructure(
       proofRec.regionBound !== undefined
       || proofRec.maskMustStayNearCover !== undefined
       || proofRec.negativesMustBeEmpty !== undefined
+      || proofRec.boxTargetMode !== undefined
       || proofRec.maskThresholds !== undefined
     ) {
       return null;
@@ -1504,6 +1522,7 @@ function parseSavedCapabilityStructure(
     ...(regionBound !== undefined ? { regionBound } : {}),
     ...(maskMustStayNearCover !== undefined ? { maskMustStayNearCover } : {}),
     ...(negativesMustBeEmpty !== undefined ? { negativesMustBeEmpty } : {}),
+    ...(boxTargetMode !== undefined ? { boxTargetMode } : {}),
     ...(measurementSpec !== undefined ? { measurementSpec } : {}),
     thresholdPolicyName,
     ...(maskThresholds !== undefined ? { maskThresholds } : {}),
@@ -1643,6 +1662,7 @@ export interface FrozenCapabilityTask {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover: boolean;
   readonly negativesMustBeEmpty: boolean;
+  readonly boxTargetMode: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary: boolean | undefined;
   readonly thresholdPolicy?: ResolvedMaskThresholdPolicy;
@@ -1918,6 +1938,7 @@ export function freezeCapabilityTask(
 
   const maskNearProp = readOwnProp(rawTask, 'maskMustStayNearCover');
   const negEmptyProp = readOwnProp(rawTask, 'negativesMustBeEmpty');
+  const boxTargetProp = readOwnProp(rawTask, 'boxTargetMode');
   const maskKindProp = readOwnProp(rawTask, 'maskKind');
   const regionBoundProp = readOwnProp(rawTask, 'regionBound');
   const measSpecProp = readOwnProp(rawTask, 'measurementSpec');
@@ -1959,6 +1980,13 @@ export function freezeCapabilityTask(
       }
       negativesMustBeEmpty = negEmptyProp.value;
     }
+    let boxTargetMode: CapabilityMaskBoxTargetMode = 'full-box';
+    if (boxTargetProp.present && boxTargetProp.value !== undefined) {
+      if (boxTargetProp.value !== 'full-box' && boxTargetProp.value !== 'non-background-ink') {
+        return { ok: false, reason: 'invalid-box-target-mode', staleReason: 'invalid-task' };
+      }
+      boxTargetMode = boxTargetProp.value;
+    }
     const policyRes = resolveMaskThresholdPolicy({
       maskThresholds: rawMaskThresholds as Partial<CapabilityMaskThresholds> | undefined,
       thresholdPolicy: rawThresholdPolicy as CapabilityThresholdPolicy | undefined,
@@ -1978,6 +2006,7 @@ export function freezeCapabilityTask(
         regionBound,
         maskMustStayNearCover,
         negativesMustBeEmpty,
+        boxTargetMode,
         useSetSummary,
         thresholdPolicy: policyRes.policy,
         limits,
@@ -1991,6 +2020,7 @@ export function freezeCapabilityTask(
   if (
     (maskNearProp.present && maskNearProp.value !== undefined)
     || (negEmptyProp.present && negEmptyProp.value !== undefined)
+    || (boxTargetProp.present && boxTargetProp.value !== undefined)
     || (maskKindProp.present && maskKindProp.value !== undefined)
     || (regionBoundProp.present && regionBoundProp.value !== undefined)
   ) {
@@ -2016,6 +2046,7 @@ export function freezeCapabilityTask(
         stage: 'pre-check',
         maskMustStayNearCover: false,
         negativesMustBeEmpty: false,
+        boxTargetMode: 'full-box',
         measurementSpec,
         useSetSummary,
         limits,
@@ -2037,6 +2068,7 @@ export function freezeCapabilityTask(
       stage: 'pre-check',
       maskMustStayNearCover: false,
       negativesMustBeEmpty: false,
+      boxTargetMode: 'full-box',
       useSetSummary,
       limits,
     }),
@@ -2324,6 +2356,9 @@ export function freezeCapabilityPhotoSplit(
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
     negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+    boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+      ? 'non-background-ink'
+      : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName: frozenTask.thresholdPolicy?.policyName ?? null,
     maskThresholds: frozenTask.thresholdPolicy?.thresholds,
@@ -2592,6 +2627,8 @@ export async function runAndScore(
         frozenTask.thresholdPolicy,
         frozenTask.maskMustStayNearCover,
         frozenTask.negativesMustBeEmpty,
+        frozenTask.boxTargetMode,
+        entry.photo.rgba,
       );
       const fuelUsed = Math.max(0, frozenTask.limits.maxFuel - exec.fuelRemaining);
       const outputDigest = computeCapabilityOutputDigest(exec.result);
@@ -2930,6 +2967,9 @@ export async function verifyCapabilityProof(
       }
       if (proof.negativesMustBeEmpty !== frozenTask.negativesMustBeEmpty) {
         addReason('task-digest-mismatch', 'Saved proof negativesMustBeEmpty differs from caller task.');
+      }
+      if ((proof.boxTargetMode ?? 'full-box') !== frozenTask.boxTargetMode) {
+        addReason('task-digest-mismatch', 'Saved proof boxTargetMode differs from caller task.');
       }
       if (!maskThresholdsEqual(proof.maskThresholds, frozenTask.thresholdPolicy?.thresholds)) {
         addReason('invalid-threshold-policy', 'Saved proof maskThresholds differ from caller threshold policy.');

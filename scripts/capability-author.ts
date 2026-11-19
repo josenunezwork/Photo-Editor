@@ -55,6 +55,7 @@ import {
   splitItemsByFamily,
   type CapabilityExpectedAnswer,
   type CapabilityMaskBox,
+  type CapabilityMaskBoxTargetMode,
   type CapabilityMaskThresholds,
   type CapabilityThresholdPolicy,
 } from '@/lib/automation/generalImage/capability/capabilityScoring';
@@ -97,6 +98,7 @@ export interface CapabilityAuthorCliTaskFile {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -752,6 +754,7 @@ export async function runCapabilityAuthorCli(
       ...(taskFile.regionBound !== undefined ? { regionBound: taskFile.regionBound } : {}),
       ...(taskFile.maskMustStayNearCover !== undefined ? { maskMustStayNearCover: taskFile.maskMustStayNearCover } : {}),
       ...(taskFile.negativesMustBeEmpty !== undefined ? { negativesMustBeEmpty: taskFile.negativesMustBeEmpty } : {}),
+      ...(taskFile.boxTargetMode !== undefined ? { boxTargetMode: taskFile.boxTargetMode } : {}),
       ...(taskFile.measurementSpec !== undefined ? { measurementSpec: taskFile.measurementSpec } : {}),
       ...(taskFile.useSetSummary !== undefined ? { useSetSummary: taskFile.useSetSummary } : {}),
       ...(taskFile.maskThresholds !== undefined ? { maskThresholds: taskFile.maskThresholds } : {}),

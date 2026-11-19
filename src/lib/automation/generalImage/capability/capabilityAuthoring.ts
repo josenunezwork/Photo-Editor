@@ -71,6 +71,7 @@ import {
   summarizeExpectedAnswer,
   type CapabilityExpectedAnswer,
   type CapabilityExpectedSummary,
+  type CapabilityMaskBoxTargetMode,
   type CapabilityMaskThresholds,
   type CapabilityPhotoScore,
   type CapabilityThresholdPolicy,
@@ -118,6 +119,8 @@ export interface CapabilityAuthoringTask {
   readonly maskMustStayNearCover?: boolean;
   /** For mask tasks: when true, negative-control photos have a false-positive pixel budget of zero. */
   readonly negativesMustBeEmpty?: boolean;
+  /** For mask tasks: `'full-box'` (default) or `'non-background-ink'` for rough boxes over text/marks. */
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   /** For measure tasks: required output slot count and [min, max] value range. */
   readonly measurementSpec?: CapabilityMeasurementSpec;
   /** True to require two-phase `reduceSet`, false to forbid it, undefined to accept either. */
@@ -193,6 +196,7 @@ export interface CapabilityAuthorRequest {
     readonly outputKind: CapabilityOutputKind;
     readonly useSetSummary: boolean;
     readonly regionBound?: CapabilityRegionBound;
+    readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
     readonly measurementSpec?: CapabilityMeasurementSpec;
   };
   readonly samples: readonly CapabilitySampleSummary[];
@@ -278,6 +282,7 @@ function buildResult(input: {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -315,6 +320,7 @@ function buildResult(input: {
       ? {
           maskMustStayNearCover: Boolean(input.maskMustStayNearCover),
           negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty),
+          ...(input.boxTargetMode === 'non-background-ink' ? { boxTargetMode: 'non-background-ink' as const } : {}),
         }
       : {}),
     ...(input.measurementSpec !== undefined ? { measurementSpec: input.measurementSpec } : {}),
@@ -469,6 +475,9 @@ export async function authorCapability(
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
     negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+    boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+      ? 'non-background-ink'
+      : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName,
     maskThresholds,
@@ -574,6 +583,9 @@ export async function authorCapability(
               maxChangedFraction: Number(frozenTask.regionBound.maxChangedFraction),
             }),
           }
+        : {}),
+      ...(frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+        ? { boxTargetMode: 'non-background-ink' as const }
         : {}),
       ...(frozenTask.measurementSpec !== undefined
         ? {
@@ -689,6 +701,9 @@ export async function authorCapability(
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
         negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+        boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+          ? 'non-background-ink'
+          : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -772,6 +787,9 @@ export async function authorCapability(
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
         negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+        boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+          ? 'non-background-ink'
+          : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -842,6 +860,9 @@ export async function authorCapability(
         regionBound: frozenTask.regionBound,
         maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
         negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+        boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+          ? 'non-background-ink'
+          : undefined,
         measurementSpec: frozenTask.measurementSpec,
         thresholdPolicyName,
         maskThresholds,
@@ -881,6 +902,9 @@ export async function authorCapability(
       regionBound: frozenTask.regionBound,
       maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
       negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+      boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+        ? 'non-background-ink'
+        : undefined,
       measurementSpec: frozenTask.measurementSpec,
       thresholdPolicyName,
       maskThresholds,
@@ -909,6 +933,9 @@ export async function authorCapability(
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
     negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+    boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+      ? 'non-background-ink'
+      : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName,
     maskThresholds,
