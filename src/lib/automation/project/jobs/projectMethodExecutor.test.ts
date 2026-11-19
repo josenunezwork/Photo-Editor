@@ -747,3 +747,81 @@ it('fails mark learning and withdraws staged candidates if a cold recompute on a
   expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
   expect((await s.database.load('method-job')).job?.methodMarkLearning?.status).toBe('failed');
 });
+
+it('uses the proof scope learning set during the run when a look was proved on a scope', async () => {
+  const s = await methodJobTestSetup();
+  // Add an extra unrelated photo to the project that was NOT in the proof scope.
+  const unrelatedRef = {
+    ...s.project.documents[0]!,
+    id: 'unrelated-project-photo',
+    title: 'Unrelated photo',
+    source: { kind: 'snapshot' as const, tileDocumentId: 'head-unrelated', fidelity: 'editable' as const },
+  };
+  const largerProject = { ...s.project, documents: [...s.project.documents, unrelatedRef] };
+  const scope = s.submission.plan.projectMethod!;
+  const proofScopeIds = s.project.documents.map(doc => doc.id);
+  const targets = scope.targets.slice(0, 2).map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  const scopedSubmission = await createProjectMethodSubmission({
+    id: 'scoped-mark-job',
+    dedupeKey: 'scoped-mark-run',
+    project: largerProject,
+    version: s.version,
+    proof: s.proof,
+    targets,
+    markLearningDocumentIds: proofScopeIds,
+  });
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  await s.database.submit(scopedSubmission);
+
+  const claimed = await s.database.claim('scoped-mark-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing scoped job');
+  const seenDocIds: string[] = [];
+  const learnBrandMarks = vi.fn(async (proj: import('@/lib/library/types').LibraryProject) => {
+    seenDocIds.push(...proj.documents.map(doc => doc.id));
+    return { templates: [], photos: proj.documents.length, distinctPhotos: proj.documents.length };
+  });
+
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+    learnBrandMarks,
+  }, async () => largerProject, { assertActive() {} });
+
+  expect(learnBrandMarks).toHaveBeenCalledOnce();
+  expect(seenDocIds).toEqual(proofScopeIds);
+  expect(seenDocIds).not.toContain('unrelated-project-photo');
+});
+
+it('refuses silently running with an empty learned mark set when the look was proved with a learned logo', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  const logoProvedSubmission = await createProjectMethodSubmission({
+    id: 'logo-proved-job',
+    dedupeKey: 'logo-proved-run',
+    project: s.project,
+    version: s.version,
+    proof: s.proof,
+    targets,
+    provedWithLearnedMarks: true,
+  });
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+  await s.database.submit(logoProvedSubmission);
+
+  const claimed = await s.database.claim('logo-proved-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing logo-proved job');
+  const readSource = vi.fn(s.publication.readSource);
+  const learnBrandMarks = vi.fn(async () => ({ templates: [], photos: s.project.documents.length, distinctPhotos: s.project.documents.length }));
+
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource,
+    learnBrandMarks,
+  }, async () => s.project, { assertActive() {} });
+
+  const { items } = await s.database.listItems('logo-proved-job');
+  expect(items.length).toBeGreaterThanOrEqual(2);
+  expect(items.every(item => item.status === 'skipped' && item.needsCheck === true)).toBe(true);
+  expect(items.every(item => item.skipReason === COPY.markCheckFailed)).toBe(true);
+  expect(items.every(item => item.methodResult === undefined)).toBe(true);
+  expect(readSource).not.toHaveBeenCalled();
+  expect((await s.database.load('logo-proved-job')).job?.methodMarkLearning?.status).toBe('failed');
+});

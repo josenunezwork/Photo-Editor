@@ -1,8 +1,14 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  type BrandMarkSet,
+} from '@/lib/automation/generalImage/methodBrandMarks';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
+import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -23,6 +29,8 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly measuringMargin?: boolean;
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
+  readonly markSet?: BrandMarkSet | null;
+  readonly firstSample?: LibraryDocumentRef;
 }
 
 function marginPercent(margin: number) {
@@ -35,9 +43,23 @@ function backgroundName(background: string): string {
   return background.toUpperCase();
 }
 
+function logoPolicySummary(logos: HandBuiltMethodSettings['logos']): string | null {
+  if (!logos || logos.policy === 'keep') return null;
+  if (logos.policy === 'remove') return COPY.logoSummaryRemoved;
+  return COPY.logoSummaryReplaced(COPY.logoCornersLower[logos.mark.corner]);
+}
+
 export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
-  return COPY.handSummary(backgroundName(settings.background), marginPercent(settings.margin), settings.shadow, settings.anchorClipped === true, width, height);
+  return COPY.handSummary(
+    backgroundName(settings.background),
+    marginPercent(settings.margin),
+    settings.shadow,
+    settings.anchorClipped === true,
+    width,
+    height,
+    logoPolicySummary(settings.logos),
+  );
 }
 
 export function projectMethodSettingsName(settings: HandBuiltMethodSettings): string {
@@ -48,7 +70,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, firstSample, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -61,10 +83,25 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
   const [editingCustomSize, setEditingCustomSize] = useState(false);
+  const hasDetectedMark = (markSet?.templates.length ?? 0) > 0;
+  const hasExplicitLogoPolicy = settings.logos !== undefined && settings.logos.policy !== 'keep';
+  const [logoSectionOpened, setLogoSectionOpened] = useState(hasExplicitLogoPolicy);
+  const [replaceOpen, setReplaceOpen] = useState(settings.logos?.policy === 'replace');
+  const [logoErrorId, setLogoErrorId] = useState<string | undefined>(undefined);
+  const showLogoControl = hasDetectedMark || hasExplicitLogoPolicy || logoSectionOpened;
+  useEffect(() => {
+    if (hasExplicitLogoPolicy) setLogoSectionOpened(true);
+  }, [hasExplicitLogoPolicy]);
+  useEffect(() => {
+    if (!showLogoControl) setLogoErrorId(undefined);
+  }, [showLogoControl]);
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  const maxEnlargement = settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT;
+  const whenTooSmall = settings.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
+  const showTooSmallChoice = !handBuiltSizeIssue(size) && (smallerCount > 0 || settings.whenTooSmall === 'keep-size');
   const shrunkPhotos = sizeScope ? muchSmallerProjectMethodPhotos(sizeScope, size) : [];
   const shrunkOrigin = representativeProjectMethodSize(shrunkPhotos);
   const sizeIssue = handBuiltSizeIssue(size);
@@ -73,7 +110,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
     && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
-  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : backgroundValid ? undefined : backgroundErrorId;
+  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
   const useOnDevice = () => {
@@ -85,21 +122,67 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
     <fieldset className="grid gap-3" disabled={engineBusy}>
       <div className="grid gap-2 text-[12px] text-primary">
-        <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
-          <select aria-describedby={sizeNoticeIds} className={`${INPUT} max-w-full`} onChange={event => {
-            const choice = event.currentTarget.value;
-            const selection = SIZE_PRESETS.find(([id]) => id === choice);
-            setEditingCustomSize(choice === 'custom');
-            if (choice === 'photos') onUsePhotoSize?.();
-            else if (selection) onSettingsChange({ ...settings, size: selection[1] });
-          }} value={selectedSize}>
-            {photoSize ? <option value="photos">{(exactPhotoSize ? COPY.sameAsPhotos : COPY.fittedToPhotos)(photoSize.width, photoSize.height)}</option> : null}
-            {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
-              {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
-            </option>)}
-            <option value="custom">{COPY.customSize}</option>
-          </select>
-        </label>
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
+          <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
+            <select aria-describedby={sizeNoticeIds} className={`${INPUT} max-w-full`} onChange={event => {
+              const choice = event.currentTarget.value;
+              const selection = SIZE_PRESETS.find(([id]) => id === choice);
+              setEditingCustomSize(choice === 'custom');
+              if (choice === 'photos') onUsePhotoSize?.();
+              else if (selection) onSettingsChange({ ...settings, size: selection[1] });
+            }} value={selectedSize}>
+              {photoSize ? <option value="photos">{(exactPhotoSize ? COPY.sameAsPhotos : COPY.fittedToPhotos)(photoSize.width, photoSize.height)}</option> : null}
+              {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
+                {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
+              </option>)}
+              <option value="custom">{COPY.customSize}</option>
+            </select>
+          </label>
+          {showTooSmallChoice ? (
+            <fieldset className="grid gap-1 text-[12px] text-primary" data-project-method-when-too-small="true">
+              <legend className="mb-1">{COPY.whenTooSmallTitle}</legend>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {([
+                  ['needs-check', COPY.whenTooSmallAsk],
+                  ['keep-size', COPY.whenTooSmallKeepSize],
+                ] as const).map(([value, label]) => (
+                  <label className="flex items-center gap-1.5" key={value}>
+                    <input
+                      checked={whenTooSmall === value}
+                      name="project-method-when-too-small"
+                      onChange={() => onSettingsChange({ ...settings, whenTooSmall: value })}
+                      type="radio"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+        </div>
+        {!sizeIssue ? (
+          <details className="w-fit text-[11px] text-secondary" data-project-method-enlargement="true">
+            <summary className="focus-ring flex w-fit cursor-pointer list-none items-baseline gap-2 rounded [&::-webkit-details-marker]:hidden">
+              <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
+              <span className="underline underline-offset-2 hover:text-primary">{COPY.enlargementAdjust}</span>
+            </summary>
+            <div className="mt-1.5 flex items-center gap-2 text-[12px] text-primary">
+              <label className="flex items-center gap-2">
+                <span>{COPY.enlargementSliderLabel}</span>
+                <input
+                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
+                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
+                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
+                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
+                  step={0.05}
+                  type="range"
+                  value={maxEnlargement}
+                />
+                <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.enlargementValue(maxEnlargement)}</span>
+              </label>
+            </div>
+          </details>
+        ) : null}
         {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
         {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">
           {COPY.smallerThanOriginalPhotos(shrunkPhotos.length, shrunkOrigin.width, shrunkOrigin.height, size.width, size.height)}
@@ -150,6 +233,26 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           </label>)}
         </fieldset>
       </div>
+      {showLogoControl ? (
+        <ProjectMethodLogoControl
+          backgroundHex={backgroundValid ? settings.background : HAND_BUILT_DEFAULTS.background}
+          disabled={engineBusy}
+          firstSample={firstSample}
+          logos={settings.logos}
+          margin={settings.margin}
+          markSet={markSet}
+          maxEnlargement={maxEnlargement}
+          onChange={logos => {
+            setLogoSectionOpened(true);
+            onSettingsChange({ ...settings, logos });
+          }}
+          onErrorIdChange={setLogoErrorId}
+          onReplaceOpenChange={setReplaceOpen}
+          replaceOpen={replaceOpen}
+          targetSize={sizeIssue ? HAND_BUILT_DEFAULTS.size : size}
+          whenTooSmall={whenTooSmall}
+        />
+      ) : null}
       <div className="grid gap-1">
         <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">
           <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true}

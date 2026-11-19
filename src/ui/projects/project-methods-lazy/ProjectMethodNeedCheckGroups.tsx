@@ -157,6 +157,9 @@ export function ProjectMethodNeedCheckGroups({
             <OriginalThumbnail title={title} value={ref?.thumbnail} />
           )}
         </figure>
+        {row.failure?.failures.includes('mark-not-found') ? (
+          <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{COPY.logoNotFound}</p>
+        ) : null}
         {detail ? (
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}

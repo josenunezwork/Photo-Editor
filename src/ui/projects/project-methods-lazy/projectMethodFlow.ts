@@ -113,7 +113,8 @@ export interface ProjectSampleTrial {
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
-  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'], markSet?: BrandMarkSet | null): Promise<ProjectSampleTrial[]> {
+  signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'], markSet?: BrandMarkSet | null,
+  markLearningDocuments?: readonly LibraryDocumentRef[], onMarkSetLearned?: (learned: BrandMarkSet | null) => void): Promise<ProjectSampleTrial[]> {
   await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
   let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
@@ -123,12 +124,18 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
   if (usesBrandMarks && learnedMarkSet === undefined && !signal?.aborted) {
     try {
       const { learnProjectBrandMarks } = await import('./projectMethodBrandMarks');
-      learnedMarkSet = await learnProjectBrandMarks(project, readSource, signal);
+      const learningProject: LibraryProject = markLearningDocuments?.length
+        ? { ...project, documents: [...markLearningDocuments] }
+        : project;
+      learnedMarkSet = await learnProjectBrandMarks(learningProject, readSource, signal);
     } catch (error) {
       if (signal?.aborted) return trials;
       reportBrowserMethodError(error);
       markLearningFailed = true;
     }
+  }
+  if (!markLearningFailed && !signal?.aborted) {
+    onMarkSetLearned?.(learnedMarkSet ?? null);
   }
   for (const refId of refIds) {
     if (signal?.aborted) break;
@@ -210,9 +217,13 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   if (list.status !== 'ready') return 'failed';
   const trimmedSource = options?.sourceProjectName?.trim().slice(0, 256);
   const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
-  const saveOptions = trimmedSource || previewUrl ? {
+  const markLearningDocumentIds = options?.markLearningDocumentIds?.length ? options.markLearningDocumentIds : undefined;
+  const provedWithLearnedMarks = options?.provedWithLearnedMarks ? true as const : undefined;
+  const saveOptions = trimmedSource || previewUrl || markLearningDocumentIds || provedWithLearnedMarks ? {
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
+    ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
+    ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
   } : undefined;
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
@@ -270,7 +281,7 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly'>, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>, signal?: AbortSignal): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];

@@ -42,6 +42,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts',
   'src/lib/image/pngDecoder.ts',
+  'src/lib/image/plainPng.ts',
   'scripts/catalogue/localMethod.ts',
   'scripts/catalogue/methodRun.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
@@ -64,7 +65,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '9dbdd5ef2e4df9780dfa43292ebde968ddcf69c6984de71b80f0db9b34ad73f8';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1c5e9f530d14fd4468dc2568b07131e63f5bd729530622b1a907458213fa5bb6';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
