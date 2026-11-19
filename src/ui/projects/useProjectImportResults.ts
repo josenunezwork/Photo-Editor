@@ -52,6 +52,7 @@ export interface ProjectImportResults extends ProjectImportResultPublisher {
   stopUpgrade?: (id: number) => void;
   completeUpgrade?: (id: number, upgrade: ProjectImportUpgradeState, shown: ProjectImportResultReview) => void;
   retryUpgrade?: (id: number) => void;
+  isRetryingUpgrade?: (id: number) => boolean;
   undoUpgrade?: (id: number) => void;
   UpgradeStrip?: ComponentType<ProjectImportUpgradeStripProps> | null;
 }
@@ -72,7 +73,15 @@ function retrySlotKey(projectId: string, projectCreatedAt: number): string {
 function syncPendingRetryReport(report: ProjectImportResult): void {
   const key = retrySlotKey(report.projectId, report.projectCreatedAt);
   if (report.upgrade?.phase === 'replaced' && (report.upgrade.retryPairs?.length ?? 0) > 0) {
-    pendingOpenTabRetryReports.set(key, report);
+    // Never cache live in-flight operation flags across Hub unmount/remount.
+    pendingOpenTabRetryReports.set(key, {
+      ...report,
+      upgrade: {
+        ...report.upgrade,
+        undoing: false,
+        undoError: null,
+      },
+    });
   } else {
     pendingOpenTabRetryReports.delete(key);
   }
@@ -106,10 +115,24 @@ export function useProjectImportResults(): ProjectImportResults {
   const upgradeStripRef = useRef<ComponentType<ProjectImportUpgradeStripProps> | null>(null);
   const [reports, setReports] = useState<readonly ProjectImportResult[]>([]);
   const [review, setReview] = useState<ProjectImportResultReview | null>(null);
+  const [retryingIds, setRetryingIds] = useState<ReadonlySet<number>>(() => new Set());
   const [, setUpgradeReadyTick] = useState(0);
   const current = () => {
     const owner = visit.current;
     return owner?.active && projectsVisible() ? owner : null;
+  };
+  const setRetrying = (owner: ImportResultsVisit, id: number, active: boolean) => {
+    if (visit.current !== owner || !owner.active) return;
+    setRetryingIds(prev => {
+      if (active === prev.has(id)) return prev;
+      const next = new Set(prev);
+      if (active) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+  const syncSettledRetry = (report: ProjectImportResult, upgrade: ProjectImportUpgradeState) => {
+    syncPendingRetryReport({ ...report, upgrade });
   };
   const updateReport = (owner: ImportResultsVisit, id: number, map: (entry: ProjectImportResult) => ProjectImportResult) => {
     if (current() !== owner || !owner.reports.some(entry => entry.id === id)) return;
@@ -136,7 +159,7 @@ export function useProjectImportResults(): ProjectImportResults {
       upgradeRunControllers: new Map(),
     };
     visit.current = owner;
-    setReports(restored); setReview(null);
+    setReports(restored); setReview(null); setRetryingIds(new Set());
     if (restored.length > 0 && (!upgradeStripRef.current || !upgradeControllerRef.current)) {
       void import('@/ui/projects/organization-lazy/projectImportUpgradeFlow').then(flowMod => {
         if (visit.current !== owner || !owner.active) return;
@@ -145,6 +168,8 @@ export function useProjectImportResults(): ProjectImportResults {
           current,
           updateReport,
           setReview,
+          setRetrying,
+          syncSettledRetry,
           hubProjectId: () => useLibraryStore.getState().hubProjectId,
         });
         setUpgradeReadyTick(tick => tick + 1);
@@ -160,7 +185,7 @@ export function useProjectImportResults(): ProjectImportResults {
       if (!owner.active) return;
       abortBackground();
       owner.active = false; owner.reports = []; owner.review = null; owner.focus = null;
-      if (visit.current === owner) { setReports([]); setReview(null); }
+      if (visit.current === owner) { setReports([]); setReview(null); setRetryingIds(new Set()); }
     };
     const offEditor = useEditorStore.subscribe(next => { if (!next.hubOpen) retire(); });
     const offLibrary = useLibraryStore.subscribe((next, previous) => {
@@ -224,6 +249,8 @@ export function useProjectImportResults(): ProjectImportResults {
             current,
             updateReport,
             setReview,
+            setRetrying,
+            syncSettledRetry,
             hubProjectId: () => useLibraryStore.getState().hubProjectId,
           });
           if (current() !== owner || controller.signal.aborted || !owner.reports.some(entry => entry.id === result.id)) return;
@@ -335,6 +362,7 @@ export function useProjectImportResults(): ProjectImportResults {
     stopUpgrade: id => upgradeControllerRef.current?.stopUpgrade(id),
     completeUpgrade: (id, upgrade, shown) => upgradeControllerRef.current?.completeUpgrade(id, upgrade, shown),
     retryUpgrade: id => upgradeControllerRef.current?.retryUpgrade(id),
+    isRetryingUpgrade: id => retryingIds.has(id),
     undoUpgrade: id => upgradeControllerRef.current?.undoUpgrade(id),
     UpgradeStrip: upgradeStripRef.current,
   };

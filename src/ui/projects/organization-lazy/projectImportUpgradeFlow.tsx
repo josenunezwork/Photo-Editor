@@ -90,7 +90,6 @@ export async function executeImportUpgradeSelection(input: {
     allLarger,
     skipped: runResult.skipped,
     ...(retryPairs.length > 0 ? { retryPairs } : {}),
-    retrying: false,
     summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
       runResult.replacedCount,
       runResult.skipped,
@@ -135,6 +134,8 @@ export function createImportUpgradeController(host: {
     map: (entry: ProjectImportResult) => ProjectImportResult,
   ) => void;
   readonly setReview: (shown: ProjectImportResultReview | null) => void;
+  readonly setRetrying: (owner: ImportResultsVisit, id: number, active: boolean) => void;
+  readonly syncSettledRetry: (report: ProjectImportResult, upgrade: ProjectImportUpgradeState) => void;
   readonly hubProjectId: () => string | null;
 }): ImportUpgradeController {
   const openUpgrade = (id: number, opener: HTMLButtonElement) => {
@@ -267,14 +268,15 @@ export function createImportUpgradeController(host: {
   const retryUpgrade = (id: number) => {
     const owner = host.current();
     const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'replaced' || report.upgrade.retrying || report.upgrade.undoing) return;
+    if (!owner || report?.upgrade?.phase !== 'replaced' || report.upgrade.undoing) return;
     const retryPairs = report.upgrade.retryPairs;
     if (!retryPairs || retryPairs.length === 0 || owner.upgradeRunControllers.has(id)) return;
     const priorReplaced = report.upgrade;
     const controller = new AbortController();
     owner.upgradeRunControllers.set(id, controller);
+    host.setRetrying(owner, id, true);
     host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
-      ? { ...entry, upgrade: { ...entry.upgrade, retrying: true, undoError: null } }
+      ? { ...entry, upgrade: { ...entry.upgrade, undoError: null } }
       : entry);
     void replaceProjectImportUpgrades(
       {
@@ -285,12 +287,13 @@ export function createImportUpgradeController(host: {
       },
       { isPhotoOpenInCurrentTab },
     ).then(runResult => {
-      if (host.current() !== owner) return;
-      const retriedIds = new Set(retryPairs.map(pair => pair.existingId));
-      const preservedSkipped = priorReplaced.skipped.filter(item => !retriedIds.has(item.existingId));
-      const mergedSkipped = [...preservedSkipped, ...runResult.skipped];
-      const nextRetryPairs = selectRetryablePairs(retryPairs, runResult.skipped);
       const newlyReplacedIds = new Set(runResult.undoReceipt?.entries.map(entry => entry.existingId) ?? []);
+      const runSkippedIds = new Set(runResult.skipped.map(item => item.existingId));
+      const attemptedIds = new Set([...newlyReplacedIds, ...runSkippedIds]);
+      const preservedSkipped = priorReplaced.skipped.filter(item => !attemptedIds.has(item.existingId));
+      const mergedSkipped = [...preservedSkipped, ...runResult.skipped];
+      const unattemptedRetryPairs = retryPairs.filter(pair => !attemptedIds.has(pair.existingId));
+      const nextRetryPairs = [...unattemptedRetryPairs, ...selectRetryablePairs(retryPairs, runResult.skipped)];
       const newlyReplacedPairs = retryPairs.filter(pair => newlyReplacedIds.has(pair.existingId));
       const newAllLarger = newlyReplacedPairs.every(pair => pair.sizeChange === 'larger');
       const totalReplaced = priorReplaced.replacedCount + runResult.replacedCount;
@@ -303,39 +306,43 @@ export function createImportUpgradeController(host: {
             entries: [...priorReplaced.undoReceipt.entries, ...runResult.undoReceipt.entries],
           }
         : priorReplaced.undoReceipt ?? runResult.undoReceipt;
+      const nextUpgrade: ProjectImportUpgradeState = (runResult.stopped && attemptedIds.size === 0)
+        ? priorReplaced
+        : {
+            phase: 'replaced',
+            replacedCount: totalReplaced,
+            allLarger,
+            skipped: mergedSkipped,
+            ...(nextRetryPairs.length > 0 ? { retryPairs: nextRetryPairs } : {}),
+            summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
+              totalReplaced,
+              mergedSkipped,
+              runResult.stopped,
+              allLarger,
+            ),
+            undoReceipt: mergedReceipt,
+            undoing: false,
+            undoError: null,
+          };
+      // Always sync the settled outcome so a returning Hub visit sees either the
+      // settled state or Try Again enabled for remaining pairs, never stale state.
+      host.syncSettledRetry(report, nextUpgrade);
+      if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => ({
         ...entry,
-        upgrade: {
-          phase: 'replaced',
-          replacedCount: totalReplaced,
-          allLarger,
-          skipped: mergedSkipped,
-          ...(nextRetryPairs.length > 0 ? { retryPairs: nextRetryPairs } : {}),
-          retrying: false,
-          summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
-            totalReplaced,
-            mergedSkipped,
-            runResult.stopped,
-            allLarger,
-          ),
-          undoReceipt: mergedReceipt,
-          undoing: false,
-          undoError: null,
-        },
+        upgrade: nextUpgrade,
       }));
     }).catch(() => {
-      if (host.current() !== owner) return;
-      host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
-        ? { ...entry, upgrade: { ...entry.upgrade, retrying: false } }
-        : entry);
+      // Live retrying state clears in finally; report stays unchanged for another retry.
     }).finally(() => {
       owner.upgradeRunControllers.delete(id);
+      host.setRetrying(owner, id, false);
     });
   };
   const undoUpgrade = (id: number) => {
     const owner = host.current();
     const report = owner?.reports.find(entry => entry.id === id);
-    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing || report.upgrade.retrying) return;
+    if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing || owner.upgradeRunControllers.has(id)) return;
     const receipt = report.upgrade.undoReceipt;
     const allLarger = report.upgrade.allLarger ?? false;
     host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
@@ -372,6 +379,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
   const liveDocument = useEditorStore(state => state.document);
   if (!upgrade) return null;
   const retryPairs = upgrade.phase === 'replaced' ? (upgrade.retryPairs ?? []) : [];
+  const retrying = Boolean(workflow.isRetryingUpgrade?.(result.id));
   const stillOpenInCurrentTab = retryPairs.some(
     pair => projectEditorSession(result.projectId, pair.existingId, openTabs, activeTabId, liveDocument) !== null
       || projectEditorSession(result.projectId, pair.incomingId, openTabs, activeTabId, liveDocument) !== null,
@@ -418,12 +426,12 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
             <button
               className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
               data-project-import-upgrade-retry
-              disabled={stillOpenInCurrentTab || Boolean(upgrade.retrying) || upgrade.undoing || shown?.phase === 'ready'}
+              disabled={stillOpenInCurrentTab || retrying || upgrade.undoing || shown?.phase === 'ready'}
               onClick={() => workflow.retryUpgrade?.(result.id)}
               title={stillOpenInCurrentTab ? PROJECT_IMPORT_UPGRADE_COPY.closeTabToRetryHint : undefined}
               type="button"
             >
-              {upgrade.retrying ? PROJECT_IMPORT_UPGRADE_COPY.retryingAction : PROJECT_IMPORT_UPGRADE_COPY.tryAgainAction}
+              {retrying ? PROJECT_IMPORT_UPGRADE_COPY.retryingAction : PROJECT_IMPORT_UPGRADE_COPY.tryAgainAction}
             </button>
           ) : null}
           {upgrade.undoReceipt ? (
@@ -432,7 +440,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
               <button
                 className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
                 data-project-import-upgrade-undo
-                disabled={upgrade.undoing || Boolean(upgrade.retrying) || shown?.phase === 'ready'}
+                disabled={upgrade.undoing || retrying || shown?.phase === 'ready'}
                 onClick={() => workflow.undoUpgrade?.(result.id)}
                 type="button"
               >

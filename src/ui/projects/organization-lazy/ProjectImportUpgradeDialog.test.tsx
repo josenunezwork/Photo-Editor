@@ -605,4 +605,80 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     fireEvent.click(selectSafeBtn);
     expect(checkboxes.every(box => !box.checked)).toBe(true);
   });
+
+  it('derives retrying from a live operation so leaving the Hub mid-retry never leaves Try Again permanently disabled on return', async () => {
+    const existing = [makeDoc('ex-mid', '01-61362GY-A_f1', 320, 320, THUMB_A, { revisionAtAdd: 2 })];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    const openDocId = 'editor-doc-mid-retry';
+    useEditorStore.setState({ document: { id: openDocId } as never });
+    rememberProjectDocumentLink(openDocId, {
+      projectId: 'p1',
+      projectCreatedAt: 1,
+      projectName: 'Lockers',
+      refId: 'ex-mid',
+      head: { tileDocumentId: 'tile-ex-mid', revisionAtAdd: 2 },
+    });
+    useDocumentTabsStore.setState({
+      tabs: [{ id: 'tab-mid', title: '01-61362GY-A_f1', dirty: false, createdAt: 1, order: 0, kind: 'document', session: { document: { id: openDocId } } } as never],
+      activeTabId: 'tab-mid',
+    });
+
+    try {
+      let latestWorkflow!: ProjectImportResults;
+      const view1 = render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+      const incoming = [makeDoc('in-mid', '01-61362GY-A_f1', 1000, 1000, THUMB_B)];
+      await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+      useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+      latestWorkflow.publish(ticket, {
+        kind: 'returned',
+        summary: { added: 1, skipped: [], total: 1, stopped: false },
+        sources: [{ file: new File([new Uint8Array([1])], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' }) }],
+        scanLimitReached: false,
+        written: [{ id: 'in-mid', fileName: '01-61362GY-A_f1.jpg' }],
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
+      const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
+
+      await screen.findByRole('button', { name: UPGRADE_COPY.tryAgainAction });
+
+      // Close the photo tab so Try Again becomes enabled.
+      useEditorStore.setState({ document: null });
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      forgetProjectDocumentLink(openDocId);
+
+      // Pause the retry before its first snapshot read resolves, then leave the Hub mid-retry.
+      // Because the signal aborts on unmount, nothing replaces and Try Again must return enabled.
+      const tryAgainBtn = await screen.findByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.tryAgainAction });
+      await waitFor(() => expect(tryAgainBtn.disabled).toBe(false));
+      fireEvent.click(tryAgainBtn);
+      // Immediately leave the Hub before the first project read resolves (exact reviewer repro).
+      view1.unmount();
+      useEditorStore.setState({ hubOpen: false });
+      await new Promise(resolve => setTimeout(resolve, 40));
+
+      // Both photos are still separate because the retry aborted before running.
+      expect((await loadProjectStrict('p1'))!.documents).toHaveLength(2);
+
+      // Return to the Hub: Try Again MUST be enabled (not stuck on disabled "Trying Again…") and work when clicked.
+      useEditorStore.setState({ hubOpen: true });
+      render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const returnedBtn = await screen.findByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.tryAgainAction });
+      expect(returnedBtn.disabled).toBe(false);
+      fireEvent.click(returnedBtn);
+      expect(await screen.findByText(/Replaced 1 photo with a larger original\./u)).toBeTruthy();
+      expect((await loadProjectStrict('p1'))!.documents).toHaveLength(1);
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      useEditorStore.setState({ document: null });
+      forgetProjectDocumentLink(openDocId);
+    }
+  });
 });
