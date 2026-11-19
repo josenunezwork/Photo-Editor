@@ -17,8 +17,9 @@ import {
   type GeneralImageAsset,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
-import { createDocument, type Document } from '@/model/Document';
+import { createDocument, setDocumentSelection, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
 
@@ -554,5 +555,133 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     expect(publishCompBody).toContain('commitKeepDocument(');
     expect(publishBody).not.toContain('commitCompletedDocumentResourceCommand(');
     expect(publishCompBody).not.toContain('commitCompletedDocumentResourceCommand(');
+  });
+
+  it('layer-transform stages and Keeps under the same scope rule: refused without click/area, succeeds with recorded whole-photo click or verified full area', async () => {
+    const base = makePhoto(DOC_W, DOC_H);
+    const { port } = createRealCompositingHost(DOC_W, DOC_H, base);
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal, { selection: 'ignore' });
+    expect(capture).not.toBeNull();
+    const regionAlpha = makeRegionAlpha(DOC_W, DOC_H, 16, 16, 32, 32); // 256 px on 64x64
+    const region = await makeRegionResource(capture!.asset, regionAlpha, 'r-xform', 'task-xform-rule');
+
+    // 1) Direct host: layer-transform without verified area or wholePhotoScope -> refused!
+    const refusedDirect = await port.stageComposition!({
+      binding: capture!.binding,
+      source: capture!.asset,
+      plan: { kind: 'layer-transform', regionId: 'r-xform', x: 4, y: 2, scale: 1, rotation: 0, name: 'Move badge' },
+      regions: [region],
+      protectionMask: null,
+      signal,
+    });
+    expect(refusedDirect).toBeNull();
+
+    // 2) Real controller + host: without whole-photo click, controller pauses for click (0 staged, 0 History);
+    //    after clicking the whole-photo button for THIS turn, layer-transform stages AND Keeps cleanly with exact Undo!
+    const authorizeWholePhoto = vi.fn(async (req: { taskId: string; turnId: number }) => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: req.taskId,
+      turnId: req.turnId,
+      grantedBy: 'user-click' as const,
+      expiresAt: Date.now() + 60_000,
+    }));
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'w-xform',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+        regionCapabilities: [{
+          modelId: 'sam3.1-multiplex',
+          checkpointSha256: 'c'.repeat(64),
+          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
+        }],
+      })),
+      region: vi.fn(async () => ({
+        regions: [region],
+        outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false },
+      })),
+      propose: vi.fn()
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'region',
+          operation: { kind: 'segment', sourceAssetId: capture!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'badge', exemplarBox: null } },
+          explanation: 'Locate badge.',
+        }))
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'compose',
+          plan: { kind: 'layer-transform', regionId: 'r-xform', x: 4, y: 2, scale: 1, rotation: 0, name: 'Move badge' },
+          explanation: 'Isolate and move badge.',
+        }))
+        .mockImplementationOnce(async req => generalImageTestTurn(req, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Moved badge cleanly.',
+          issues: [],
+        })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      authorizeWholePhoto,
+      cancel: vi.fn(async () => undefined),
+    };
+    const ctrl = createGeneralImageTaskController(worker, port, {
+      createTaskId: () => 'task-xform-rule',
+      createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    await ctrl.start({
+      goal: 'Isolate the badge and move it right.',
+      assets: [capture!.asset],
+      binding: capture!.binding,
+      sourceKey: capture!.sourceKey,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    expect(ctrl.getSnapshot().phase).toBe('needs-input');
+    expect(ctrl.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
+    expect(ctrl.getSnapshot().candidates).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    // Person clicks the whole-photo button -> layer-transform stages as a real candidate and Keeps!
+    await ctrl.authorizeWholePhoto!();
+    expect(ctrl.getSnapshot().phase).toBe('ready');
+    expect(ctrl.getSnapshot().candidates).toHaveLength(1);
+    expect(ctrl.getSnapshot().candidates[0]!.composition?.kind).toBe('layer-transform');
+    const keptWhole = await ctrl.keep('human');
+    expect(keptWhole.status).toBe('published');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document!.layers[0]!.visible).toBe(false);
+    // Exact Undo restores the hidden background layer!
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers[0]!.visible).toBe(true);
+    ctrl.dispose();
+
+    // 3) Verified 100% person-drawn area: layer-transform stages and Keeps via canonical-region without a whole-photo click!
+    const currentDoc = useEditorStore.getState().document!;
+    useEditorStore.getState().setDocument(setDocumentSelection(currentDoc, createSelectionFromMask(DOC_W, DOC_H, new Float32Array(DOC_W * DOC_H).fill(1))));
+    const personCapture = await port.capture(signal, { selection: 'editable', areaEdit: false });
+    expect(personCapture).not.toBeNull();
+    expect(personCapture!.areaOrigin).toBe('person');
+    const personRegion = await makeRegionResource(personCapture!.asset, regionAlpha, 'r-xform-person', 'task-xform-person');
+    const stagedPerson = await port.stageComposition!({
+      binding: personCapture!.binding,
+      source: personCapture!.asset,
+      plan: { kind: 'layer-transform', regionId: 'r-xform-person', x: 2, y: 0, scale: 1, rotation: 0, name: 'Move inside full selection' },
+      regions: [personRegion],
+      protectionMask: personCapture!.selectionMask!,
+      canonicalRegionKey: personCapture!.canonicalRegionKey,
+      areaEdit: true,
+      areaOrigin: 'person',
+      signal,
+    });
+    expect(stagedPerson).not.toBeNull();
+    expect(stagedPerson && 'stagedId' in stagedPerson).toBe(true);
+    if (!stagedPerson || !('stagedId' in stagedPerson)) return;
+    const keptPerson = await port.publishComposition!({ stagedId: stagedPerson.stagedId, signal });
+    expect(keptPerson.status).toBe('published');
   });
 });

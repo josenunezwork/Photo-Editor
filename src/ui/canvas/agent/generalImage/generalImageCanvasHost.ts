@@ -2153,7 +2153,16 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             finalCanonicalRegion = await createCanonicalApprovedRegion(decodedMask, source.width, source.height);
           }
           let usedEngineRegionForScope = false;
-          if (stagedPlan.kind !== 'text-behind-subject') {
+          if (stagedPlan.kind === 'layer-transform') {
+            if (finalCanonicalRegion === null && baseStoredRegion === null) {
+              if (isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+                resolvedWholePhotoScope = wholePhotoScope;
+              } else {
+                // layer-transform hides all source roots; without a verified area or a recorded whole-photo click, refuse staging.
+                return null;
+              }
+            }
+          } else if (stagedPlan.kind !== 'text-behind-subject') {
             const rawRegionAlpha = decodeGeneralImageBytes(region.alpha8Base64, source.width * source.height);
             if (!rawRegionAlpha) return null;
             const regionCanonical = await createCanonicalApprovedRegion(rawRegionAlpha, source.width, source.height);

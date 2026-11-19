@@ -510,7 +510,7 @@ export function createGeneralImageTaskController(
   let regionPreviews: readonly GeneralImagePreview[] = [];
   // Explicit user-click whole-photo authorization bound strictly to the active task; never set from free text or model output.
   let wholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
-  let pausedScopeReplay: Readonly<{ taskId: string; intentRevision: number; proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' }>; request: GeneralImageModelRequest; retryOption?: number }> | null = null;
+  let pausedScopeReplay: Readonly<{ taskId: string; intentRevision: number; proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' | 'compose' }>; request: GeneralImageModelRequest; retryOption?: number }> | null = null;
   const currentWholePhotoScope = (): Extract<GeneralImageEditScope, { kind: 'whole-photo' }> | null => (
     wholePhotoFlag !== null
       && view.taskId !== null
@@ -2400,9 +2400,9 @@ export function createGeneralImageTaskController(
   };
 
   // ── 5. Ordered task execution ─────────────────────────────────────────
-  type ReplayProposal = Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' }>; request: GeneralImageModelRequest; retryOption?: number }>;
+  type ReplayProposal = Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' | 'compose' }>; request: GeneralImageModelRequest; retryOption?: number }>;
   const pauseForEditScope = (
-    proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' }>,
+    proposal: Extract<GeneralImageProposal, { kind: 'image-edit' | 'image-edit-variants' | 'compose' }>,
     request: GeneralImageModelRequest,
     requestRevision: number,
     retryOption?: number,
@@ -3165,6 +3165,23 @@ export function createGeneralImageTaskController(
         const region = regionState.resources.get(proposal.plan.regionId);
         if (region === undefined || region.sourceAssetId !== source.id || canvas.stageComposition === undefined) { feedback = 'The requested editable composition cannot be staged for this task.'; continue; }
         if (regionMaskAsset(region) === null || input!.binding === null) { feedback = 'The selected object region is no longer valid.'; continue; }
+        const composeIsLayerTransform = proposal.plan.kind === 'layer-transform';
+        const composeHasExplicitArea = Boolean(mask !== null || input!.canonicalRegionKey || input!.areaEdit);
+        const composeInputOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(input!.areaOrigin);
+        if (composeIsLayerTransform) {
+          const composeAreaIsWholePhotoEngine = composeHasExplicitArea && composeInputOrigin !== 'person' && (
+            (mask !== null && (() => {
+              const decoded = decodeGeneralImagePixels(mask);
+              if (!decoded) return true;
+              return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
+            })())
+            || (input!.canonicalRegion != null && isWholePhotoEngineRegionCoverage(input!.canonicalRegion.editablePixels / (input!.canonicalRegion.width * input!.canonicalRegion.height)))
+          );
+          if ((!composeHasExplicitArea || composeAreaIsWholePhotoEngine) && currentWholePhotoScope() === null) {
+            pauseForEditScope(proposal, request, requestRevision);
+            return;
+          }
+        }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed });
         journal('plan', proposal.explanation);
@@ -3192,12 +3209,21 @@ export function createGeneralImageTaskController(
           if (!(await methodReviewAffordable(runEpoch, requestRevision, claimed))) { if (!live(runEpoch)) return; if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } fail(runEpoch, 'model-allowance', 'Expert review is unavailable or cannot fit the remaining allowance. Use one-off work, manual review, or finish with a partial result.', 'partial'); return; }
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision || pendingDirection !== null) { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-          const composeEffectiveMask = effectiveRegionMaskAsset(region, mask);
-          let composeStageKey: string | null | undefined = input!.canonicalRegionKey ?? undefined;
-          if (composeEffectiveMask !== null && canvas.registerCanonicalRegion) {
+          const activeComposeWholePhoto = currentWholePhotoScope();
+          const composeUsesWholePhoto = composeIsLayerTransform && !composeHasExplicitArea;
+          const composeEffectiveMask = composeIsLayerTransform
+            ? mask
+            : proposal.plan.kind === 'text-behind-subject'
+              ? mask
+              : effectiveRegionMaskAsset(region, mask);
+          const composeStageOrigin: GeneralImageAreaOrigin = (composeIsLayerTransform || proposal.plan.kind === 'text-behind-subject') && composeHasExplicitArea
+            ? composeInputOrigin
+            : 'engine';
+          let composeStageKey: string | null | undefined = composeUsesWholePhoto ? undefined : (input!.canonicalRegionKey ?? undefined);
+          if (!composeUsesWholePhoto && composeEffectiveMask !== null && canvas.registerCanonicalRegion) {
             const dimsDiffer = input!.canonicalRegion != null
               && (input!.canonicalRegion.width !== composeEffectiveMask.width || input!.canonicalRegion.height !== composeEffectiveMask.height);
-            if (!dimsDiffer) {
+            if (!dimsDiffer && (composeEffectiveMask !== mask || composeStageKey === undefined)) {
               const maskBytes = decodeGeneralImagePixels(composeEffectiveMask);
               if (maskBytes) {
                 const canonical = await createCanonicalApprovedRegion(maskBytes, composeEffectiveMask.width, composeEffectiveMask.height);
@@ -3205,7 +3231,7 @@ export function createGeneralImageTaskController(
                   binding: stagingBinding,
                   region: canonical,
                   baseRegionKey: input!.canonicalRegionKey ?? null,
-                  origin: 'engine',
+                  origin: composeStageOrigin,
                 });
                 if (registered !== null) composeStageKey = registered;
               }
@@ -3213,15 +3239,22 @@ export function createGeneralImageTaskController(
           }
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision || pendingDirection !== null) { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-          const activeComposeWholePhoto = currentWholePhotoScope();
           const staged = await canvas.stageComposition({
             binding: stagingBinding,
             source,
             plan: proposal.plan,
             regions: [region],
             protectionMask: mask,
-            areaOrigin: 'engine',
-            ...(composeStageKey !== undefined ? { canonicalRegionKey: composeStageKey, areaEdit: true } : activeComposeWholePhoto ? { wholePhotoScope: { taskId: activeComposeWholePhoto.taskId, turnId: activeComposeWholePhoto.turnId, grantedBy: activeComposeWholePhoto.grantedBy } } : {}),
+            areaOrigin: composeStageOrigin,
+            ...(composeStageKey !== undefined
+              ? {
+                  canonicalRegionKey: composeStageKey,
+                  areaEdit: true,
+                  ...(activeComposeWholePhoto ? { wholePhotoScope: { taskId: activeComposeWholePhoto.taskId, turnId: activeComposeWholePhoto.turnId, grantedBy: activeComposeWholePhoto.grantedBy } } : {}),
+                }
+              : activeComposeWholePhoto
+                ? { wholePhotoScope: { taskId: activeComposeWholePhoto.taskId, turnId: activeComposeWholePhoto.turnId, grantedBy: activeComposeWholePhoto.grantedBy } }
+                : {}),
             signal: abort!.signal,
           });
           if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); return; }
@@ -3244,11 +3277,26 @@ export function createGeneralImageTaskController(
             && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
             && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
           const resolvedComposeKey = staged.canonicalRegionKey ?? composeStageKey ?? null;
-          const candidate = await addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan, ...(resolvedComposeKey !== null ? { canonicalRegionKey: resolvedComposeKey } : {}) }, undefined, undefined, composeEffectiveMask);
+          const composeStagedWholePhoto = resolvedComposeKey === null && staged.wholePhotoScope != null;
+          const composeCandidateMask = composeStagedWholePhoto ? null : composeEffectiveMask;
+          const composeCandidateEditScope = composeStagedWholePhoto && activeComposeWholePhoto ? activeComposeWholePhoto : undefined;
+          const candidate = await addCandidate(
+            { kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } },
+            source,
+            mask,
+            claimed,
+            { stagedId: staged.stagedId, plan: staged.plan, ...(resolvedComposeKey !== null ? { canonicalRegionKey: resolvedComposeKey } : {}) },
+            undefined,
+            undefined,
+            composeCandidateMask,
+            false,
+            false,
+            composeCandidateEditScope,
+          );
           if (candidate === null) { void queueCompositionRelease(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } void queueCompositionRelease(staged.stagedId); return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
           candidateRegions.set(candidate.id, region);
-          candidateEffectiveMasks.set(candidate.id, composeEffectiveMask);
+          candidateEffectiveMasks.set(candidate.id, composeCandidateMask);
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: staged.plan, ...(resolvedComposeKey !== null ? { canonicalRegionKey: resolvedComposeKey } : {}) });
           candidateLedgerShapes.set(candidate.id, shape);
           lastCandidate = candidate;
