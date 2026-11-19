@@ -43,7 +43,12 @@ import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
-import { LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, LIBRARY_PROJECT_MISSING_ERROR } from './libraryDb';
+import {
+  LIBRARY_PROJECT_BYTES_MESSAGE,
+  LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
+  LIBRARY_PROJECT_MISSING_ERROR,
+  readCurrentProjectDocuments,
+} from './libraryDb';
 import {
   discardFreshProjectDocumentSnapshotV1,
   loadProjectDocumentSnapshot,
@@ -90,6 +95,12 @@ export interface IngestDeps {
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Writes several refs in one transaction, all or none; rejects when they were not added. */
   addDocumentsToProject?: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
+  /**
+   * Re-reads the destination project's current persisted photo list before
+   * skipping a file as already in this project. Defaults to reading from
+   * `libraryDb` through the same lock and row read as the import commit.
+   */
+  readProjectDocuments?: (projectId: string) => Promise<readonly LibraryDocumentRef[] | null>;
   /** Free space for the storage-full sentence; defaults to the browser's own estimate. */
   estimateStorage?: () => Promise<{ quota?: number; usage?: number } | undefined>;
 }
@@ -164,8 +175,10 @@ const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
 type ExistingPhotoCandidate =
   | {
       readonly kind: 'handle';
+      readonly docId: string;
       readonly width: number;
       readonly height: number;
+      readonly revisionAtAdd: number | null;
       readonly hintHash: string;
       readonly handle: FileSystemFileHandle;
       readonly addedAt: number;
@@ -173,6 +186,7 @@ type ExistingPhotoCandidate =
     }
   | {
       readonly kind: 'snapshot';
+      readonly docId: string;
       readonly width: number;
       readonly height: number;
       readonly hintHash: string;
@@ -206,18 +220,7 @@ function buildExistingPhotoCandidateIndex(
       list = [];
       index.set(key, list);
     }
-    const existingIndex = list.findIndex((entry) => (
-      entry.kind === candidate.kind
-      && entry.width === candidate.width
-      && entry.height === candidate.height
-      && entry.hintHash === candidate.hintHash
-      && (
-        entry.kind === 'handle' && candidate.kind === 'handle'
-          ? entry.handle === candidate.handle
-          : entry.kind === 'snapshot' && candidate.kind === 'snapshot'
-            && entry.tileDocumentId === candidate.tileDocumentId
-      )
-    ));
+    const existingIndex = list.findIndex((entry) => entry.docId === candidate.docId);
     if (existingIndex === -1) {
       list.push(candidate);
     } else if (compareCandidateRecency(candidate, list[existingIndex]!) < 0) {
@@ -227,11 +230,19 @@ function buildExistingPhotoCandidateIndex(
   for (let order = 0; order < documents.length; order += 1) {
     const doc = documents[order]!;
     // Unedited linked original files prove against live bytes read from the handle now.
-    if (doc.source.kind === 'handle' && doc.sourceByteHash) {
+    if (
+      doc.source.kind === 'handle'
+      && typeof doc.sourceByteHash === 'string'
+      && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
+      && doc.replacedSource === undefined
+      && (doc.versions === undefined || doc.versions.length === 0)
+    ) {
       const candidate: ExistingPhotoCandidate = {
         kind: 'handle',
+        docId: doc.id,
         width: doc.width,
         height: doc.height,
+        revisionAtAdd: doc.revisionAtAdd ?? null,
         hintHash: doc.sourceByteHash,
         handle: doc.source.handle,
         addedAt: doc.addedAt,
@@ -259,6 +270,7 @@ function buildExistingPhotoCandidateIndex(
     ) {
       const candidate: ExistingPhotoCandidate = {
         kind: 'snapshot',
+        docId: doc.id,
         width: doc.width,
         height: doc.height,
         hintHash: doc.sourceByteHash,
@@ -367,11 +379,76 @@ async function readReadableHandleFile(handle: FileSystemFileHandle): Promise<Fil
   return await handle.getFile();
 }
 
+async function sameCandidateHandle(
+  current: FileSystemFileHandle,
+  candidate: FileSystemFileHandle,
+): Promise<boolean> {
+  if (current === candidate) return true;
+  if (typeof current.isSameEntry === 'function') {
+    try {
+      return await current.isSameEntry(candidate);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Confirms against the freshly read persisted project row that the proving
+ * photo is still in this project with the exact same head and provenance. A
+ * photo removed, edited, replaced, or renamed in another tab during the file
+ * read fails confirmation so the dropped file is imported instead of skipped.
+ */
+async function isProvingCandidateStillCurrent(
+  currentDocuments: readonly LibraryDocumentRef[] | null,
+  candidate: ExistingPhotoCandidate,
+  incomingFileName: string,
+): Promise<boolean> {
+  if (!currentDocuments) return false;
+  const currentDoc = currentDocuments.find((doc) => doc.id === candidate.docId);
+  if (!currentDoc) return false;
+  const normalizedIncomingName = normalizeExactFileName(incomingFileName);
+
+  if (candidate.kind === 'handle') {
+    if (currentDoc.source.kind !== 'handle') return false;
+    if (currentDoc.width !== candidate.width || currentDoc.height !== candidate.height) return false;
+    if ((currentDoc.revisionAtAdd ?? null) !== candidate.revisionAtAdd) return false;
+    if (currentDoc.sourceByteHash !== candidate.hintHash) return false;
+    if (currentDoc.replacedSource !== undefined) return false;
+    if (currentDoc.versions !== undefined && currentDoc.versions.length > 0) return false;
+    const matchesName = normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+      || normalizeExactFileName(currentDoc.source.handle.name) === normalizedIncomingName;
+    if (!matchesName) return false;
+    return sameCandidateHandle(currentDoc.source.handle, candidate.handle);
+  }
+
+  return (
+    currentDoc.source.kind === 'snapshot'
+    && isValidImportedSnapshotProvenance(currentDoc.importedSnapshot)
+    && currentDoc.source.tileDocumentId === candidate.tileDocumentId
+    && currentDoc.revisionAtAdd === candidate.revision
+    && currentDoc.sourceByteHash === candidate.hintHash
+    && currentDoc.importedSnapshot.tileDocumentId === candidate.tileDocumentId
+    && currentDoc.importedSnapshot.revision === candidate.revision
+    && currentDoc.importedSnapshot.byteLength === candidate.byteLength
+    && currentDoc.importedSnapshot.compositeHash === candidate.compositeHash
+    && currentDoc.width === candidate.width
+    && currentDoc.height === candidate.height
+    && currentDoc.layerCount === 1
+    && (currentDoc.versions === undefined || currentDoc.versions.length === 0)
+    && currentDoc.replacedSource === undefined
+    && currentDoc.originalHandle === undefined
+    && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
+  );
+}
+
 async function proveDuplicateStoredCopy(
   source: IngestSource,
   kind: IngestKind,
   incomingHash: string,
   candidates: readonly ExistingPhotoCandidate[],
+  readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
 ): Promise<{
   readonly duplicate: boolean;
   readonly decodedMeta?: HandleMeta;
@@ -394,7 +471,10 @@ async function proveDuplicateStoredCopy(
         if (storedHash !== incomingHash) continue;
         decodedMeta ??= await readHandleMeta(source.file, kind);
         if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
-          return { duplicate: true };
+          const currentDocuments = await readCurrentDocuments();
+          if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+            return { duplicate: true };
+          }
         }
         continue;
       }
@@ -406,7 +486,10 @@ async function proveDuplicateStoredCopy(
       if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
       decodedMeta ??= await readHandleMeta(source.file, kind);
       if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
-        return { duplicate: true };
+        const currentDocuments = await readCurrentDocuments();
+        if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+          return { duplicate: true };
+        }
       }
     } catch {
       // Any unreadable handle, missing/corrupt snapshot, or decode failure resolves toward importing.
@@ -454,6 +537,7 @@ export async function ingestFilesToProject(
   const skipped: { name: string; reason: string }[] = [];
   const pending: PendingRef[] = [];
   const existingIndex = buildExistingPhotoCandidateIndex(opts.existingDocuments);
+  const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
   let added = 0;
   let alreadyInProject = 0;
   let done = 0;
@@ -529,7 +613,7 @@ export async function ingestFilesToProject(
     }
 
     try {
-      const outcome = await ingestOne(source, existingIndex);
+      const outcome = await ingestOne(source, existingIndex, readCurrentDocuments);
 
       if (typeof outcome === 'string') {
         skipped.push({ name: source.file.name, reason: outcome });
@@ -675,6 +759,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string)
 async function ingestOne(
   source: IngestSource,
   existingIndex: ExistingPhotoCandidateIndex | null,
+  readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -687,7 +772,7 @@ async function ingestOne(
   if (existingIndex && sourceByteHash) {
     const candidates = existingIndex.get(normalizeExactFileName(source.file.name));
     if (candidates && candidates.length > 0) {
-      const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates);
+      const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments);
       if (verdict.duplicate) {
         return { alreadyInProject: true };
       }

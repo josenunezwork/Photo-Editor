@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { encodePixelsToBlob } from '@/lib/export/encode';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 
+import { ingestFilesToProject } from './bulkIngest';
 import {
+  appendProjectDocument,
+  appendProjectDocuments,
   claimTileDeletion,
+  duplicateProjectWithTileIntegrity,
   loadProject,
   loadProjects,
   MAX_PRODUCT_HANDLE_CHARS,
@@ -16,6 +21,7 @@ import {
   MAX_PRODUCT_TITLE_CHARS,
   mutateProject,
   reconcileTileIntegrity,
+  removeProjectDocument,
   saveProject,
 } from './libraryDb';
 import { saveProjectProductListMatches } from './organization-lazy/productListMatch';
@@ -93,6 +99,7 @@ function getRawProject(id: string): Promise<unknown> {
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
 });
 
 describe('LibraryDocumentRef product metadata storage boundary', () => {
@@ -680,5 +687,116 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     const integrity = await reconcileTileIntegrity(['tile-1', 'tile-bad-prov'], 10_000);
     expect(integrity.referencedTileIds).toEqual(['tile-1', 'tile-bad-prov']);
     expect(integrity.orphanTileIds).toEqual([]);
+  });
+
+  it('re-reads the persisted project before skipping a duplicate drop so a photo removed mid-drop while another project shares its snapshot is imported', async () => {
+    const rgba = new Uint8Array(4 * 4 * 4);
+    for (let index = 0; index < rgba.length; index += 4) {
+      rgba[index] = 180;
+      rgba[index + 1] = 60;
+      rgba[index + 2] = 40;
+      rgba[index + 3] = 255;
+    }
+    const pngBlob = await encodePixelsToBlob({ width: 4, height: 4, data: rgba }, { format: 'png' });
+    const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+    const openModule = await import('@/lib/image/open');
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const openSpy = vi.spyOn(openModule, 'openImageFile').mockImplementation(async (file) => {
+      const decoded = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+      return {
+        width: decoded.width,
+        height: decoded.height,
+        originalWidth: decoded.width,
+        originalHeight: decoded.height,
+        pixels: decoded,
+      } as never;
+    });
+    try {
+      await saveProject(makeProject({ id: 'proj-a', name: 'Project A', documents: [] }));
+
+      const dbDeps = {
+        addDocumentToProject: async (projectId: string, ref: LibraryProject['documents'][number]) => {
+          const result = await appendProjectDocument(projectId, ref, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project A to accept document');
+        },
+        addDocumentsToProject: async (projectId: string, refs: readonly LibraryProject['documents'][number][]) => {
+          const result = await appendProjectDocuments(projectId, refs, Date.now());
+          if (result.status !== 'changed') throw new Error('Expected project A to accept documents');
+        },
+      };
+
+      const initialSummary = await ingestFilesToProject(
+        [{ file: new File([pngBytes], 'shared-race.png', { type: 'image/png' }) }],
+        'proj-a',
+        dbDeps,
+      );
+      expect(initialSummary.skipped).toEqual([]);
+      expect(initialSummary.added).toBe(1);
+
+      const projectA = await loadProject('proj-a');
+      expect(projectA?.documents).toHaveLength(1);
+      const originalDocId = projectA!.documents[0]!.id;
+
+      // Duplicate project A into project B so B shares the stored snapshot tile.
+      const duplicated = await duplicateProjectWithTileIntegrity('proj-a', (source) => ({
+        ...source,
+        id: 'proj-b',
+        name: 'Project B',
+      }));
+      expect(duplicated?.documents).toHaveLength(1);
+
+      // Pause the incoming file's first byte read so a peer tab can remove A's photo mid-drop.
+      let markReadStarted!: () => void;
+      const readStarted = new Promise<void>((resolve) => { markReadStarted = resolve; });
+      let resumeRead!: () => void;
+      const readPaused = new Promise<void>((resolve) => { resumeRead = resolve; });
+
+      const pausedFile = new File([pngBytes], 'shared-race.png', { type: 'image/png' });
+      const originalArrayBuffer = pausedFile.arrayBuffer.bind(pausedFile);
+      let pausedOnce = false;
+      pausedFile.arrayBuffer = async () => {
+        if (!pausedOnce) {
+          pausedOnce = true;
+          markReadStarted();
+          await readPaused;
+        }
+        return originalArrayBuffer();
+      };
+
+      const dropPromise = ingestFilesToProject(
+        [{ file: pausedFile }],
+        'proj-a',
+        dbDeps,
+        { existingDocuments: projectA!.documents },
+      );
+
+      await readStarted;
+      // Remove A's only photo in IndexedDB (as a peer tab would) while B keeps the snapshot alive.
+      const removed = await removeProjectDocument('proj-a', originalDocId, Date.now());
+      expect(removed.status).toBe('changed');
+      expect((await loadProject('proj-a'))?.documents).toHaveLength(0);
+
+      resumeRead();
+      const dropSummary = await dropPromise;
+
+      expect(dropSummary.added).toBe(1);
+      expect(dropSummary.alreadyInProject).toBeUndefined();
+      expect(dropSummary.skipped).toEqual([]);
+      const projectAAfterImport = await loadProject('proj-a');
+      expect(projectAAfterImport?.documents).toHaveLength(1);
+
+      // Re-dropping while that untouched photo remains in project A confirms and skips.
+      const repeatSummary = await ingestFilesToProject(
+        [{ file: new File([pngBytes], 'shared-race.png', { type: 'image/png' }) }],
+        'proj-a',
+        dbDeps,
+        { existingDocuments: projectAAfterImport!.documents },
+      );
+      expect(repeatSummary.added).toBe(0);
+      expect(repeatSummary.alreadyInProject).toBe(1);
+      expect((await loadProject('proj-a'))?.documents).toHaveLength(1);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });

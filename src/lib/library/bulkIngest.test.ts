@@ -59,7 +59,9 @@ function pixels(width: number, height: number, seed = 0): PixelBuffer {
   return { width, height, data: new Uint8Array(width * height * 4).fill(seed) };
 }
 
-function captureRefs(): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
+function captureRefs(
+  currentDocuments?: readonly LibraryDocumentRef[] | (() => readonly LibraryDocumentRef[] | null),
+): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
   const refs: LibraryDocumentRef[] = [];
   return {
     refs,
@@ -67,6 +69,13 @@ function captureRefs(): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
       addDocumentToProject: vi.fn(async (_projectId: string, ref: LibraryDocumentRef) => {
         refs.push(ref);
       }),
+      ...(currentDocuments !== undefined
+        ? {
+            readProjectDocuments: vi.fn(async () => (
+              typeof currentDocuments === 'function' ? currentDocuments() : currentDocuments
+            )),
+          }
+        : {}),
     },
   };
 }
@@ -829,7 +838,7 @@ describe('photos already read when storage runs out', () => {
 
     saveSnapshotMock.mockClear();
     loadSnapshotMock.mockClear();
-    const second = captureRefs();
+    const second = captureRefs(existingDocuments);
     const summary = await ingestFilesToProject(
       [
         { file: new File([bytesA], '01-61362GY-A_f1.jpg', { type: 'image/jpeg' }) },
@@ -879,7 +888,7 @@ describe('photos already read when storage runs out', () => {
     expect(linkedRef.sourceByteHash).toMatch(/^[0-9a-f]{64}$/u);
 
     // Readable matching handle IS proven and skipped.
-    const repeatWhileReadable = captureRefs();
+    const repeatWhileReadable = captureRefs([linkedRef]);
     const skippedRes = await ingestFilesToProject(
       [{ file: new File([originalBytes], 'moved.png', { type: 'image/png' }) }],
       'p1',
@@ -1206,7 +1215,7 @@ describe('photos already read when storage runs out', () => {
     const resWithinCap = await ingestFilesToProject(
       [{ file: new File([originalBytes], 'burst.png', { type: 'image/png' }) }],
       'p1',
-      captureRefs().deps,
+      captureRefs(withinCapDocs).deps,
       { existingDocuments: withinCapDocs },
     );
     expect(resWithinCap.added).toBe(0);
@@ -1283,7 +1292,7 @@ describe('photos already read when storage runs out', () => {
     });
 
     saveSnapshotMock.mockClear();
-    const second = captureRefs();
+    const second = captureRefs([savedRef]);
     const secondSummary = await ingestFilesToProject(
       [{ file: new File([bytes], 'locker-01.jpg', { type: 'image/jpeg' }) }],
       'p1',
@@ -1602,5 +1611,145 @@ describe('photos already read when storage runs out', () => {
       'handle:0',
       'snap:snap-miss-0',
     ]);
+  });
+
+  it('confirms the proving photo is still in the project with the same head after the byte proof before skipping', async () => {
+    const bytes = new Uint8Array([91, 92, 93, 94, 95, 96]);
+    const rawPixels = pixels(4, 4, 33);
+    openImageFileMock.mockResolvedValue({
+      width: 4,
+      height: 4,
+      originalWidth: 4,
+      originalHeight: 4,
+      pixels: rawPixels,
+    } as never);
+    saveSnapshotMock.mockResolvedValue({
+      tileDocumentId: 'snap-confirm-1',
+      estimatedBytes: 128,
+      fidelity: 'editable',
+    });
+
+    const seed = captureRefs();
+    await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-photo.png', { type: 'image/png' }) }],
+      'p1',
+      seed.deps,
+    );
+    const snapshotRef = seed.refs[0]!;
+
+    const makeUntouchedLoaded = () => ({
+      fidelity: 'editable' as const,
+      document: {
+        id: 'd-confirm',
+        name: 'confirm-photo',
+        width: 4,
+        height: 4,
+        revision: 1,
+        selection: null,
+        annotations: [],
+        layoutFrames: [],
+        layers: [{
+          id: 'l1',
+          name: 'confirm-photo',
+          type: 'raster',
+          visible: true,
+          locked: false,
+          opacity: 1,
+          blendMode: 'normal',
+          offset: { x: 0, y: 0 },
+          rotation: 0,
+          sourceSize: { w: 4, h: 4 },
+          size: { w: 4, h: 4 },
+          hasMask: false,
+          maskEnabled: true,
+          maskLinked: true,
+          effects: [],
+          styles: [],
+          parentId: null,
+          clipToBelow: false,
+          adjustmentScope: 'backdrop',
+          collapsed: false,
+          colorLabel: 'none',
+        }],
+      } as never,
+      composite: pixels(4, 4, 33),
+      layerPixels: new Map([['l1', pixels(4, 4, 33)]]),
+      maskPixels: new Map(),
+    });
+    loadSnapshotMock.mockResolvedValue(makeUntouchedLoaded());
+
+    // 1. Proving snapshot removed while reading: must import.
+    const removedRun = captureRefs();
+    const removedSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-photo.png', { type: 'image/png' }) }],
+      'p1',
+      { ...removedRun.deps, readProjectDocuments: vi.fn(async () => []) },
+      { existingDocuments: [snapshotRef] },
+    );
+    expect(removedSummary.added).toBe(1);
+    expect(removedSummary.alreadyInProject).toBeUndefined();
+
+    // 2. Proving snapshot head changed (new tile/revision) while reading: must import.
+    const changedHeadRef: LibraryDocumentRef = {
+      ...snapshotRef,
+      source: { kind: 'snapshot', tileDocumentId: 'snap-confirm-edited', fidelity: 'editable' },
+      revisionAtAdd: 2,
+    };
+    const changedRun = captureRefs();
+    const changedSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-photo.png', { type: 'image/png' }) }],
+      'p1',
+      { ...changedRun.deps, readProjectDocuments: vi.fn(async () => [changedHeadRef]) },
+      { existingDocuments: [snapshotRef] },
+    );
+    expect(changedSummary.added).toBe(1);
+    expect(changedSummary.alreadyInProject).toBeUndefined();
+
+    // 3. Project missing/trashed during read (`null`): must not report already in project.
+    const missingProjectRun = captureRefs();
+    const missingProjectSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-photo.png', { type: 'image/png' }) }],
+      'p1',
+      { ...missingProjectRun.deps, readProjectDocuments: vi.fn(async () => null) },
+      { existingDocuments: [snapshotRef] },
+    );
+    expect(missingProjectSummary.added).toBe(1);
+    expect(missingProjectSummary.alreadyInProject).toBeUndefined();
+
+    // 4. Linked handle removed while reading: must import even when handle bytes still match on disk.
+    const readableHandle = {
+      kind: 'file',
+      name: 'confirm-handle.png',
+      queryPermission: vi.fn(async () => 'granted' as PermissionState),
+      getFile: vi.fn(async () => new File([bytes], 'confirm-handle.png', { type: 'image/png' })),
+    } as unknown as FileSystemFileHandle;
+    const seedHandle = captureRefs();
+    await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-handle.png', { type: 'image/png' }), handle: readableHandle }],
+      'p1',
+      seedHandle.deps,
+    );
+    const handleRef = seedHandle.refs[0]!;
+    const handleRemovedRun = captureRefs();
+    const handleRemovedSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-handle.png', { type: 'image/png' }) }],
+      'p1',
+      { ...handleRemovedRun.deps, readProjectDocuments: vi.fn(async () => []) },
+      { existingDocuments: [handleRef] },
+    );
+    expect(handleRemovedSummary.added).toBe(1);
+    expect(handleRemovedSummary.alreadyInProject).toBeUndefined();
+
+    // 5. Same proving snapshot still present with only rating/flag changed: still skips.
+    const ratedRef: LibraryDocumentRef = { ...snapshotRef, rating: 5, flag: 'pick' };
+    const ratedRun = captureRefs();
+    const ratedSummary = await ingestFilesToProject(
+      [{ file: new File([bytes], 'confirm-photo.png', { type: 'image/png' }) }],
+      'p1',
+      { ...ratedRun.deps, readProjectDocuments: vi.fn(async () => [ratedRef]) },
+      { existingDocuments: [snapshotRef] },
+    );
+    expect(ratedSummary.added).toBe(0);
+    expect(ratedSummary.alreadyInProject).toBe(1);
   });
 });

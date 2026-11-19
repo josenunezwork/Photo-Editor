@@ -1319,6 +1319,29 @@ export async function appendProjectDocuments(
 }
 
 /**
+ * Reads an active project's current persisted photo list through the same
+ * tile-integrity lock, `projects` store lookup, and load sanitization that
+ * {@link appendProjectDocuments} uses to commit an import. Returns `null` when
+ * the project is missing, malformed, or in Recently deleted.
+ */
+export async function readCurrentProjectDocuments(
+  projectId: string,
+): Promise<readonly LibraryDocumentRef[] | null> {
+  requireIdb('read the Library project');
+  await libraryMutationQueue;
+  return withTileIntegrityLock(() => libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+    const row: unknown = await idbRequestResult(
+      tx.objectStore(PROJECTS_STORE).get(projectId),
+      'Failed to read the Library project.',
+    );
+    if (row === undefined || !isLibraryProject(row)) return null;
+    const project = loadedProjectRow(tx, row);
+    if (project.deletedAt !== undefined) return null;
+    return project.documents;
+  }));
+}
+
+/**
  * Replaces one photo's stored thumbnail when `accept` still agrees with the
  * ref as stored now. Only that thumbnail's record is written; the row is
  * rewritten small, to point at the new revision.
