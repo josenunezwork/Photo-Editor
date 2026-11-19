@@ -2680,13 +2680,25 @@ export function createGeneralImageTaskController(
     methods.review(view.taskId!, candidate.id, revision, 'model', verdict.verdict === 'accept' && candidate.hardChecks === 'passed', met, scopeDigest ?? undefined, expertReceipt, { summary: verdict.summary, reviewBasis });
     pendingMethod = null; syncMethods();
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
-    // Never select a generated JPEG as REPAIR input; retries after an image-service call must start from clean source
-    // (lossless deterministic Python outputs may still supply a REPAIR parent).
-    if (verdict.verdict === 'revise' && !native && !gateFailed && !paidImageDraft && !workingInputs.generativeDerived(revisioned)) {
+    // Never offer a generated JPEG back to a paid image-service retry (blocked by repairAvailable),
+    // while still selecting a reviewed proposal when zero-cost on-device local repair integration is ready.
+    if (verdict.verdict === 'revise' && !native && !gateFailed) {
       const context = workingContext();
       workingInputs.selectRepair(candidate.id);
-      if (context && workingInputs.repairAvailable(revisioned, context)) selectRepairCandidate(candidate.id);
-      else { workingInputs.selectRepair(repairCandidateId); if (repairCandidateId === candidate.id) selectRepairCandidate(null); }
+      const isGenerated = paidImageDraft || workingInputs.generativeDerived(revisioned);
+      const localRepairReady = context !== null
+        && pendingDirection === null
+        && pendingMethod === null
+        && !view.requirements.some(requirement => requirement.proof !== undefined && requirement.proof.kind !== 'visual')
+        && continuationEnabled()
+        && isGeneralImageWorkerFeatureReady(status, 'local-repair-input')
+        && worker.activateLocalRepairInput !== undefined
+        && workingInputs.localRepairParent(revisioned, context, view.candidates) !== undefined;
+      if (context && workingInputs.repairAvailable(revisioned, context) && (!isGenerated || localRepairReady)) selectRepairCandidate(candidate.id);
+      else {
+        workingInputs.selectRepair(repairCandidateId);
+        if (repairCandidateId === candidate.id || paidImageDraft) selectRepairCandidate(null);
+      }
     } else if (repairCandidateId === candidate.id || paidImageDraft) selectRepairCandidate(null);
     if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
     set({ requirements: candidateRequirements(met) });
@@ -4783,7 +4795,7 @@ export function createGeneralImageTaskController(
       } else {
         assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); spendSnapshot = null; clearedReservationIds.clear(); clearOpenImageCalls(true); modelReserved = 0; assignmentTasks = 1;
       }
-      stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       recomputeAssignmentReserved();
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: assignmentTasks, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: priorModelReceipts }; emit();
       if (worker.spendLedger) {
