@@ -274,6 +274,7 @@ it('visibly notes the 1.25x enlargement default when importing a look file that 
     shadow: 'keep',
     size: { width: 32, height: 32 },
   });
+  if (built.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
   const { maxEnlargement: _omitted, ...legacyArtifact } = built.definition.artifact;
   const legacyFileText = JSON.stringify({ ...built.definition, artifact: legacyArtifact });
 

@@ -1,10 +1,8 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import jpeg from 'jpeg-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, createBrandMarkLearner, withLookPresentation } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -471,6 +469,7 @@ it('defaults every real look path (new, retried stale, imported from file/projec
     shadow: 'keep',
     size: { width: 1000, height: 1000 },
   });
+  if (newLook.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
   expect(newLook.definition.artifact.maxEnlargement).toBe(1.25);
 
   // Explicit 1.0 stays 1.0
@@ -483,6 +482,7 @@ it('defaults every real look path (new, retried stale, imported from file/projec
     size: { width: 1000, height: 1000 },
     maxEnlargement: 1,
   });
+  if (explicit1x.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
   expect(explicit1x.definition.artifact.maxEnlargement).toBe(1);
 
   // 2) Stale look WITHOUT maxEnlargement retried via prepareProjectLookReproof -> successor gets 1.25
@@ -498,7 +498,7 @@ it('defaults every real look path (new, retried stale, imported from file/projec
     name: 'Retried Legacy',
     versions: [{ version: staleLegacy.version, proof: staleLegacy.proof, stale: true }],
   }, { version: staleLegacy.version, proof: staleLegacy.proof, stale: true });
-  expect(retried?.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(retried?.next?.definition.artifact).toMatchObject({ maxEnlargement: 1.25 });
   expect(retried?.settings.maxEnlargement).toBe(1.25);
 
   // Stale look WITH explicit maxEnlargement: 1 keeps 1.0 on retry
@@ -508,14 +508,14 @@ it('defaults every real look path (new, retried stale, imported from file/projec
     name: 'Retried Strict',
     versions: [{ version: staleStrict.version, proof: staleStrict.proof, stale: true }],
   }, { version: staleStrict.version, proof: staleStrict.proof, stale: true });
-  expect(retriedStrict?.next?.definition.artifact.maxEnlargement).toBe(1);
+  expect(retriedStrict?.next?.definition.artifact).toMatchObject({ maxEnlargement: 1 });
 
   // 3) Imported from a file WITHOUT maxEnlargement -> gets 1.25 visibly on import
   const importedFromFile = await parseProjectLookFileText(JSON.stringify(legacyDef));
   expect(importedFromFile.status).toBe('ready');
   if (importedFromFile.status !== 'ready') throw new Error('Expected ready file import');
   expect(importedFromFile.look.settings.maxEnlargement).toBe(1.25);
-  expect(importedFromFile.look.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(importedFromFile.look.next?.definition.artifact).toMatchObject({ maxEnlargement: 1.25 });
   expect(importedFromFile.look.maxEnlargementDefaulted).toBe(true);
 
   // Imported from a file WITH explicit 1.0 -> stays 1.0 and does not report defaulted
@@ -523,13 +523,13 @@ it('defaults every real look path (new, retried stale, imported from file/projec
   expect(importedStrict.status).toBe('ready');
   if (importedStrict.status !== 'ready') throw new Error('Expected ready strict file import');
   expect(importedStrict.look.settings.maxEnlargement).toBe(1);
-  expect(importedStrict.look.next?.definition.artifact.maxEnlargement).toBe(1);
+  expect(importedStrict.look.next?.definition.artifact).toMatchObject({ maxEnlargement: 1 });
   expect(importedStrict.look.maxEnlargementDefaulted).toBeUndefined();
 
   // 4) Imported from another project WITHOUT maxEnlargement -> gets 1.25 visibly
   const importedFromProject = await prepareImportedProjectLook(legacyDef, { sourceProjectName: 'Donor Shop' });
   expect(importedFromProject?.settings.maxEnlargement).toBe(1.25);
-  expect(importedFromProject?.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(importedFromProject?.next?.definition.artifact).toMatchObject({ maxEnlargement: 1.25 });
   expect(importedFromProject?.maxEnlargementDefaulted).toBe(true);
 
   // 5) Exported look file carries maxEnlargement: 1.25 for CLI execution

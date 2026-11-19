@@ -56,13 +56,13 @@ it('checks a padded canvas against its exact custom colour and refuses product e
   // Default maxEnlargement is 1.25: 2200x2200 (1.075x) passes, while 2600x2600 (1.27x) is refused.
   // Explicit maxEnlargement: 1 still refuses any enlargement (1.075x).
   const strictTooLarge = await handBuiltMethodVersion({ ...settingsWithColour, size: { width: 2200, height: 2200 }, maxEnlargement: 1 });
-  expect(strictTooLarge.definition.artifact.maxEnlargement).toBe(1);
+  expect(strictTooLarge.definition.artifact).toMatchObject({ maxEnlargement: 1 });
   const strictRefused = await runLocalMethod(strictTooLarge.definition, source);
   expect(strictRefused).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
   expect(strictRefused).not.toHaveProperty('draft');
 
   const overCap = await handBuiltMethodVersion({ ...settingsWithColour, size: { width: 2600, height: 2600 } });
-  expect(overCap.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(overCap.definition.artifact).toMatchObject({ maxEnlargement: 1.25 });
   const refused = await runLocalMethod(overCap.definition, source);
   expect(refused).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
   expect(refused).not.toHaveProperty('draft');
