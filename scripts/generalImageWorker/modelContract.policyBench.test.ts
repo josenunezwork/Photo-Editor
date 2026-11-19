@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
+import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { formatUpscaleHonestyMessage, prepareGeneralImageModelContract, upscaleExceedsSourceDimensions, validateGeneralImageModelProposal } from './modelContract';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
@@ -210,5 +212,137 @@ describe('bench planner policy contracts', () => {
       },
     };
     expect(validateGeneralImageModelProposal(paidOnLarge, alreadyLarge)).toMatchObject({ kind: 'image-edit' });
+  });
+
+  it('steers T2-composite to combine lighting match and contact shadow in one on-device pass first and validates every T2 proposal cleanly', () => {
+    const ajv = new Ajv();
+    const makeRegion = (id: string, coverage: number): GeneralImageRegionReference => ({
+      id,
+      taskId: 'T2-composite',
+      intentEpoch: 0,
+      sourceAssetId: 'source',
+      sourceSha256: 'a'.repeat(64),
+      maskSha256: 'b'.repeat(64),
+      width: 1380,
+      height: 698,
+      version: 1,
+      bounds: { x: 0, y: 0, width: 800, height: 600 },
+      coverage,
+      parentIds: [],
+      overlayPreviewId: `${id}-overlay`,
+      provenance: 'model',
+      modelId: 'sam3.1-multiplex',
+      checkpointSha256: 'a'.repeat(64),
+      score: 0.9,
+      scoreKind: 'detector-confidence',
+    });
+
+    const regions = [makeRegion('region_1_1', 0.45), makeRegion('region_2_1', 0.16)];
+    const turn3Req = makeBenchPlannerRequest('T2-composite', { width: 1380, height: 698 }, {
+      step: 3,
+      planAllowed: false,
+      regions,
+    });
+    const turn3Contract = prepareGeneralImageModelContract(turn3Req);
+    expect(turn3Contract.turnGuidance).toContain('Intent: composite room grounding.');
+    expect(turn3Contract.turnGuidance).toMatch(/harmonize_subject_to_scene.*add_contact_shadow.*(?:same|one).*(?:experiment|pass)/i);
+    expect(turn3Contract.turnGuidance).toMatch(/do not split|never omit.*lighting/i);
+    expect(turn3Contract.turnGuidance).toMatch(/never combine.*maskRegionIds.*repair-integration/i);
+
+    // Turn 1: plan + initialAction segmenting the locker bank validates under both Ajv and validator.
+    const turn1Req = makeBenchPlannerRequest('T2-composite', { width: 1380, height: 698 }, { planRequired: true, step: 1 });
+    const turn1Contract = prepareGeneralImageModelContract(turn1Req);
+    const turn1Plan = {
+      proposal: {
+        kind: 'plan',
+        requirements: ['Add a contact shadow under the lockers and match their lighting to the warehouse.'],
+        methodRequirements: [],
+        summary: 'Segment the lockers and floor, then run harmonize_subject_to_scene and add_contact_shadow together.',
+        initialAction: {
+          kind: 'region',
+          operation: {
+            kind: 'segment',
+            sourceAssetId: 'source',
+            modelId: 'sam3.1-multiplex',
+            prompt: { kind: 'text', text: 'locker bank', exemplarBox: null },
+          },
+          explanation: 'Locate the locker bank.',
+          zeroMatchFallback: null,
+        },
+      },
+    };
+    expect(ajv.validate(turn1Contract.schema, turn1Plan)).toBe(true);
+    expect(validateGeneralImageModelProposal(turn1Plan, turn1Req)).toMatchObject({ kind: 'plan' });
+
+    // Turn 3: single on-device Python experiment combining harmonize_subject_to_scene + add_contact_shadow via maskRegionIds.
+    const combinedExperiment = {
+      proposal: {
+        kind: 'experiment',
+        program: [
+          'def edit(images, context):',
+          "    src = images[context['sourceAssetId']]",
+          "    subject = images['region_1_1'][..., 3] > 0",
+          "    floor = images['region_2_1'][..., 3] > 0",
+          "    lit = harmonize_subject_to_scene(src, subject, strength=0.65)",
+          "    grounded = add_contact_shadow(lit['pixels'], subject, ground_mask=floor)",
+          "    return {'pixels': grounded['pixels'], 'summary': 'Matched locker lighting to the warehouse and added a soft floor contact shadow.', 'measurements': {'changed': 1}}",
+        ].join('\n'),
+        explanation: 'Run lighting match and floor contact shadow together on-device before considering an image-edit.',
+        targetRegionId: null,
+        maskRegionIds: ['region_1_1', 'region_2_1'],
+        requirementIds: ['req-1'],
+      },
+    };
+    expect(ajv.validate(turn3Contract.schema, combinedExperiment)).toBe(true);
+    expect(validateGeneralImageModelProposal(combinedExperiment, turn3Req)).toMatchObject({
+      kind: 'experiment',
+      maskRegionIds: ['region_1_1', 'region_2_1'],
+    });
+
+    // Repair turn with both localRepairInput and regions: both repair-integration (no maskRegionIds) and source maskRegionIds validate, while mixing them is blocked by schema.
+    const repairReq = makeBenchPlannerRequest('T2-composite', { width: 1380, height: 698 }, {
+      step: 5,
+      planAllowed: false,
+      routing: { route: 'repair', reason: 'critic-revise' },
+      regions,
+      previews: [
+        { assetId: 'source', role: 'source', width: 512, height: 259, dataUrl: 'data:image/png;base64,c291cmNl' },
+        { assetId: 'REPAIR', role: 'candidate', width: 512, height: 259, dataUrl: 'data:image/png;base64,cmVwYWly' },
+      ],
+      localRepairInput: {
+        version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,
+        sourceAssetId: 'REPAIR',
+        parentAssetId: 'source',
+        verdict: 'revise',
+        summary: 'Left a pale seam along the base.',
+        issues: ['Thin pale seam at the locker base.'],
+      },
+    });
+    const repairContract = prepareGeneralImageModelContract(repairReq);
+    expect(repairContract.turnGuidance).toMatch(/never combine.*repair-integration.*maskRegionIds|omit maskRegionIds/i);
+    expect(ajv.validate(repairContract.schema, combinedExperiment)).toBe(true);
+    expect(validateGeneralImageModelProposal(combinedExperiment, repairReq)).toMatchObject({ kind: 'experiment', maskRegionIds: ['region_1_1', 'region_2_1'] });
+
+    const localRepairProposal = {
+      proposal: {
+        kind: 'experiment',
+        input: 'repair-integration',
+        program: "def edit(images, context):\n    return {'pixels': images['REPAIR'].copy(), 'summary': 'Refined the contact seam.', 'measurements': {'ok': 1}}",
+        explanation: 'Refine the reviewed candidate locally.',
+        targetRegionId: null,
+        requirementIds: ['req-1'],
+      },
+    };
+    expect(ajv.validate(repairContract.schema, localRepairProposal)).toBe(true);
+    expect(validateGeneralImageModelProposal(localRepairProposal, repairReq)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
+
+    const invalidMixed = {
+      proposal: {
+        ...localRepairProposal.proposal,
+        maskRegionIds: ['region_1_1'],
+      },
+    };
+    expect(ajv.validate(repairContract.schema, invalidMixed)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(invalidMixed, repairReq)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 });
