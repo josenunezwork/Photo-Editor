@@ -189,7 +189,7 @@ type ExistingPhotoCandidate =
       readonly docId: string;
       readonly width: number;
       readonly height: number;
-      readonly hintHash: string;
+      readonly sourceByteHash: string;
       readonly tileDocumentId: string;
       readonly revision: number;
       readonly byteLength: number;
@@ -253,13 +253,12 @@ function buildExistingPhotoCandidateIndex(
       continue;
     }
     // A stored snapshot is eligible only when its current head is provably the untouched
-    // import snapshot itself: recorded provenance matches the head tile id and revision,
-    // no versions or replacement lineage exist, and the snapshot loads untouched now.
-    // Archived earlier versions are never indexed.
+    // import snapshot itself: the single bound `importedSnapshot` record carries the source
+    // hash, length, composite hash, and snapshot identity matching the current head, no
+    // versions or replacement lineage exist, and the snapshot loads untouched now.
+    // Separate `sourceByteHash` and archived earlier versions are never consulted here.
     if (
       doc.source.kind === 'snapshot'
-      && typeof doc.sourceByteHash === 'string'
-      && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
       && isValidImportedSnapshotProvenance(doc.importedSnapshot)
       && doc.source.tileDocumentId === doc.importedSnapshot.tileDocumentId
       && doc.revisionAtAdd === doc.importedSnapshot.revision
@@ -273,7 +272,7 @@ function buildExistingPhotoCandidateIndex(
         docId: doc.id,
         width: doc.width,
         height: doc.height,
-        hintHash: doc.sourceByteHash,
+        sourceByteHash: doc.importedSnapshot.sourceByteHash,
         tileDocumentId: doc.importedSnapshot.tileDocumentId,
         revision: doc.importedSnapshot.revision,
         byteLength: doc.importedSnapshot.byteLength,
@@ -428,9 +427,9 @@ async function isProvingCandidateStillCurrent(
     && isValidImportedSnapshotProvenance(currentDoc.importedSnapshot)
     && currentDoc.source.tileDocumentId === candidate.tileDocumentId
     && currentDoc.revisionAtAdd === candidate.revision
-    && currentDoc.sourceByteHash === candidate.hintHash
     && currentDoc.importedSnapshot.tileDocumentId === candidate.tileDocumentId
     && currentDoc.importedSnapshot.revision === candidate.revision
+    && currentDoc.importedSnapshot.sourceByteHash === candidate.sourceByteHash
     && currentDoc.importedSnapshot.byteLength === candidate.byteLength
     && currentDoc.importedSnapshot.compositeHash === candidate.compositeHash
     && currentDoc.width === candidate.width
@@ -457,7 +456,8 @@ async function proveDuplicateStoredCopy(
   let readsAttempted = 0;
 
   for (const candidate of candidates) {
-    if (candidate.hintHash !== incomingHash) continue;
+    const expectedHash = candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash;
+    if (expectedHash !== incomingHash) continue;
     if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
     if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
     readsAttempted += 1;
@@ -853,7 +853,9 @@ async function ingestAsSnapshot(
 
   const importedSnapshot: LibraryImportedSnapshotProvenance | undefined =
     sourceByteHash !== undefined
+    && SOURCE_BYTE_HASH_PATTERN.test(sourceByteHash)
     && compositeHash !== undefined
+    && SOURCE_BYTE_HASH_PATTERN.test(compositeHash)
     && Number.isSafeInteger(file.size)
     && file.size >= 0
     && Number.isSafeInteger(snap.document.revision)
@@ -861,6 +863,7 @@ async function ingestAsSnapshot(
       ? {
           tileDocumentId: saved.tileDocumentId,
           revision: snap.document.revision,
+          sourceByteHash,
           byteLength: file.size,
           compositeHash,
         }

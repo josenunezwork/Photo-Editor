@@ -170,14 +170,15 @@ export function isValidImportedSnapshotProvenance(value: unknown): value is Libr
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return false;
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  if (Reflect.ownKeys(value).length !== 4) return false;
-  for (const key of ['tileDocumentId', 'revision', 'byteLength', 'compositeHash'] as const) {
+  if (Reflect.ownKeys(value).length !== 5) return false;
+  for (const key of ['tileDocumentId', 'revision', 'sourceByteHash', 'byteLength', 'compositeHash'] as const) {
     const desc = descriptors[key];
     if (!desc || !desc.enumerable || !('value' in desc)) return false;
   }
-  const { tileDocumentId, revision, byteLength, compositeHash } = value;
+  const { tileDocumentId, revision, sourceByteHash, byteLength, compositeHash } = value;
   return isBoundedId(tileDocumentId)
     && typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+    && typeof sourceByteHash === 'string' && IMPORTED_SNAPSHOT_HASH_PATTERN.test(sourceByteHash)
     && typeof byteLength === 'number' && Number.isSafeInteger(byteLength) && byteLength >= 0
     && typeof compositeHash === 'string' && IMPORTED_SNAPSHOT_HASH_PATTERN.test(compositeHash);
 }

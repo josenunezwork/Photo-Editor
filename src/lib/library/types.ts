@@ -112,10 +112,11 @@ export interface LibraryDocumentRef {
   sourceByteHash?: string;
   /**
    * Local-only provenance of a photo initially imported directly as a snapshot
-   * (no linked file handle). Used with `sourceByteHash` to prove that the
-   * current head is still the untouched import snapshot before skipping a
-   * duplicate drop. Optional so existing records load unchanged; excluded from
-   * Cloud and portable allowlists.
+   * (no linked file handle). Binds the source file's SHA-256 and byte length
+   * to the initial snapshot identity, revision, and flattened composite hash in
+   * one record so duplicate skipping never depends on a separate mutable hash.
+   * Optional so existing records load unchanged; excluded from Cloud and
+   * portable allowlists.
    */
   importedSnapshot?: LibraryImportedSnapshotProvenance;
 }
@@ -126,6 +127,8 @@ export interface LibraryImportedSnapshotProvenance {
   readonly tileDocumentId: string;
   /** `Document.revision` recorded on the initial import snapshot. */
   readonly revision: number;
+  /** Lowercase hex SHA-256 of the raw ingested file bytes bound to this snapshot. */
+  readonly sourceByteHash: string;
   /** Raw file byte length (`File.size`) measured at initial import. */
   readonly byteLength: number;
   /** Lowercase hex SHA-256 of the initial import snapshot's flattened RGBA composite. */

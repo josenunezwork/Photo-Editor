@@ -1752,4 +1752,147 @@ describe('photos already read when storage runs out', () => {
     expect(ratedSummary.added).toBe(0);
     expect(ratedSummary.alreadyInProject).toBe(1);
   });
+
+  it('binds the source SHA-256 inside importedSnapshot so a stale top-level sourceByteHash never makes a different file look like a duplicate', async () => {
+    const bytesA = new Uint8Array([10, 20, 30, 40, 50, 60]);
+    const bytesB = new Uint8Array([99, 88, 77, 66, 55, 44]); // same length as A, different bytes
+    const pixelsA = pixels(4, 4, 15);
+    const pixelsB = pixels(4, 4, 215);
+
+    openImageFileMock.mockImplementation(async (file) => {
+      const content = new Uint8Array(await file.arrayBuffer());
+      const matchedA = content[0] === bytesA[0];
+      return {
+        width: 4,
+        height: 4,
+        originalWidth: 4,
+        originalHeight: 4,
+        pixels: matchedA ? pixelsA : pixelsB,
+      } as never;
+    });
+    saveSnapshotMock.mockResolvedValue({
+      tileDocumentId: 'snap-bound-a',
+      estimatedBytes: 128,
+      fidelity: 'editable',
+    });
+
+    // Import file A as a snapshot.
+    const seedA = captureRefs();
+    await ingestFilesToProject([{ file: new File([bytesA], 'same-name.png', { type: 'image/png' }) }], 'p1', seedA.deps);
+    const refA = seedA.refs[0]!;
+
+    // Compute file B's SHA-256 by seeding B into an isolated project.
+    const seedB = captureRefs();
+    await ingestFilesToProject([{ file: new File([bytesB], 'same-name.png', { type: 'image/png' }) }], 'p-other', seedB.deps);
+    const hashB = seedB.refs[0]!.sourceByteHash!;
+    expect(hashB).not.toBe(refA.sourceByteHash);
+
+    // Stored snapshot for A loads untouched with A's pixels.
+    loadSnapshotMock.mockResolvedValue({
+      fidelity: 'editable',
+      document: {
+        id: 'doc-a',
+        name: 'same-name',
+        width: 4,
+        height: 4,
+        revision: 1,
+        selection: null,
+        annotations: [],
+        layoutFrames: [],
+        layers: [{
+          id: 'l1',
+          name: 'same-name',
+          type: 'raster',
+          visible: true,
+          locked: false,
+          opacity: 1,
+          blendMode: 'normal',
+          offset: { x: 0, y: 0 },
+          rotation: 0,
+          sourceSize: { w: 4, h: 4 },
+          size: { w: 4, h: 4 },
+          hasMask: false,
+          maskEnabled: true,
+          maskLinked: true,
+          effects: [],
+          styles: [],
+          parentId: null,
+          clipToBelow: false,
+          adjustmentScope: 'backdrop',
+          collapsed: false,
+          colorLabel: 'none',
+        }],
+      } as never,
+      composite: pixels(4, 4, 15),
+      layerPixels: new Map([['l1', pixels(4, 4, 15)]]),
+      maskPixels: new Map(),
+    });
+
+    // 1. Stale top-level sourceByteHash mutated to file B's hash: dropping B MUST IMPORT.
+    const staleSourceHashRef: LibraryDocumentRef = {
+      ...refA,
+      sourceByteHash: hashB,
+    };
+    const dropB = captureRefs([staleSourceHashRef]);
+    const summaryB = await ingestFilesToProject(
+      [{ file: new File([bytesB], 'same-name.png', { type: 'image/png' }) }],
+      'p1',
+      dropB.deps,
+      { existingDocuments: [staleSourceHashRef] },
+    );
+    expect(summaryB.added).toBe(1);
+    expect(summaryB.alreadyInProject).toBeUndefined();
+
+    // 2. Dropping A still skips using ONLY importedSnapshot's bound sourceByteHash,
+    // even when the separate top-level sourceByteHash is absent or stale.
+    const { sourceByteHash: _omitted, ...refAWithoutTopLevelHash } = refA;
+    const dropAWithoutTopLevel = captureRefs([refAWithoutTopLevelHash]);
+    const summaryA = await ingestFilesToProject(
+      [{ file: new File([bytesA], 'same-name.png', { type: 'image/png' }) }],
+      'p1',
+      dropAWithoutTopLevel.deps,
+      { existingDocuments: [refAWithoutTopLevelHash] },
+    );
+    expect(summaryA.added).toBe(0);
+    expect(summaryA.alreadyInProject).toBe(1);
+
+    // 3. Earlier-branch provenance record lacking bound sourceByteHash is not provable: MUST IMPORT without reading snapshot.
+    loadSnapshotMock.mockClear();
+    const earlierBranchRef: LibraryDocumentRef = {
+      ...refA,
+      importedSnapshot: {
+        tileDocumentId: refA.importedSnapshot!.tileDocumentId,
+        revision: refA.importedSnapshot!.revision,
+        byteLength: refA.importedSnapshot!.byteLength,
+        compositeHash: refA.importedSnapshot!.compositeHash,
+      } as never,
+    };
+    const dropEarlier = captureRefs([earlierBranchRef]);
+    const summaryEarlier = await ingestFilesToProject(
+      [{ file: new File([bytesA], 'same-name.png', { type: 'image/png' }) }],
+      'p1',
+      dropEarlier.deps,
+      { existingDocuments: [earlierBranchRef] },
+    );
+    expect(summaryEarlier.added).toBe(1);
+    expect(summaryEarlier.alreadyInProject).toBeUndefined();
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
+
+    // 4. Head tileDocumentId or revision mismatching importedSnapshot: MUST IMPORT without reading snapshot.
+    loadSnapshotMock.mockClear();
+    const headMismatchRef: LibraryDocumentRef = {
+      ...refA,
+      revisionAtAdd: 2,
+    };
+    const dropMismatch = captureRefs([headMismatchRef]);
+    const summaryMismatch = await ingestFilesToProject(
+      [{ file: new File([bytesA], 'same-name.png', { type: 'image/png' }) }],
+      'p1',
+      dropMismatch.deps,
+      { existingDocuments: [headMismatchRef] },
+    );
+    expect(summaryMismatch.added).toBe(1);
+    expect(summaryMismatch.alreadyInProject).toBeUndefined();
+    expect(loadSnapshotMock).not.toHaveBeenCalled();
+  });
 });
