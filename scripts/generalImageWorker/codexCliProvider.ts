@@ -11,8 +11,8 @@ import { createPlannerRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
 import {
-  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, runCodexCliProcess, verifyCodexExecutable,
-  type CodexCliEffort, type CodexCliExecutableProfile, type CodexProcessReceipt, type VerifiedClaudeExecutable,
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
+  type CodexCliEffort, type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessReceipt, type VerifiedClaudeExecutable,
 } from './codexCliProcess';
 
 export const CODEX_CLI_PLANNER_PROVIDER = 'codex-cli' as const;
@@ -23,11 +23,11 @@ export const CODEX_CLI_PLANNER_MAX_OUTPUT = 8192;
 /** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
 export const CODEX_CLI_NOMINAL_CEILING_MICROS = 1000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
-/** Planner routes think little; critic routes get medium effort. Every route defaults to the configured Codex model. */
+/** Planner and routine critic routes use low effort; only expert-critic uses medium effort. Every route defaults to the configured Codex model. */
 export const CODEX_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: CodexCliEffort }>>> = Object.freeze({
   routine: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
   repair: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
-  critic: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
+  critic: Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'low' }),
   'expert-critic': Object.freeze({ model: CODEX_CLI_DEFAULT_MODEL, effort: 'medium' }),
 });
 export type CodexCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: CodexCliEffort }>>>>;
@@ -50,6 +50,8 @@ export interface CodexCliGeneralImageProviderOptions {
   readonly executablePath?: string;
   readonly workerId: string;
   readonly routes?: CodexCliRouteConfiguration;
+  /** Planner/critic speed tier: fast (default; maps to codex service_tier="ultrafast") or default (standard). */
+  readonly serviceTier?: CodexCliServiceTier;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
   /** Per-route nominal reservation in micros (default 1000); receipts settle at 0. */
@@ -94,6 +96,8 @@ const aborted = () => new DOMException('The operation was aborted.', 'AbortError
 export function createCodexCliGeneralImageProviderBackend(options: CodexCliGeneralImageProviderOptions): GeneralImageProviderBackend {
   if (!isAbsolute(options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE)) throw new Error('The planner executable path must be absolute.');
   const path = options.executablePath ?? CODEX_CLI_DEFAULT_EXECUTABLE, profile = options.executableProfile ?? CODEX_CLI_PROFILE;
+  const serviceTier = options.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
+  if (!CODEX_CLI_SERVICE_TIERS.includes(serviceTier)) throw new Error('Invalid Codex CLI routing configuration.');
   const routes = resolveCodexCliRoutes(options.routes), policy = createCodexCliRoutingPolicy(options);
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
@@ -142,7 +146,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         stage = 'process';
         let result: Awaited<ReturnType<typeof runCodexCliProcess>>;
         // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
-        try { result = await runCodexCliProcess({ executable: admitted, model, effort, prompt: projected.prompt, schemaText: projected.schemaText, images: projected.images, deadline, onStart, beforeDispatch }, signal); }
+        try { result = await runCodexCliProcess({ executable: admitted, model, effort, serviceTier, prompt: projected.prompt, schemaText: projected.schemaText, images: projected.images, deadline, onStart, beforeDispatch }, signal); }
         catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
         process = result.receipt;
         if (!process.groupAbsent || !process.workspaceRemoved) halted = true;

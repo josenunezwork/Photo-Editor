@@ -42,7 +42,7 @@ function chain(): GeneralImageRegionChainProposal {
 let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
-async function setup(proposal: GeneralImageRegionChainProposal) {
+async function setup(proposal: GeneralImageRegionChainProposal | Readonly<{ kind: 'plan'; requirements: readonly string[]; summary: string; initialAction: GeneralImageRegionChainProposal }>) {
   const port = await new Promise<number>((resolve, reject) => {
     const socket = createServer();
     socket.once('error', reject);
@@ -129,4 +129,22 @@ it.each(['score', 'coverage'] as const)('refuses to dispatch an image when a lat
   expect((await turn({ ...context, feedback: local!.feedback })).status).toBe(200);
   expect(backend.propose.mock.lastCall?.[0].feedback).toBe(local!.feedback);
   expect((await call('image-edit', imageRequest)).status).toBe(200);
+});
+
+it('admits a chain carried inside plan.initialAction and dispatches its measured edit once', async () => {
+  const { backend, call, turn } = await setup({
+    kind: 'plan',
+    requirements: ['Put the bottle in a sunlit kitchen.'],
+    summary: 'Plan and run segment -> invert -> edit in one turn.',
+    initialAction: chain(),
+  });
+  expect((await turn({ ...context, planAllowed: true })).status).toBe(200);
+  const response = await call('region-chain', chainRequest);
+  expect(response.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await response.json());
+  expect(local?.targetRegionId).toBe(local?.regions[1]?.id);
+  const output = await call('image-edit', { ...imageRequest, targetRegionId: local?.targetRegionId });
+  expect(output.status).toBe(200);
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(1);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctGenerativeDrift, DRIFT_SKIP_CODE } from './generativeDriftCorrection';
+import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 
 const size = 200, lo = 60, hi = 140;
 const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -124,5 +124,115 @@ describe('generative drift correction', () => {
   });
   it('rejects mismatched dimensions', () => {
     expect(() => correctGenerativeDrift(source, source.subarray(4), mask, size, size)).toThrow('dimensions');
+  });
+
+  it('never alters pixels inside a person mask even when overlapping the editable area', () => {
+    const mildGains = [1.04, 0.98, 1.02];
+    const mildDrifted = image((x, y) => {
+      const o = (y * size + x) * 4;
+      return [0, 1, 2].map(c => toByte(mildGains[c]! * toLinear(source[o + c]! / 255))).concat(255);
+    });
+    // Person mask overlaps the left half of the editable area (x 60..100, y 60..140).
+    const personMask = new Uint8Array(size * size);
+    for (let y = lo; y < hi; y++) for (let x = lo; x < 100; x++) personMask[y * size + x] = 1;
+    const { pixels, measurements } = correctGenerativeDrift(source, mildDrifted, mask, size, size, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      personMasks: [personMask],
+    });
+    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+    let personChanged = 0, nonPersonChanged = 0;
+    for (let y = lo; y < hi; y++) for (let x = lo; x < hi; x++) {
+      const o = (y * size + x) * 4;
+      const diff = pixels[o] !== mildDrifted[o] || pixels[o + 1] !== mildDrifted[o + 1] || pixels[o + 2] !== mildDrifted[o + 2];
+      if (personMask[y * size + x]) { if (diff) personChanged++; }
+      else if (diff) nonPersonChanged++;
+    }
+    expect(personChanged).toBe(0);
+    expect(nonPersonChanged).toBeGreaterThan(0);
+  });
+
+  it('does not undo an intended recolor edit inside the area under ring-referenced drift limits', () => {
+    // Repaint a locker area to royal blue against a varied-tone scene; test both clean ring and mild warm JPEG shift.
+    const targetBlue = [35, 95, 205];
+    const recolored = image((x, y) => insideMask(x, y) ? [...targetBlue, 255] : Array.from(source.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)));
+    const ringOpts = { apply: true, ringOnly: true, maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL, maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE };
+
+    const clean = correctGenerativeDrift(source, recolored, mask, size, size, ringOpts);
+    expect(clean.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
+    expect(Buffer.from(clean.pixels).equals(Buffer.from(recolored))).toBe(true);
+
+    const mildWarm = [1.05, 0.99, 0.96];
+    const driftedRecolor = image((x, y) => {
+      const o = (y * size + x) * 4;
+      return [0, 1, 2].map(c => toByte(mildWarm[c]! * toLinear(recolored[o + c]! / 255))).concat(255);
+    });
+    const corrected = correctGenerativeDrift(source, driftedRecolor, mask, size, size, ringOpts);
+    expect(corrected.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+    const center = (100 * size + 100) * 4;
+    expect(deltaE(corrected.pixels, center, targetBlue, 0)).toBeLessThan(1.5);
+    expect(deltaE(corrected.pixels, center, source, center)).toBeGreaterThan(30);
+  });
+
+  it('skips drift correction when the boundary ring shift exceeds the low-frequency Lab exposure/WB envelope', () => {
+    // Brightness lift of +18 sRGB (~7.5 L*, below STRUCTURE_DELTA_E = 12 so ring pixels calibrate, yet > maxDeltaL = 4).
+    const bright = image((x, y) => {
+      const o = (y * size + x) * 4;
+      return [0, 1, 2].map(c => Math.min(255, source[o + c]! + 18)).concat(255);
+    });
+    const out = correctGenerativeDrift(source, bright, mask, size, size, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+    });
+    expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.outOfBounds);
+    expect(Buffer.from(out.pixels).equals(Buffer.from(bright))).toBe(true);
+  });
+
+  it('falls back to a bounded local colour shift on a uniform white background when ring drift exceeds the global envelope (T6 off-white rectangle)', () => {
+    // Pure white studio backdrop [255, 255, 255] with a badge inside the mask; carrier returns warm off-white [244, 245, 238] (ΔE ~5.2, |Δb*| > 3.0).
+    const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
+    const warmOffWhite = image(() => [244, 245, 238, 255]);
+    const out = correctGenerativeDrift(whiteBg, warmOffWhite, mask, size, size, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+    });
+    expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.localShift);
+    expect(out.measurements.driftDeltaEOutsideBefore).toBeGreaterThan(4.0);
+    expect(out.measurements.driftDeltaEOutsideAfter).toBeLessThan(0.5);
+    expect(changedOutside(out.pixels, warmOffWhite)).toBe(0);
+    const center = (100 * size + 100) * 4;
+    expect(deltaE(out.pixels, center, [255, 255, 255], 0)).toBeLessThan(1.0);
+  });
+
+  it('refuses an unreconciled colour mismatch on a uniform background instead of pasting an uncorrected rectangle', () => {
+    const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
+    // Case A: severe uniform shift (> 12 ΔE) that exceeds the bounded local colour shift envelope.
+    const severeGray = image(() => [200, 200, 195, 255]);
+    const severe = correctGenerativeDrift(whiteBg, severeGray, mask, size, size, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+    });
+    expect(severe.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.uniformBoundaryRefused);
+
+    // Case B: patchy non-uniform gradient on the ring that cannot be matched within maxAfterDeltaE.
+    const patchy = image((x) => x < size / 2 ? [255, 255, 255, 255] : [235, 232, 224, 255]);
+    const patchyOut = correctGenerativeDrift(whiteBg, patchy, mask, size, size, {
+      apply: true,
+      ringOnly: true,
+      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+    });
+    expect(patchyOut.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.uniformBoundaryRefused);
   });
 });

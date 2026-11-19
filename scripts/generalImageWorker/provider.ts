@@ -10,6 +10,7 @@ import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/gener
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, generalImageModelInputParts } from './modelContract';
 import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
+import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, pasteGeminiFocusWindow, pasteGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 import {
   attachAdapterBatchSettlementEvidence,
@@ -239,6 +240,45 @@ function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: num
   return padded;
 }
 
+const OPENAI_FOCUS_CARRIERS: readonly Readonly<{ width: number; height: number }>[] = Object.freeze([
+  { width: 1024, height: 1024 },
+  { width: 1536, height: 1024 },
+  { width: 1024, height: 1536 },
+]);
+
+/** Selects the highest-gain OpenAI focus-window crop (1024x1024, 1536x1024, or 1024x1536) when a masked edit benefits >= 1.25x. */
+export function planOpenAIFocusWindow(
+  localMask: Uint8Array | null,
+  sourceWidth: number,
+  sourceHeight: number,
+  fullGeometry: Readonly<{ width: number; height: number }>,
+): GeminiFocusWindow | null {
+  if (!localMask) return null;
+  let best: { focus: GeminiFocusWindow; scale: number } | null = null;
+  for (const carrier of OPENAI_FOCUS_CARRIERS) {
+    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry);
+    if (!focus) continue;
+    const scale = Math.min(focus.mapping.scaleX, focus.mapping.scaleY);
+    if (!best || scale > best.scale + 1e-6 || (Math.abs(scale - best.scale) <= 1e-6 && carrier.width * carrier.height < best.focus.mapping.carrierWidth * best.focus.mapping.carrierHeight)) {
+      best = { focus, scale };
+    }
+  }
+  return best ? best.focus : null;
+}
+
+/** Nearest-neighbor advisory mask for an OpenAI focus crop (alpha 0 = editable, alpha 255 = protected). */
+function externalFocusMask(windowMask: Uint8Array, window: GeminiFocusWindow): Uint8Array {
+  const { sourceWidth, sourceHeight, carrierWidth, carrierHeight } = window.mapping;
+  const external = new Uint8Array(carrierWidth * carrierHeight * 4);
+  external.fill(255);
+  for (let y = 0; y < carrierHeight; y++) for (let x = 0; x < carrierWidth; x++) {
+    const sx = Math.min(sourceWidth - 1, Math.floor((x + 0.5) * sourceWidth / carrierWidth));
+    const sy = Math.min(sourceHeight - 1, Math.floor((y + 0.5) * sourceHeight / carrierHeight));
+    external[(y * carrierWidth + x) * 4 + 3] = windowMask[(sy * sourceWidth + sx) * 4 + 3] === 0 ? 255 : 0;
+  }
+  return external;
+}
+
 /** Local masks use nonzero alpha as editable support; GPT Image uses alpha zero as editable support. */
 function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
   const external = new Uint8Array(geometry.width * geometry.height * 4);
@@ -377,6 +417,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
 
   async function editImages(request: GeneralImageServiceRequest, count: 1 | 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]> {
     if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
+    if (request.approvedReference !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
     if (overCapTasks.has(request.taskId)) throw new ImageServiceFailure('billing', 'notSent', 'The provider charged more than your cap. Further paid images are stopped for this run.', undefined, 'allowance-insufficient');
     const configuredCap = imageService.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
@@ -384,25 +425,36 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     const sourcePixels = decodeGeneralImagePixels(request.source);
     const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
     if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
-    const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
+    const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry) : null;
+    const carrierWidth = focus ? focus.mapping.carrierWidth : geometry.width;
+    const carrierHeight = focus ? focus.mapping.carrierHeight : geometry.height;
+    const windowSource = focus ? cropGeminiFocusWindow(sourcePixels, focus) : null;
+    const windowMask = focus && localMask ? cropGeminiFocusWindow(localMask, focus) : null;
+    const uploadSource = focus && windowSource ? prepareGeminiFullFrame(windowSource, focus.mapping) : paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
+    const uploadMask = localMask === null ? null : focus && windowMask ? externalFocusMask(windowMask, focus) : externalMask(localMask, request.source.width, request.source.height, geometry);
+    const requestedQuality = focus ? 'high' as const : 'auto' as const;
     // OpenAI /v1/images/edits SSE partial streaming applies to single-image calls; native n=3 requests use batch JSON.
     const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
     const form = new FormData();
     form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
-    form.set('prompt', `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
+    form.set('prompt', focus
+      ? `This image is a magnified crop of a larger photo that continues past every edge. Keep exact framing, object positions, scale and perspective; do not invent new framing, borders, edges, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`
+      : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
     form.set('n', String(count));
     form.set('output_format', 'png');
-    form.set('size', geometry.width + 'x' + geometry.height);
+    form.set('size', carrierWidth + 'x' + carrierHeight);
+    if (focus) form.set('quality', 'high');
     if (streamPartials) {
       form.set('stream', 'true');
       form.set('partial_images', String(OPENAI_PARTIAL_IMAGE_COUNT));
     }
-    form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
-    if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
+    form.append('image[]', pngBlob(carrierWidth, carrierHeight, uploadSource), 'source.png');
+    if (uploadMask !== null) form.set('mask', pngBlob(carrierWidth, carrierHeight, uploadMask), 'mask.png');
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    const inputTokens = openAIImageInputTokenBound({ model: String(form.get('model')), prompt: String(form.get('prompt')), images: localMask === null ? [geometry] : [geometry, geometry] });
+    const carrierBox = { width: carrierWidth, height: carrierHeight };
+    const inputTokens = openAIImageInputTokenBound({ model: String(form.get('model')), prompt: String(form.get('prompt')), images: uploadMask === null ? [carrierBox] : [carrierBox, carrierBox] });
     if (inputTokens === null) throw new ImageServiceFailure('input', 'notSent', 'This image model has no reviewed image-input pre-check. No image was sent and no generation was charged.', undefined, 'price-unavailable');
-    const totalBound = openAIImageCostBound({ model: String(form.get('model')), width: geometry.width, height: geometry.height, quality: 'auto', count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0, textInputTokens: openAIImageTextTokenEstimate(String(form.get('prompt'))) });
+    const totalBound = openAIImageCostBound({ model: String(form.get('model')), width: carrierWidth, height: carrierHeight, quality: requestedQuality, count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0, textInputTokens: openAIImageTextTokenEstimate(String(form.get('prompt'))) });
     if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.', undefined, 'price-unavailable');
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
@@ -427,7 +479,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       }));
     const receiveUsage = (value: unknown, partialImages: number): void => {
       const sawUsage = value !== undefined;
-      usage = openAIImageUsage(value, { width: geometry.width, height: geometry.height, count, partialImages, model: String(form.get('model')) });
+      usage = openAIImageUsage(value, { width: carrierWidth, height: carrierHeight, count, partialImages, model: String(form.get('model')) });
       actual = usage ? openAIImageActualCost(String(form.get('model')), usage) : null;
       invalidUsage = sawUsage && actual === null;
       if (actual !== null && actual > reservedMicros * count) overCapTasks.add(request.taskId);
@@ -487,13 +539,20 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           if (event.type === 'image_edit.partial_image') {
             if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || event.partial_image_index <= lastPartialIndex) return;
             if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
-            const partialBytes = providerPngBytes(event.b64_json, geometry.width, geometry.height);
+            const partialBytes = providerPngBytes(event.b64_json, carrierWidth, carrierHeight);
             if (!partialBytes || signal.aborted) return;
             try {
               const partialDecoded = await decodePngPixels(partialBytes);
-              const cropped = cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry);
-              const restored = restoreGenerativeDetail(sourcePixels, cropped, localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
-              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, restored.pixels);
+              const partialRgba = focus && windowSource && windowMask
+                ? (() => {
+                    const mapped = mapGeminiFullFrame(partialDecoded.data, focus.mapping);
+                    const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
+                    mapped.fill(0);
+                    const restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt));
+                    return pasteGeminiFocusWindow(restored.pixels, sourcePixels, localMask!, focus);
+                  })()
+                : restoreGenerativeDetail(sourcePixels, cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt)).pixels;
+              const partialPixels = encodeGeneralImagePixels(request.source.width, request.source.height, partialRgba);
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
                 onPartial!({ index: event.partial_image_index, total: OPENAI_PARTIAL_IMAGE_COUNT, pixels: partialPixels });
@@ -525,13 +584,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
           appendChunk(decoder.decode());
           if (buffer.trim()) await handleEventBlock(buffer);
         } finally { await reader.cancel().catch(() => undefined); }
-        rawImages = [completedB64 ? providerPngBytes(completedB64, geometry.width, geometry.height) : null];
+        rawImages = [completedB64 ? providerPngBytes(completedB64, carrierWidth, carrierHeight) : null];
       } else {
         const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
         if (isRecord(payload)) receiveUsage(payload.usage, streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0);
         if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
         rawImages = payload.data.map((data: unknown) => isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
-          ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
+          ? providerPngBytes(data.b64_json, carrierWidth, carrierHeight)
           : null);
       }
       if (signal.aborted) {
@@ -546,15 +605,29 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
         // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-        const restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
-        const guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
-        const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, guarded.pixels);
+        let restored: ReturnType<typeof restoreGenerativeDetail>;
+        let guarded: ReturnType<typeof guardGenerativeDetail>;
+        let finalPixels: Uint8Array;
+        if (focus && windowSource && windowMask) {
+          const mapped = mapGeminiFullFrame(decoded.data, focus.mapping);
+          const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
+          mapped.fill(0);
+          restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt));
+          guarded = guardGenerativeDetail(windowSource, restored.pixels, focus.width, focus.height);
+          finalPixels = pasteGeminiFocusWindow(guarded.pixels, sourcePixels, localMask!, focus);
+        } else {
+          restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt));
+          guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height);
+          finalPixels = guarded.pixels;
+        }
+        const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, finalPixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
+        const baseMeasurements = { ...(focus ? geminiFocusWindowMeasurements(focus) : {}), ...restored.measurements, ...guarded.measurements };
         const result: GeneralImageServiceResult = {
           pixels,
-          summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: { ...restored.measurements, ...guarded.measurements }, ...receipts[ordinal]!,
+          summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: baseMeasurements, ...receipts[ordinal]!,
           // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
-          ...(usage && actual !== null ? { usage, measurements: { ...restored.measurements, ...guarded.measurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
+          ...(usage && actual !== null ? { usage, measurements: { ...baseMeasurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
         };
         return attachAdapterSettlementEvidence(result, evidences[ordinal]!);
       }));

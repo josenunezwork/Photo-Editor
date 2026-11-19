@@ -13,9 +13,10 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
-import { GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImagePlannerProvider } from './launcherBackend';
+import { GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER, GENERAL_IMAGE_MODEL_SERVICE_TIERS, GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImageModelServiceTier, type GeneralImagePlannerProvider } from './launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -24,8 +25,8 @@ const run = promisify(execFile);
 /** Every flag a settings file may carry: the worker's own value flags, by name. */
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
-  'planner-provider', 'planner-executable', 'planner-executable-profile', 'routine-model', 'model-concurrency', 'model-repair-calls',
-  'image-provider', 'image-cost-micros', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
+  'planner-provider', 'planner-executable', 'planner-executable-profile', 'routine-model', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
+  'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
 
@@ -155,12 +156,22 @@ function credentialFailure(error: unknown): CredentialFailure {
 type ImageServiceConfig =
   | { readonly kind: 'off' }
   | { readonly kind: 'invalid'; readonly check: EngineCheck }
-  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number };
+  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number; readonly bestOf?: number };
 
 function parseImageServiceConfig(args: readonly string[], planner: string): ImageServiceConfig {
   const name = 'Image service';
+  const rawBestOf = flag(args, 'image-best-of');
+  const bestOf = rawBestOf === null ? null : Number(rawBestOf);
+  if (bestOf !== null && (!Number.isSafeInteger(bestOf) || bestOf < 1 || bestOf > 3)) {
+    return { kind: 'invalid', check: { name, ok: false, detail: `image-best-of ${rawBestOf} is not valid.`, fix: 'Set image-best-of to 1, 2, or 3, or remove image-best-of.' } };
+  }
   const raw = flag(args, 'image-cost-micros');
-  if (raw === null) return { kind: 'off' };
+  if (raw === null) {
+    if (bestOf !== null && bestOf >= 2) {
+      return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service with image-cost-micros.', fix: 'Set image-provider to gemini and image-cost-micros to at least 1500000, or remove image-best-of.' } };
+    }
+    return { kind: 'off' };
+  }
   const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
   if (provider !== 'openai' && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
@@ -172,7 +183,10 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
   if (provider === 'openai' && planner !== 'openai') {
     return { kind: 'invalid', check: { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' } };
   }
-  return { kind: 'on', provider, ceiling };
+  if (bestOf !== null && bestOf >= 2 && provider !== 'gemini') {
+    return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service.', fix: 'Set image-provider to gemini, or remove image-best-of.' } };
+  }
+  return { kind: 'on', provider, ceiling, ...(bestOf !== null && bestOf >= 2 ? { bestOf } : {}) };
 }
 
 interface ResolvedDoctorCredentials {
@@ -241,26 +255,39 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   const planner: GeneralImagePlannerProvider | null = (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawProvider)
     ? rawProvider as GeneralImagePlannerProvider
     : null;
+  const rawServiceTier = flag(args, 'model-service-tier');
+  const serviceTier: GeneralImageModelServiceTier | null = rawServiceTier === null
+    ? GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER
+    : (GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)
+      ? rawServiceTier as GeneralImageModelServiceTier
+      : null;
+  const serviceTierNote = serviceTier === null
+    ? ''
+    : planner === 'codex-cli'
+      ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
+      : ` Service tier: ${serviceTier}.`;
   const imageConfig = parseImageServiceConfig(args, rawProvider);
   const credentials = await resolveDoctorCredentials(args, planner, imageConfig, ports);
   let credentialFailureReported = false;
   if (planner === null) {
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`, fix: `Set planner-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.` });
+  } else if (serviceTier === null) {
+    checks.push({ name: 'Planner', ok: false, detail: `Invalid --model-service-tier value (${rawServiceTier}); select ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ')}.`, fix: `Set model-service-tier to ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(' or ')}, or remove model-service-tier.` });
   } else if (generalImagePlannerUsesCli(planner)) {
     const executable = flag(args, 'planner-executable') ?? (planner === 'codex-cli' ? ports.defaultCodexExecutable : null);
     if (executable === null || !await ports.exists(executable)) checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
-    else checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}. Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+    else checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${serviceTierNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
   } else if (credentials.failure !== null) {
     credentialFailureReported = true;
     checks.push({ name: 'Planner', ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix });
   } else if (credentials.source === 'photo-editor-session') {
     const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
     checks.push(hasKey
-      ? { name: 'Planner', ok: true, detail: `${planner} with the session credential source.` }
+      ? { name: 'Planner', ok: true, detail: `${planner} with the session credential source.${serviceTierNote}` }
       : { name: 'Planner', ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' });
   } else {
     const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
-    checks.push(hasKey ? { name: 'Planner', ok: true, detail: `${planner} with a key in the environment.` }
+    checks.push(hasKey ? { name: 'Planner', ok: true, detail: `${planner} with a key in the environment.${serviceTierNote}` }
       : { name: 'Planner', ok: false, detail: `${planner} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
   }
   const imageCheck = imageServiceCheck(imageConfig, credentials, ports.recordedImageChargesMicros);
@@ -322,7 +349,8 @@ function imageServiceCheck(
     };
   }
   const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
+  const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);

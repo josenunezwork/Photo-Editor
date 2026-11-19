@@ -54,7 +54,10 @@ export interface SamBankFilterResult {
   readonly coverage: number;
 }
 
-const MIN_BANK_INSTANCES = 6;
+export const SAM_BANK_MIN_INSTANCES = 4;
+const MIN_BANK_INSTANCES = SAM_BANK_MIN_INSTANCES;
+const MAX_PERSPECTIVE_TAPER = 0.28;
+const MAX_EXTRAPOLATED_COLUMNS = 16;
 const ASPECT_LOG_TOLERANCE = 0.34;
 const HEIGHT_LOG_TOLERANCE = 0.45;
 const BRIGHT_EXTERIOR_LUMA = 0.78;
@@ -304,6 +307,79 @@ function evalLine(model: LinearModel, x: number): number {
   return model.slope * x + model.intercept;
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function verifyInferredSlot(
+  predRect: SamBankRect,
+  peerRects: readonly SamBankRect[],
+  sourceRgba: Uint8Array,
+  width: number,
+  height: number,
+  medianTopRailLum: number | null,
+  medianBankLuma: number | null,
+): boolean {
+  if (predRect.width < 4 || predRect.height < 4) return false;
+  const rail = topRailMeanLuma(sourceRgba, width, height, predRect);
+  const missingDoorRail = medianTopRailLum !== null && medianTopRailLum >= 0.12 && rail !== null && rail < medianTopRailLum * OPEN_CUBBY_TOP_RAIL_RATIO;
+  const slotLuma = rectMeanLuma(sourceRgba, width, height, predRect);
+  const brightExterior = medianBankLuma !== null && medianBankLuma < DARK_BANK_LUMA_CEILING && slotLuma > BRIGHT_EXTERIOR_LUMA;
+  if (missingDoorRail || brightExterior) return false;
+
+  const candInterior = measureInteriorStats(sourceRgba, width, height, predRect);
+  const candSides = measureSideEvidence(sourceRgba, width, height, predRect);
+  if (!candInterior) return false;
+
+  const peerInteriors = peerRects
+    .map(rect => measureInteriorStats(sourceRgba, width, height, rect))
+    .filter((item): item is PaneInteriorStats => item !== null);
+  const peerSideList = peerRects.map(rect => measureSideEvidence(sourceRgba, width, height, rect));
+  if (peerInteriors.length === 0) return false;
+
+  const sideNames = ['top', 'bottom', 'left', 'right'] as const;
+  let supportedSides = 0;
+  for (const side of sideNames) {
+    const candEdge = candSides[side];
+    if (!candEdge || candEdge.contrast < MIN_SIDE_EDGE_CONTRAST) continue;
+    const peerEdges = peerSideList
+      .map(entry => entry[side])
+      .filter((edge): edge is PaneSideEdge => edge !== null);
+    if (peerEdges.length === 0) continue;
+    const refContrast = median(peerEdges.map(edge => edge.contrast));
+    const refSigned = median(peerEdges.map(edge => edge.signedLuma));
+    if (refContrast < MIN_SIDE_EDGE_CONTRAST) continue;
+    const contrastMatches = candEdge.contrast >= Math.max(MIN_SIDE_EDGE_CONTRAST, refContrast * SIDE_EDGE_RATIO_FLOOR);
+    const polarityMatches = Math.abs(refSigned) < 0.03 || candEdge.signedLuma * refSigned > 0;
+    if (contrastMatches && polarityMatches) {
+      supportedSides += 1;
+    }
+  }
+
+  const refLuma = median(peerInteriors.map(item => item.meanLuma));
+  const refR = median(peerInteriors.map(item => item.meanR));
+  const refG = median(peerInteriors.map(item => item.meanG));
+  const refB = median(peerInteriors.map(item => item.meanB));
+  const refStd = median(peerInteriors.map(item => item.stdLuma));
+  const lumaTol = Math.max(INTERIOR_LUMA_TOLERANCE, 2.5 * medianAbsDev(peerInteriors.map(item => item.meanLuma), refLuma));
+  const rgbTol = Math.max(
+    INTERIOR_RGB_TOLERANCE,
+    2.5 * Math.max(
+      medianAbsDev(peerInteriors.map(item => item.meanR), refR),
+      medianAbsDev(peerInteriors.map(item => item.meanG), refG),
+      medianAbsDev(peerInteriors.map(item => item.meanB), refB),
+    ),
+  );
+  const stdTol = Math.max(INTERIOR_STD_TOLERANCE, 2.5 * medianAbsDev(peerInteriors.map(item => item.stdLuma), refStd));
+  const interiorMatches = Math.abs(candInterior.meanLuma - refLuma) <= lumaTol
+    && Math.abs(candInterior.meanR - refR) <= rgbTol
+    && Math.abs(candInterior.meanG - refG) <= rgbTol
+    && Math.abs(candInterior.meanB - refB) <= rgbTol
+    && Math.abs(candInterior.stdLuma - refStd) <= stdTol;
+
+  return supportedSides >= MIN_INFERRED_EDGE_SIDES && interiorMatches;
+}
+
 function applyOccluders(
   alpha: Uint8Array,
   width: number,
@@ -427,13 +503,13 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   columns.sort((a, b) => a.cx - b.cx);
   if (columns.length < 2) return fallback();
 
-  // 3. Keep the largest spatially contiguous bank of columns (rejecting disconnected background clusters).
+  // 3. Keep the largest spatially contiguous bank of columns (allowing 1 skipped interior column while rejecting disconnected clusters).
   const pitches: number[] = [];
   for (let i = 1; i < columns.length; i += 1) {
     pitches.push(columns[i]!.cx - columns[i - 1]!.cx);
   }
   const medianPitch = median(pitches);
-  const maxGap = Math.max(medianWidth * 2.5, medianPitch * 1.85);
+  const maxGap = Math.max(medianWidth * 2.8, medianPitch * 2.35);
   let bestRunStart = 0;
   let bestRunEnd = 0;
   let bestRunCount = 0;
@@ -459,29 +535,171 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   const bankColumns = columns.slice(bestRunStart, bestRunEnd);
   if (bankColumns.length < 2 || bestRunCount < MIN_BANK_INSTANCES) return fallback();
 
-  // 4. Determine row count from columns and fit perspective row/column geometry.
-  const columnCounts = bankColumns.map(col => col.items.length);
-  const rowCount = Math.max(...columnCounts);
-  if (rowCount < 2) return fallback();
-
+  // 4. Determine row count from columns and fit 1st-order perspective row, width, and column-pitch models.
   for (const col of bankColumns) col.items.sort((a, b) => a.cy - b.cy);
-  const fullColumns = bankColumns.filter(col => col.items.length === rowCount);
-  if (fullColumns.length < 2) return fallback();
+  const columnCounts = bankColumns.map(col => col.items.length);
+  let rowCount = Math.max(...columnCounts);
+  const fullColumns = rowCount >= 2 ? bankColumns.filter(col => col.items.length === rowCount) : [];
+  const fullColumnsAligned = fullColumns.length >= 2 && (() => {
+    for (let r = 0; r < rowCount; r += 1) {
+      for (let i = 1; i < fullColumns.length; i += 1) {
+        const dx = Math.max(1, fullColumns[i]!.cx - fullColumns[i - 1]!.cx);
+        const dy = Math.abs(fullColumns[i]!.items[r]!.cy - fullColumns[i - 1]!.items[r]!.cy);
+        if (dy / dx > 0.45) return false;
+      }
+    }
+    return true;
+  })();
 
   const rowTopModels: LinearModel[] = [];
   const rowHeightModels: LinearModel[] = [];
-  for (let r = 0; r < rowCount; r += 1) {
-    const topPts = fullColumns.map(col => [col.cx, col.items[r]!.box.bbox.y] as const);
-    const heightPts = fullColumns.map(col => [col.cx, col.items[r]!.box.bbox.height] as const);
-    rowTopModels.push(fitLine(topPts));
-    rowHeightModels.push(fitLine(heightPts));
+  if (fullColumnsAligned) {
+    for (let r = 0; r < rowCount; r += 1) {
+      const topPts = fullColumns.map(col => [col.cx, col.items[r]!.box.bbox.y] as const);
+      const heightPts = fullColumns.map(col => [col.cx, col.items[r]!.box.bbox.height] as const);
+      rowTopModels.push(fitLine(topPts));
+      rowHeightModels.push(fitLine(heightPts));
+    }
+  } else {
+    // Sparse seed fallback (< 2 full columns): cluster detections into rows by cy proximity and fit perspective lines.
+    const allBankItems = bankColumns.flatMap(col => col.items).sort((a, b) => a.cy - b.cy);
+    interface RowCluster { cy: number; items: (typeof enriched[number])[] }
+    const rowClusters: RowCluster[] = [];
+    const rowMergeTol = Math.max(2, medianHeight * 0.55);
+    for (const item of allBankItems) {
+      let bestRow: RowCluster | null = null;
+      let bestDist = Infinity;
+      for (const cluster of rowClusters) {
+        const dist = Math.abs(item.cy - cluster.cy);
+        if (dist <= rowMergeTol && dist < bestDist) {
+          bestDist = dist;
+          bestRow = cluster;
+        }
+      }
+      if (bestRow) {
+        bestRow.items.push(item);
+        bestRow.cy = bestRow.items.reduce((sum, entry) => sum + entry.cy, 0) / bestRow.items.length;
+      } else {
+        rowClusters.push({ cy: item.cy, items: [item] });
+      }
+    }
+    rowClusters.sort((a, b) => a.cy - b.cy);
+    rowCount = rowClusters.length;
+    if (rowCount < 2) return fallback();
+
+    const fittedTops: (LinearModel | null)[] = [];
+    const fittedHeights: (LinearModel | null)[] = [];
+    const ySlopePts: (readonly [number, number])[] = [];
+    const hSlopePts: (readonly [number, number])[] = [];
+    for (let r = 0; r < rowClusters.length; r += 1) {
+      const cluster = rowClusters[r]!;
+      const distinctXs = new Set(cluster.items.map(item => Math.round(item.cx / Math.max(1, colMergeTol))));
+      if (distinctXs.size >= 2) {
+        const topModel = fitLine(cluster.items.map(item => [item.cx, item.box.bbox.y] as const));
+        const heightModel = fitLine(cluster.items.map(item => [item.cx, item.box.bbox.height] as const));
+        fittedTops.push(topModel);
+        fittedHeights.push(heightModel);
+        ySlopePts.push([r, topModel.slope]);
+        hSlopePts.push([r, heightModel.slope]);
+      } else {
+        fittedTops.push(null);
+        fittedHeights.push(null);
+      }
+    }
+    const ySlopeByRow = fitLine(ySlopePts);
+    const hSlopeByRow = fitLine(hSlopePts);
+    for (let r = 0; r < rowClusters.length; r += 1) {
+      const cluster = rowClusters[r]!;
+      if (fittedTops[r] && fittedHeights[r]) {
+        rowTopModels.push(fittedTops[r]!);
+        rowHeightModels.push(fittedHeights[r]!);
+      } else {
+        const rowYSlope = ySlopePts.length > 0 ? clamp(evalLine(ySlopeByRow, r), -0.35, 0.35) : 0;
+        const rowHSlope = hSlopePts.length > 0 ? clamp(evalLine(hSlopeByRow, r), -0.35, 0.35) : 0;
+        const meanCx = cluster.items.reduce((sum, item) => sum + item.cx, 0) / cluster.items.length;
+        const meanY = cluster.items.reduce((sum, item) => sum + item.box.bbox.y, 0) / cluster.items.length;
+        const meanH = cluster.items.reduce((sum, item) => sum + item.box.bbox.height, 0) / cluster.items.length;
+        rowTopModels.push({ slope: rowYSlope, intercept: meanY - rowYSlope * meanCx });
+        rowHeightModels.push({ slope: rowHSlope, intercept: meanH - rowHSlope * meanCx });
+      }
+    }
   }
 
-  // Assign each box in each bank column to its nearest lattice row.
+  // Fit 1st-order perspective column width and column pitch slopes (clamped to +-28% gradual taper).
+  const unclippedBankWidthPts: (readonly [number, number])[] = [];
+  const distinctWidthCols = new Set<number>();
+  for (let c = 0; c < bankColumns.length; c += 1) {
+    for (const item of bankColumns[c]!.items) {
+      if (!item.edgeClipped) {
+        unclippedBankWidthPts.push([item.cx, item.box.bbox.width]);
+        distinctWidthCols.add(c);
+      }
+    }
+  }
+  const colWidthModel: LinearModel = distinctWidthCols.size >= 2
+    ? fitLine(unclippedBankWidthPts)
+    : { slope: 0, intercept: medianWidth };
+  const predictColWidth = (cx: number): number => clamp(
+    evalLine(colWidthModel, cx),
+    medianWidth * (1 - MAX_PERSPECTIVE_TAPER),
+    medianWidth * (1 + MAX_PERSPECTIVE_TAPER),
+  );
+  const predictRowHeight = (r: number, cx: number): number => clamp(
+    evalLine(rowHeightModels[r]!, cx),
+    Math.max(4, medianHeight * (1 - MAX_PERSPECTIVE_TAPER)),
+    medianHeight * (1 + MAX_PERSPECTIVE_TAPER),
+  );
+
+  const bankPitches: number[] = [];
+  const pitchPts: (readonly [number, number])[] = [];
+  for (let i = 1; i < bankColumns.length; i += 1) {
+    const dx = bankColumns[i]!.cx - bankColumns[i - 1]!.cx;
+    bankPitches.push(dx);
+  }
+  const bankMedianPitch = median(bankPitches);
+  for (let i = 1; i < bankColumns.length; i += 1) {
+    const dx = bankColumns[i]!.cx - bankColumns[i - 1]!.cx;
+    if (dx >= bankMedianPitch * 0.65 && dx <= bankMedianPitch * 1.45) {
+      pitchPts.push([(bankColumns[i]!.cx + bankColumns[i - 1]!.cx) / 2, dx]);
+    }
+  }
+  const pitchModel: LinearModel = pitchPts.length >= 2
+    ? fitLine(pitchPts)
+    : { slope: 0, intercept: bankMedianPitch };
+  const predictPitch = (cx: number): number => clamp(
+    evalLine(pitchModel, cx),
+    bankMedianPitch * (1 - MAX_PERSPECTIVE_TAPER),
+    bankMedianPitch * (1 + MAX_PERSPECTIVE_TAPER),
+  );
+
+  // Reconstruct any skipped interior columns between detected bank columns so missing full columns stay on the lattice.
+  interface LatticeColumn {
+    readonly cx: number;
+    readonly items: readonly (typeof enriched[number])[];
+    readonly virtual: boolean;
+  }
+  const latticeColumns: LatticeColumn[] = [];
+  for (let i = 0; i < bankColumns.length; i += 1) {
+    if (i > 0) {
+      const prevCx = bankColumns[i - 1]!.cx;
+      const currCx = bankColumns[i]!.cx;
+      const dx = currCx - prevCx;
+      const localPitch = predictPitch((prevCx + currCx) / 2);
+      const steps = Math.round(dx / Math.max(1, localPitch));
+      if (steps >= 2 && steps <= 3 && Math.abs(dx / steps - localPitch) <= localPitch * 0.35) {
+        for (let s = 1; s < steps; s += 1) {
+          latticeColumns.push({ cx: prevCx + (dx * s) / steps, items: [], virtual: true });
+        }
+      }
+    }
+    latticeColumns.push({ cx: bankColumns[i]!.cx, items: bankColumns[i]!.items, virtual: false });
+  }
+
+  // Assign each box in each lattice column to its nearest lattice row.
   const grid = new Map<string, (typeof enriched[number])>();
   const slotKey = (c: number, r: number) => `${c}:${r}`;
-  for (let c = 0; c < bankColumns.length; c += 1) {
-    const col = bankColumns[c]!;
+  for (let c = 0; c < latticeColumns.length; c += 1) {
+    const col = latticeColumns[c]!;
     for (const item of col.items) {
       let bestRow = -1;
       let bestErr = Infinity;
@@ -513,8 +731,9 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   // Measure the closed-door top-rail luminance across well-fitting detected panes.
   const topRailSamples: number[] = [];
   if (sourceRgba) {
-    for (let c = 0; c < bankColumns.length; c += 1) {
-      const col = bankColumns[c]!;
+    for (let c = 0; c < latticeColumns.length; c += 1) {
+      const col = latticeColumns[c]!;
+      if (col.items.length === 0) continue;
       const colWidths = col.items.map(item => item.box.bbox.width);
       const colMedW = median(colWidths);
       for (let r = 0; r < rowCount; r += 1) {
@@ -533,18 +752,20 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   const keptPanes: SamBankPaneSlot[] = [];
   const inferredPanes: SamBankPaneSlot[] = [];
   const excludedOpenSlots: { col: number; row: number; bbox: SamBankRect }[] = [];
+  const allDetectedPeerRects = Array.from(grid.values()).map(item => item.box.bbox);
 
-  for (let c = 0; c < bankColumns.length; c += 1) {
-    const col = bankColumns[c]!;
+  for (let c = 0; c < latticeColumns.length; c += 1) {
+    const col = latticeColumns[c]!;
     const colEntries = Array.from({ length: rowCount }, (_, r) => grid.get(slotKey(c, r))).filter((v): v is (typeof enriched[number]) => v !== undefined);
-    const colLeft = median(colEntries.map(item => item.box.bbox.x));
-    const colWidth = median(colEntries.map(item => item.box.bbox.width));
+    const colWidth = colEntries.length > 0 ? median(colEntries.map(item => item.box.bbox.width)) : predictColWidth(col.cx);
+    const colLeft = colEntries.length > 0 ? median(colEntries.map(item => item.box.bbox.x)) : col.cx - colWidth / 2;
 
     for (let r = 0; r < rowCount; r += 1) {
       const predY = Math.max(0, Math.round(evalLine(rowTopModels[r]!, col.cx)));
-      const predH = Math.max(4, Math.round(evalLine(rowHeightModels[r]!, col.cx)));
+      const predH = Math.max(4, Math.round(col.virtual ? predictRowHeight(r, col.cx) : evalLine(rowHeightModels[r]!, col.cx)));
       const predX = Math.max(0, Math.round(colLeft));
-      const predW = Math.max(4, Math.min(width - predX, Math.round(colWidth)));
+      const predRight = Math.min(width, Math.round(colLeft + colWidth));
+      const predW = Math.max(4, predRight - predX);
       const predRect: SamBankRect = {
         x: predX,
         y: predY,
@@ -572,84 +793,15 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
           excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
           continue;
         }
-        const rail = topRailMeanLuma(sourceRgba, width, height, predRect);
-        const missingDoorRail = medianTopRailLum !== null && medianTopRailLum >= 0.12 && rail !== null && rail < medianTopRailLum * OPEN_CUBBY_TOP_RAIL_RATIO;
-        const slotLuma = rectMeanLuma(sourceRgba, width, height, predRect);
-        const brightExterior = medianBankLuma !== null && medianBankLuma < DARK_BANK_LUMA_CEILING && slotLuma > BRIGHT_EXTERIOR_LUMA;
-        if (missingDoorRail || brightExterior) {
-          excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
-          continue;
-        }
-
-        const candInterior = measureInteriorStats(sourceRgba, width, height, predRect);
-        const candSides = measureSideEvidence(sourceRgba, width, height, predRect);
-        if (!candInterior) {
-          excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
-          continue;
-        }
-
-        // Prefer immediate 4-connected detected neighbours; fall back to same row/column and then full bank.
         const directNeighbours: SamBankRect[] = [];
         for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
           const nb = grid.get(slotKey(c + dc, r + dr));
           if (nb) directNeighbours.push(nb.box.bbox);
         }
-        const peerRects: SamBankRect[] = directNeighbours.length >= 2
+        const peerRects: readonly SamBankRect[] = directNeighbours.length >= 2
           ? directNeighbours
-          : Array.from(grid.values()).map(item => item.box.bbox);
-
-        const peerInteriors = peerRects
-          .map(rect => measureInteriorStats(sourceRgba, width, height, rect))
-          .filter((item): item is PaneInteriorStats => item !== null);
-        const peerSideList = peerRects.map(rect => measureSideEvidence(sourceRgba, width, height, rect));
-        if (peerInteriors.length === 0) {
-          excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
-          continue;
-        }
-
-        // Check edge evidence across all four sides against detected neighbours.
-        const sideNames = ['top', 'bottom', 'left', 'right'] as const;
-        let supportedSides = 0;
-        for (const side of sideNames) {
-          const candEdge = candSides[side];
-          if (!candEdge || candEdge.contrast < MIN_SIDE_EDGE_CONTRAST) continue;
-          const peerEdges = peerSideList
-            .map(entry => entry[side])
-            .filter((edge): edge is PaneSideEdge => edge !== null);
-          if (peerEdges.length === 0) continue;
-          const refContrast = median(peerEdges.map(edge => edge.contrast));
-          const refSigned = median(peerEdges.map(edge => edge.signedLuma));
-          if (refContrast < MIN_SIDE_EDGE_CONTRAST) continue;
-          const contrastMatches = candEdge.contrast >= Math.max(MIN_SIDE_EDGE_CONTRAST, refContrast * SIDE_EDGE_RATIO_FLOOR);
-          const polarityMatches = Math.abs(refSigned) < 0.03 || candEdge.signedLuma * refSigned > 0;
-          if (contrastMatches && polarityMatches) {
-            supportedSides += 1;
-          }
-        }
-
-        // Check interior statistics (luma, RGB means, and luma spread) against detected neighbours.
-        const refLuma = median(peerInteriors.map(item => item.meanLuma));
-        const refR = median(peerInteriors.map(item => item.meanR));
-        const refG = median(peerInteriors.map(item => item.meanG));
-        const refB = median(peerInteriors.map(item => item.meanB));
-        const refStd = median(peerInteriors.map(item => item.stdLuma));
-        const lumaTol = Math.max(INTERIOR_LUMA_TOLERANCE, 2.5 * medianAbsDev(peerInteriors.map(item => item.meanLuma), refLuma));
-        const rgbTol = Math.max(
-          INTERIOR_RGB_TOLERANCE,
-          2.5 * Math.max(
-            medianAbsDev(peerInteriors.map(item => item.meanR), refR),
-            medianAbsDev(peerInteriors.map(item => item.meanG), refG),
-            medianAbsDev(peerInteriors.map(item => item.meanB), refB),
-          ),
-        );
-        const stdTol = Math.max(INTERIOR_STD_TOLERANCE, 2.5 * medianAbsDev(peerInteriors.map(item => item.stdLuma), refStd));
-        const interiorMatches = Math.abs(candInterior.meanLuma - refLuma) <= lumaTol
-          && Math.abs(candInterior.meanR - refR) <= rgbTol
-          && Math.abs(candInterior.meanG - refG) <= rgbTol
-          && Math.abs(candInterior.meanB - refB) <= rgbTol
-          && Math.abs(candInterior.stdLuma - refStd) <= stdTol;
-
-        if (supportedSides < MIN_INFERRED_EDGE_SIDES || !interiorMatches) {
+          : allDetectedPeerRects;
+        if (!verifyInferredSlot(predRect, peerRects, sourceRgba, width, height, medianTopRailLum, medianBankLuma)) {
           excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
           continue;
         }
@@ -658,6 +810,88 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
         keptPanes.push(inferredSlot);
       }
     }
+  }
+
+  // 5b. Outward perspective column extension (only when source pixels exist and at least half of the column's slots verify).
+  if (sourceRgba && allDetectedPeerRects.length >= MIN_BANK_INSTANCES) {
+    const minVerifiedPerColumn = Math.max(2, Math.ceil(rowCount * 0.5));
+    const probeColumn = (
+      curCx: number,
+      stepPitch: number,
+      direction: -1 | 1,
+      colIndex: number,
+    ): Readonly<{ cx: number; slots: SamBankPaneSlot[] }> => {
+      const baseCx = curCx + direction * stepPitch;
+      const maxSnap = Math.min(14, Math.max(4, Math.round(stepPitch * 0.18)));
+      let bestCx = baseCx;
+      let bestSlots: SamBankPaneSlot[] = [];
+      let bestEdgeScore = -1;
+      for (let shift = 0; shift <= maxSnap; shift += 2) {
+        const offsets = shift === 0 ? [0] : [-shift, shift];
+        for (const dx of offsets) {
+          const candCx = baseCx + dx;
+          const predW = predictColWidth(candCx);
+          const rawLeft = candCx - predW / 2;
+          const rawRight = candCx + predW / 2;
+          if (rawRight <= 4 || rawLeft >= width - 4) continue;
+          const predX = Math.max(0, Math.round(rawLeft));
+          const predRight = Math.min(width, Math.round(rawRight));
+          const clampedW = predRight - predX;
+          if (clampedW < Math.max(4, predW * 0.4)) continue;
+
+          const verifiedSlots: SamBankPaneSlot[] = [];
+          let edgeScore = 0;
+          for (let r = 0; r < rowCount; r += 1) {
+            const predY = Math.max(0, Math.round(evalLine(rowTopModels[r]!, candCx)));
+            const predH = Math.max(4, Math.round(predictRowHeight(r, candCx)));
+            const clampedH = Math.min(height - predY, predH);
+            if (clampedH < Math.max(4, predH * 0.6)) continue;
+            const predRect: SamBankRect = { x: predX, y: predY, width: clampedW, height: clampedH };
+            if (verifyInferredSlot(predRect, allDetectedPeerRects, sourceRgba, width, height, medianTopRailLum, medianBankLuma)) {
+              verifiedSlots.push({ col: colIndex, row: r, bbox: predRect, inferred: true, score: null });
+              const sides = measureSideEvidence(sourceRgba, width, height, predRect);
+              edgeScore += (sides.left?.contrast ?? 0) + (sides.right?.contrast ?? 0);
+            }
+          }
+          if (verifiedSlots.length > bestSlots.length || (verifiedSlots.length === bestSlots.length && edgeScore > bestEdgeScore)) {
+            bestSlots = verifiedSlots;
+            bestEdgeScore = edgeScore;
+            bestCx = candCx;
+          }
+        }
+      }
+      return { cx: bestCx, slots: bestSlots };
+    };
+    const extendSide = (direction: -1 | 1): void => {
+      let curCx = direction < 0 ? latticeColumns[0]!.cx : latticeColumns[latticeColumns.length - 1]!.cx;
+      let lastStep = predictPitch(curCx);
+      let colIndex = direction < 0 ? -1 : latticeColumns.length;
+      for (let step = 0; step < MAX_EXTRAPOLATED_COLUMNS; step += 1) {
+        const modelStep = predictPitch(curCx);
+        // When pitch slope is unavailable (< 3 columns), track the last snapped pitch to follow oblique perspective taper.
+        const stepPitch = pitchPts.length >= 2 ? modelStep : lastStep;
+        const probed = probeColumn(curCx, stepPitch, direction, colIndex);
+        if (probed.slots.length === 0) break;
+        if (probed.slots.length < minVerifiedPerColumn) {
+          // A column with an open cubby or partial occluder may verify only 1 slot; accept it only if the next column confirms the bank continues.
+          const lookaheadPitch = pitchPts.length >= 2 ? predictPitch(probed.cx) : stepPitch;
+          const next = probeColumn(probed.cx, lookaheadPitch, direction, colIndex + direction);
+          if (next.slots.length < minVerifiedPerColumn) break;
+        }
+        for (const slot of probed.slots) {
+          inferredPanes.push(slot);
+          keptPanes.push(slot);
+        }
+        const actualStep = Math.abs(probed.cx - curCx);
+        if (actualStep >= bankMedianPitch * (1 - MAX_PERSPECTIVE_TAPER) && actualStep <= bankMedianPitch * (1 + MAX_PERSPECTIVE_TAPER)) {
+          lastStep = actualStep;
+        }
+        curCx = probed.cx;
+        colIndex += direction;
+      }
+    };
+    extendSide(-1);
+    extendSide(1);
   }
 
   // 6. Rebuild filtered alpha mask from kept SAM contours + inferred closed cells, then subtract person & hardware masks.

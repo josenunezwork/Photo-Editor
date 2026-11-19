@@ -45,9 +45,68 @@ export function samMaskRoughness(alpha: Uint8Array, width: number, height: numbe
   return area === 0 ? Number.NaN : edges / Math.sqrt(area);
 }
 
-/** True only for a measured roughness above the threshold; an empty mask is not called unreliable here (it is refused elsewhere). */
-export function isUnreliableSamMask(alpha: Uint8Array, width: number, height: number): boolean {
-  return samMaskRoughness(alpha, width, height) > SAM_REGION_UNRELIABLE_ROUGHNESS;
+/**
+ * True only for a measured roughness above the threshold; an empty mask is not called unreliable here (it is refused elsewhere).
+ * For a multi-instance union (`unionInstances >= 2`), total perimeter / sqrt(area) scales with sqrt(N) across disjoint compact
+ * instances, so reliability is evaluated from area-weighted per-component compactness and tiny-speck fraction instead.
+ */
+export function isUnreliableSamMask(alpha: Uint8Array, width: number, height: number, unionInstances = 1): boolean {
+  const totalRoughness = samMaskRoughness(alpha, width, height);
+  if (!(totalRoughness > SAM_REGION_UNRELIABLE_ROUGHNESS)) return false;
+  if (!Number.isSafeInteger(unionInstances) || unionInstances < 2) return true;
+  const count = width * height;
+  const visited = new Uint8Array(count);
+  const stack = new Int32Array(count);
+  let totalArea = 0;
+  let weightedRoughness = 0;
+  let tinyPixels = 0;
+  let componentCount = 0;
+  for (let start = 0; start < count; start += 1) {
+    if (visited[start] || alpha[start]! < 128) continue;
+    componentCount += 1;
+    let top = 0;
+    visited[start] = 1;
+    stack[top++] = start;
+    let area = 0;
+    let edges = 0;
+    while (top > 0) {
+      const idx = stack[--top]!;
+      area += 1;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x > 0) {
+        const left = idx - 1;
+        if (alpha[left]! >= 128) {
+          if (!visited[left]) { visited[left] = 1; stack[top++] = left; }
+        } else edges += 1;
+      }
+      if (x + 1 < width) {
+        const right = idx + 1;
+        if (alpha[right]! >= 128) {
+          if (!visited[right]) { visited[right] = 1; stack[top++] = right; }
+        } else edges += 1;
+      }
+      if (y > 0) {
+        const up = idx - width;
+        if (alpha[up]! >= 128) {
+          if (!visited[up]) { visited[up] = 1; stack[top++] = up; }
+        } else edges += 1;
+      }
+      if (y + 1 < height) {
+        const down = idx + width;
+        if (alpha[down]! >= 128) {
+          if (!visited[down]) { visited[down] = 1; stack[top++] = down; }
+        } else edges += 1;
+      }
+    }
+    totalArea += area;
+    weightedRoughness += area * (edges / Math.sqrt(area));
+    if (area < 16) tinyPixels += area;
+  }
+  if (totalArea === 0) return false;
+  const meanComponentRoughness = weightedRoughness / totalArea;
+  const speckDominated = componentCount > Math.max(unionInstances * 4, 32) && tinyPixels / totalArea > 0.05;
+  return meanComponentRoughness > SAM_REGION_UNRELIABLE_ROUGHNESS || speckDominated;
 }
 
 /** Intersection over union of two masks' foregrounds; two empty masks agree (1). */

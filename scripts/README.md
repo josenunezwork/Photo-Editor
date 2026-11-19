@@ -310,3 +310,10 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
+
+## Image engine evaluation bench
+
+| Script | Alias | Purpose |
+| --- | --- | --- |
+| `engine-eval/run.ts` | *(direct: `VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir>`)* | Headless resumable evaluation bench that starts or attaches to the real image engine, runs `engine-eval/tasks.json` under a hard cumulative spend budget and per-task paid-call cap, saves full-size results, candidates, region masks and turn traces, scores each result with the latest Gemini multimodal model (`engine-eval/judge.ts`), and builds contact sheets (`engine-eval/sheet.ts`). Supports `--only <id>`, `--run-tag <tag>`, and `--dry-run`. |
+| `engine-eval/sheet.ts`, `engine-eval/judge.ts`, `engine-eval/budget.ts`, `engine-eval/tasks.ts`, `engine-eval/imageIo.ts`, `engine-eval/types.ts`, `engine-eval/tasks.json` | *(imported / task set; `sheet.ts` also runs directly)* | Task-set parser, fail-closed cumulative budget ledger, multimodal rubric judge, pixel-diff and PNG/JPEG/WebP I/O, and contact sheet + summary table builder. |

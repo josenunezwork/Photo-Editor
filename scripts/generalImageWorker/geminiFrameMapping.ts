@@ -155,18 +155,34 @@ export interface GeminiFocusWindow {
   readonly height: number;
   readonly mapping: GeminiFrameMapping;
 }
-export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.25, minMarginPixels: 64, marginOfLongSide: 0.75 });
+export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.68, minMarginPixels: 64, marginOfLongSide: 0.24, minLinearScaleGain: 1.25 });
 /** Grows [start, end) to `length` about its centre, then shifts it inside [0, limit) without uncovering the original span. */
 function growSpan(start: number, end: number, length: number, limit: number): readonly [number, number] {
   const size = Math.min(limit, Math.max(end - start, length));
   const first = Math.max(0, Math.min(limit - size, Math.round((start + end - size) / 2)));
   return [first, first + size];
 }
+/** Shrinks [start, end) toward `maxLength` about the mask span without uncovering [maskStart, maskEnd). */
+function trimMarginSpan(start: number, end: number, maskStart: number, maskEnd: number, maxLength: number): readonly [number, number] {
+  const target = Math.max(maskEnd - maskStart, maxLength);
+  if (end - start <= target) return [start, end];
+  const first = Math.max(start, Math.min(maskStart, Math.round((maskStart + maskEnd - target) / 2)));
+  const clampedFirst = Math.min(first, end - target);
+  return [Math.min(clampedFirst, maskStart), Math.max(Math.min(clampedFirst, maskStart) + target, maskEnd)];
+}
 /**
- * The window holds the mask's bounding box plus a context margin, snapped to the carrier aspect ratio and clamped to the
- * frame; null keeps the full-frame transport (no mask, a large box, or a window the fixed mapping does not admit).
+ * The window holds the mask's bounding box plus 24% context padding, snapped to the carrier aspect ratio and clamped to
+ * the frame; null keeps the full-frame transport (no mask, a box over 68% of the frame, less than 1.25x linear pixel
+ * gain over the full-frame carrier, or a window the fixed mapping does not admit).
  */
-export function planGeminiFocusWindow(mask: Uint8Array | null, sourceWidth: number, sourceHeight: number, carrierWidth: number, carrierHeight: number): GeminiFocusWindow | null {
+export function planGeminiFocusWindow(
+  mask: Uint8Array | null,
+  sourceWidth: number,
+  sourceHeight: number,
+  carrierWidth: number,
+  carrierHeight: number,
+  fullFrameCarrier?: Readonly<{ width: number; height: number }>,
+): GeminiFocusWindow | null {
   if (!mask || !geometry(sourceWidth, sourceHeight, GENERAL_IMAGE_LIMITS.maxPixels) || mask.length !== sourceWidth * sourceHeight * 4) return null;
   let minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
   for (let y = 0; y < sourceHeight; y++) for (let x = 0; x < sourceWidth; x++) {
@@ -177,20 +193,36 @@ export function planGeminiFocusWindow(mask: Uint8Array | null, sourceWidth: numb
     if (y > maxY) maxY = y;
   }
   if (maxX < 0) return null;
-  const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1, boxLong = Math.max(boxWidth, boxHeight);
-  if (boxWidth * boxHeight >= GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * sourceWidth * sourceHeight || boxLong * 2 >= Math.max(sourceWidth, sourceHeight)) return null;
-  const margin = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxLong));
-  let [x0, x1] = [Math.max(0, minX - margin), Math.min(sourceWidth, maxX + 1 + margin)];
-  let [y0, y1] = [Math.max(0, minY - margin), Math.min(sourceHeight, maxY + 1 + margin)];
+  const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
+  if (boxWidth * boxHeight >= GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * sourceWidth * sourceHeight) return null;
+  const marginX = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxWidth));
+  const marginY = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxHeight));
+  let [x0, x1] = [Math.max(0, minX - marginX), Math.min(sourceWidth, maxX + 1 + marginX)];
+  let [y0, y1] = [Math.max(0, minY - marginY), Math.min(sourceHeight, maxY + 1 + marginY)];
   // Snap to the carrier aspect, never magnifying past the mapping's 8x limit (a frame-edge clamp can leave a tiny window).
   const ratio = carrierWidth / carrierHeight;
   const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), Math.ceil(carrierWidth / 8));
   const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), Math.ceil(carrierHeight / 8));
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
+  // If one axis hit the frame edge, trim excess context margin on the other axis so aspect stays inside the 1.25x mapping limit.
+  const maxAdmittedWidth = Math.floor((y1 - y0) * ratio * 1.24);
+  if (x1 - x0 > maxAdmittedWidth && boxWidth <= maxAdmittedWidth) {
+    [x0, x1] = trimMarginSpan(x0, x1, minX, maxX + 1, maxAdmittedWidth);
+  }
+  const maxAdmittedHeight = Math.floor((x1 - x0) / ratio * 1.24);
+  if (y1 - y0 > maxAdmittedHeight && boxHeight <= maxAdmittedHeight) {
+    [y0, y1] = trimMarginSpan(y0, y1, minY, maxY + 1, maxAdmittedHeight);
+  }
   if (x1 - x0 === sourceWidth && y1 - y0 === sourceHeight) return null;
   const mapping = createGeminiFrameMapping(x1 - x0, y1 - y0, carrierWidth, carrierHeight);
-  return mapping ? Object.freeze({ sourceWidth, sourceHeight, x: x0, y: y0, width: x1 - x0, height: y1 - y0, mapping }) : null;
+  if (!mapping) return null;
+  const fullW = fullFrameCarrier?.width ?? carrierWidth;
+  const fullH = fullFrameCarrier?.height ?? carrierHeight;
+  const fullFrameLinearScale = Math.min(fullW / sourceWidth, fullH / sourceHeight);
+  const carrierLinearScale = Math.min(mapping.scaleX, mapping.scaleY);
+  if (carrierLinearScale / fullFrameLinearScale < GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain) return null;
+  return Object.freeze({ sourceWidth, sourceHeight, x: x0, y: y0, width: x1 - x0, height: y1 - y0, mapping });
 }
 function admittedWindow(window: GeminiFocusWindow): void {
   admitted(window.mapping);
@@ -227,4 +259,421 @@ export function geminiFocusWindowMeasurements(window: GeminiFocusWindow): Readon
   // Version 2 reuses the full-frame keys: the carrier origin sits at source (x, y) and the window size is carrier / scale.
   return { ...geminiFrameMappingMeasurements(window.mapping), frameMappingVersion: 2, carrierSourceX: window.x, carrierSourceY: window.y,
     carrierSourceAreaFraction: window.width * window.height / (window.sourceWidth * window.sourceHeight) };
+}
+
+/**
+ * Bounds for pure global similarity (translation + small uniform scale) registration on the unchanged exterior
+ * outside the edit mask before the strict pixel-lock alignment check (ADR 0163: never warps or rotates).
+ */
+export const GEMINI_REGISTRATION_LIMITS = Object.freeze({
+  minScale: 0.96,
+  maxScale: 1.04,
+  maxShiftFraction: 0.04,
+  minMaxShiftPx: 2,
+  maxShiftCapPx: 16,
+  minCleanDistancePx: 3,
+  minTextureGradient: 12,
+  minAnchors: 16,
+  maxCoarseAnchors: 512,
+  maxFineAnchors: 2048,
+  outlierCap: 40,
+  maxMeanOffset: 16,
+  earlyExitLoss: 1.5,
+  minRelativeImprovement: 0.15,
+  minAbsoluteImprovement: 1.0,
+  maxAcceptedLoss: 10,
+  minScaleImprovementOverTranslation: 0.5,
+  minInBoundsFraction: 0.85,
+});
+
+export interface GeminiCarrierRegistrationInput {
+  /** Decoded carrier RGBA pixels (`candidateWidth x candidateHeight`), or already target-sized pixels. */
+  readonly candidate: Uint8Array;
+  readonly candidateWidth: number;
+  readonly candidateHeight: number;
+  /** Target-sized RGBA reference (transport-roundtripped source when resampled, else source). */
+  readonly reference: Uint8Array;
+  readonly mask: Uint8Array;
+  readonly targetWidth: number;
+  readonly targetHeight: number;
+  /** Full-frame or focus-window mapping from target to carrier; null for padded or direct target frames. */
+  readonly mapping: GeminiFrameMapping | null;
+  readonly padX?: number;
+  readonly padY?: number;
+}
+
+export interface GeminiCarrierRegistrationResult {
+  readonly pixels: Uint8Array;
+  readonly reRegistered: boolean;
+  readonly shiftX: number;
+  readonly shiftY: number;
+  readonly scale: number;
+  readonly lossBefore: number;
+  readonly lossAfter: number;
+  readonly anchorCount: number;
+}
+
+function cropCarrierDirect(bytes: Uint8Array, width: number, height: number, targetWidth: number, targetHeight: number, padX: number, padY: number): Uint8Array {
+  if (width === targetWidth && height === targetHeight && padX === 0 && padY === 0) return new Uint8Array(bytes);
+  const output = new Uint8Array(targetWidth * targetHeight * 4);
+  for (let row = 0; row < targetHeight; row++) {
+    const srcStart = ((row + padY) * width + padX) * 4;
+    output.set(bytes.subarray(srcStart, srcStart + targetWidth * 4), row * targetWidth * 4);
+  }
+  return output;
+}
+
+/**
+ * Single-pass premultiplied linear-light bilinear resample from carrier `candidate` directly to target geometry
+ * under the exact global similarity transform `m = c + (t - c) * scale + shift` (zero rotation, zero warp).
+ */
+function resampleCarrierSimilarity(
+  candidate: Uint8Array,
+  candidateWidth: number,
+  candidateHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  mapping: GeminiFrameMapping | null,
+  padX: number,
+  padY: number,
+  shiftX: number,
+  shiftY: number,
+  scale: number,
+): Uint8Array {
+  const output = new Uint8Array(targetWidth * targetHeight * 4);
+  const cx = (targetWidth - 1) / 2;
+  const cy = (targetHeight - 1) / 2;
+  const sxScale = mapping ? mapping.scaleX : 1;
+  const syScale = mapping ? mapping.scaleY : 1;
+  const sxBias = mapping ? 0.5 * sxScale - 0.5 : padX;
+  const syBias = mapping ? 0.5 * syScale - 0.5 : padY;
+  const maxX = candidateWidth - 1;
+  const maxY = candidateHeight - 1;
+  for (let ty = 0; ty < targetHeight; ty++) {
+    const my = cy + (ty - cy) * scale + shiftY;
+    const ky = Math.max(0, Math.min(maxY, my * syScale + syBias));
+    const y0 = Math.floor(ky), y1 = Math.min(maxY, y0 + 1), fy = ky - y0;
+    const row0 = y0 * candidateWidth, row1 = y1 * candidateWidth;
+    for (let tx = 0; tx < targetWidth; tx++) {
+      const mx = cx + (tx - cx) * scale + shiftX;
+      const kx = Math.max(0, Math.min(maxX, mx * sxScale + sxBias));
+      const x0 = Math.floor(kx), x1 = Math.min(maxX, x0 + 1), fx = kx - x0;
+      const a = (row0 + x0) * 4, b = (row0 + x1) * 4, c = (row1 + x0) * 4, d = (row1 + x1) * 4;
+      const wa = (1 - fx) * (1 - fy) * candidate[a + 3]! / 255;
+      const wb = fx * (1 - fy) * candidate[b + 3]! / 255;
+      const wc = (1 - fx) * fy * candidate[c + 3]! / 255;
+      const wd = fx * fy * candidate[d + 3]! / 255;
+      const alpha = wa + wb + wc + wd;
+      const dest = (ty * targetWidth + tx) * 4;
+      output[dest + 3] = Math.round(alpha * 255);
+      if (alpha > 0) {
+        for (let channel = 0; channel < 3; channel++) {
+          output[dest + channel] = srgbByte((
+            linear[candidate[a + channel]!]! * wa
+            + linear[candidate[b + channel]!]! * wb
+            + linear[candidate[c + channel]!]! * wc
+            + linear[candidate[d + channel]!]! * wd
+          ) / alpha);
+        }
+      }
+    }
+  }
+  return output;
+}
+
+/**
+ * Registers a returned Gemini carrier frame to `reference` using a bounded coarse-to-fine search over pure
+ * global translation (`shiftX`, `shiftY`) and small uniform `scale` on clean outside-mask texture (`d >= 3`).
+ * Never warps or rotates, never guesses on flat exteriors, and passes already-aligned frames through bit-exact.
+ */
+export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput): GeminiCarrierRegistrationResult {
+  const { candidate, candidateWidth, candidateHeight, reference, mask, targetWidth, targetHeight, mapping } = input;
+  const padX = mapping ? 0 : (input.padX ?? 0);
+  const padY = mapping ? 0 : (input.padY ?? 0);
+  if (mapping) {
+    admitted(mapping);
+    if (mapping.sourceWidth !== targetWidth || mapping.sourceHeight !== targetHeight || mapping.carrierWidth !== candidateWidth || mapping.carrierHeight !== candidateHeight) {
+      throw new Error('Gemini registration mapping dimensions are invalid.');
+    }
+  }
+  const targetCount = targetWidth * targetHeight;
+  if (
+    candidate.length !== candidateWidth * candidateHeight * 4
+    || reference.length !== targetCount * 4
+    || mask.length !== targetCount * 4
+    || padX < 0 || padY < 0 || padX + targetWidth > candidateWidth || padY + targetHeight > candidateHeight
+  ) {
+    throw new Error('Gemini registration dimensions are invalid.');
+  }
+
+  const identityPixels = () => mapping
+    ? mapGeminiFullFrame(candidate, mapping)
+    : cropCarrierDirect(candidate, candidateWidth, candidateHeight, targetWidth, targetHeight, padX, padY);
+  const identityResult = (loss: number, anchorCount: number): GeminiCarrierRegistrationResult => Object.freeze({
+    pixels: identityPixels(), reRegistered: false, shiftX: 0, shiftY: 0, scale: 1, lossBefore: loss, lossAfter: loss, anchorCount,
+  });
+
+  if (targetWidth <= 6 || targetHeight <= 6) return identityResult(0, 0);
+
+  // Two-pass Chebyshev distance outside mask capped at minCleanDistancePx (3).
+  const minDist = GEMINI_REGISTRATION_LIMITS.minCleanDistancePx;
+  const dist = new Uint8Array(targetCount);
+  for (let i = 0; i < targetCount; i++) dist[i] = mask[i * 4 + 3]! > 0 ? 0 : minDist;
+  for (let y = 0; y < targetHeight; y++) {
+    const row = y * targetWidth;
+    for (let x = 0; x < targetWidth; x++) {
+      let d = dist[row + x]!;
+      if (d === 0) continue;
+      if (x > 0 && dist[row + x - 1]! + 1 < d) d = dist[row + x - 1]! + 1;
+      if (y > 0) {
+        const up = row - targetWidth + x;
+        if (dist[up]! + 1 < d) d = dist[up]! + 1;
+        if (x > 0 && dist[up - 1]! + 1 < d) d = dist[up - 1]! + 1;
+        if (x + 1 < targetWidth && dist[up + 1]! + 1 < d) d = dist[up + 1]! + 1;
+      }
+      dist[row + x] = d;
+    }
+  }
+  for (let y = targetHeight - 1; y >= 0; y--) {
+    const row = y * targetWidth;
+    for (let x = targetWidth - 1; x >= 0; x--) {
+      let d = dist[row + x]!;
+      if (d === 0) continue;
+      if (x + 1 < targetWidth && dist[row + x + 1]! + 1 < d) d = dist[row + x + 1]! + 1;
+      if (y + 1 < targetHeight) {
+        const dn = row + targetWidth + x;
+        if (dist[dn]! + 1 < d) d = dist[dn]! + 1;
+        if (x > 0 && dist[dn - 1]! + 1 < d) d = dist[dn - 1]! + 1;
+        if (x + 1 < targetWidth && dist[dn + 1]! + 1 < d) d = dist[dn + 1]! + 1;
+      }
+      dist[row + x] = d;
+    }
+  }
+
+  // Collect clean outside-mask textured anchors (d >= 3, outside-to-outside gradient >= 12).
+  const rawAnchors: number[] = [];
+  const minGrad = GEMINI_REGISTRATION_LIMITS.minTextureGradient;
+  for (let y = 1; y < targetHeight - 1; y++) {
+    const row = y * targetWidth;
+    for (let x = 1; x < targetWidth - 1; x++) {
+      const idx = row + x;
+      if (dist[idx]! < minDist || reference[idx * 4 + 3]! === 0) continue;
+      const off = idx * 4;
+      let maxG = 0;
+      const n0 = idx - 1, n1 = idx + 1, n2 = idx - targetWidth, n3 = idx + targetWidth;
+      if (dist[n0]! >= minDist && reference[n0 * 4 + 3]! > 0) {
+        maxG = Math.max(maxG, Math.abs(reference[off]! - reference[n0 * 4]!), Math.abs(reference[off + 1]! - reference[n0 * 4 + 1]!), Math.abs(reference[off + 2]! - reference[n0 * 4 + 2]!));
+      }
+      if (dist[n1]! >= minDist && reference[n1 * 4 + 3]! > 0) {
+        maxG = Math.max(maxG, Math.abs(reference[off]! - reference[n1 * 4]!), Math.abs(reference[off + 1]! - reference[n1 * 4 + 1]!), Math.abs(reference[off + 2]! - reference[n1 * 4 + 2]!));
+      }
+      if (dist[n2]! >= minDist && reference[n2 * 4 + 3]! > 0) {
+        maxG = Math.max(maxG, Math.abs(reference[off]! - reference[n2 * 4]!), Math.abs(reference[off + 1]! - reference[n2 * 4 + 1]!), Math.abs(reference[off + 2]! - reference[n2 * 4 + 2]!));
+      }
+      if (dist[n3]! >= minDist && reference[n3 * 4 + 3]! > 0) {
+        maxG = Math.max(maxG, Math.abs(reference[off]! - reference[n3 * 4]!), Math.abs(reference[off + 1]! - reference[n3 * 4 + 1]!), Math.abs(reference[off + 2]! - reference[n3 * 4 + 2]!));
+      }
+      if (maxG >= minGrad) rawAnchors.push(idx);
+    }
+  }
+
+  if (rawAnchors.length < GEMINI_REGISTRATION_LIMITS.minAnchors) {
+    return identityResult(0, rawAnchors.length);
+  }
+
+  const buildTable = (indices: readonly number[], maxCount: number) => {
+    const stride = Math.max(1, Math.ceil(indices.length / maxCount));
+    const count = Math.ceil(indices.length / stride);
+    const ax = new Float32Array(count), ay = new Float32Array(count);
+    const sr = new Float32Array(count), sg = new Float32Array(count), sb = new Float32Array(count);
+    for (let out = 0, src = 0; src < indices.length; src += stride, out++) {
+      const idx = indices[src]!;
+      const x = idx % targetWidth, y = (idx - x) / targetWidth;
+      ax[out] = x; ay[out] = y;
+      sr[out] = reference[idx * 4]!; sg[out] = reference[idx * 4 + 1]!; sb[out] = reference[idx * 4 + 2]!;
+    }
+    return { count, ax, ay, sr, sg, sb };
+  };
+
+  const fineAnchors = buildTable(rawAnchors, GEMINI_REGISTRATION_LIMITS.maxFineAnchors);
+  const coarseAnchors = fineAnchors.count > GEMINI_REGISTRATION_LIMITS.maxCoarseAnchors
+    ? buildTable(rawAnchors, GEMINI_REGISTRATION_LIMITS.maxCoarseAnchors)
+    : fineAnchors;
+
+  const cx = (targetWidth - 1) / 2;
+  const cy = (targetHeight - 1) / 2;
+  const sxScale = mapping ? mapping.scaleX : 1;
+  const syScale = mapping ? mapping.scaleY : 1;
+  const sxBias = mapping ? 0.5 * sxScale - 0.5 : padX;
+  const syBias = mapping ? 0.5 * syScale - 0.5 : padY;
+  const maxKx = candidateWidth - 1;
+  const maxKy = candidateHeight - 1;
+  const cap = GEMINI_REGISTRATION_LIMITS.outlierCap;
+  const maxOff = GEMINI_REGISTRATION_LIMITS.maxMeanOffset;
+  const drBuf = new Float32Array(fineAnchors.count);
+  const dgBuf = new Float32Array(fineAnchors.count);
+  const dbBuf = new Float32Array(fineAnchors.count);
+
+  const evalLoss = (dx: number, dy: number, scale: number, table: typeof fineAnchors): number => {
+    const { count, ax, ay, sr, sg, sb } = table;
+    let inBounds = 0, sumR = 0, sumG = 0, sumB = 0, inlierN = 0;
+    for (let i = 0; i < count; i++) {
+      const mx = cx + (ax[i]! - cx) * scale + dx;
+      const my = cy + (ay[i]! - cy) * scale + dy;
+      const kx = mx * sxScale + sxBias;
+      const ky = my * syScale + syBias;
+      if (kx < 0 || kx > maxKx || ky < 0 || ky > maxKy) continue;
+      const x0 = Math.floor(kx), x1 = x0 < maxKx ? x0 + 1 : maxKx, fx = kx - x0;
+      const y0 = Math.floor(ky), y1 = y0 < maxKy ? y0 + 1 : maxKy, fy = ky - y0;
+      const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      const a = (y0 * candidateWidth + x0) * 4, b = (y0 * candidateWidth + x1) * 4;
+      const c = (y1 * candidateWidth + x0) * 4, d = (y1 * candidateWidth + x1) * 4;
+      const cr = w00 * candidate[a]! + w10 * candidate[b]! + w01 * candidate[c]! + w11 * candidate[d]!;
+      const cg = w00 * candidate[a + 1]! + w10 * candidate[b + 1]! + w01 * candidate[c + 1]! + w11 * candidate[d + 1]!;
+      const cb = w00 * candidate[a + 2]! + w10 * candidate[b + 2]! + w01 * candidate[c + 2]! + w11 * candidate[d + 2]!;
+      const dr = cr - sr[i]!, dg = cg - sg[i]!, db = cb - sb[i]!;
+      drBuf[inBounds] = dr; dgBuf[inBounds] = dg; dbBuf[inBounds] = db;
+      inBounds++;
+      if ((Math.abs(dr) + Math.abs(dg) + Math.abs(db)) / 3 <= cap) {
+        sumR += dr; sumG += dg; sumB += db; inlierN++;
+      }
+    }
+    if (inBounds < count * GEMINI_REGISTRATION_LIMITS.minInBoundsFraction) return Number.POSITIVE_INFINITY;
+    // Remove bounded global exposure/white-balance offset during geometry search so mild drift never biases alignment.
+    const offR = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumR / inlierN)) : 0;
+    const offG = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumG / inlierN)) : 0;
+    const offB = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumB / inlierN)) : 0;
+    let total = 0;
+    for (let i = 0; i < inBounds; i++) {
+      const err = (Math.abs(drBuf[i]! - offR) + Math.abs(dgBuf[i]! - offG) + Math.abs(dbBuf[i]! - offB)) / 3;
+      total += err < cap ? err : cap;
+    }
+    return total / inBounds;
+  };
+
+  const identityLoss = evalLoss(0, 0, 1, fineAnchors);
+  if (!Number.isFinite(identityLoss) || identityLoss <= GEMINI_REGISTRATION_LIMITS.earlyExitLoss) {
+    return identityResult(Number.isFinite(identityLoss) ? identityLoss : 0, rawAnchors.length);
+  }
+
+  const maxShift = Math.max(
+    GEMINI_REGISTRATION_LIMITS.minMaxShiftPx,
+    Math.min(GEMINI_REGISTRATION_LIMITS.maxShiftCapPx, Math.round(Math.min(targetWidth, targetHeight) * GEMINI_REGISTRATION_LIMITS.maxShiftFraction)),
+  );
+  const { minScale, maxScale } = GEMINI_REGISTRATION_LIMITS;
+  const clampShift = (v: number) => Math.max(-maxShift, Math.min(maxShift, v));
+  const clampScale = (v: number) => Math.max(minScale, Math.min(maxScale, v));
+
+  // Stage 1: Coarse translation + scale grid on coarse anchors, keeping up to 4 distinct basins plus the best pure-translation basin.
+  const coarseStep = maxShift > 6 ? 2 : 1;
+  const coarseScales = [0.96, 0.98, 1.0, 1.02, 1.04];
+  const basins: Array<{ dx: number; dy: number; scale: number; loss: number }> = [
+    { dx: 0, dy: 0, scale: 1, loss: evalLoss(0, 0, 1, coarseAnchors) },
+  ];
+  let bestPureTransCoarse = { dx: 0, dy: 0, loss: basins[0]!.loss };
+  const recordBasin = (dx: number, dy: number, scale: number, loss: number) => {
+    if (!Number.isFinite(loss)) return;
+    for (const existing of basins) {
+      if (Math.abs(existing.dx - dx) <= coarseStep && Math.abs(existing.dy - dy) <= coarseStep && Math.abs(existing.scale - scale) <= 0.015) {
+        if (loss < existing.loss) { existing.dx = dx; existing.dy = dy; existing.scale = scale; existing.loss = loss; }
+        return;
+      }
+    }
+    basins.push({ dx, dy, scale, loss });
+    basins.sort((a, b) => a.loss - b.loss);
+    if (basins.length > 4) basins.length = 4;
+  };
+
+  for (const scale of coarseScales) {
+    for (let dy = -maxShift; dy <= maxShift; dy += coarseStep) {
+      for (let dx = -maxShift; dx <= maxShift; dx += coarseStep) {
+        const loss = evalLoss(dx, dy, scale, coarseAnchors);
+        recordBasin(dx, dy, scale, loss);
+        if (scale === 1.0 && loss < bestPureTransCoarse.loss) {
+          bestPureTransCoarse = { dx, dy, loss };
+        }
+      }
+    }
+  }
+
+  // Stage 2: Integer-pixel refinement around pure translation AND each top scale basin on fine anchors.
+  const medShiftRadius = Math.max(1, coarseStep);
+  let transDx = 0, transDy = 0, transLoss = identityLoss;
+  for (let oy = -medShiftRadius; oy <= medShiftRadius; oy++) {
+    const y = clampShift(bestPureTransCoarse.dy + oy);
+    for (let ox = -medShiftRadius; ox <= medShiftRadius; ox++) {
+      const x = clampShift(bestPureTransCoarse.dx + ox);
+      const loss = evalLoss(x, y, 1, fineAnchors);
+      if (loss < transLoss) { transLoss = loss; transDx = x; transDy = y; }
+    }
+  }
+  for (const shiftStep of [0.5, 0.25] as const) {
+    const baseDx = transDx, baseDy = transDy;
+    for (let oy = -1; oy <= 1; oy++) {
+      const y = clampShift(Math.round((baseDy + oy * shiftStep) * 100) / 100);
+      for (let ox = -1; ox <= 1; ox++) {
+        const x = clampShift(Math.round((baseDx + ox * shiftStep) * 100) / 100);
+        const loss = evalLoss(x, y, 1, fineAnchors);
+        if (loss < transLoss) { transLoss = loss; transDx = x; transDy = y; }
+      }
+    }
+  }
+
+  let bestDx = transDx, bestDy = transDy, bestScale = 1, bestLoss = transLoss;
+  let scaleDx = 0, scaleDy = 0, scaleVal = 1, scaleLoss = identityLoss;
+  for (const basin of basins) {
+    for (let ds = -2; ds <= 2; ds++) {
+      const s = clampScale(Math.round((basin.scale + ds * 0.005) * 1000) / 1000);
+      for (let oy = -medShiftRadius; oy <= medShiftRadius; oy++) {
+        const y = clampShift(basin.dy + oy);
+        for (let ox = -medShiftRadius; ox <= medShiftRadius; ox++) {
+          const x = clampShift(basin.dx + ox);
+          const loss = evalLoss(x, y, s, fineAnchors);
+          if (loss < scaleLoss) { scaleLoss = loss; scaleDx = x; scaleDy = y; scaleVal = s; }
+        }
+      }
+    }
+  }
+
+  // Stage 3: Sub-pixel (0.5 px -> 0.25 px) and fine-scale (0.002 -> 0.001) refinement around the best scale basin.
+  for (const [shiftStep, scaleStep] of [[0.5, 0.002], [0.25, 0.001]] as const) {
+    const baseDx = scaleDx, baseDy = scaleDy, baseScale = scaleVal;
+    for (let ds = -1; ds <= 1; ds++) {
+      const s = clampScale(Math.round((baseScale + ds * scaleStep) * 10000) / 10000);
+      for (let oy = -1; oy <= 1; oy++) {
+        const y = clampShift(Math.round((baseDy + oy * shiftStep) * 100) / 100);
+        for (let ox = -1; ox <= 1; ox++) {
+          const x = clampShift(Math.round((baseDx + ox * shiftStep) * 100) / 100);
+          const loss = evalLoss(x, y, s, fineAnchors);
+          if (loss < scaleLoss) { scaleLoss = loss; scaleDx = x; scaleDy = y; scaleVal = s; }
+        }
+      }
+    }
+  }
+
+  // Prefer pure translation on one-sided corner crops unless uniform scale clearly improves alignment.
+  if (scaleLoss + GEMINI_REGISTRATION_LIMITS.minScaleImprovementOverTranslation < transLoss) {
+    bestDx = scaleDx; bestDy = scaleDy; bestScale = scaleVal; bestLoss = scaleLoss;
+  }
+
+  const nonIdentity = Math.abs(bestDx) >= 0.25 || Math.abs(bestDy) >= 0.25 || Math.abs(bestScale - 1) >= 0.002;
+  const meaningfulGain = bestLoss < identityLoss * (1 - GEMINI_REGISTRATION_LIMITS.minRelativeImprovement)
+    && identityLoss - bestLoss >= GEMINI_REGISTRATION_LIMITS.minAbsoluteImprovement
+    && bestLoss < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss;
+
+  if (!nonIdentity || !meaningfulGain) {
+    return identityResult(identityLoss, rawAnchors.length);
+  }
+
+  const registered = resampleCarrierSimilarity(candidate, candidateWidth, candidateHeight, targetWidth, targetHeight, mapping, padX, padY, bestDx, bestDy, bestScale);
+  return Object.freeze({
+    pixels: registered,
+    reRegistered: true,
+    shiftX: Math.round(bestDx * 100) / 100,
+    shiftY: Math.round(bestDy * 100) / 100,
+    scale: Math.round(bestScale * 10000) / 10000,
+    lossBefore: Math.round(identityLoss * 100) / 100,
+    lossAfter: Math.round(bestLoss * 100) / 100,
+    anchorCount: rawAnchors.length,
+  });
 }

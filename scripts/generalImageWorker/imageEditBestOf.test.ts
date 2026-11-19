@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageServiceDescriptor, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, type ImageEditBestOfArmReport, imageEditArmStatus, imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, imageEditBestOfTargets, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
+import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_STRAGGLER_REASON, type ImageEditBestOfArmReport, imageEditArmStatus, imageEditBestOfDescriptor, imageEditBestOfPresentation, imageEditBestOfPrompts, imageEditBestOfTargets, measureImageEditArm, runImageEditBestOf, type ImageEditBestOfRanker, type ImageEditBestOfReport } from './imageEditBestOf';
 
 const arm: GeneralImageImageServiceDescriptor = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' };
 const configuration = { arms: 3, rankCeilingMicros: 20_000 };
@@ -366,5 +366,47 @@ describe('best-of straggler detach', () => {
     const armImageEdit = vi.fn();
     await expect(runImageEditBestOf({ request, bundle, arm, configuration, signal, armImageEdit, stragglers: 'ignore' as never })).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(armImageEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe('createImageEditBestOfService', () => {
+  it('runs parallel best-of-2 with ranker when allowance covers 2 arms + ranker, falls back to 1 arm when tighter, and refuses below 1 arm', async () => {
+    const armEdit = vi.fn(async (req: GeneralImageServiceRequest) => {
+      const isSecond = req.prompt.includes('physically consistent light');
+      return result(solid(isSecond ? 220 : 180), 50_000);
+    });
+    const armService = {
+      status: vi.fn(async () => arm),
+      imageEdit: armEdit,
+    };
+    const r = ranker([1, 0], 12_000);
+    const service = createImageEditBestOfService({ arm: armService, arms: 2, ranker: r });
+    const status = await service.status(signal);
+    expect(status).toEqual({
+      provider: 'gemini',
+      model: arm.model,
+      maxCostMicrosPerCall: 2 * arm.maxCostMicrosPerCall + r.ceilingMicros,
+      executionRevision: `${arm.executionRevision}-best-of-2-ranked-v1`,
+    });
+
+    // 1. Sufficient allowance (>= 2 * cap + rankerCeiling): runs 2 arms + ranker.
+    const bestOfRes = await service.imageEdit({ ...request, maxCostMicros: status.maxCostMicrosPerCall, imageService: status }, signal);
+    expect(armEdit).toHaveBeenCalledTimes(2);
+    expect(r.rank).toHaveBeenCalledTimes(1);
+    expect(bestOfRes.measurements.bestOfArms).toBe(2);
+    expect(bestOfRes.measurements.bestOfVisionRanked).toBe(1);
+
+    // 2. Tighter allowance (>= 1 * cap, < 2 * cap + rankerCeiling): falls back cleanly to 1 arm, no ranker call.
+    armEdit.mockClear();
+    r.rank.mockClear();
+    const singleRes = await service.imageEdit({ ...request, maxCostMicros: arm.maxCostMicrosPerCall, imageService: status }, signal);
+    expect(armEdit).toHaveBeenCalledTimes(1);
+    expect(r.rank).not.toHaveBeenCalled();
+    expect(singleRes.pixels.rgbaBase64).toBe(solid(180).rgbaBase64);
+
+    // 3. Insufficient allowance (< 1 * cap): fails closed notSent without dispatching.
+    armEdit.mockClear();
+    await expect(service.imageEdit({ ...request, maxCostMicros: arm.maxCostMicrosPerCall - 1, imageService: status }, signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
+    expect(armEdit).not.toHaveBeenCalled();
   });
 });

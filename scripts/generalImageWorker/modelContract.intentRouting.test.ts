@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { generalImageRegionChainCapacity } from '@/lib/automation/generalImage/protocol';
+import { classifyGeneralImageTaskIntent, prepareGeneralImageModelContract, type GeneralImageTaskIntent } from './modelContract';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
+
+const source = { id: 'source', name: 'warehouse-lockers-composite.webp', role: 'source' as const, width: 1380, height: 698 };
+const sourcePreview = { assetId: 'source', role: 'source' as const, width: 512, height: 259, dataUrl: 'data:image/png;base64,c291cmNl' };
+
+const BENCH_PROMPTS: readonly Readonly<{ id: string; prompt: string; expectedIntent: GeneralImageTaskIntent }>[] = [
+  {
+    id: 'T1-glass',
+    prompt: "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.",
+    expectedIntent: 'composite-realism',
+  },
+  {
+    id: 'T2-composite',
+    prompt: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+    expectedIntent: 'composite-grounding',
+  },
+  {
+    id: 'T3-mailbox-text-02',
+    prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T4-mailbox-text-04',
+    prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T5-mailbox-text-39',
+    prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T6-badge-55',
+    prompt: 'Remove the old logo badge. Keep the locker exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T7-badge-57',
+    prompt: 'Remove the old logo badge. Keep the locker exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T8-badge-65',
+    prompt: 'Remove the old logo badge. Keep the locker exactly as it is.',
+    expectedIntent: 'erase-reconstruct',
+  },
+  {
+    id: 'T9-upscale-01',
+    prompt: 'Make this a sharp 1000 × 1000 product photo without changing the product.',
+    expectedIntent: 'upscale-detail',
+  },
+  {
+    id: 'T10-upscale-02',
+    prompt: 'Make this a sharp 1000 × 1000 product photo without changing the product.',
+    expectedIntent: 'upscale-detail',
+  },
+  {
+    id: 'T11-recolor-92',
+    prompt: 'Make this locker dark blue. Keep everything else the same.',
+    expectedIntent: 'recolor',
+  },
+  {
+    id: 'T12-recolor-95',
+    prompt: 'Make this locker dark blue. Keep everything else the same.',
+    expectedIntent: 'recolor',
+  },
+];
+
+function makePlannerRequest(goal: string, overrides: Partial<GeneralImageModelRequest> = {}): GeneralImageModelRequest {
+  const req: GeneralImageModelRequest = {
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'intent-task',
+    intentEpoch: 0,
+    role: 'planner',
+    routingPolicyId: 'policy',
+    routing: { route: 'routine', reason: 'routine' },
+    maxModelCostMicros: 5_000_000,
+    planAllowed: true,
+    goal,
+    assets: [source],
+    journal: [],
+    previews: [sourcePreview],
+    feedback: '',
+    previousProgram: null,
+    shareEvidence: true,
+    remainingInspections: 4,
+    observations: [],
+    userDirections: [],
+    remainingExperiments: 8,
+    imageServicesAllowed: true,
+    imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-v3' },
+    maxImageCostMicros: 3_000_000,
+    requirements: [{ id: 'req-1', text: goal, status: 'open' }],
+    step: 1,
+    ...overrides,
+  };
+  bindGeneralImagePythonToolContext(
+    req,
+    qualifiedGeneralImagePythonTools({ imageId: `sha256:${'a'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }),
+    () => true,
+  );
+  return req;
+}
+
+describe('intent-split planner and critic guidance', () => {
+  it('classifies all 12 shop bench prompts into their exact intent classes', () => {
+    for (const item of BENCH_PROMPTS) {
+      expect(classifyGeneralImageTaskIntent(item.prompt), item.id).toBe(item.expectedIntent);
+    }
+    // Background removal stays distinct from erase-reconstruct of overlays/badges.
+    expect(classifyGeneralImageTaskIntent('Remove the background from the cordless drill.')).toBe('general');
+    // Mid-task steering overrides earlier intent.
+    expect(classifyGeneralImageTaskIntent(BENCH_PROMPTS[0]!.prompt, ['Actually make this locker dark blue.'])).toBe('recolor');
+  });
+
+  it('stops over-constraining erase-reconstruct and composite-realism prompts while keeping role-static instructions cacheable', () => {
+    const erase = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[2]!.prompt));
+    const glass = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt));
+    const upscale = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[8]!.prompt));
+    const general = prepareGeneralImageModelContract(makePlannerRequest('Replace the old logo on the truck.'));
+
+    // Role-static instructions remain byte-identical across intents so prompt caching holds.
+    expect(erase.instructions).toBe(glass.instructions);
+    expect(glass.instructions).toBe(upscale.instructions);
+    expect(upscale.instructions).toBe(general.instructions);
+    expect(erase.instructions).not.toContain('explicitly preserve relevant internal landmarks and structure');
+
+    // Erase/reconstruct forbids preserving the marks being erased.
+    expect(erase.turnGuidance).toContain('Intent: erase and reconstruct.');
+    expect(erase.turnGuidance).toContain('Do NOT tell the image model to preserve marks, lettering, logos');
+    expect(erase.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
+
+    // Glass composite realism authorizes 3D recessed shading & reflections instead of freezing cutouts.
+    expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
+    expect(glass.turnGuidance).toContain('Do NOT tell the image model to preserve the flat pasted-cutout lighting');
+    expect(glass.turnGuidance).toContain('Fresnel reflections');
+    expect(glass.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
+    expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
+
+    // Upscale and general retain internal landmark preservation.
+    expect(upscale.turnGuidance).toContain('Intent: upscale and sharpen detail.');
+    expect(upscale.turnGuidance).toContain('Explicitly preserve relevant internal landmarks and structure');
+    expect(general.turnGuidance).toContain('explicitly preserve relevant internal landmarks and structure');
+  });
+
+  it('steers recolor and lockers-in-room grounding to deterministic Python helpers first before calling the image service', () => {
+    const recolor = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[10]!.prompt));
+    const grounding = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[1]!.prompt));
+
+    expect(recolor.turnGuidance).toContain('Intent: product recolour.');
+    expect(recolor.turnGuidance).toContain('recolor_to_target first');
+    expect(recolor.turnGuidance).toContain('call the image service only if the deterministic pass fails the gate');
+
+    expect(grounding.turnGuidance).toContain('Intent: composite room grounding.');
+    expect(grounding.turnGuidance).toContain('defringe_subject_edges');
+    expect(grounding.turnGuidance).toContain('harmonize_subject_to_scene');
+    expect(grounding.turnGuidance).toContain('add_contact_shadow');
+    expect(grounding.turnGuidance).toContain('call the image service only if the deterministic pass fails the gate');
+  });
+
+  it('calibrates critic instructions around 100% target crops and visible seam, halo, warp or damage', () => {
+    const criticReq: GeneralImageModelRequest = {
+      ...makePlannerRequest(BENCH_PROMPTS[0]!.prompt),
+      role: 'critic',
+      routing: { route: 'critic', reason: 'critic' },
+    };
+    const contract = prepareGeneralImageModelContract(criticReq);
+    expect(contract.instructions).toContain('100% native crops of the target area');
+    expect(contract.instructions).toContain('visible seam, halo, warped geometry, garbled text, or damage');
+    expect(contract.instructions).toContain('return verdict accept with empty issues');
+  });
+
+  it('keeps regionChain enabled when a reference asset is attached', () => {
+    const withRef = makePlannerRequest(BENCH_PROMPTS[10]!.prompt, {
+      assets: [source, { id: 'ref-swatch', name: 'swatch.png', role: 'reference', width: 200, height: 200 }],
+      regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }],
+      regionChainMaxSteps: 3,
+      remainingRegionOperations: 4,
+    });
+    expect(generalImageRegionChainCapacity(withRef)).toBe(3);
+    const contract = prepareGeneralImageModelContract(withRef);
+    expect(contract.turnGuidance).toContain('prefer one chain');
+  });
+});

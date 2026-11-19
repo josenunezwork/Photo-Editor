@@ -81,7 +81,36 @@ describe('engine startup check', () => {
       '--sam31-python', '/s/python', '--sam31-checkpoint', '/s/w.pt', '--sam31-code-root', '/s/code'], ports());
     expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', true], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     expect(checks[4]!.detail).toContain('/opt/codex');
+    expect(checks[4]!.detail).toContain('Service tier: fast (codex ultrafast).');
     expect(checks[4]!.detail).toContain('first request');
+  });
+
+  it('persists model-service-tier, defaults to fast, and reports explicit default in engine doctor', async () => {
+    expect(parseEngineSettings('{"planner-provider":"codex-cli","model-service-tier":"fast"}')).toEqual({
+      'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
+    });
+    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
+      'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
+    });
+    expect(mergeEngineSettings([], { 'planner-provider': 'codex-cli', 'model-service-tier': 'fast' })).toEqual([
+      '--planner-provider', 'codex-cli', '--model-service-tier', 'fast',
+    ]);
+    expect(mergeEngineSettings(['--model-service-tier', 'default'], { 'model-service-tier': 'fast' })).toEqual([
+      '--model-service-tier', 'default',
+    ]);
+    const implicitFast = (await engineDoctor(['--planner-provider', 'codex-cli'], ports())).find(c => c.name === 'Planner');
+    expect(implicitFast?.ok).toBe(true);
+    expect(implicitFast?.detail).toContain('Service tier: fast (codex ultrafast).');
+    const explicitDefault = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'default'], ports())).find(c => c.name === 'Planner');
+    expect(explicitDefault?.ok).toBe(true);
+    expect(explicitDefault?.detail).toContain('Service tier: default.');
+    const fast = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'], ports())).find(c => c.name === 'Planner');
+    expect(fast?.ok).toBe(true);
+    expect(fast?.detail).toContain('Service tier: fast (codex ultrafast).');
+    const invalid = (await engineDoctor(['--planner-provider', 'codex-cli', '--model-service-tier', 'turbo'], ports())).find(c => c.name === 'Planner');
+    expect(invalid?.ok).toBe(false);
+    expect(invalid?.detail).toContain('Invalid --model-service-tier');
+    expect(invalid?.fix).toBeTruthy();
   });
 
   it('names each missing piece with one thing to do about it', async () => {
@@ -259,12 +288,28 @@ describe('image service line', () => {
       [['--image-cost-micros', 'lots'], 'not a per-request ceiling'],
       [['--image-cost-micros', '100000001'], 'not a per-request ceiling'],
       [['--image-provider', 'dalle', '--image-cost-micros', '250000'], 'not an image provider'],
+      [['--image-best-of', '2'], 'requires the Gemini image service'],
+      [['--image-cost-micros', '250000', '--image-best-of', '2'], 'requires the Gemini image service'],
+      [['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '4'], 'image-best-of 4 is not valid'],
     ] as const) {
-      const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present' } });
+      const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' } });
       expect(check, args.join(' ')).toMatchObject({ ok: false });
       expect(check?.detail, args.join(' ')).toContain(detail);
       expect(check?.fix).toBeTruthy();
     }
+  });
+
+  it('persists and checks optional --image-best-of 2 for Gemini while keeping it off by default', async () => {
+    expect(parseEngineSettings('{"image-best-of":2}')).toEqual({ 'image-best-of': '2' });
+    expect(engineSettingsFromArgs(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
+      'image-provider': 'gemini', 'image-cost-micros': '1500000', 'image-best-of': '2',
+    });
+    const bestOf = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'],
+      { environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' } },
+    );
+    expect(bestOf?.ok).toBe(true);
+    expect(bestOf?.detail).toContain('Best-of-2 opt-in enabled.');
   });
 });
 

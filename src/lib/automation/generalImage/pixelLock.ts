@@ -8,6 +8,7 @@
  */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { generalImageBase64Alphabet } from './base64Shape';
 import { measureOutsideFeatherMaxDelta, type AreaEditRect } from './areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
@@ -573,6 +574,8 @@ export function inwardFeatherWeightAt(
 
 export const REGISTRATION_MAX_SHIFT_PX = 1;
 export const REGISTRATION_BAND_OUTER_PX = 14;
+export const REGISTRATION_BAND_CLEAN_INNER_PX = 3;
+export const REGISTRATION_BAND_EXTENDED_OUTER_PX = 64;
 export const REGISTRATION_MIN_TEXTURE_GRADIENT = 12;
 export const REGISTRATION_FEATURE_GRADIENT = 24;
 export const REGISTRATION_MIN_TEXTURED_PIXELS = 16;
@@ -655,8 +658,8 @@ export function alignCandidateToSourceOutsideMask(
     return identityOk(true);
   }
 
-  // Two-pass Chebyshev distance outside the mask, capped at REGISTRATION_BAND_OUTER_PX + 1.
-  const inf = REGISTRATION_BAND_OUTER_PX + 1;
+  // Two-pass Chebyshev distance outside the mask, capped at REGISTRATION_BAND_EXTENDED_OUTER_PX + 1.
+  const inf = REGISTRATION_BAND_EXTENDED_OUTER_PX + 1;
   const dist = new Uint8Array(count);
   for (let i = 0; i < count; i += 1) {
     dist[i] = maskAlphaAt(mask, i, isRgba) > 0 ? 0 : inf;
@@ -692,32 +695,107 @@ export function alignCandidateToSourceOutsideMask(
     }
   }
 
-  // Collect registration band indices just outside the canonical region (d in [1, REGISTRATION_BAND_OUTER_PX]).
-  const bandIndices: number[] = [];
-  const texturedIndices: number[] = [];
-  let bandMaxGrad = 0;
+  // Prefer exterior structure outside the 2-px boundary bleed collar (d in [3, 14], expanding to
+  // d in [3, 64] or all d >= 3 when a flat studio backdrop has landmarks further away) so 1-2 px
+  // recolor/resampling bleed at the mask silhouette never triggers a false misalignment. Fall back
+  // to d in [1, 14] when no clean exterior texture exists so isolated near-boundary markers on flat
+  // exteriors still enforce alignment.
+  const cleanNearBand: number[] = [];
+  const cleanNearTextured: number[] = [];
+  let cleanNearMaxGrad = 0;
+  const cleanMidBand: number[] = [];
+  const cleanMidTextured: number[] = [];
+  let cleanMidMaxGrad = 0;
+  const cleanOuter6Band: number[] = [];
+  const cleanOuter6Textured: number[] = [];
+  const cleanFarBand: number[] = [];
+  const cleanFarTextured: number[] = [];
+  let cleanFarMaxGrad = 0;
+  const nearBand: number[] = [];
+  const nearTextured: number[] = [];
+  let nearMaxGrad = 0;
+
   for (let y = 1; y < height - 1; y += 1) {
     const row = y * width;
     for (let x = 1; x < width - 1; x += 1) {
       const idx = row + x;
       const d = dist[idx]!;
-      if (d < 1 || d > REGISTRATION_BAND_OUTER_PX) continue;
+      if (d < 1) continue;
       const off = idx * 4;
       if (sourceRgba[off + 3]! === 0) continue;
-      bandIndices.push(idx);
-      // Measure outside-to-outside spatial gradient only so the mask boundary itself never fakes texture on a flat exterior.
-      let maxGrad = 0;
-      const neighbors = [idx - 1, idx + 1, idx - width, idx + width];
-      for (const nIdx of neighbors) {
-        if (dist[nIdx]! === 0 || sourceRgba[nIdx * 4 + 3]! === 0) continue;
-        const g = maxRgbDelta(sourceRgba, off, sourceRgba, nIdx * 4);
-        if (g > maxGrad) maxGrad = g;
+      const n0 = idx - 1;
+      const n1 = idx + 1;
+      const n2 = idx - width;
+      const n3 = idx + width;
+
+      if (d <= REGISTRATION_BAND_OUTER_PX) {
+        nearBand.push(idx);
+        let maxGrad = 0;
+        if (dist[n0]! > 0 && sourceRgba[n0 * 4 + 3]! > 0) maxGrad = Math.max(maxGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n0 * 4));
+        if (dist[n1]! > 0 && sourceRgba[n1 * 4 + 3]! > 0) maxGrad = Math.max(maxGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n1 * 4));
+        if (dist[n2]! > 0 && sourceRgba[n2 * 4 + 3]! > 0) maxGrad = Math.max(maxGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n2 * 4));
+        if (dist[n3]! > 0 && sourceRgba[n3 * 4 + 3]! > 0) maxGrad = Math.max(maxGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n3 * 4));
+        if (maxGrad > nearMaxGrad) nearMaxGrad = maxGrad;
+        if (maxGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) {
+          nearTextured.push(idx);
+        }
       }
-      if (maxGrad > bandMaxGrad) bandMaxGrad = maxGrad;
-      if (maxGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) {
-        texturedIndices.push(idx);
+
+      if (d >= REGISTRATION_BAND_CLEAN_INNER_PX) {
+        // Measure gradients strictly between clean exterior pixels (d >= 3) so collar bleed never creates fake texture.
+        let cleanGrad = 0;
+        if (dist[n0]! >= REGISTRATION_BAND_CLEAN_INNER_PX && sourceRgba[n0 * 4 + 3]! > 0) cleanGrad = Math.max(cleanGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n0 * 4));
+        if (dist[n1]! >= REGISTRATION_BAND_CLEAN_INNER_PX && sourceRgba[n1 * 4 + 3]! > 0) cleanGrad = Math.max(cleanGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n1 * 4));
+        if (dist[n2]! >= REGISTRATION_BAND_CLEAN_INNER_PX && sourceRgba[n2 * 4 + 3]! > 0) cleanGrad = Math.max(cleanGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n2 * 4));
+        if (dist[n3]! >= REGISTRATION_BAND_CLEAN_INNER_PX && sourceRgba[n3 * 4 + 3]! > 0) cleanGrad = Math.max(cleanGrad, maxRgbDelta(sourceRgba, off, sourceRgba, n3 * 4));
+        if (d <= REGISTRATION_BAND_OUTER_PX) {
+          cleanNearBand.push(idx);
+          if (cleanGrad > cleanNearMaxGrad) cleanNearMaxGrad = cleanGrad;
+          if (cleanGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) cleanNearTextured.push(idx);
+        } else if (d <= REGISTRATION_BAND_EXTENDED_OUTER_PX) {
+          cleanMidBand.push(idx);
+          if (cleanGrad > cleanMidMaxGrad) cleanMidMaxGrad = cleanGrad;
+          if (cleanGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) cleanMidTextured.push(idx);
+        } else {
+          cleanFarBand.push(idx);
+          if (cleanGrad > cleanFarMaxGrad) cleanFarMaxGrad = cleanGrad;
+          if (cleanGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) cleanFarTextured.push(idx);
+        }
+        if (d >= 6 && d <= REGISTRATION_BAND_EXTENDED_OUTER_PX) {
+          cleanOuter6Band.push(idx);
+          if (cleanGrad >= REGISTRATION_MIN_TEXTURE_GRADIENT) cleanOuter6Textured.push(idx);
+        }
       }
     }
+  }
+
+  let bandIndices: number[];
+  let texturedIndices: number[];
+  let bandMaxGrad: number;
+  let usedCleanNear = false;
+  if (cleanNearBand.length >= 8 && cleanNearTextured.length >= REGISTRATION_MIN_TEXTURED_PIXELS) {
+    bandIndices = cleanNearBand;
+    texturedIndices = cleanNearTextured;
+    bandMaxGrad = cleanNearMaxGrad;
+    usedCleanNear = true;
+  } else if (
+    cleanNearBand.length + cleanMidBand.length >= 8
+    && cleanNearTextured.length + cleanMidTextured.length >= REGISTRATION_MIN_TEXTURED_PIXELS
+  ) {
+    bandIndices = cleanNearBand.concat(cleanMidBand);
+    texturedIndices = cleanNearTextured.concat(cleanMidTextured);
+    bandMaxGrad = Math.max(cleanNearMaxGrad, cleanMidMaxGrad);
+  } else if (
+    cleanNearBand.length + cleanMidBand.length + cleanFarBand.length >= 8
+    && cleanNearTextured.length + cleanMidTextured.length + cleanFarTextured.length >= REGISTRATION_MIN_TEXTURED_PIXELS
+  ) {
+    bandIndices = cleanNearBand.concat(cleanMidBand, cleanFarBand);
+    texturedIndices = cleanNearTextured.concat(cleanMidTextured, cleanFarTextured);
+    bandMaxGrad = Math.max(cleanNearMaxGrad, cleanMidMaxGrad, cleanFarMaxGrad);
+  } else {
+    bandIndices = nearBand;
+    texturedIndices = nearTextured;
+    bandMaxGrad = nearMaxGrad;
   }
 
   if (bandIndices.length < 8) {
@@ -802,6 +880,35 @@ export function alignCandidateToSourceOutsideMask(
     || chosen.texturedMean > REGISTRATION_MAX_TEXTURED_RESIDUAL
     || chosen.texturedHighFrac > REGISTRATION_MAX_TEXTURED_HIGH_ERROR_FRACTION
   ) {
+    // A localized spill right next to the mask (d in [3, 5], e.g. an adjacent erased tagline) can
+    // fail the narrow d in [3, 14] ribbon even when the surrounding exterior is geometrically locked.
+    // Any global shift, rotation or scale error degrades d in [6, 64] at least as strongly, so accept
+    // identity only when d in [6, 64] has substantial texture and tight zero-shift residual.
+    if (usedCleanNear && cleanOuter6Band.length >= 64 && cleanOuter6Textured.length >= 64) {
+      let oBandSum = 0;
+      for (let i = 0; i < cleanOuter6Band.length; i += 1) {
+        const off = cleanOuter6Band[i]! * 4;
+        oBandSum += Math.abs(rawCandidateRgba[off]! - sourceRgba[off]!)
+          + Math.abs(rawCandidateRgba[off + 1]! - sourceRgba[off + 1]!)
+          + Math.abs(rawCandidateRgba[off + 2]! - sourceRgba[off + 2]!);
+      }
+      const oBandMean = oBandSum / (cleanOuter6Band.length * 3);
+      let oTexSum = 0;
+      let oTexHigh = 0;
+      for (let i = 0; i < cleanOuter6Textured.length; i += 1) {
+        const off = cleanOuter6Textured[i]! * 4;
+        const dr = Math.abs(rawCandidateRgba[off]! - sourceRgba[off]!);
+        const dg = Math.abs(rawCandidateRgba[off + 1]! - sourceRgba[off + 1]!);
+        const db = Math.abs(rawCandidateRgba[off + 2]! - sourceRgba[off + 2]!);
+        oTexSum += dr + dg + db;
+        if (Math.max(dr, dg, db) >= REGISTRATION_PIXEL_ERROR_THRESHOLD) oTexHigh += 1;
+      }
+      const oTexMean = oTexSum / (cleanOuter6Textured.length * 3);
+      const oTexHighFrac = oTexHigh / cleanOuter6Textured.length;
+      if (oBandMean <= 8 && oTexMean <= 10 && oTexHighFrac <= 0.1) {
+        return identityOk(false, oBandMean, oTexMean);
+      }
+    }
     return rejectMisaligned(false, chosen.bandMean, chosen.texturedMean);
   }
 
@@ -1006,9 +1113,31 @@ export function detectBoundarySpillDiscontinuity(
   });
 }
 
+const PIXEL_LOCK_LINEAR_BUCKETS = 4096;
+let cachedSrgb8ToLinear: Float64Array | null = null;
+let cachedLinearToSrgb8: Uint8Array | null = null;
+
+function getPixelLockSrgb8ToLinear(): Float64Array {
+  if (!cachedSrgb8ToLinear) {
+    cachedSrgb8ToLinear = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+  }
+  return cachedSrgb8ToLinear;
+}
+
+function pixelLockLinearToSrgb8(linear: number): number {
+  if (!cachedLinearToSrgb8) {
+    cachedLinearToSrgb8 = Uint8Array.from({ length: PIXEL_LOCK_LINEAR_BUCKETS + 1 }, (_, index) =>
+      Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(index / PIXEL_LOCK_LINEAR_BUCKETS))) * 255),
+    );
+  }
+  const clamped = Math.min(1, Math.max(0, linear));
+  return cachedLinearToSrgb8[Math.round(clamped * PIXEL_LOCK_LINEAR_BUCKETS)]!;
+}
+
 /**
- * Composites `rawCandidateRgba` onto `sourceRgba` strictly inside `mask` with an inward-only feather,
- * restoring every outside-mask pixel bit-identically to `sourceRgba` and asserting `outsideFeatherMaxDelta === 0`.
+ * Composites `rawCandidateRgba` onto `sourceRgba` strictly inside `mask` with a linear-light
+ * raised-cosine inward-only feather, restoring every outside-mask pixel bit-identically to
+ * `sourceRgba` and asserting `outsideFeatherMaxDelta === 0`.
  */
 export function compositeWithInwardMaskLock(
   sourceRgba: Uint8Array,
@@ -1030,6 +1159,7 @@ export function compositeWithInwardMaskLock(
 
   const featherWeights = inwardFeatherWeights(mask, width, height, inwardFeatherPx);
   const pixels = new Uint8Array(sourceRgba);
+  const srgb8ToLinear = getPixelLockSrgb8ToLinear();
 
   let rawOutsideChangedPixels = 0;
   let rawOutsideMaxDelta = 0;
@@ -1052,11 +1182,22 @@ export function compositeWithInwardMaskLock(
     }
     editableAreaPixels += 1;
     if (sourceRgba[off + 3] === 0) continue;
+    // Raised-cosine curve smooths the inward seam in linear light while preserving weight 0 outside the mask.
+    const blend = w >= 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * w);
     let changed = false;
     for (let c = 0; c < 3; c += 1) {
       const src = sourceRgba[off + c]!;
       const cand = rawCandidateRgba[off + c]!;
-      const next = w >= 1 ? cand : Math.round(src + w * (cand - src));
+      let next: number;
+      if (src === cand) {
+        next = src;
+      } else if (blend >= 1) {
+        next = cand;
+      } else {
+        const linSrc = srgb8ToLinear[src]!;
+        const linCand = srgb8ToLinear[cand]!;
+        next = pixelLockLinearToSrgb8(linSrc + blend * (linCand - linSrc));
+      }
       pixels[off + c] = next;
       if (next !== src) changed = true;
     }

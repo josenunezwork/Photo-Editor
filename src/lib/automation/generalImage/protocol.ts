@@ -85,7 +85,7 @@ function regionChainProposal(value: unknown): GeneralImageRegionChainProposal | 
 
 export function generalImageRegionChainCapacity(request: GeneralImageModelRequest): number {
   if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision || request.collectionBinding || request.loadedMethod
-    || request.assets.some(asset => asset.role === 'reference') || !request.regionCapabilities?.length) return 0;
+    || !request.regionCapabilities?.length) return 0;
   return Math.max(0, Math.min(request.regionChainMaxSteps ?? 0, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS,
     request.remainingRegionOperations ?? 0, request.remainingExperiments));
 }
@@ -204,6 +204,10 @@ function regionFallback(value: unknown, operation: import('./regionTypes').Gener
   return v && typeof v.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v.modelId) && prompt?.kind === 'geometric' && prompt.label === undefined && operation.kind === 'segment' && operation.prompt.kind === 'text' ? { modelId: v.modelId, prompt } : null;
 }
 function initialAction(value: unknown): import('./types').GeneralImageInitialAction | null {
+  if (isExactDataRecord(value) && value.kind === 'chain') {
+    const chain = regionChainProposal(value);
+    return chain && !(chain.edit?.requirementIds?.length) ? chain : null;
+  }
   const load = readExactDataRecord(value, { required: ['kind', 'methodId', 'contentDigest'] });
   if (load?.kind === 'method-load' && id(load.methodId) && typeof load.contentDigest === 'string' && /^[a-f0-9]{64}$/.test(load.contentDigest)) return { kind: 'method-load', methodId: load.methodId, contentDigest: load.contentDigest };
   const v = readExactDataRecord(value, { required: ['kind', 'operation', 'explanation'], optional: ['zeroMatchFallback'] });

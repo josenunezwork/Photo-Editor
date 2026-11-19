@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterRepeatedPaneBank, type SamBankAcceptedBox } from './samBankRegularity';
+import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES, type SamBankAcceptedBox } from './samBankRegularity';
 
 const WIDTH = 1380;
 const HEIGHT = 698;
@@ -409,5 +409,103 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       sourceRgba: scene,
     });
     expect(result.inferredPanes).toHaveLength(0);
+  });
+
+  it('activates at 4 detections (SAM_BANK_MIN_INSTANCES) and recovers a 4-pane sparse oblique grid', () => {
+    expect(SAM_BANK_MIN_INSTANCES).toBe(4);
+    const sourceRgba = buildSyntheticLockerScene();
+    // Only 4 panes detected: Col 2 Rows 0-1 and Col 3 Rows 0-1 (2 columns x 2 rows = 4 detections).
+    const sparse = RECORDED_CLOSED_PANES.filter(p => (p.col === 2 || p.col === 3) && (p.row === 0 || p.row === 1));
+    expect(sparse).toHaveLength(4);
+    const boxes: SamBankAcceptedBox[] = sparse.map((pane, index) => ({
+      score: 0.72 - index * 0.02,
+      bbox: { x: pane.x, y: pane.y, width: pane.width, height: pane.height },
+      area: pane.width * pane.height,
+    }));
+    const unionAlpha = new Uint8Array(WIDTH * HEIGHT);
+    for (const box of boxes) fillRectAlpha(unionAlpha, WIDTH, HEIGHT, box.bbox);
+
+    const result = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: WIDTH,
+      height: HEIGHT,
+      sourceRgba,
+    });
+
+    expect(result.applied).toBe(true);
+    // Perspective outward column extension recovers closed cells along the oblique locker bank without touching wall windows.
+    expect(result.keptPanes.length).toBeGreaterThanOrEqual(16);
+    expect(result.inferredPanes.length).toBeGreaterThanOrEqual(12);
+    for (const win of RECORDED_WALL_WINDOWS) {
+      let inside = 0;
+      for (let y = win.y; y < win.y + win.height; y += 1) {
+        for (let x = win.x; x < win.x + win.width; x += 1) {
+          if (result.alpha[y * WIDTH + x]! > 0) inside += 1;
+        }
+      }
+      expect(inside).toBe(0);
+    }
+    expect(result.alpha[(OPEN_CUBBY.y + 40) * WIDTH + (OPEN_CUBBY.x + 30)]).toBe(0);
+  });
+
+  it('reconstructs an entire missing interior column with perspective width and pitch taper', () => {
+    const sourceRgba = buildSyntheticLockerScene();
+    // Drop ALL 4 panes of Col 5 (x=395, width=43) so SAM completely missed an interior column.
+    const detectedPanes = RECORDED_CLOSED_PANES.filter(p => p.col !== 5);
+    const boxes: SamBankAcceptedBox[] = detectedPanes.map((pane, index) => ({
+      score: 0.9 - index * 0.002,
+      bbox: { x: pane.x, y: pane.y, width: pane.width, height: pane.height },
+      area: pane.width * pane.height,
+    }));
+    const unionAlpha = new Uint8Array(WIDTH * HEIGHT);
+    for (const box of boxes) fillRectAlpha(unionAlpha, WIDTH, HEIGHT, box.bbox);
+
+    const result = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: WIDTH,
+      height: HEIGHT,
+      sourceRgba,
+    });
+
+    expect(result.applied).toBe(true);
+    expect(result.keptPanes).toHaveLength(47);
+    expect(result.inferredPanes).toHaveLength(4);
+    for (const col5Pane of RECORDED_CLOSED_PANES.filter(p => p.col === 5)) {
+      const cx = Math.floor(col5Pane.x + col5Pane.width / 2);
+      const cy = Math.floor(col5Pane.y + col5Pane.height / 2);
+      expect(result.alpha[cy * WIDTH + cx]).toBe(255);
+    }
+  });
+
+  it('recovers a 4-row oblique bank with zero full 4-row columns via perspective fan slopes', () => {
+    const sourceRgba = buildSyntheticLockerScene();
+    // 6 panes spanning 3 columns and all 4 rows, with zero full 4-row columns (max 2 per column).
+    const sparse = RECORDED_CLOSED_PANES.filter(p =>
+      (p.col === 1 && (p.row === 0 || p.row === 3))
+      || (p.col === 2 && (p.row === 1 || p.row === 2))
+      || (p.col === 3 && (p.row === 0 || p.row === 3)),
+    );
+    expect(sparse).toHaveLength(6);
+    const boxes: SamBankAcceptedBox[] = sparse.map((pane, index) => ({
+      score: 0.78 - index * 0.02,
+      bbox: { x: pane.x, y: pane.y, width: pane.width, height: pane.height },
+      area: pane.width * pane.height,
+    }));
+    const unionAlpha = new Uint8Array(WIDTH * HEIGHT);
+    for (const box of boxes) fillRectAlpha(unionAlpha, WIDTH, HEIGHT, box.bbox);
+
+    const result = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: WIDTH,
+      height: HEIGHT,
+      sourceRgba,
+    });
+
+    expect(result.applied).toBe(true);
+    expect(result.keptPanes.length).toBeGreaterThanOrEqual(40);
+    expect(result.alpha[(OPEN_CUBBY.y + 40) * WIDTH + (OPEN_CUBBY.x + 30)]).toBe(0);
   });
 });

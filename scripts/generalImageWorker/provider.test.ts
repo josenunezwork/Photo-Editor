@@ -781,6 +781,54 @@ describe('general image provider backend', () => {
     expect(decodedMask.data[maskOffset + 3]).toBe(0);
     expect(decodedMask.data[maskOffset + 7]).toBe(255);
   });
+
+  it('uses a high-quality PNG focus-window crop for small masked regions and restores strictly inside the mask', async () => {
+    const w = 1000, h = 1000;
+    const photoBytes = new Uint8Array(w * h * 4);
+    const maskBytes = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      photoBytes.set([80 + (x % 40), 90 + (y % 40), 110, x === 660 ? 180 : 255], o);
+      if (x >= 620 && x < 730 && y >= 120 && y < 230) maskBytes[o + 3] = 255;
+    }
+    const photo = { id: 'source', name: 'locker', role: 'source' as const, width: w, height: h, rgbaBase64: Buffer.from(photoBytes).toString('base64') };
+    const badgeMask = { id: 'mask', name: 'badge', role: 'mask' as const, width: w, height: h, rgbaBase64: Buffer.from(maskBytes).toString('base64') };
+    const replyData = new Uint8Array(1024 * 1024 * 4);
+    for (let i = 0; i < replyData.length; i += 4) replyData.set([150, 160, 170, 255], i);
+    const replyPng = encodeRgba8Png({ width: 1024, height: 1024, data: replyData });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(replyPng).toString('base64') }] }), { status: 200 }));
+    const edited = await provider(fetcher, true).imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-focus', intentEpoch: 0, prompt: 'Remove the badge.',
+      source: photo, mask: badgeMask, maxCostMicros: 250_000,
+    }, signal);
+    const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
+    expect(form.get('quality')).toBe('high');
+    expect(form.get('size')).toBe('1024x1024');
+    expect(form.get('output_format')).toBe('png');
+    expect(String(form.get('prompt'))).toContain('magnified crop of a larger photo');
+    expect(edited.measurements.frameMappingVersion).toBe(2);
+    expect(edited.measurements.sourceToCarrierScaleX).toBeGreaterThan(3.5);
+    const out = decodeGeneralImagePixels(edited.pixels)!;
+    // Pixels outside the mask stay verbatim source; inside center moves to [150, 160, 170]; alpha preserved everywhere.
+    for (let y = 0; y < h; y += 7) for (let x = 0; x < w; x += 7) {
+      const o = (y * w + x) * 4;
+      expect(out[o + 3]).toBe(photoBytes[o + 3]);
+      if (maskBytes[o + 3] === 0) expect(Array.from(out.subarray(o, o + 4))).toEqual(Array.from(photoBytes.subarray(o, o + 4)));
+    }
+    const center = (175 * w + 675) * 4;
+    expect(Array.from(out.subarray(center, center + 3))).toEqual([150, 160, 170]);
+  }, 15000);
+
+  it('refuses approvedReference fail-closed on OpenAI image edit before sending any bytes', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const refAsset = { id: 'ref-1', name: 'Ref', role: 'reference' as const, width: 1, height: 1, rgbaBase64: source.rgbaBase64 };
+    await expect(provider(fetcher, true).imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Edit.',
+      source, mask: null, maxCostMicros: 250_000,
+      approvedReference: { asset: refAsset, purpose: 'Match finish.', disclosed: true },
+    }, signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });
 
 describe('closed representative selection', () => {

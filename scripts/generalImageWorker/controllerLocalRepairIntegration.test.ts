@@ -22,7 +22,7 @@ const proposalPixels = px([1,2,3,255,40,5,6,255,7,8,9,255]);
 const finalPixels = px([1,2,3,255,60,5,6,255,7,8,9,255]);
 const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
 const smallInputs = { source, mask, footprint, proposalPixels };
-async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number; refreshWithoutImageService?: boolean; observationFirst?: boolean; evidenceOnly?: boolean; parentEvidenceCapacity?: boolean }> = {}) {
+async function fixture(registered: boolean, options: Readonly<{ generic?: boolean; missingProof?: boolean; invalidPixels?: GeneralImagePixels; expertReady?: boolean; allowance?: number; inspect?: boolean; descendant?: boolean; fillerCount?: number; refreshWithoutImageService?: boolean; observationFirst?: boolean; evidenceOnly?: boolean; parentEvidenceCapacity?: boolean; passingGate?: boolean; throw409OnSecondCritic?: boolean }> = {}) {
   const evidenceBytes = Uint8Array.from({ length: 4096 }, (_, index) => [1, 2, 3, 255][index % 4]!);
   const evidenceProposal = evidenceBytes.slice(); evidenceProposal[4] = 40;
   const evidenceMask = Uint8Array.from({ length: 4096 }, (_, index) => index === 7 ? 255 : 0);
@@ -58,7 +58,13 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
         return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', program: 'integrate', explanation: 'Integrate the reviewed proposal', requirementIds: ['req-1','req-2'] });
       }
       critics.push(request);
-      const prepared = await registry.prepareReview(request, signal); expect(prepared).not.toBeNull();
+      if (options.throw409OnSecondCritic && critics.length === 2) {
+        throw new Error('The local image worker refused the request (409 working-input-unavailable).');
+      }
+      const prepared = await registry.prepareReview(request, signal);
+      if (!prepared) {
+        throw new Error('The local image worker refused the request (409 working-input-unavailable).');
+      }
       if (options.evidenceOnly && reviewInspections < 2) {
         const index = reviewInspections++; const x = [320, 640][index]!; const views = index === 1 ? [{ assetId: 'candidate-1', rect: { x, y: 0, width: 1, height: 1 } }] : ['source', 'candidate-1'].map(assetId => ({ assetId, rect: { x, y: 0, width: 1, height: 1 } }));
         const inspected = generalImageTestTurn(request, { kind: 'inspect', views }); registry.settleReviewOutcome(prepared!.token, inspected, signal); return inspected;
@@ -108,7 +114,10 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
     }),
     cancel: vi.fn(async () => { live = false; registry.revoke(); }),
   };
-  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { createTaskId: () => 'task' });
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    createTaskId: () => 'task',
+    ...(options.passingGate ? { deliveryPolicy: { gate: () => ({ pass: true, failures: [], measured: ['product-hue'] }), gateVetoesAccept: true } } : {}),
+  });
   const start = () => controller.start({ goal: 'Improve appearance while preserving the scene', assets: [source, mask], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 10, maxModelCostMicros: options.allowance ?? 8_000_000 });
   return { worker, registry, controller, start, critics };
 }
@@ -200,5 +209,28 @@ describe('actual host and private registry local repair integration', () => {
     else { const actual = vi.mocked(f.worker.experiment).getMockImplementation()!; vi.mocked(f.worker.experiment).mockImplementation(async (...args) => { const result = await actual(...args); await gate; return result; }); }
     const work = f.start(); await vi.waitFor(() => expect(point === 'activation' ? f.worker.activateLocalRepairInput : f.worker.experiment).toHaveBeenCalledOnce()); const stopped = f.controller.stop(); release(); await Promise.all([work, stopped]);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [expect.objectContaining({ pixels: proposalPixels })] }); expect(f.critics).toHaveLength(1); if (point === 'activation') expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
+  });
+  it('routes a local-repair-input review to expert-critic even when deliveryGate passes cleanly (no 409 working-input-unavailable)', async () => {
+    const f = await fixture(false, { passingGate: true });
+    await f.start();
+    expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce();
+    expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+    // IE1 passed the clean gate so its initial review may use routine critic, while the local-repair-input child
+    // requires expert-critic under the worker's reviewed-local-integration lineage contract.
+    expect(f.critics[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
+    expect(f.critics.at(-1)?.routing).toEqual({ route: 'expert-critic', reason: 'generative-review' });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+    expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', pixels: finalPixels });
+    f.controller.dispose();
+  });
+  it('never delivers an unreviewed candidate when the worker refuses a critic review with 409 working-input-unavailable', async () => {
+    const f = await fixture(false, { passingGate: true, throw409OnSecondCritic: true });
+    await f.start();
+    const snap = f.controller.getSnapshot();
+    expect(snap.phase).toBe('partial');
+    expect(snap.candidates.at(-1)?.review).toBe('unreviewed');
+    expect(snap.selectedCandidateId).not.toBe(snap.candidates.at(-1)?.id);
+    expect(snap.delivery).toBeNull();
+    f.controller.dispose();
   });
 });
