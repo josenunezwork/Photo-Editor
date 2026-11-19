@@ -728,7 +728,7 @@ export type ClearMarkFromAlphaResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'mark-overlap' };
 
-const MARK_EXPLAINED_INK_MARGIN_PX = 2;
+const MARK_EXPLAINED_INK_MARGIN_PX = 3;
 /** Ignore single-LSB cutout feathering noise (alpha=1) while catching every real soft bridge or edge (alpha >= 2). */
 const MARK_MATTE_CONTACT_ALPHA = 2;
 
@@ -736,7 +736,7 @@ const MARK_MATTE_CONTACT_ALPHA = 2;
  * Inspects and clears a verified plain-background mark from the product matte.
  *
  * When `clearDetached` is true, measures 8-way connectivity on the matte BEFORE clearing anything (treating verified
- * ink as the only allowed bridge). If anything inside `mark.box` is not explained by verified ink plus a 2-px margin,
+ * ink as the only allowed bridge). If anything inside `mark.box` is not explained by verified ink plus a 3-px margin,
  * or if product matte connected outside `mark.box` touches or crosses verified ink, returns `{ ok: false, reason: 'mark-overlap' }`
  * without mutating `alpha`. Otherwise clears only pixels strictly inside `mark.box` that were not connected outside it.
  */
@@ -790,7 +790,6 @@ export function clearMarkFromAlpha(
   }
   const { labels } = labelComponents(onWithInkBridge, sourceWidth, sourceHeight, 8);
   const connectedProduct = new Set<number>();
-  const outsideMatteCount = new Map<number, number>();
   for (let py = 0; py < sourceHeight; py++) {
     const inY = py >= y && py < y + bh;
     const row = py * sourceWidth;
@@ -801,9 +800,7 @@ export function clearMarkFromAlpha(
       const lbl = labels[idx]!;
       if (lbl <= 0) continue;
       const distOutside = Math.max(0, x - px, px - (x + bw - 1), y - py, py - (y + bh - 1));
-      const count = (outsideMatteCount.get(lbl) ?? 0) + 1;
-      outsideMatteCount.set(lbl, count);
-      if (rawMatte.labels[idx] === mainMatteId || distOutside > MARK_EXPLAINED_INK_MARGIN_PX || count >= 4) {
+      if (rawMatte.labels[idx] === mainMatteId || distOutside > MARK_EXPLAINED_INK_MARGIN_PX) {
         connectedProduct.add(lbl);
       }
     }
