@@ -229,7 +229,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       id: 'c-1',
       pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
       summary: 'Opt 1',
-      measurement: { changedPixels: 1, totalPixels: 1, maxOutsideMaskDelta: 0 },
+      measurement: { changedPixels: 1, totalPixels: 1, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 10, opaquePixels: 1 },
       hardChecks: 'passed' as const,
       review: 'unreviewed' as const,
       reviewSummary: '',

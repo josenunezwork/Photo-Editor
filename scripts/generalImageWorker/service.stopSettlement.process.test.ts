@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
@@ -121,7 +121,7 @@ async function startFixture(options?: Readonly<{
       modelRouting: policy,
       imageService: descriptor,
     }),
-    propose: vi.fn(async request => ({
+    propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => ({
       proposal: { kind: 'question', question: 'Ready?', options: [] },
       receipt: {
         taskId: request.taskId,
