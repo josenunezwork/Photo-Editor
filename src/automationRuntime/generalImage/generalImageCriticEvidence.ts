@@ -219,10 +219,24 @@ export interface GeneralImageTargetCropMeasurement extends GeneralImageTargetCha
   readonly rect: GeneralImageInspectionRect;
 }
 
+export interface GeneralImageFlatPanelUniformity {
+  readonly bbox: GeneralImageInspectionRect;
+  readonly surroundPixels: number;
+  readonly insidePixels: number;
+  readonly surroundMeanLuma: number;
+  readonly insideMeanLuma: number;
+  readonly surroundVariance: number;
+  readonly insideVariance: number;
+  readonly varianceRatio: number;
+  readonly meanLumaShift: number;
+  readonly uneven: boolean;
+}
+
 export interface GeneralImageTargetCropEvidence {
   readonly rects: readonly GeneralImageInspectionRect[];
   readonly crops: readonly GeneralImageTargetCropMeasurement[];
   readonly aggregate: GeneralImageTargetChangeStats;
+  readonly flatPanelUniformity: readonly GeneralImageFlatPanelUniformity[];
 }
 
 function measureRectTargetChange(
@@ -388,6 +402,273 @@ function selectTargetCropRects(
   return generalImageCoveringRects(selected, width, height, maxRects);
 }
 
+function dilateBinarySeparable(src: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  const count = width * height;
+  if (radius <= 0) return src.slice();
+  const horiz = new Uint8Array(count);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let sum = 0;
+    const initEnd = Math.min(width - 1, radius);
+    for (let x = 0; x <= initEnd; x += 1) sum += src[row + x]!;
+    for (let x = 0; x < width; x += 1) {
+      if (sum > 0) horiz[row + x] = 1;
+      const outX = x - radius;
+      if (outX >= 0) sum -= src[row + outX]!;
+      const inX = x + radius + 1;
+      if (inX < width) sum += src[row + inX]!;
+    }
+  }
+  const out = new Uint8Array(count);
+  for (let x = 0; x < width; x += 1) {
+    let sum = 0;
+    const initEnd = Math.min(height - 1, radius);
+    for (let y = 0; y <= initEnd; y += 1) sum += horiz[y * width + x]!;
+    for (let y = 0; y < height; y += 1) {
+      if (sum > 0) out[y * width + x] = 1;
+      const outY = y - radius;
+      if (outY >= 0) sum -= horiz[outY * width + x]!;
+      const inY = y + radius + 1;
+      if (inY < height) sum += horiz[inY * width + x]!;
+    }
+  }
+  return out;
+}
+
+function localLumaRange5x5(luma: Float32Array, width: number, height: number): Float32Array {
+  const count = width * height;
+  const hMin = new Float32Array(count);
+  const hMax = new Float32Array(count);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const x0 = Math.max(0, x - 2);
+      const x1 = Math.min(width - 1, x + 2);
+      let lo = luma[row + x0]!;
+      let hi = lo;
+      for (let k = x0 + 1; k <= x1; k += 1) {
+        const v = luma[row + k]!;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      hMin[row + x] = lo;
+      hMax[row + x] = hi;
+    }
+  }
+  const range = new Float32Array(count);
+  for (let y = 0; y < height; y += 1) {
+    const y0 = Math.max(0, y - 2);
+    const y1 = Math.min(height - 1, y + 2);
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let lo = hMin[y0 * width + x]!;
+      let hi = hMax[y0 * width + x]!;
+      for (let ky = y0 + 1; ky <= y1; ky += 1) {
+        const mn = hMin[ky * width + x]!;
+        const mx = hMax[ky * width + x]!;
+        if (mn < lo) lo = mn;
+        if (mx > hi) hi = mx;
+      }
+      range[row + x] = hi - lo;
+    }
+  }
+  return range;
+}
+
+function measureFlatPanelUniformityBytes(
+  width: number,
+  height: number,
+  candBytes: Uint8Array,
+  maskBytes: Uint8Array | null,
+  maxPanels: number,
+): readonly GeneralImageFlatPanelUniformity[] {
+  if (maskBytes === null || maxPanels <= 0 || width < 16 || height < 16) return Object.freeze([]);
+  const count = width * height;
+  const luma = new Float32Array(count);
+  const maskBin = new Uint8Array(count);
+  let maskCount = 0;
+  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
+    luma[i] = 0.2126 * candBytes[off]! + 0.7152 * candBytes[off + 1]! + 0.0722 * candBytes[off + 2]!;
+    if (maskBytes[off + 3]! > 0) {
+      maskBin[i] = 1;
+      maskCount += 1;
+    }
+  }
+  if (maskCount < 300) return Object.freeze([]);
+
+  const lrange = localLumaRange5x5(luma, width, height);
+  const outer20 = dilateBinarySeparable(maskBin, width, height, 20);
+  const inner1 = dilateBinarySeparable(maskBin, width, height, 1);
+  const flatOuter = new Uint8Array(count);
+  const hardEdge = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    if (outer20[i] && !inner1[i] && lrange[i]! <= 3.0) flatOuter[i] = 1;
+    if (lrange[i]! > 12.0) hardEdge[i] = 1;
+  }
+  // Exclude a 6 px skirt around strong structural edges so door bevels and panel seams are not mistaken for blotches.
+  const nearHardEdge = dilateBinarySeparable(hardEdge, width, height, 6);
+
+  const visitedOuter = new Uint8Array(count);
+  const visitedInner = new Uint32Array(count);
+  const queue = new Int32Array(count);
+  const compPixels = new Int32Array(count);
+  const rawReports: GeneralImageFlatPanelUniformity[] = [];
+  let innerStamp = 1;
+
+  for (let start = 0; start < count; start += 1) {
+    if (!flatOuter[start] || visitedOuter[start]) continue;
+    let head = 0;
+    let tail = 0;
+    visitedOuter[start] = 1;
+    queue[tail++] = start;
+    let surCount = 0;
+    let surSum = 0;
+    let surSqSum = 0;
+    let srSum = 0;
+    let sgSum = 0;
+    let sbSum = 0;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      compPixels[surCount++] = cur;
+      const v = luma[cur]!;
+      surSum += v;
+      surSqSum += v * v;
+      const off = cur * 4;
+      srSum += candBytes[off]!;
+      sgSum += candBytes[off + 1]!;
+      sbSum += candBytes[off + 2]!;
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      if (cx > 0 && flatOuter[cur - 1] && !visitedOuter[cur - 1]) { visitedOuter[cur - 1] = 1; queue[tail++] = cur - 1; }
+      if (cx + 1 < width && flatOuter[cur + 1] && !visitedOuter[cur + 1]) { visitedOuter[cur + 1] = 1; queue[tail++] = cur + 1; }
+      if (cy > 0 && flatOuter[cur - width] && !visitedOuter[cur - width]) { visitedOuter[cur - width] = 1; queue[tail++] = cur - width; }
+      if (cy + 1 < height && flatOuter[cur + width] && !visitedOuter[cur + width]) { visitedOuter[cur + width] = 1; queue[tail++] = cur + width; }
+    }
+    if (surCount < 400) continue;
+    const surMean = surSum / surCount;
+    const surVar = Math.max(0, surSqSum / surCount - surMean * surMean);
+    if (Math.sqrt(surVar) > 1.5) continue;
+    const sr = srSum / surCount;
+    const sg = sgSum / surCount;
+    const sb = sbSum / surCount;
+
+    // Seed BFS into adjacent smooth inside-mask pixels on the same flat surface (within 4 px of this surrounding panel).
+    const stamp = innerStamp++;
+    let inHead = 0;
+    let inTail = 0;
+    for (let k = 0; k < surCount; k += 1) {
+      const idx = compPixels[k]!;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      for (let dy = -4; dy <= 4; dy += 2) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        const nRow = ny * width;
+        for (let dx = -4; dx <= 4; dx += 2) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= width) continue;
+          const nIdx = nRow + nx;
+          if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 5.0) continue;
+          const noff = nIdx * 4;
+          if (Math.abs(candBytes[noff]! - sr) <= 12 && Math.abs(candBytes[noff + 1]! - sg) <= 12 && Math.abs(candBytes[noff + 2]! - sb) <= 12) {
+            visitedInner[nIdx] = stamp;
+            queue[inTail++] = nIdx;
+          }
+        }
+      }
+    }
+    if (inTail < 16) continue;
+
+    let inCount = 0;
+    let inSum = 0;
+    let inSqSum = 0;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    while (inHead < inTail) {
+      const cur = queue[inHead++]!;
+      inCount += 1;
+      const v = luma[cur]!;
+      inSum += v;
+      inSqSum += v * v;
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+      const tryPush = (nIdx: number) => {
+        if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 5.0) return;
+        const noff = nIdx * 4;
+        if (Math.abs(candBytes[noff]! - sr) <= 12 && Math.abs(candBytes[noff + 1]! - sg) <= 12 && Math.abs(candBytes[noff + 2]! - sb) <= 12) {
+          visitedInner[nIdx] = stamp;
+          queue[inTail++] = nIdx;
+        }
+      };
+      if (cx > 0) tryPush(cur - 1);
+      if (cx + 1 < width) tryPush(cur + 1);
+      if (cy > 0) tryPush(cur - width);
+      if (cy + 1 < height) tryPush(cur + width);
+    }
+    if (inCount < 300 || maxX < minX || maxY < minY) continue;
+
+    const inMean = inSum / inCount;
+    const inVar = Math.max(0, inSqSum / inCount - inMean * inMean);
+    const varianceRatio = inVar / Math.max(surVar, 0.25);
+    const meanLumaShift = inMean - surMean;
+    const uneven = (varianceRatio >= 4.0 && inVar >= 1.5 && Math.abs(meanLumaShift) >= 2.0)
+      || (varianceRatio >= 6.0 && inVar >= 2.0);
+    rawReports.push(Object.freeze({
+      bbox: Object.freeze({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }),
+      surroundPixels: surCount,
+      insidePixels: inCount,
+      surroundMeanLuma: Math.round(surMean * 100) / 100,
+      insideMeanLuma: Math.round(inMean * 100) / 100,
+      surroundVariance: Math.round(surVar * 1000) / 1000,
+      insideVariance: Math.round(inVar * 1000) / 1000,
+      varianceRatio: Math.round(varianceRatio * 100) / 100,
+      meanLumaShift: Math.round(meanLumaShift * 100) / 100,
+      uneven,
+    }));
+  }
+
+  // Deduplicate panels where multiple surrounding strips reached the same cleaned interior box; keep the strongest surrounding evidence.
+  rawReports.sort((a, b) => Number(b.uneven) - Number(a.uneven) || (b.varianceRatio + Math.abs(b.meanLumaShift)) - (a.varianceRatio + Math.abs(a.meanLumaShift)) || b.surroundPixels - a.surroundPixels);
+  const deduped: GeneralImageFlatPanelUniformity[] = [];
+  for (const item of rawReports) {
+    const duplicate = deduped.some(prev => {
+      const ix0 = Math.max(prev.bbox.x, item.bbox.x);
+      const iy0 = Math.max(prev.bbox.y, item.bbox.y);
+      const ix1 = Math.min(prev.bbox.x + prev.bbox.width, item.bbox.x + item.bbox.width);
+      const iy1 = Math.min(prev.bbox.y + prev.bbox.height, item.bbox.y + item.bbox.height);
+      if (ix1 <= ix0 || iy1 <= iy0) return false;
+      const inter = (ix1 - ix0) * (iy1 - iy0);
+      const minArea = Math.min(prev.bbox.width * prev.bbox.height, item.bbox.width * item.bbox.height);
+      return inter / Math.max(minArea, 1) >= 0.7;
+    });
+    if (!duplicate) deduped.push(item);
+    if (deduped.length >= maxPanels) break;
+  }
+  return Object.freeze(deduped);
+}
+
+/**
+ * Compares luminance variance inside cleaned masked areas against immediately surrounding smooth flat panels,
+ * surfacing subtle grey drop-shadow unevenness or tonal patching for critic review.
+ */
+export function measureGeneralImageFlatPanelUniformity(
+  candidate: GeneralImagePixels,
+  mask: GeneralImagePixels | null,
+  maxPanels = 3,
+): readonly GeneralImageFlatPanelUniformity[] {
+  if (mask === null || candidate.width !== mask.width || candidate.height !== mask.height) return Object.freeze([]);
+  const candBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = decodeGeneralImagePixels(mask);
+  if (!candBytes || !maskBytes) return Object.freeze([]);
+  return measureFlatPanelUniformityBytes(candidate.width, candidate.height, candBytes, maskBytes, maxPanels);
+}
+
 /**
  * Selects up to `maxRects` 100% native target crop rects (primary, lowest-delta, and highest-delta components when
  * masked, or changed-extent crops when unmasked) and computes exact per-crop and aggregate target change measurements.
@@ -404,13 +685,23 @@ export function generalImageTargetCropEvidence(
   const maskBytes = mask ? decodeGeneralImagePixels(mask) : null;
   if (!srcBytes || !candBytes || (mask !== null && !maskBytes)) return null;
   const { width, height } = source;
-  const rects = selectTargetCropRects(width, height, srcBytes, candBytes, maskBytes, maxRects);
+  const flatPanelUniformity = measureFlatPanelUniformityBytes(width, height, candBytes, maskBytes, 3);
+  let rects = selectTargetCropRects(width, height, srcBytes, candBytes, maskBytes, maxRects);
+  const unevenPanels = flatPanelUniformity.filter(panel => panel.uneven);
+  if (unevenPanels.length > 0 && rects.length < maxRects) {
+    const extraBoxes = unevenPanels
+      .map(panel => panel.bbox)
+      .filter(box => !rects.some(existing => generalImageRectContains(existing, box)));
+    if (extraBoxes.length > 0) {
+      rects = generalImageCoveringRects([...rects, ...extraBoxes], width, height, maxRects);
+    }
+  }
   const crops = Object.freeze(rects.map(rect => Object.freeze({
     rect: Object.freeze({ ...rect }),
     ...measureRectTargetChange(width, srcBytes, candBytes, maskBytes, rect),
   })));
   const aggregate = measureRectTargetChange(width, srcBytes, candBytes, maskBytes, { x: 0, y: 0, width, height });
-  return Object.freeze({ rects: Object.freeze(rects), crops, aggregate });
+  return Object.freeze({ rects: Object.freeze(rects), crops, aggregate, flatPanelUniformity });
 }
 
 type CropPreviewFactory = (
@@ -447,6 +738,14 @@ export function formatGeneralImageTargetCropEvidence(evidence: GeneralImageTarge
     const r = crop.rect;
     lines.push(
       `Target crop [x=${r.x},y=${r.y},w=${r.width},h=${r.height}]: targetPixels=${crop.targetPixels}, meanAbsDelta=${crop.meanAbsoluteDelta.toFixed(2)}/255, changed=${pct(crop.changedPixels, crop.targetPixels)}, changedGt5=${pct(crop.changedPixelsGt5, crop.targetPixels)}, meanLumaDelta=${fmtLuma(crop.meanLumaDelta)}.`,
+    );
+  }
+  const reportedPanels = evidence.flatPanelUniformity.filter(panel => panel.uneven);
+  const panelList = reportedPanels.length > 0 ? reportedPanels : evidence.flatPanelUniformity.slice(0, 1);
+  for (const panel of panelList) {
+    const b = panel.bbox;
+    lines.push(
+      `Flat-panel uniformity [${b.x},${b.y},${b.width}x${b.height}]: insideVar=${panel.insideVariance.toFixed(2)}, surroundVar=${panel.surroundVariance.toFixed(2)} (ratio=${panel.varianceRatio.toFixed(2)}x), meanLumaShift=${fmtLuma(panel.meanLumaShift)}, status=${panel.uneven ? 'uneven' : 'uniform'}.`,
     );
   }
   return lines.join('\n');

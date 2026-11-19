@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import {
   GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE,
   evaluateGeneralImageMinimumVisibleChange,
@@ -304,6 +305,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(removal.turnGuidance).toContain('Intent: erase and reconstruct.');
     expect(removal.turnGuidance).toContain('ghost outlines at 100%');
     expect(removal.turnGuidance).toContain('broken border specks');
+    expect(removal.turnGuidance).toContain('Flat-panel uniformity');
 
     const recolor = prepareGeneralImageModelContract(makeCriticRequest(recolorGoal));
     expect(recolor.turnGuidance).toContain('Intent: product recolour.');
@@ -332,5 +334,28 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     const plannerContract = prepareGeneralImageModelContract(plannerReq);
     expect(plannerContract.turnGuidance).not.toContain('depth and darkening toward the back');
     expect(plannerContract.turnGuidance).not.toContain('ghost outlines at 100%');
+  });
+
+  it('steers erase-reconstruct planner turns to image-edit first on grown text masks, then free on-device plateRects composite and white cleanup, gating unmix-first on no drop shadow', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({
+      imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
+      revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    });
+    const plannerReq: GeneralImageModelRequest = {
+      ...makeCriticRequest(removalGoal),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+    };
+    bindGeneralImagePythonToolContext(plannerReq, toolkit, () => true);
+    const plannerContract = prepareGeneralImageModelContract(plannerReq);
+    expect(plannerContract.turnGuidance).toContain('unmix_overlay_text');
+    expect(plannerContract.turnGuidance).toContain('Run the bounded image-edit FIRST on the grown text mask');
+    expect(plannerContract.turnGuidance).toContain('mode="plates"');
+    expect(plannerContract.turnGuidance).toContain('plateRects');
+    expect(plannerContract.turnGuidance).toContain('clean_white_backdrop=True');
+    expect(plannerContract.turnGuidance).toContain('hasDropShadow == 0');
+    expect(plannerContract.turnGuidance).toContain('16 px');
+    expect(plannerContract.turnGuidance).toContain('do not double-dilate');
+    expect(plannerContract.turnGuidance).not.toContain('with pythonTools unmix_overlay_text before any paid image-edit');
   });
 });

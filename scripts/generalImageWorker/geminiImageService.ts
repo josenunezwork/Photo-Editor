@@ -219,6 +219,78 @@ export interface GeminiFullFramePlan {
   readonly mapping: GeminiFrameMapping;
 }
 
+export const FOCUS_WINDOW_MIN_EXTERIOR_TEXTURE_SHARE = 0.22;
+export const FOCUS_WINDOW_MIN_FULL_FRAME_SHARE_GAIN = 0.04;
+const FOCUS_WINDOW_ANCHOR_GRADIENT = 12;
+const FOCUS_WINDOW_MIN_TEXTURED_PIXELS = 256;
+
+/**
+ * Verifies a magnified focus crop retains enough unmasked exterior texture anchors for post-edit registration.
+ * On studio-white product photos where a wide text mask covers most of the cropped object, cropping away
+ * exterior landmarks can drop unmasked texture below 22% and cause alignment rejection; falling back to the
+ * full frame keeps all rigid anchors visible.
+ */
+export function focusWindowHasEnoughExteriorAnchors(
+  source: Uint8Array | null | undefined,
+  mask: Uint8Array | null,
+  width: number,
+  height: number,
+  focus: GeminiFocusWindow,
+): boolean {
+  const count = width * height;
+  if (!source || !mask || source.length !== count * 4 || mask.length !== count * 4 || width < 3 || height < 3) return true;
+  const fx0 = focus.x;
+  const fy0 = focus.y;
+  const fx1 = focus.x + focus.width;
+  const fy1 = focus.y + focus.height;
+  let fullTotTex = 0;
+  let fullOutTex = 0;
+  let focusTotTex = 0;
+  let focusOutTex = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    const inFocusY = y >= fy0 && y < fy1;
+    for (let x = 1; x < width - 1; x += 1) {
+      const idx = row + x;
+      const off = idx * 4;
+      if (source[off + 3]! === 0) continue;
+      const r = source[off]!;
+      const g = source[off + 1]!;
+      const b = source[off + 2]!;
+      const nL = off - 4;
+      const nR = off + 4;
+      const nU = off - width * 4;
+      const nD = off + width * 4;
+      const textured = (
+        Math.abs(r - source[nL]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(g - source[nL + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(b - source[nL + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(r - source[nR]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(g - source[nR + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(b - source[nR + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(r - source[nU]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(g - source[nU + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(b - source[nU + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(r - source[nD]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(g - source[nD + 1]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+        || Math.abs(b - source[nD + 2]!) >= FOCUS_WINDOW_ANCHOR_GRADIENT
+      );
+      if (!textured) continue;
+      const unmasked = mask[off + 3]! === 0;
+      fullTotTex += 1;
+      if (unmasked) fullOutTex += 1;
+      if (inFocusY && x >= fx0 && x < fx1) {
+        focusTotTex += 1;
+        if (unmasked) focusOutTex += 1;
+      }
+    }
+  }
+  if (focusTotTex < FOCUS_WINDOW_MIN_TEXTURED_PIXELS || fullTotTex < FOCUS_WINDOW_MIN_TEXTURED_PIXELS) return true;
+  const focusOutShare = focusOutTex / focusTotTex;
+  const fullOutShare = fullOutTex / fullTotTex;
+  return !(focusOutShare < FOCUS_WINDOW_MIN_EXTERIOR_TEXTURE_SHARE && fullOutShare > focusOutShare + FOCUS_WINDOW_MIN_FULL_FRAME_SHARE_GAIN);
+}
+
 /**
  * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
  * Under imageSize 'auto', uses '2K' (2528x1696) whenever the padded focus crop or unmasked frame has
@@ -233,20 +305,22 @@ export function selectGeminiFullFramePlan(
   imageSize: '1K' | '2K' | 'auto',
   focusMode: 'off' | 'auto',
   lite = false,
+  source: Uint8Array | null = null,
 ): GeminiFullFramePlan | null {
   if (imageSize !== 'auto') {
     const canvas = fullFrameCanvasFor(width, height, imageSize, lite);
     if (!canvas) return null;
     const frameMapping = createGeminiFrameMapping(width, height, canvas.width, canvas.height);
     if (!frameMapping) return null;
-    const focus = focusMode === 'auto' ? planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height) : null;
+    const rawFocus = focusMode === 'auto' ? planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height) : null;
+    const focus = rawFocus && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, rawFocus) ? rawFocus : null;
     return { imageSize, canvas, focus, mapping: focus ? focus.mapping : frameMapping };
   }
   const fullFrame1K = fullFrameCanvasFor(width, height, '1K', lite);
   const upscaleDetail = isGeminiUpscaleDetailPrompt(prompt);
   if (mask !== null && focusMode === 'auto') {
     const focus2K = !lite ? planGeminiFocusWindow(mask, width, height, CANVAS_2K.width, CANVAS_2K.height, fullFrame1K ?? undefined) : null;
-    if (focus2K && (Math.max(focus2K.width, focus2K.height) > 1024 || upscaleDetail)) {
+    if (focus2K && (Math.max(focus2K.width, focus2K.height) > 1024 || upscaleDetail) && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
       return { imageSize: '2K', canvas: CANVAS_2K, focus: focus2K, mapping: focus2K.mapping };
     }
     const candidates1K = CANVASES.filter(c => FOCUS_1K_RATIOS.has(c.ratio));
@@ -261,10 +335,12 @@ export function selectGeminiFullFramePlan(
       }
     }
     if (best1K) {
-      if (focus2K && Math.max(best1K.focus.width, best1K.focus.height) > 1024) {
+      if (focus2K && Math.max(best1K.focus.width, best1K.focus.height) > 1024 && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
         return { imageSize: '2K', canvas: CANVAS_2K, focus: focus2K, mapping: focus2K.mapping };
       }
-      return { imageSize: '1K', canvas: best1K.canvas, focus: best1K.focus, mapping: best1K.focus.mapping };
+      if (focusWindowHasEnoughExteriorAnchors(source, mask, width, height, best1K.focus)) {
+        return { imageSize: '1K', canvas: best1K.canvas, focus: best1K.focus, mapping: best1K.focus.mapping };
+      }
     }
   }
   if (!lite && (Math.max(width, height) > 1024 || upscaleDetail)) {
@@ -696,7 +772,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
       const { width, height } = request.source;
       if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
-      const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite) : null;
+      const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source) : null;
       const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
       const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
       if (boundMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);

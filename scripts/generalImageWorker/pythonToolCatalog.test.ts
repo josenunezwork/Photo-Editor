@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -133,5 +133,23 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(recolor.inputs).toContain('texture 0-1 (default 1) keeps that share of the surface\'s fine texture at the source\'s own lightness amplitude');
     expect(source).toContain('texture=0 is recolor-to-target-v7 exactly.');
     expect(source).toContain('raise ValueError("texture must be between 0 and 1")');
+  });
+
+  it('advertises unmix_overlay_text for post-image-edit plateRects compositing, white-backdrop cleanup, and shadow-gated unmix-first', () => {
+    const unmix = catalog.unmixOverlayText!;
+    expect(unmix).toBeDefined();
+    expect(unmix.revision).toBe(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION);
+    expect(unmix.call).toContain('unmix_overlay_text(image_rgba, overlay_mask, *, mode="auto", base_rgba=None, plate_mask=None, edit_mask=None, overlay_color="auto", clean_white_backdrop=True)');
+    expect(unmix.useWhen).toContain('Run the bounded image-edit FIRST on the grown text mask');
+    expect(unmix.useWhen).toContain('mode="plates"');
+    expect(unmix.useWhen).toContain('plateRects');
+    expect(unmix.useWhen).toContain('hasDropShadow == 0');
+    expect(unmix.returns).toContain('plateRects');
+    expect(unmix.returns).toContain('hasDropShadow');
+    expect(unmix.returns).toContain('unmixFirstAllowed');
+    expect(unmix.returns).toContain('whiteBackdropCleanedPx');
+    expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('unmixOverlayText');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
+    for (const key of ['isTranslucent', 'hasDropShadow', 'unmixFirstAllowed', 'overlayAlpha', 'platesRecovered', 'whiteBackdropCleanedPx', 'residualChromaP95']) expect(source).toContain(`"${key}":`);
   });
 });
