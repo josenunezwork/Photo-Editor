@@ -30,7 +30,7 @@ const sampleCandidate: GeneralImageCandidate = {
   id: 'candidate-1',
   pixels: candidatePixels,
   summary: 'Locker glass draft 1.',
-  measurement: { changedPixels: 4, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 20, maxDelta: 40 },
+  measurement: { changedPixels: 4, totalPixels: 4, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 20, opaquePixels: 4 },
   hardChecks: 'passed',
   review: 'unreviewed',
   reviewSummary: 'Stopped before model review.',
