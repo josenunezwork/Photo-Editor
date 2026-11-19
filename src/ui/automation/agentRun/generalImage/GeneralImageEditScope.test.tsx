@@ -192,4 +192,113 @@ describe('edit scope UI controls', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }));
     expect(onAdjustArea).toHaveBeenCalledWith('brush');
   });
+
+  it('shows the exact locked-area sentence only when pixelLock is verified, the whole-photo sentence only when whole-photo was chosen, and neither when unverified', async () => {
+    const baseCandidate = {
+      id: 'cand-1',
+      pixels: { width: 2, height: 2, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255)) },
+      summary: 'Updated photo',
+      measurements: {},
+      hardChecks: 'passed' as const,
+      measurement: { changedPixels: 2, totalPixels: 4, changedFraction: 0.5, maxChannelDelta: 20, maxOutsideMaskDelta: 0 },
+      review: 'accepted' as const,
+      reviewSummary: 'Looks good',
+      issues: [],
+      metRequirementIds: [],
+      unmetRequirementIds: [],
+    };
+    const renderResultView = async (candidate: typeof baseCandidate & { pixelLock?: unknown; editScope?: unknown }) => {
+      cleanup();
+      const readyView: GeneralImageTaskView = {
+        ...makePausedView(),
+        phase: 'ready',
+        terminalReason: 'accepted',
+        question: null,
+        candidates: [candidate as never],
+        selectedCandidateId: candidate.id,
+        incumbentCandidateId: candidate.id,
+      };
+      const controller: GeneralImageTaskController = {
+        getSnapshot: () => readyView,
+        subscribe: () => () => {},
+        start: vi.fn(),
+        authorizeWholePhoto: vi.fn(),
+        answer: vi.fn(),
+        steer: vi.fn(),
+        correct: vi.fn(),
+        withdrawDirection: vi.fn(),
+        hold: vi.fn(),
+        resume: vi.fn(),
+        proceed: vi.fn(),
+        setPace: vi.fn(),
+        selectCandidate: vi.fn(),
+        keep: vi.fn(),
+        continueAssignment: vi.fn(),
+        stop: vi.fn(),
+        dispose: vi.fn(),
+      };
+      render(
+        <GeneralImageTaskPanel
+          initialGoal="Edit photo"
+          initialPairingAddress="http://127.0.0.1:4319"
+          onClose={vi.fn()}
+          pairWorker={vi.fn().mockResolvedValue({ controller, status: readyWorker() })}
+          readAsset={vi.fn()}
+          captureCurrentPhoto={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await screen.findAllByText('Looks good');
+    };
+
+    // 1. Verified pixelLock -> exact locked-area sentence, NOT whole-photo sentence.
+    await renderResultView({
+      ...baseCandidate,
+      pixelLock: {
+        changedAreaMaskAlpha8Base64: btoa(String.fromCharCode(255, 255, 0, 0)),
+        width: 2,
+        height: 2,
+        inwardFeatherPx: 2,
+        outsideAreaMaxDelta: 0,
+        outsideAreaChangedPixels: 0,
+        insideAreaChangedPixels: 2,
+        editableAreaPixels: 2,
+        summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+      },
+      editScope: { kind: 'region' },
+    });
+    expect(screen.getByText(PIXEL_LOCK_COPY.zeroOutsideSentence)).toBeTruthy();
+    expect(screen.queryByText(PIXEL_LOCK_COPY.wholePhotoChoiceSentence)).toBeNull();
+
+    // 2. Whole-photo user-click flag -> exact whole-photo sentence, NOT locked-area sentence.
+    await renderResultView({
+      ...baseCandidate,
+      editScope: { kind: 'whole-photo', taskId: 'task-ui-scope', turnId: 0, grantedBy: 'user-click' },
+    });
+    expect(screen.getByText(PIXEL_LOCK_COPY.wholePhotoChoiceSentence)).toBeTruthy();
+    expect(screen.queryByText(PIXEL_LOCK_COPY.zeroOutsideSentence)).toBeNull();
+
+    // 3. Unverified candidate (no pixelLock, no whole-photo flag) -> NEITHER sentence.
+    await renderResultView({ ...baseCandidate });
+    expect(screen.queryByText(PIXEL_LOCK_COPY.zeroOutsideSentence)).toBeNull();
+    expect(screen.queryByText(PIXEL_LOCK_COPY.wholePhotoChoiceSentence)).toBeNull();
+
+    // 4. Unverified/tampered pixelLock (outsideAreaChangedPixels > 0) -> NEITHER sentence.
+    await renderResultView({
+      ...baseCandidate,
+      pixelLock: {
+        changedAreaMaskAlpha8Base64: btoa(String.fromCharCode(255, 255, 0, 0)),
+        width: 2,
+        height: 2,
+        inwardFeatherPx: 2,
+        outsideAreaMaxDelta: 1,
+        outsideAreaChangedPixels: 1,
+        insideAreaChangedPixels: 2,
+        editableAreaPixels: 2,
+        summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+      },
+    });
+    expect(screen.queryByText(PIXEL_LOCK_COPY.zeroOutsideSentence)).toBeNull();
+    expect(screen.queryByText(PIXEL_LOCK_COPY.wholePhotoChoiceSentence)).toBeNull();
+  });
 });

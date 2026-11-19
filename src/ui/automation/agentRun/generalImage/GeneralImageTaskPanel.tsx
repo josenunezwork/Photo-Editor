@@ -26,6 +26,7 @@ import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, Gen
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { generalImageResultScopeSentence } from '@/lib/automation/generalImage/pixelLock';
 import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
@@ -971,7 +972,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => { current = false; };
   }, [cardActive, sendMaskAsset, sourceCapture, assets]);
   const sendRegionSummary = (sendMaskAsset || sourceCapture?.areaEdit || activeSelection) ? COPY.regionDetails(1) : null;
-  const areaScopedResult = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || mask !== null);
+  const selectedScopeSentence = generalImageResultScopeSentence(selected);
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
       && selected
@@ -1115,13 +1116,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected && (selected.pixelLock || areaScopedResult) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{selected.pixelLock ? selected.pixelLock.summarySentence : RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
-                {areaScopedResult && !(keptUndone) ? <p data-general-image-area-preserved="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.onlyMarkedAreaChanged}</p> : null}
+                {selectedScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}

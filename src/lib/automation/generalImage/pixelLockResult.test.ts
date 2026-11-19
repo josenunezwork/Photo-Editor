@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { buildGeneralImagePixelLockSummary, parseGeneralImagePixelLockSummary } from './pixelLock';
+import { buildGeneralImagePixelLockSummary, generalImageResultScopeSentence, parseGeneralImagePixelLockSummary } from './pixelLock';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
 import { encodeGeneralImagePixels } from './pixels';
 import { parseGeneralImageServiceResult } from './protocol';
@@ -138,5 +138,37 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
     expect(selected!.pixelLock!.insideAreaChangedPixels).toBeGreaterThan(0);
     expect(selected!.pixelLock!.changedAreaMaskAlpha8Base64.length).toBeGreaterThan(0);
     controller.dispose();
+  });
+
+  it('returns plain-language result scope sentences only when verified lock or whole-photo flag holds', () => {
+    expect(PIXEL_LOCK_COPY.zeroOutsideSentence).toBe('Only the marked area was changed. 0 pixels changed outside it.');
+    expect(PIXEL_LOCK_COPY.wholePhotoChoiceSentence).toBe('The whole photo was open to change — your choice');
+
+    const verifiedLock = {
+      changedAreaMaskAlpha8Base64: btoa(String.fromCharCode(255, 0)),
+      width: 2,
+      height: 1,
+      inwardFeatherPx: 2,
+      outsideAreaMaxDelta: 0,
+      outsideAreaChangedPixels: 0,
+      insideAreaChangedPixels: 1,
+      editableAreaPixels: 1,
+      summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+    };
+    expect(generalImageResultScopeSentence({ pixelLock: verifiedLock, editScope: { kind: 'region' } })).toEqual({
+      kind: 'locked',
+      text: PIXEL_LOCK_COPY.zeroOutsideSentence,
+    });
+    expect(generalImageResultScopeSentence({
+      editScope: { kind: 'whole-photo', taskId: 'task-1', turnId: 0, grantedBy: 'user-click' },
+    })).toEqual({
+      kind: 'whole-photo',
+      text: PIXEL_LOCK_COPY.wholePhotoChoiceSentence,
+    });
+    // Never emits either sentence when unverified or non-zero outside changes.
+    expect(generalImageResultScopeSentence({ editScope: { kind: 'region' } })).toBeNull();
+    expect(generalImageResultScopeSentence({})).toBeNull();
+    expect(generalImageResultScopeSentence({ pixelLock: { ...verifiedLock, outsideAreaChangedPixels: 1 } })).toBeNull();
+    expect(generalImageResultScopeSentence({ pixelLock: { ...verifiedLock, editableAreaPixels: 0 } })).toBeNull();
   });
 });

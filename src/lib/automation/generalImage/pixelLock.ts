@@ -11,6 +11,7 @@ import { generalImageBase64Alphabet } from './base64Shape';
 import { measureOutsideFeatherMaxDelta } from './areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { PIXEL_LOCK_COPY } from './pixelLockCopy';
+import type { GeneralImageEditScope } from './editScope';
 import type { GeneralImagePixels } from './types';
 
 export interface GeneralImagePixelLockSummary {
@@ -728,4 +729,36 @@ export function parseGeneralImagePixelLockSummary(value: unknown): GeneralImageP
     editableAreaPixels: v.editableAreaPixels,
     summarySentence: v.summarySentence,
   });
+}
+
+export type GeneralImageResultScopeSentence = Readonly<{
+  kind: 'locked' | 'whole-photo';
+  text: string;
+}>;
+
+/**
+ * Returns the plain-language scope sentence for a delivered/kept candidate only when true:
+ * - Verified pixel lock (`outsideAreaChangedPixels === 0 && outsideAreaMaxDelta === 0 && editableAreaPixels > 0`)
+ *   -> "Only the marked area was changed. 0 pixels changed outside it."
+ * - User-clicked whole-photo authorization (`editScope.kind === 'whole-photo' && grantedBy === 'user-click'`)
+ *   -> "The whole photo was open to change — your choice"
+ * - Otherwise null (never emits either sentence when unverified).
+ */
+export function generalImageResultScopeSentence(
+  candidate: Readonly<{ pixelLock?: GeneralImagePixelLockSummary; editScope?: GeneralImageEditScope }> | null | undefined,
+): GeneralImageResultScopeSentence | null {
+  if (!candidate) return null;
+  const lock = candidate.pixelLock;
+  if (
+    lock
+    && lock.outsideAreaChangedPixels === 0
+    && lock.outsideAreaMaxDelta === 0
+    && lock.editableAreaPixels > 0
+  ) {
+    return Object.freeze({ kind: 'locked', text: PIXEL_LOCK_COPY.zeroOutsideSentence });
+  }
+  if (candidate.editScope?.kind === 'whole-photo' && candidate.editScope.grantedBy === 'user-click') {
+    return Object.freeze({ kind: 'whole-photo', text: PIXEL_LOCK_COPY.wholePhotoChoiceSentence });
+  }
+  return null;
 }
