@@ -1,17 +1,15 @@
-"""Remove inherited matte halos along a pasted subject's edge in one call.
-
-Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
-it runs inside the qualified toolkit image beside matte_foreground and uses
-only NumPy/SciPy from that image. Only pixels in a band around the subject
-boundary may change; interior, exterior and document alpha are kept. The band
-width is measured per contour segment from color profiles across the edge, so
-an uneven fringe gets an uneven band, and the halo left afterwards is reported.
-A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
-curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
-A wide band is admitted only where its halo color matches the subject's thin matte
-rim, band pixels far from the local subject/scene/matte colors (real structure)
-are kept, and segments the pass did not improve are restored and reported.
-"""
+# Remove inherited matte halos along a pasted subject's edge in one call.
+# Shipped by the host runner as an experiment prelude (no toolkit image rebuild):
+# it runs inside the qualified toolkit image beside matte_foreground and uses
+# only NumPy/SciPy from that image. Only pixels in a band around the subject
+# boundary may change; interior, exterior and document alpha are kept. The band
+# width is measured per contour segment from color profiles across the edge, so
+# an uneven fringe gets an uneven band, and the halo left afterwards is reported.
+# A hard (binary) mask's pixel-stepped outline is smoothed into an anti-aliased
+# curve, and mask specks are dropped, so pasted cut-outs lose stair-stepped rims.
+# A wide band is admitted only where its halo color matches the subject's thin matte
+# rim (or a verified uniform pale matte rim), band pixels far from local structure
+# colors are kept, and segments the pass did not improve are restored and reported.
 import time as _dfr_time
 import warnings as _dfr_warn
 import numpy as _dfr_np
@@ -415,17 +413,30 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     centres = mattes = _dfr_np.zeros((0, 3))
     off_matte = _dfr_np.zeros(nseg, bool)
     nearest_centre = _dfr_np.zeros(nseg, int)
-    if thin.sum() >= 5:
+    if thin.sum() >= 5 and thin.sum() >= 0.25 * max(1, int(measured.sum())):
         filled = _dfr_np.where(colored[:, None], hcol, 0.0)
         for k in (1, 2):
             centres = _dfr_np.median(hcol[thin], 0)[None] if k == 1 else _dfr_two_centres(hcol[thin], centres[0])
             dist = _dfr_np.linalg.norm(filled[:, None] - centres[None], axis=-1)
             nearest_centre = dist.argmin(1)
-            off_matte = wide & (dist.min(1) > _dfr_MATTE_DIST)
+            off_matte = wide & ((dist.min(1) > _dfr_MATTE_DIST) | (sign < 0))
             if off_matte.sum() <= 0.7 * wide.sum():
                 break
         mattes = _dfr_np.stack([_dfr_np.median(peak[thin & (nearest_centre == k)], 0) if (thin & (nearest_centre == k)).any()
                                 else centres[k] for k in range(len(centres))])
+    else:
+        # Verified uniform pale matte rim (e.g. uniform 5 px white rim): >=5 wide pale segments covering >=60% of contour
+        # with tight colour spread (<=25 sRGB); otherwise wide jumps are interior structure (hair, boots, skin).
+        pw = wide & (sign > 0)
+        mc = _dfr_np.median(hcol[pw], 0) if pw.sum() >= 5 and pw.sum() >= 0.6 * max(1, int(measured.sum())) else None
+        if mc is not None and float(_dfr_np.median(_dfr_np.linalg.norm(hcol[pw] - mc, axis=1))) <= 25.0:
+            centres = mc[None]
+            dist = _dfr_np.linalg.norm(_dfr_np.where(colored[:, None], hcol, 0.0)[:, None] - centres[None], axis=-1)
+            nearest_centre = dist.argmin(1)
+            off_matte = wide & ((dist.min(1) > _dfr_MATTE_DIST) | (sign < 0))
+            mattes = _dfr_np.median(peak[pw], 0)[None]
+        else:
+            off_matte = wide.copy()
     # A band never takes more than half of a thin part (fingers, straps, gaps).
     ncx = (x1 - x0) // _dfr_SEG + 1
     gy, gx = _dfr_np.divmod(cell_ids, ncx)
@@ -458,11 +469,13 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
         cap = _dfr_np.where(deep >= full, hi, _dfr_np.maximum(lo, deep // 2))[eseg]
         return _dfr_np.clip(_dfr_np.minimum(_dfr_np.ceil(_dfr_np.maximum(smooth, floor) - 0.05), cap), lo, hi)
 
-    cap = _dfr_THIN + 1.0  # off-matte band in and out, before and after smoothing along the contour
+    cap = _dfr_THIN + 1.0 if len(mattes) else 2.0  # without a confirmed matte rim, stay within the 2 px true edge
     own_in = _dfr_np.where(halo_in > 0, halo_in + 1, 1).astype(float)
     own_out = _dfr_np.where(halo_out > 0, halo_out + 1, 0).astype(float)
-    w_in = widths(auto_in, _dfr_np.where(off_matte, _dfr_np.minimum(own_in, cap), own_in), 1, _dfr_MAX_IN, band_px, 2.0, deep_in, _dfr_IN)
-    w_out = widths(auto_out, _dfr_np.where(off_matte, _dfr_np.minimum(own_out, cap), own_out), 0, _dfr_MAX_OUT, outer_px, 0.0, deep_out, _dfr_OUT)
+    auto_in_hi = _dfr_MAX_IN if len(mattes) else 2
+    auto_out_hi = _dfr_MAX_OUT if len(mattes) else 2
+    w_in = widths(auto_in, _dfr_np.where(off_matte, _dfr_np.minimum(own_in, cap), own_in), 1, auto_in_hi, band_px, 2.0, deep_in, _dfr_IN)
+    w_out = widths(auto_out, _dfr_np.where(off_matte, _dfr_np.minimum(own_out, cap), own_out), 0, auto_out_hi, outer_px, 0.0, deep_out, _dfr_OUT)
     if auto_in:
         w_in = _dfr_np.where(off_matte[eseg], _dfr_np.minimum(w_in, cap), w_in)
     if auto_out:
@@ -555,13 +568,16 @@ def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto", outer_px
     # nearest matte, halo-free ones to the matte (or the median halo color).
     bseg = _dfr_np.maximum(segfull[band], 0)
     f8, b8 = _dfr_srgb(fg) * 255.0, _dfr_srgb(bg) * 255.0
-    vertex = peak.copy()
     if len(mattes):
+        vertex = peak.copy()
         vertex = _dfr_np.where((colored & ~thin)[:, None], mattes[nearest_centre], vertex)
-    if colored.any():
-        vertex[~colored] = mattes[0] if len(mattes) else _dfr_np.median(peak[colored], 0)
-    m8 = vertex[bseg]
-    m8 = _dfr_np.where(_dfr_np.isfinite(m8), 2.0 * m8 - (f8 + b8) / 2, (f8 + b8) / 2)  # profile bins dilute the matte: reach 2x past it
+        if colored.any():
+            vertex[~colored] = mattes[0]
+        m8 = vertex[bseg]
+        m8 = _dfr_np.where(_dfr_np.isfinite(m8), 2.0 * m8 - (f8 + b8) / 2, (f8 + b8) / 2)
+    else:
+        # Without a confirmed matte rim, do not use edge interior peaks (hair/boots) as a matte vertex.
+        m8 = (f8 + b8) / 2
     d = _dfr_triangle_distance(before_rgb.astype(_dfr_np.float64), f8, b8, m8)
     lo, hi = _dfr_KEEP
     t = _dfr_np.clip((d - lo) / (hi - lo), 0.0, 1.0)

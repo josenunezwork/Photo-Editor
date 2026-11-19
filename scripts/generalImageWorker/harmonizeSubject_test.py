@@ -90,6 +90,58 @@ class HarmonizeTest(unittest.TestCase):
         self.assertLessEqual(len(m), 20)
         self.assertTrue(all(isinstance(v, (int, float)) and np.isfinite(v) for v in m.values()))
 
+    def test_g_protects_skin_chroma_and_hue_while_matching_luminance_and_clothing(self):
+        # Cool grey warehouse scene with a bright warm-lit person (warm skin face + khaki shirt).
+        img = np.zeros((SIZE, SIZE, 4), np.uint8)
+        img[..., :3] = (155, 165, 178)  # cool desaturated warehouse
+        img[..., 3] = 255
+        inside = np.zeros((SIZE, SIZE), bool)
+        inside[20:140, 50:110] = True
+        skin = np.zeros((SIZE, SIZE), bool)
+        skin[28:70, 60:100] = True
+        shirt = inside & ~skin
+        img[skin, :3] = (224, 178, 146)   # warm light skin
+        img[shirt, :3] = (205, 194, 140)  # warm khaki shirt
+        r = harmonize(img, inside)
+        out = r["pixels"]
+        # Luminance still shifts toward the darker warehouse on both skin and shirt.
+        skin_before = lab(img[skin, :3])
+        skin_after = lab(out[skin, :3])
+        self.assertLess(skin_after[:, 0].mean(), skin_before[:, 0].mean() - 2.0, "skin luminance should still harmonize")
+        # Skin a*/b* shift and chroma loss stay tightly bounded (no ashen grey skin).
+        ab_shift = np.hypot(skin_after[:, 1] - skin_before[:, 1], skin_after[:, 2] - skin_before[:, 2]).mean()
+        c_before = np.hypot(skin_before[:, 1], skin_before[:, 2]).mean()
+        c_after = np.hypot(skin_after[:, 1], skin_after[:, 2]).mean()
+        chroma_loss = max(0.0, (c_before - c_after) / c_before)
+        self.assertLessEqual(ab_shift, 2.5, f"skin ab shift too large: {ab_shift:.2f}")
+        self.assertLessEqual(chroma_loss, 0.12, f"skin lost too much chroma (greyed): {chroma_loss:.3f}")
+        # Clothing still cools noticeably more than skin.
+        shirt_before = lab(img[shirt, :3])
+        shirt_after = lab(out[shirt, :3])
+        shirt_ab_shift = np.hypot(shirt_after[:, 1] - shirt_before[:, 1], shirt_after[:, 2] - shirt_before[:, 2]).mean()
+        self.assertGreater(shirt_ab_shift, ab_shift + 1.0, "clothing should still receive color harmonization")
+
+    def test_h_fills_tiny_pinholes_only_and_preserves_arm_body_background_gap(self):
+        # Tiny SAM mask pinhole (4x4 = 16 px) is filled and reported; a real 20x35 (700 px) arm-body gap is never filled.
+        img, inside = scene(6)
+        pinhole = np.zeros((SIZE, SIZE), bool)
+        pinhole[75:79, 75:79] = True  # 16 px pinhole inside 4800 px subject
+        r_pin = harmonize(img, inside & ~pinhole)
+        self.assertEqual(r_pin["filledHolePixels"], 16)
+        self.assertEqual(r_pin["filledHoleCount"], 1)
+        pin_delta = np.abs(r_pin["pixels"][pinhole, :3].astype(int) - img[pinhole, :3].astype(int)).mean()
+        self.assertGreater(pin_delta, 8.0, "tiny pinhole must be harmonized with surrounding subject")
+
+        # Real 20x35 enclosed arm/body background gap (700 px) with distinct background colour (150, 160, 175).
+        img2, inside2 = scene(7)
+        gap = np.zeros((SIZE, SIZE), bool)
+        gap[55:90, 70:90] = True  # 35x20 = 700 px enclosed gap
+        img2[gap, :3] = (150, 160, 175)
+        r_gap = harmonize(img2, inside2 & ~gap)
+        self.assertEqual(r_gap["filledHolePixels"], 0, "real 20x35 background gap must not be filled")
+        self.assertEqual(r_gap["filledHoleCount"], 0)
+        self.assertTrue((r_gap["pixels"][gap] == img2[gap]).all(), "background pixels inside arm-body gap must be untouched")
+
 
 if __name__ == "__main__":
     unittest.main()

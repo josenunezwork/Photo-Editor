@@ -1587,3 +1587,41 @@ it('attaches a reference beside the question, and sends it only with Answer', as
   fireEvent.click(screen.getByRole('button', { name: COPY.answer }));
   expect(task.answer).toHaveBeenCalledWith('Use this reference', [reference]);
 });
+
+it('shows a plain critic-rejected warning beside Keep, focuses the conversation input, and does not duplicate the critic line', async () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:rejected'), revokeObjectURL: vi.fn() }));
+  act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+  try {
+    const reviewSummary = 'Cooled the men and lockers, but the locker tops still had a hard cut-out edge.';
+    const revised = { ...candidate, review: 'revise' as const, reviewRevision: 0, reviewSummary };
+    const task = liveController({ ...idle });
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [revised], selectedCandidateId: revised.id }));
+
+    await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-result-bar="true"]')).not.toBeNull());
+    const bar = workspace.querySelector('[data-general-image-canvas-result-bar="true"]') as HTMLElement;
+    const keepButton = within(bar).getByRole('button', { name: COPY.keep });
+    expect(keepButton).toHaveProperty('disabled', false);
+    const warning = bar.querySelector('[data-general-image-critic-warning="true"]');
+    expect(warning?.textContent).toBe(`The engine is not satisfied with this result: ${reviewSummary}`);
+
+    // Default focus lands on the conversation input, not on Keep.
+    const conversationInput = document.getElementById('general-image-direction');
+    await waitFor(() => expect(document.activeElement).toBe(conversationInput));
+    expect(document.activeElement).not.toBe(keepButton);
+
+    // No duplicated "Checked: <same sentence>" right underneath the headline in the panel.
+    const body = document.querySelector('[data-general-image-body="true"]')!;
+    expect(body.querySelector('[data-general-image-review-advice="true"]')).toBeNull();
+    const visibleHeadline = body.querySelector('[data-general-image-result-headline]');
+    expect(visibleHeadline?.textContent).toContain(reviewSummary);
+  } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});

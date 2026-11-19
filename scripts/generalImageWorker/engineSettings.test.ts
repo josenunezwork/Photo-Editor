@@ -281,10 +281,13 @@ describe('named helpers', () => {
     expect(checks.find(check => check.name === 'Named helpers')).toEqual({ name: 'Named helpers', ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' });
   });
 
-  it('offers the helpers for the image id the runtime reports', async () => {
+  it('offers the helpers for the image id the runtime reports and notes host-source loading without sandbox rebuild', async () => {
     const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], ports({ ...runtime(), environment: { OPENAI_API_KEY: 'present' } }));
     expect(checks.every(check => check.ok)).toBe(true);
-    expect(checks.find(check => check.name === 'Named helpers')?.detail).toBe(`Offered for toolkit:1 (${IMAGE_ID}).`);
+    const detail = checks.find(check => check.name === 'Named helpers')?.detail ?? '';
+    expect(detail).toContain(`Offered for toolkit:1 (${IMAGE_ID}).`);
+    expect(detail).toContain('host source');
+    expect(detail).toContain('no sandbox image rebuild');
   });
 
   it('names installed without docker-image, a missing image and an unreadable id as problems with a fix', async () => {

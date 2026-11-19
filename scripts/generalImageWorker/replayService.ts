@@ -40,7 +40,7 @@ export const REPLAY_ENGINE_ID = 'replay-engine';
 export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 
 /** A separate, credential-free HTTP peer reuses the recorded e2e scenario; it has no provider or sandbox dispatch. */
-export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; regionChain?: boolean }>) {
+export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; regionChain?: boolean; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
   const pairing = createEnginePairing();
   const imageCache = new ImagePacketCache();
   const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; chain?: GeneralImageRegionChainAdmission; registry?: GeneralImageTaskRegionRegistry }>();
@@ -93,13 +93,15 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           const reqIds = turn.requirements.map(item => item.id);
           const sourceFull = turn.qualityEvidence?.views.find(v => v.role === 'source' && v.kind === 'individual-full')?.viewId ?? 'source-full';
           const candFull = turn.qualityEvidence?.views.find(v => v.role === 'candidate' && v.kind === 'individual-full')?.viewId ?? 'candidate-full';
+          const revise = options.criticVerdict === 'revise';
+          const summary = revise ? (options.criticSummary ?? 'The locker tops still had a hard cut-out edge.') : REPLAY_ENGINE_LABEL;
           reply(200, generalImageTestTurn(turn, {
             kind: 'critique',
-            verdict: 'accept',
-            summary: REPLAY_ENGINE_LABEL,
-            issues: [],
-            metRequirementIds: reqIds,
-            unmetRequirementIds: [],
+            verdict: revise ? 'revise' : 'accept',
+            summary,
+            issues: revise ? [summary] : [],
+            metRequirementIds: revise ? [] : reqIds,
+            unmetRequirementIds: revise ? reqIds : [],
             ...(turn.qualityEvidence && reqIds[0]
               ? {
                   qualityEvidence: {
@@ -109,14 +111,14 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
                       requirementId: reqIds[0],
                       viewIds: [sourceFull, candFull],
                       bbox: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
-                      category: 'lighting',
-                      sourceObservation: 'Original tones.',
-                      candidateObservation: 'Replay warm tones.',
-                      origin: 'intentional-or-valid',
-                      disposition: 'nonissue',
-                      severity: 'none',
+                      category: revise ? 'matte-edge' : 'lighting',
+                      sourceObservation: revise ? 'Hard edge.' : 'Original tones.',
+                      candidateObservation: revise ? summary : 'Replay warm tones.',
+                      origin: revise ? 'inherited' : 'intentional-or-valid',
+                      disposition: revise ? 'defect' : 'nonissue',
+                      severity: revise ? 'minor' : 'none',
                       confidence: 'high',
-                      suggestedIntervention: 'none',
+                      suggestedIntervention: revise ? 'local-compositing' : 'none',
                     } as const],
                   },
                 }
@@ -241,9 +243,11 @@ async function readReplayBody(request: IncomingMessage, imageCache: ImagePacketC
 export async function runGeneralImageReplay(args: readonly string[]): Promise<void> {
   const value = (flag: string, fallback: string) => { const at = args.indexOf(flag); return at < 0 ? fallback : args[at + 1] ?? ''; };
   const port = Number(value('--port', '48732')), origin = value('--origin', 'http://127.0.0.1:5173');
+  const criticVerdict = value('--critic-verdict', 'accept') === 'revise' ? 'revise' : 'accept';
+  const criticSummary = value('--critic-summary', '') || undefined;
   const url = new URL(origin);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535 || url.origin !== origin || !['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid replay listener configuration.');
-  const service = createGeneralImageReplayService({ port, origin });
+  const service = createGeneralImageReplayService({ port, origin, criticVerdict, ...(criticSummary ? { criticSummary } : {}) });
   await service.listen();
   process.stdout.write(`${REPLAY_ENGINE_LABEL}. Listening on 127.0.0.1:${String(port)}. No credentials are read and no provider requests are made.\n`);
   const stop = () => { void service.close().then(() => process.exit(0), () => process.exit(1)); };

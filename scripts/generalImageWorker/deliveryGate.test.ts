@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as defaults, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response, type Sam31Mask } from '@/lib/segmentation/sam31Protocol';
 import { DeliveryGateUnavailableError, GeneralImageDeliveryGateCache, deliveryGateStatus } from './deliveryGate';
 
@@ -64,9 +65,17 @@ describe('worker delivery identity gate', () => {
     target[16 * width + 16] = 0;
     expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: false, targetInstanceIds: [] });
   });
-  it('fails an obvious changed person', async () => {
+  it('fails an obvious changed person and never exempts a person even when covered by target alpha', async () => {
     const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
-    expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['person-identity'] });
+    const v1Fail = measured(f.evaluate(p));
+    expect(v1Fail).toMatchObject({ version, pass: false, failures: ['person-identity'] });
+    // Strict older v1 readers reject unknown keys, so v1 responses omit failureReasons.
+    expect(v1Fail).not.toHaveProperty('failureReasons');
+    expect(readExactDataRecord(v1Fail, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
+    const fullTarget = Buffer.from(square()).toString('base64');
+    const targetedV2 = measured(f.cache.evaluate({ version: version2, taskId: 'task', sourceSha256: p.sourceSha256, promptsSha256: p.promptsSha256, candidate: pixels([20, 180, 40], square()), targetAlpha8Base64: fullTarget }));
+    expect(targetedV2).toMatchObject({ version: version2, pass: false, failures: ['person-identity'], targetInstanceIds: [] });
+    expect(targetedV2.failureReasons?.length).toBeGreaterThan(0);
   });
   it('passes unmeasured when no masks are admitted and never returns a collateral key', async () => {
     const f = fixture(() => []), p = await f.cache.prepare(request(), signal), r = measured(f.evaluate(p));
@@ -124,5 +133,123 @@ describe('worker delivery identity gate', () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal), reshaped = { ...source, width: 128, height: 32 };
     await expect(f.cache.prepare(request({ source: reshaped }), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
     expect(measured(f.evaluate(p, reshaped))).toMatchObject({ pass: false, failures: ['dimensions'] });
+  });
+  it('admits a small 40 px-tall person below the product minArea fraction and catches local damage on it', async () => {
+    const w = 1000, h = 500, total = w * h;
+    const srcBytes = new Uint8Array(total * 4);
+    const personBytes = new Uint8Array(total);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let r = 170, g = 175, b = 180;
+      if (x >= 400 && x < 406 && y >= 200 && y < 240) {
+        personBytes[i] = 255; // 240 px (below 5e-4 * 500,000 = 250 px)
+        r = 215; g = 170; b = 140;
+      }
+      srcBytes.set([r, g, b, 255], i * 4);
+    }
+    const smallSrc = encodeGeneralImagePixels(w, h, srcBytes)!;
+    const candBytes = new Uint8Array(srcBytes);
+    for (let y = 200; y < 240; y++) for (let x = 400; x < 406; x++) {
+      const p = (y * w + x) * 4;
+      candBytes[p] = 195; candBytes[p + 1] = 166; candBytes[p + 2] = 156;
+    }
+    const smallCand = encodeGeneralImagePixels(w, h, candBytes)!;
+    const smallMask: Sam31Mask = { alpha8Base64: Buffer.from(personBytes).toString('base64'), score: 0.9, scoreKind: 'detector-confidence' };
+    const f = fixture(text => text === 'person' ? [smallMask] : []);
+    const prepared = await f.cache.prepare({ version, taskId: 'task', source: smallSrc, productPrompts: [] }, signal);
+    expect(prepared.instances).toHaveLength(1);
+    expect(prepared.instances[0]!.kind).toBe('person');
+    const ev = measured(f.evaluate(prepared, smallCand));
+    expect(ev.pass).toBe(false);
+    expect(ev.failures).toContain('person-identity');
+  });
+  it('never exempts a product mask as target when it overlaps a detected person mask', async () => {
+    const f = fixture(text => text === 'mailbox' || text === 'person' ? [mask(square())] : []);
+    const p = await f.cache.prepare(request(), signal);
+    const fullTarget = Buffer.from(square()).toString('base64');
+    const ev = measured(f.evaluate(p, pixels([20, 180, 40], square()), fullTarget));
+    expect(ev.pass).toBe(false);
+    expect(ev.targetInstanceIds).toEqual([]);
+  });
+
+  it('admits close-up portrait person masks above the product maxArea limit and catches local person damage even when covered by target alpha', async () => {
+    const portraitMask = square(56, 4, 4); // 3136 / 4096 = 76.6% > product maxArea 0.6
+    const f = fixture(text => text === 'person' ? [mask(portraitMask)] : []);
+    const p = await f.cache.prepare(request(), signal);
+    expect(p.instances).toHaveLength(1);
+    expect(p.instances[0]!.kind).toBe('person');
+    const fullTarget = Buffer.from(portraitMask).toString('base64');
+    const ev = measured(f.evaluate(p, pixels([20, 180, 40], portraitMask), fullTarget));
+    expect(ev.pass).toBe(false);
+    expect(ev.failures).toContain('person-identity');
+  });
+
+  it('carries regional-edit plain notes in v2 responses while leaving strict v1 responses untouched', async () => {
+    const rw = 240, rh = 200, rn = rw * rh;
+    const srcBytes = new Uint8Array(rn * 4);
+    const candBytes = new Uint8Array(rn * 4);
+    const personBytes = new Uint8Array(rn);
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const i = y * rw + x;
+      let r = 160, g = 166, b = 172;
+      if (y < 70 && x < 70) { r = 195; g = 88; b = 62; }
+      else if (y >= 70 && y < 140 && x < 70) { r = 74; g = 148; b = 82; }
+      else if (y < 70 && x >= 110 && x < 145) { r = 68; g = 115; b = 186; }
+      else if (y >= 70 && y < 140 && x >= 110 && x < 145) { r = 208; g = 180; b = 76; }
+      if (x >= 150 && x < 210 && y >= 24 && y < 180) {
+        personBytes[i] = 255;
+        r = y < 74 ? 216 : 190;
+        g = y < 74 ? 170 : 176;
+        b = y < 74 ? 140 : 122;
+      }
+      srcBytes.set([r, g, b, 255], i * 4);
+      if (x >= 80) {
+        const lum = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        candBytes.set([lum, lum, lum, 255], i * 4);
+      } else {
+        candBytes.set([r, g, b, 255], i * 4);
+      }
+    }
+    const regionalSrc = encodeGeneralImagePixels(rw, rh, srcBytes)!;
+    const regionalCand = encodeGeneralImagePixels(rw, rh, candBytes)!;
+    const personMask: Sam31Mask = { alpha8Base64: Buffer.from(personBytes).toString('base64'), score: 0.95, scoreKind: 'detector-confidence' };
+    const f = fixture(text => text === 'person' ? [personMask] : []);
+    const prepared = await f.cache.prepare({ version, taskId: 'task', source: regionalSrc, productPrompts: [] }, signal);
+
+    const v1Res = measured(f.evaluate(prepared, regionalCand));
+    expect(v1Res.pass).toBe(true);
+    expect(v1Res).not.toHaveProperty('notes');
+    expect(readExactDataRecord(v1Res, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
+
+    const v2Res = measured(f.cache.evaluate({
+      version: version2,
+      taskId: 'task',
+      sourceSha256: prepared.sourceSha256,
+      promptsSha256: prepared.promptsSha256,
+      candidate: regionalCand,
+      targetAlpha8Base64: null,
+    }));
+    expect(v2Res.pass).toBe(true);
+    expect(v2Res.notes).toContain('people in the edited area were changed with it');
+  });
+
+  it('protects people the detector finds while leaving a targeted product-only mask unchecked when the detector finds no person', async () => {
+    const fullTarget = Buffer.from(square()).toString('base64');
+    // Product-only detection (detector misses a person): targeted product is exempted and person-identity is unmeasured.
+    const productOnly = fixture(text => text === 'mailbox' ? [mask(square())] : []);
+    const pOnly = await productOnly.cache.prepare(request(), signal);
+    const rOnly = measured(productOnly.evaluate(pOnly, pixels([20, 180, 40], square()), fullTarget));
+    expect(rOnly.pass).toBe(true);
+    expect(rOnly.measured).not.toContain('person-identity');
+    expect(rOnly.targetInstanceIds).toEqual(['product-0']);
+
+    // Adding an independent person detection over the same pixels catches the change and refuses product exemption.
+    const withPerson = fixture(text => text === 'mailbox' || text === 'person' ? [mask(square())] : []);
+    const pBoth = await withPerson.cache.prepare(request(), signal);
+    const rBoth = measured(withPerson.evaluate(pBoth, pixels([20, 180, 40], square()), fullTarget));
+    expect(rBoth.pass).toBe(false);
+    expect(rBoth.failures).toContain('person-identity');
+    expect(rBoth.measured).toContain('person-identity');
+    expect(rBoth.targetInstanceIds).toEqual([]);
   });
 });
