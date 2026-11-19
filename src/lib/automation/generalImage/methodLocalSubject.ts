@@ -716,18 +716,21 @@ export function validateLocalMethodMarkEvidence(
   let neighborAligned = false;
   if (!allowClear && options?.allowLeaveOutNeighborAlignment && hasUnexplainedInk
     && m.touchesProduct !== true && !verified.touchesProduct) {
-    if (!maskWithinVerified(verified)) return { ok: false, reason: 'invalid-mark-evidence' };
-    const reverified = verifyBrandMarkTemplateOnSource(source, {
-      corner: m.corner,
-      templateBox: m.templateBox,
-      templatePatchRgba: m.templatePatchRgba,
-      templatePatchInk: m.templatePatchInk,
-    }, { allowCleanNeighborAlignment: true });
-    if (reverified.matched && reverified.onPlainBackground && !reverified.hasUnexplainedInk && !reverified.touchesProduct) {
-      effectiveVerified = reverified;
-      hasUnexplainedInk = false;
-      allowClear = true;
-      neighborAligned = true;
+    const preOverlay = resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detectOverlayText(source, null), null, source);
+    if (preOverlay.overlayText === 'high' && preOverlay.overlayTextPlacement === 'beside') {
+      if (!maskWithinVerified(verified)) return { ok: false, reason: 'invalid-mark-evidence' };
+      const reverified = verifyBrandMarkTemplateOnSource(source, {
+        corner: m.corner,
+        templateBox: m.templateBox,
+        templatePatchRgba: m.templatePatchRgba,
+        templatePatchInk: m.templatePatchInk,
+      }, { allowCleanNeighborAlignment: true });
+      if (reverified.matched && reverified.onPlainBackground && !reverified.hasUnexplainedInk && !reverified.touchesProduct) {
+        effectiveVerified = reverified;
+        hasUnexplainedInk = false;
+        allowClear = true;
+        neighborAligned = true;
+      }
     }
   }
   if (!allowClear) {
