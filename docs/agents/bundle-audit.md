@@ -22,70 +22,65 @@ runtime and dependencies. If changing only the checker runtime changes the resul
 report both outcomes and retain the failure for the required runtime; a passing
 alternative does not qualify the failing environment.
 
-## 1. The four budgets answer different questions
+## 1. Experience-tied bundle guards (ADR 0162)
 
-- **ENTRY** — the entry chunk alone (`assets/index-*.js`): fences the hub's cold boot.
-- **BOOT** — entry `<script>` **plus every `<link rel="modulepreload">`** in `dist/index.html`.
-  ENTRY alone misses a regression that merely shuffles weight into a preloaded vendor chunk.
-  BOOT is the fenced part of the cold load, **not all of it** — see § 1.1.
-- **INSTALL PRECACHE** — every JavaScript chunk the standalone service worker installs. It catches
-  mandatory offline cost, including chunks not loaded before first paint.
-- **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
-  from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
-  **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`) and everything else
-  (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Ask fetch and an editor-menu fetch are paid
-  by different people at different moments.
+Rather than five tight constant aggregate JavaScript byte sums, `scripts/check-bundle-budget.ts`
+enforces perceptual ceilings, per-change growth alarms against the merge base (`GATE_BASE`, default
+`origin/main`), per-chunk and static-closure caps on first-use features, and fail-closed structural
+guards ([ADR 0162](../adr/0162-experience-tied-bundle-guards.md)):
 
-The install-precache limit is **1555 kB** for offline artifacts ([ADR 0153](../adr/0153-budgets-for-methods-and-library-scale.md)). The current
-JavaScript gzip limits are:
+| Surface / Metric | Hard Ceiling (exit 1) | Per-Change Alarm vs Merge Base | Soft Warning (exit 0) |
+|---|---:|---:|---:|
+| **Entry JS (`assets/index-*.js`)** | **450 kB** gzip | **+10 kB** gzip | — |
+| **Boot JS (entry + `<link rel="modulepreload">`)** | **950 kB** gzip | **+15 kB** gzip | — |
+| **Install precache JS (`assets/*.js`)** | **2,500 kB** gzip | **+35 kB** gzip | — |
+| **Install precache total storage (all manifest URLs)** | **10.0 MB** raw *(skipped in hosted)* | — | — |
+| **First-use chunk (own gzip size)** | **425 kB** gzip | — *(no aggregate cap)* | **> 150 kB** gzip |
+| **First-use unprecached static closure** | **1,500 kB** gzip *(any mode)* | — | **> 750 kB** standalone/hosted<br>**> 1,150 kB** agentic |
 
-| Artifact | Entry | Boot | Install precache | On-demand Agent family | Non-Agent on-demand |
-|---|---:|---:|---:|---:|---:|
-| `standalone` | **320 kB** | **695 kB** | **1555 kB** | **470 kB** | **930 kB** |
-| `hosted` | **320 kB** | **695 kB** | Not enforced | **470 kB** | **930 kB** |
-| `agentic` | **320 kB** | **695 kB** | **1555 kB** | **730 kB** | **935 kB** |
+- **Start-up (`entry` and `boot`):** paid on every cold open. Ceilings are derived from Profile (b)
+  (`4x CPU, 20 Mbps / 40 ms RTT`, `50.71 ms / 100 kB` boot, `13.86 ms / 100 kB` entry V8 eval) to
+  keep cold usable Project Hub under `950 ms` (`<= ~62 ms` isolated entry eval).
+- **Install precache:** paid once at offline installation. Ceilings keep cold time-to-offline-ready
+  under `2.0 s` on Profile (b) and Cache Storage under `10.0 MB`. Hosted builds skip the raw storage
+  check because they ship a kill-switch service worker with no `precache-manifest.json`, while still
+  enforcing the `2,500 kB` `assets/` JS ceiling.
+- **First-use chunks (`*-lazy/`):** no aggregate cap. Independent lazy features cost `0 B` at boot
+  and install; each chunk is bounded on its own gzip size (`425 kB` ceiling, `407 ms` cold Ask open
+  on Profile b derived from measurements near the `400 ms` Doherty reference) and its transitive
+  static-import closure not already loaded before click (`1,500 kB` backstop against chains of
+  chunks; excludes install-precached `assets/` in standalone/agentic and excludes only boot +
+  startup-resident chunks in hosted). `AGENT_ON_DEMAND_JS_ROOTS` and `NON_AGENT_ON_DEMAND_JS_ROOTS`
+  stay as reviewed root-classification lists (`unknownOnDemandRoots === 0`) and informational
+  report totals.
+- **Baselines and one-shot growth allowances:** `scripts/bundle-baseline.json` (refreshed by
+  `npm run pins`) stores logical chunks and VLQ sourcemap-attributed per-source gzip maps. Every
+  check compares against `<mergeBase>:scripts/bundle-baseline.json` via `git show` and prints the
+  top 15 changed contributors per group (degrading cleanly to chunk-level attribution with a note
+  when sourcemaps are absent). Intentional growth above an alarm delta adds a single-base entry to
+  `scripts/bundle-growth-allowances.json` (`{ baseCommit, date, group, maxGrowthGzipBytes, reason }`),
+  keyed to the exact 40-hex `mergeBase`. Wildcard groups, structural-guard exemptions, placeholder
+  reasons (`n/a`, `todo`, `wip`), and requests exceeding the remaining distance to the hard ceiling
+  fail closed. Once `origin/main` advances past `baseCommit`, the entry grants `0 B` and
+  `npm run pins` prunes it.
+- **Nightly timed browser check:** `scripts/check-startup-timing.ts` runs in
+  `.github/workflows/nightly.yml` only (5 cold loads under Profile (b), asserting median usable Hub
+  `<= 1,400 ms` CI estimate / `<= 950 ms` local) and never runs in the ordinary landing gate.
+- **Structural guards (unchanged, never waivable):** entry/boot/shipped source-shape prefixes,
+  modulepreload lazy-prefix bans, startup-residency accounting (`AutomationRoot`, `EditorChrome`),
+  precache manifest exclusions, precache -> first-use static-import fence, worker routing, WASM
+  SHA-256 + byte allowlists (`19,100 kB` raw / `5,850 kB` gzip; `0 B` `raw-wasm/`), LiteRT runtime
+  allowlist, remote-model pins, companion absence, and `scripts/check-chunk-evaluation.ts`.
 
-`optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
-the built artifact's classified mode, not ambient build variables. The executable constants
-(`ON_DEMAND_JS_GZIP_BUDGET_BYTES`, `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES`, and their
-`AGENTIC_` counterparts) carry the measured rationale for each reprice. These are acceptance
-limits, not measurements of the current bundle or its remaining headroom.
-The earlier 2026-11-14 Agent-family reprice follows [ADR 0101](../adr/0101-ask-only-ai-surface.md):
-retiring the legacy reviewed-run workspace, Autopilot grants and procedure UI leaves
-**333.85 kB** in standalone and **652.00 kB** in agentic. The latter retains the optional
-image engine. Each ceiling is measured size plus about 12%, rounded to the nearest 5 kB:
-**375 kB** and **730 kB**, leaving **41.15 kB (12.33%)** and **78.00 kB (11.96%)**.
-This accommodates the on-device Ask operations and wording in flight plus build variation;
-the per-change escalation rule still applies. Entry, boot, install, non-Agent, privacy,
-routing and authority limits do not change. Exact runtime, measurements, previous limits
-and validation are in [fence history section 21](../plan/18-bundle-fence-history.md#21-ask-only-retirement-reprice--2026-11-14).
+To inspect a non-default build output such as the agentic build, pass the output directory:
 
-The later planning-session decision under the owner's delegation on 2026-11-14
-sets install precache to **1510 kB**, using the larger offline build's measured
-**1457.739 kB × 1.03**, rounded up to 10 kB. Standalone measures **1456.116 kB**.
-The non-Agent limits apply measured size × 1.04, rounded to the nearest 5 kB:
-**536.971 → 560 kB** standalone/hosted and **543.103 → 565 kB** agentic. Hosted
-shares the standalone policy and was not rebuilt for this decision. Retryable
-surfaces, crop presets, the native Shadows-Highlights effect, shared subject
-cutout and canvas fit insets supply the requested on-device capability. The
-planning audit reports no unreachable code worth evicting; splitting only
-relocates bytes. The fresh inventory and qualification are in
-[fence history section 22](../plan/18-bundle-fence-history.md#22-on-device-capability-install-and-non-agent-reprice--2026-11-14).
+```
+npx vite-node scripts/check-bundle-budget.ts dist-agentic
+```
 
-Install precache is the **total JavaScript download charged to first installation**,
-including deferred editor chunks, rather than the first-paint payload. It is not
-the full PWA transfer: HTML, CSS, images and other assets are outside this JavaScript
-gate. Increasing its ceiling by **44 kB** permits at most another **44,000 × 8 /
-1,500,000 = 0.2347 seconds** of payload transfer at **1.5 Mbit/s**, before latency
-and protocol overhead. A ceiling change itself adds no bytes. Every future raise
-still needs a measured argument, with this install cost weighed explicitly.
-
-Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
-`ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
-static import re-pinning a split subsystem while staying under the cap; the sourcemap can.
-
-Changing the constants requires written justification in the file — that demand is itself part of
-the contract (see the AGENTS.md guardrail).
+Changing a hard ceiling or per-chunk cap requires a new ADR backed by fresh 7-run measurements from
+the reproducible harnesses in `scripts/bundleMeasure/` (`measure-startup-and-offline.mjs`,
+`measure-first-use.mjs`, `analyze-bundle.mjs`). Never nudge a hard ceiling to clear a single feature.
 
 ### 1.1 What BOOT does not count: startup residency
 
@@ -163,6 +158,31 @@ The script prints elapsed time and import-order count. This checks module evalua
 not rendered behavior, separate worker builds, or every permutation of feature interactions.
 Browser journeys remain necessary for those paths.
 
+### 1.3 Baseline pin refresh, timing, and verification tolerances
+
+- **`npm run pins`** takes about **`33 s`** (`33.04 s` measured) because it runs a full production
+  build before regenerating `scripts/bundle-baseline.json` and pruning consumed entries from
+  `scripts/bundle-growth-allowances.json`.
+- **`npm run pins -- --check`** takes about **`5 s`** (`5.05 s` measured) and **does not build**;
+  it validates the baseline and allowance schemas and checks committed pins without rebuilding.
+- **Baseline pin verification tolerances (`verifyBundleBaselinePin`, commit `914a8e980`):**
+  - **Same revision and same Node + zlib runtime:** exact (`0 B` tolerance on every group total
+    and every logical chunk).
+  - **Across commit revisions on the same runtime:** `<= 64 B` per logical chunk and `<= 512 B`
+    per group total (`BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES` /
+    `BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES`).
+  - **Across Node or zlib runtimes:** `<= 128 B` per logical chunk and `<= 1,024 B` per group
+    total (`BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES` /
+    `BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES`).
+  - **Always required in every case:** identical logical chunk sets — any added or removed logical
+    chunk stem fails closed regardless of byte delta.
+  - **Why it exists:** Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`) into the build.
+    Committing a refreshed pin advances `HEAD`, which rotates `__BUILD_SHA__` and shifts
+    content-hash strings across emitted chunks, perturbing gzip output by ~1–15 B per chunk
+    (~120 B total) even when `src/` is byte-identical. Tightly bounding post-commit and
+    cross-runtime hash entropy keeps pin verification strict against real code changes without
+    making the committed pin self-invalidate on the very commit that lands it.
+
 ## 2. Attribution method (where do the bytes come from?)
 
 Parse the entry chunk's sourcemap and group its `sources[]` by path prefix to
@@ -212,103 +232,51 @@ directory ban will usually contradict the shipped shape (in IMP13, `src/lib/auto
 core,spatial}` legitimately serve canvas ops from entry). Ban the *evicted graphs*, not the
 directory, and record why each prefix is listed.
 
-## 5. The AX per-lane byte contract
+## 5. Per-lane routing & growth-allowance contract
 
-Binding for every Agent Experience (AX) lane; other programs are welcome to it. The reserved
-machinery lives in AX3's registration points (`scripts/chunk-policy.ts`, `vite.config.ts`,
-`scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`); this section is the contract a lane
-quotes to know how to measure its own cost and which root its bytes belong in.
+The chunk-routing registration points (`scripts/chunk-policy.ts`, `vite.config.ts`,
+`scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`) keep first-use features out of boot and
+install precache. Follow these rules when adding code:
 
-1. **Measure, twice, and quote the gate.** `npm run build` then
-   `npx vite-node scripts/check-bundle-budget.ts`, before your first edit and after your last
-   (the build does NOT run the gate — there is no npm alias for it). Report all five numbers —
-   entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand — and the delta
-   on each. "I did not add much" is not a measurement.
-2. **The program's arithmetic, stated once.** Headroom is measured, never remembered — quote the
-   gate's own line, then divide by the lanes still to land. The following are historical
-   measurements, not current limits or headroom (current limits are in §1). Measured 2026-09-03
-   by the Canvas Reply fence lane, after both reprices and the `whole-layer-filters` move: **Agent on-demand 89.87 kB**
-   (340.13 / 430.00), **non-Agent on-demand 2.88 kB** (229.12 / 232.00), **install-precache
-   15.19 kB** (1110.81 / 1126.00), **boot 14.66 kB** (509.34 / 524.00). Superseded by the
-   2026-09-05 eviction lane, measured on the cr8 union: **Agent 35.99 kB** (394.01 / 430.00),
-   **non-Agent 2.57 kB** (345.43 / 348.00), **install-precache 105.49 kB** (1020.51 / 1126.00),
-   **boot 8.15 kB** (515.85 / 524.00) — install-precache had room in that tree, and boot was
-   the tight fence. Two cautions on the older line.
-   It was taken on a tree that does **not** yet include cr3b's rail, which the orchestrator measured
-   at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. The
-   non-Agent 2.88 kB was the whole aggregate's remaining room, too small for `editor-coach-lazy`;
-   that root got its own decision on 2026-09-04 rather than this headroom — a read-only attribution
-   found no eviction set above 1 kB, so the fence was repriced 232 → **240 kB** against a measured
-   7.62 kB root (north-star §11.31, argument on the constant). Re-measure all five before quoting
-   any of these. Note which fence binds *your* program: a program that edits eager files
-   (`CanvasView.tsx`, `AppShell.tsx`, `CanvasActionsContext.tsx`) is fenced by **boot**, and no
-   precache eviction buys boot a single byte. Most lanes must be byte-neutral or negative. A lane
-   measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it does not
-   raise a fence, and it does not quietly spend a neighbour's share.
+1. **Let the gate report the diff.** Run `npm run build` then
+   `npx vite-node scripts/check-bundle-budget.ts` (or rely on the integrator's gate). Quote the
+   printed entry, boot, install-precache, and largest first-use chunk/closure lines plus the top
+   source contributors from section 3 of the report.
+2. **Per-change alarms replace the old 2 kB per-lane stop.** Routine changes under the per-change
+   alarms (`+10 kB` entry, `+15 kB` boot, `+35 kB` install-precache JS vs merge base) pass without
+   extra ceremony. Independent first-use features under the `425 kB` per-chunk cap and `1,500 kB`
+   closure cap add `0 B` to start-up and precache and pass with no aggregate limit.
 3. **Choose your root by who fetches the module, never by which lane you are.**
-   - Reached only after Ask opens, and internal to it → `agent-lazy/`.
-   - Reached only after the workspace is open, but belonging to a family → the family root:
-     intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
-     `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
-     All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
-     (**470 kB** in standalone/hosted; **730 kB** in agentic)
-     (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
-     `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
-     2026-09-03 and subsequent reprices are recorded on the executable constants in
-     `check-bundle-budget.ts`. The current limit does **not** relax rule 2's 2 kB per-lane stop.
-   - **Rendered by the Project Hub before Ask opens** (a queued-brief badge, a review-inbox
-     count, an assignment row) → install-precache-charged, where headroom was measured at
-     **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read
-     hub-visible state through storage the precached graph already carries, or fetch the surface
-     behind `await import()` from the gesture that opens it. If neither works, escalate — never
-     raise the fence.
-   - **Reached from the editor's own menus or canvas, with Ask closed** → an
-     editor-side first-use root, charged to the non-Agent aggregate
-     (`NON_AGENT_ON_DEMAND_JS_ROOTS`): `whole-layer-filters-lazy/` (the 22 CPU filters behind
-     Image > Filters), `editor-coach-lazy/` (CR8's Guard), `project-automation-lazy/` (the AI
-     Treatment / Full Project Request / Local Region Cleanup workspace, evicted from install
-     precache 2026-09-05), `agent-provider-lazy/` (the OpenAI-shaped provider seat, same lane —
-     charged here and NOT to the Agent family, because the fetcher is the Automation panel's
-     harness, even though Ask can be a second fetcher of the same protocol),
-     `lut-lazy/`, `provenance-lazy/`, `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`,
-     `performance-lazy/`, `history-recorder-lazy/`, `project-mission-lazy/`,
-     `text-format-lazy/` (selected-word formatting), `color-comparison-lazy/` (captured
-     color comparison) and the five
-     `design-*-lazy/` roots.
-     The same contention rule applies: they share ONE fence.
-   - `assets/` for a new heavy or optional surface → never (the AGENTS.md guardrail).
+   - Reached only after Ask opens → `agent-lazy/` or its family root (`agent-brief-lazy/`,
+     `agent-review-lazy/`, `agent-project-lazy/`, `agent-learn-lazy/`, `agent-look-lazy/`).
+   - Rendered by the Project Hub or required offline before any optional surface opens → `assets/`
+     (counted toward boot / install precache).
+   - Reached from the editor's own menus or canvas with Ask closed → the matching reviewed
+     first-use root in `NON_AGENT_ON_DEMAND_JS_ROOTS`.
+   - `assets/` for a new heavy or optional surface → never (`AGENTS.md` bundle rule).
 4. **The static-import boundary is one-directional and load-bearing.** A precached chunk may
    never statically `import` from an on-demand root; it must `await import()`. On-demand →
-   precached is fine. Enforced by `evaluatePrecacheStaticImportBoundary`; the byte fences and the
-   boot shape guard are both blind to this regression, which is why that guard exists.
-5. **A chunk name is a product contract, not a substring heuristic** (§3 above). Rollup names a
-   shared chunk after any module inside it. Bind your modules to a reserved family by **exact**
-   `MANUAL_CHUNK_SOURCE_PINS` path in `vite.config.ts` at the moment those files exist — never by
-   prefix guesswork, and never before the file exists: `evaluateSourcePathPinExistence` fails a
-   dead pin, which is why AX3 reserved the roots without writing any pin. **And pin the whole
-   graph, not its doors**: Rollup does not follow a manual chunk's exclusive dependencies into it.
-   Measured 2026-09-05 — pinning the six entry modules of a 44-module dynamic-import chunk moved
-   63.48 kB and left the other 38 in install precache; the 35 with no precached importer had to be
-   named one per line. The remaining nine stayed unpinned on purpose, because a module a precached
-   chunk statically imports must stay precached or rule 4's boundary reds.
-6. **The registration points are the orchestrator's files, not yours.** A lane needing a **new**
-   root must stop and escalate: reserving one touches `chunk-policy.ts`, `vite.config.ts`,
-   `sw-build.ts`, `check-bundle-budget.ts` and all four registration tests —
-   `scripts/chunk-policy.test.ts` (the exact-name registries and mappers),
-   `scripts/sw-build.test.ts` (the precache filter), `scripts/check-bundle-budget.test.ts` (the
-   root and segment lists) and `scripts/vite.config.chunk-policy.test.ts` (the chunk-name →
-   emitted-root map, added by Canvas Reply because nothing covered the step that actually turns a
-   reserved name into a `*-lazy/` directory). Every one is an exact list that two lanes cannot
-   edit in parallel without conflicting.
-7. **When a fence goes red, the fix order is fixed.** (i) Move the module behind a real first-use
-   gesture. (ii) Delete duplication — the tool-metadata and `recipes.ts` precedents both found
-   bytes shipping twice. (iii) Escalate with the measurement. **Never (iv) raise the number.**
-   Splitting relocates bytes and never shrinks the sum (§3); if a total must grow, that is an
-   owner-level decision with a written measured argument in `check-bundle-budget.ts` itself, not a
-   lane's convenience.
+   precached is fine. Enforced by `evaluatePrecacheStaticImportBoundary`.
+5. **A chunk name is a product contract, not a substring heuristic** (§3 above). Bind modules to a
+   reserved first-use root by exact `MANUAL_CHUNK_SOURCE_PINS` path in `vite.config.ts` once the
+   files exist, and pin the exclusive graph without dragging precached modules into lazy roots.
+6. **Adding a new first-use root is an integration-level edit.** Reserving a new root touches
+   `chunk-policy.ts`, `vite.config.ts`, `sw-build.ts`, `check-bundle-budget.ts`, and their
+   registration tests (`chunk-policy.test.ts`, `sw-build.test.ts`, `check-bundle-budget.test.ts`,
+   `vite.config.chunk-policy.test.ts`).
+7. **When a per-change alarm or ceiling goes red:**
+   - **Per-change alarm tripped by an accidental eager import:** move the module behind a real
+     first-use gesture or delete duplication.
+   - **Per-change alarm tripped by intentional offline/boot work:** add one dated, single-base entry
+     to `scripts/bundle-growth-allowances.json` keyed to the exact 40-hex `mergeBase` with a clear
+     explanatory sentence (within the remaining distance to the hard ceiling), and run
+     `npm run pins` at integration so `scripts/bundle-baseline.json` updates and stale allowances
+     are pruned once `origin/main` advances.
+   - **Hard ceiling, per-chunk cap, or closure cap tripped:** split or remove code; changing a hard
+     ceiling requires fresh 7-run measurements (`scripts/bundleMeasure/`) and a new ADR.
 
 ## 6. Reporting
 
-Quote the gate line verbatim (entry / boot / install-precache / on-demand / shape-guard status), give the before→after
-delta per budget, name the boundary you drew and its measured cost, and state explicitly whether
-the total moved — and why that is expected.
+Quote the structured report from `npx vite-node scripts/check-bundle-budget.ts` (entry, boot,
+install-precache storage & JS, largest first-use chunk/closure, top source contributors since the
+merge base, and structural boundary status).

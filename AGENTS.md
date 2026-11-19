@@ -149,7 +149,7 @@ Name the module, the ADR or the document; never a lane, a round, a date or a lin
 
 ```
 npm run verify:quick   # after each coherent change: typecheck, lint, the unit tests for what you changed
-npm run pins           # regenerate the mechanical pins (source hashes, menu tree, chunk table, generated artifacts)
+npm run pins           # regenerate the mechanical pins (source hashes, menu tree, chunk table, bundle baseline, generated artifacts)
 npm run gate           # landing proof for a batch: static checks, related unit tests + guards, both browser suites, census, bundle
 npm run gate:full      # everything; before a release tag or a push to a shared branch
 ```

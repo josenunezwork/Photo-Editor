@@ -6,6 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 
 export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
+export function standaloneBuildEnvironment(env) {
+  const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
+  // Delete rather than blank: Vite folds `undefined?.trim()` during tree-shaking,
+  // whereas an empty string `""` keeps optional hosted/agentic dynamic imports alive.
+  delete next.VITE_AGENTIC_BUILD;
+  delete next.VITE_HOSTED_ACCESS_ENABLED;
+  delete next.VITE_HOSTED_AUTH_UI;
+  return next;
+}
 export const isSourceFile = path => path.startsWith('src/') && !path.startsWith('src/test/') && !/\.(?:test|spec)(?:\.|Fixture\.)/u.test(path);
 export const pinRevision = (pin, head, check) => check && pin.qualifiedBase === pin.editorRevision && /^[a-f0-9]{40}$/u.test(pin.editorRevision) ? pin.editorRevision : head;
 export function sourceRow(path, rawBytes, previous) {
@@ -16,6 +25,66 @@ export function sourceRow(path, rawBytes, previous) {
 }
 export function sourcePaths(previous, current, exists) {
   return [...new Set([...previous.filter(exists), ...current.filter(isSourceFile)])].sort();
+}
+
+const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
+const signedKb = bytes => `${bytes >= 0 ? '+' : ''}${(bytes / 1000).toFixed(2)} kB`;
+
+/** Summarizes bundle-baseline changes compactly instead of printing a multi-thousand-line JSON diff. */
+export function formatBundleBaselineDiff(beforeRaw, afterRaw) {
+  if (beforeRaw === afterRaw) return null;
+  const after = JSON.parse(afterRaw);
+  if (!beforeRaw) {
+    return [
+      `bundle baseline pin: created (${after.mode}, rev ${after.editorRevision.slice(0, 9)})`,
+      `  entry ${kb(after.totals.entryGzipBytes)}, boot ${kb(after.totals.bootGzipBytes)}, precache JS ${kb(after.totals.precacheJsGzipBytes)}, precache raw ${(after.totals.precacheTotalRawBytes / 1_000_000).toFixed(2)} MB, ${Object.keys(after.chunks).length} logical chunks`,
+    ].join('\n');
+  }
+  const before = JSON.parse(beforeRaw);
+  const lines = [`bundle baseline pin: updated (${before.editorRevision.slice(0, 9)} -> ${after.editorRevision.slice(0, 9)})`];
+  const totalLabels = [
+    ['entryGzipBytes', 'entry'],
+    ['bootGzipBytes', 'boot'],
+    ['precacheJsGzipBytes', 'precache JS'],
+    ['precacheTotalRawBytes', 'precache raw'],
+    ['agentOnDemandGzipBytes', 'Agent on-demand'],
+    ['nonAgentOnDemandGzipBytes', 'non-Agent on-demand'],
+  ];
+  for (const [key, label] of totalLabels) {
+    const prev = before.totals?.[key] ?? 0;
+    const next = after.totals?.[key] ?? 0;
+    const delta = next - prev;
+    if (delta !== 0) lines.push(`  ${label}: ${kb(prev)} -> ${kb(next)} (${signedKb(delta)})`);
+  }
+  const chunkKeys = new Set([...Object.keys(before.chunks ?? {}), ...Object.keys(after.chunks ?? {})]);
+  const chunkDeltas = [];
+  for (const key of chunkKeys) {
+    const prev = before.chunks?.[key] ?? 0;
+    const next = after.chunks?.[key] ?? 0;
+    if (next !== prev) chunkDeltas.push({ key, prev, next, delta: next - prev });
+  }
+  chunkDeltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || (a.key < b.key ? -1 : 1));
+  if (chunkDeltas.length > 0) {
+    lines.push(`  top chunk deltas (${chunkDeltas.length} changed):`);
+    for (const row of chunkDeltas.slice(0, 8)) {
+      lines.push(`    ${signedKb(row.delta).padStart(9)}  ${row.key} (${kb(row.prev)} -> ${kb(row.next)})`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Prunes allowance entries whose `baseCommit` has already been merged past `mergeBase`. */
+export function pruneConsumedAllowancesDocument(doc, mergeBase, isAncestorOfMergeBase) {
+  const kept = [];
+  const pruned = [];
+  for (const entry of doc.allowances ?? []) {
+    if (entry.baseCommit !== mergeBase && isAncestorOfMergeBase(entry.baseCommit)) {
+      pruned.push(entry);
+    } else {
+      kept.push(entry);
+    }
+  }
+  return { nextDocument: { schemaVersion: 1, allowances: kept }, pruned };
 }
 
 function main() {
@@ -40,8 +109,8 @@ function main() {
     const diff = spawnSync('diff', ['-u', '-L', `${name} before`, '-L', `${name} after`, oldPath, newPath], { encoding: 'utf8' });
     console.log(diff.stdout || `${name}: changed`);
   }
-  function run(command, args, env = {}) {
-    const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+  function run(command, args, env = {}, replaceEnv = false) {
+    const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: replaceEnv ? env : { ...process.env, ...env } });
     if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed:\n${result.stderr || result.stdout}`);
     return result.stdout;
   }
@@ -95,6 +164,58 @@ function main() {
     // revision pair while still comparing every source byte; refresh records current HEAD.
     const revision = pinRevision(oldPin, head, check);
     update(pinPath, JSON.stringify({ ...oldPin, qualifiedBase: revision, editorRevision: revision, files: rows }, null, 2) + '\n', 'working-set source pin');
+
+    const bundleBaselinePath = 'scripts/bundle-baseline.json';
+    const bundleAllowancesPath = 'scripts/bundle-growth-allowances.json';
+    if (check) {
+      const schemaHelper = resolve(scratch, 'check-bundle-pins.ts');
+      writeFileSync(
+        schemaHelper,
+        `import { existsSync, readFileSync } from 'node:fs';\nimport { parseBundleBaseline, parseBundleGrowthAllowances } from ${JSON.stringify(resolve(root, 'scripts/check-bundle-budget.ts'))};\nconst baselineFile = ${JSON.stringify(resolve(root, bundleBaselinePath))};\nconst allowancesFile = ${JSON.stringify(resolve(root, bundleAllowancesPath))};\nif (!existsSync(baselineFile)) throw new Error('Missing scripts/bundle-baseline.json');\nif (!existsSync(allowancesFile)) throw new Error('Missing scripts/bundle-growth-allowances.json');\nparseBundleBaseline(JSON.parse(readFileSync(baselineFile, 'utf8')));\nparseBundleGrowthAllowances(JSON.parse(readFileSync(allowancesFile, 'utf8')));\n`,
+      );
+      const schemaCheck = spawnSync(process.execPath, [resolve(root, 'node_modules/vite-node/vite-node.mjs'), schemaHelper], { cwd: root, encoding: 'utf8', env: { ...process.env, VITEST: '1' } });
+      if (schemaCheck.status !== 0) {
+        stale = true;
+        console.log('bundle baseline & allowances schema: invalid or missing\n' + (schemaCheck.stderr || schemaCheck.stdout));
+      } else {
+        console.log('bundle baseline & allowances schema: valid (post-build byte match checked by bundle-budget)');
+      }
+    } else {
+      const beforeBaseline = existsSync(resolve(root, bundleBaselinePath)) ? read(bundleBaselinePath).toString() : '';
+      // Standalone `vite build` produces the exact shipped dist/ bytes without duplicating tsc -b (~24 s vs ~58 s).
+      run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], standaloneBuildEnvironment(process.env), true);
+      run(
+        process.execPath,
+        [resolve(root, 'node_modules/vite-node/vite-node.mjs'), resolve(root, 'scripts/check-bundle-budget.ts'), '--write-baseline', bundleBaselinePath],
+        standaloneBuildEnvironment(process.env),
+        true,
+      );
+      const afterBaseline = read(bundleBaselinePath).toString();
+      const summary = formatBundleBaselineDiff(beforeBaseline, afterBaseline);
+      console.log(summary ?? 'bundle baseline pin: unchanged');
+
+      const allowancesAbs = resolve(root, bundleAllowancesPath);
+      if (existsSync(allowancesAbs)) {
+        const beforeAllowances = read(bundleAllowancesPath).toString();
+        const parsedAllowances = JSON.parse(beforeAllowances);
+        const baseRef = process.env.BUNDLE_BASE || process.env.GATE_BASE || 'origin/main';
+        const mergeBaseResult = spawnSync('git', ['merge-base', 'HEAD', baseRef], { cwd: root, encoding: 'utf8' });
+        const mergeBase = mergeBaseResult.status === 0 ? mergeBaseResult.stdout.trim() : null;
+        if (mergeBase && /^[0-9a-f]{40}$/u.test(mergeBase)) {
+          const isAncestor = commit => spawnSync('git', ['merge-base', '--is-ancestor', commit, mergeBase], { cwd: root }).status === 0;
+          const { nextDocument, pruned } = pruneConsumedAllowancesDocument(parsedAllowances, mergeBase, isAncestor);
+          const afterAllowances = JSON.stringify(nextDocument, null, 2) + '\n';
+          if (pruned.length > 0) {
+            writeFileSync(allowancesAbs, afterAllowances);
+            console.log(`bundle growth allowances: pruned ${pruned.length} consumed entry(s) behind ${mergeBase.slice(0, 9)}`);
+          } else {
+            console.log('bundle growth allowances: unchanged');
+          }
+        } else {
+          console.log(`bundle growth allowances: skipped pruning (could not resolve merge base with ${baseRef})`);
+        }
+      }
+    }
 
     console.log('Command catalog, recipe surface, and editor store public surface pins encode stable interfaces; review and update them deliberately.');
     console.log('Provider schema snapshots encode behavior; update deliberately with npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u.');
