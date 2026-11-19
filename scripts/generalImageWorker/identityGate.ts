@@ -23,6 +23,8 @@
  * threshold.
  *
  * Limits (plain words):
+ * - The check protects people the detector finds; a person the detector misses (for example when only a product mask
+ *   is detected) is not checked.
  * - This gate protects detected people from being changed differently from their surroundings and from local damage
  *   (colour shift, greying, interior seams, outer edge damage, inner edge smear, and shifted local structure).
  * - A one-pixel change is below what it detects (single-pixel probes pass; 3x3 or larger distinct defects are caught).

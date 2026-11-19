@@ -232,4 +232,24 @@ describe('worker delivery identity gate', () => {
     expect(v2Res.pass).toBe(true);
     expect(v2Res.notes).toContain('people in the edited area were changed with it');
   });
+
+  it('protects people the detector finds while leaving a targeted product-only mask unchecked when the detector finds no person', async () => {
+    const fullTarget = Buffer.from(square()).toString('base64');
+    // Product-only detection (detector misses a person): targeted product is exempted and person-identity is unmeasured.
+    const productOnly = fixture(text => text === 'mailbox' ? [mask(square())] : []);
+    const pOnly = await productOnly.cache.prepare(request(), signal);
+    const rOnly = measured(productOnly.evaluate(pOnly, pixels([20, 180, 40], square()), fullTarget));
+    expect(rOnly.pass).toBe(true);
+    expect(rOnly.measured).not.toContain('person-identity');
+    expect(rOnly.targetInstanceIds).toEqual(['product-0']);
+
+    // Adding an independent person detection over the same pixels catches the change and refuses product exemption.
+    const withPerson = fixture(text => text === 'mailbox' || text === 'person' ? [mask(square())] : []);
+    const pBoth = await withPerson.cache.prepare(request(), signal);
+    const rBoth = measured(withPerson.evaluate(pBoth, pixels([20, 180, 40], square()), fullTarget));
+    expect(rBoth.pass).toBe(false);
+    expect(rBoth.failures).toContain('person-identity');
+    expect(rBoth.measured).toContain('person-identity');
+    expect(rBoth.targetInstanceIds).toEqual([]);
+  });
 });
