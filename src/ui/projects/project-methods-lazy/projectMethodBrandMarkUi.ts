@@ -7,14 +7,16 @@ import {
   type BrandMarkSet,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodReplacementMark,
+  type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { deriveClassicalSubject, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import { parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { decodeProjectPhotoForBrandMarks } from './projectMethodBrandMarks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import type { RgbaPixels } from './RgbaView';
@@ -277,22 +279,67 @@ export async function decodeReplacementMarkRgba(mark: GeneralImageMethodReplacem
   }
 }
 
-export interface SampleCornerPreviewSource {
+export const LOGO_FRAME_PREVIEW_EDGE = 220;
+
+export interface SampleFramePreviewSource {
   readonly pixels: RgbaPixels;
+  readonly sourceSize: Size;
   readonly oldMarkBox: BrandMarkBox | null;
+  readonly subjectAlpha: Uint8Array | null;
+  readonly subjectBounds: Rect | null;
 }
 
-export async function loadSampleCornerPreviewSource(
+export async function loadSampleFramePreviewSource(
   ref: LibraryDocumentRef | undefined,
   markSet: BrandMarkSet | null | undefined,
   signal?: AbortSignal,
-): Promise<SampleCornerPreviewSource | null> {
+): Promise<SampleFramePreviewSource | null> {
   if (!ref) return null;
-  const pixels = await decodeProjectPhotoForBrandMarks(ref);
+  const decoded = await decodeProjectPhotoForBrandMarks(ref);
   signal?.throwIfAborted();
-  if (!pixels) return null;
-  const found = markSet?.templates.length ? findBrandMark(pixels, markSet) : null;
-  return { pixels, oldMarkBox: found?.box ?? null };
+  if (!decoded) return null;
+  const found = markSet?.templates.length ? findBrandMark(decoded, markSet) : null;
+  let pixels: RgbaPixels = decoded;
+  if (found?.onPlainBackground) {
+    const validated = validateLocalMethodMarkEvidence(
+      decoded,
+      'logo-frame-preview',
+      {
+        width: decoded.width,
+        height: decoded.height,
+        pixelDigest: 'logo-frame-preview',
+        mark: {
+          template: found.template,
+          corner: found.corner,
+          templateBox: found.templateBox,
+          templatePatchRgba: found.templatePatchRgba,
+          templatePatchInk: found.templatePatchInk,
+          box: found.box,
+          ink: found.ink,
+          onPlainBackground: found.onPlainBackground,
+          touchesProduct: found.touchesProduct,
+          hasUnexplainedInk: found.hasUnexplainedInk,
+          confidence: found.confidence,
+        },
+      },
+    );
+    if (validated.ok && validated.mark?.cleanedRgba) {
+      pixels = { width: decoded.width, height: decoded.height, rgba: validated.mark.cleanedRgba };
+    }
+  }
+  const classical = deriveClassicalSubject(pixels, false);
+  const subjectAlpha = classical.evidence.alpha && !classical.evidence.reason ? classical.evidence.alpha : null;
+  const subjectBounds = subjectAlpha ? wholeProductBounds(subjectAlpha, pixels) : null;
+  return {
+    pixels,
+    sourceSize: {
+      width: Math.max(1, ref.width || pixels.width),
+      height: Math.max(1, ref.height || pixels.height),
+    },
+    oldMarkBox: found?.box ?? null,
+    subjectAlpha: subjectBounds ? subjectAlpha : null,
+    subjectBounds,
+  };
 }
 
 function resampleLinearStraightRgba(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
@@ -367,29 +414,26 @@ function blendOverLinear(
 }
 
 /**
- * Renders an exact 100% (1:1 output-pixel) corner preview of the replacement logo over one sample photo,
- * using linear-light compositing that matches `methodLocalRunner`.
+ * Renders a small whole-frame preview (~220 px on the long edge) of one real sample framed at the look's result
+ * size and settings with the replacement logo placed in its chosen corner. Pure linear-light compositing; writes nothing.
  */
-export function renderReplacementLogoCornerPreview(input: {
+export function renderReplacementLogoFramePreview(input: {
   readonly target: Size;
   readonly backgroundHex: string;
   readonly margin: number;
+  readonly maxEnlargement?: number;
+  readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset'>;
   readonly logoPixels: RgbaPixels;
-  readonly sample?: SampleCornerPreviewSource | null;
+  readonly sample?: SampleFramePreviewSource | null;
+  readonly maxEdge?: number;
 }): RgbaPixels {
-  const { target, backgroundHex, margin, mark, logoPixels, sample } = input;
+  const { target, backgroundHex, margin, maxEnlargement, whenTooSmall, mark, logoPixels, sample } = input;
+  const maxEdge = input.maxEdge ?? LOGO_FRAME_PREVIEW_EDGE;
   const bg = parseHexBackgroundColor(backgroundHex) ?? ([255, 255, 255] as const);
-  const box = replacementMarkPlacementBox(mark, target);
-  const insets = readReplacementMarkInsets(mark as GeneralImageMethodReplacementMark);
-  const edge = Math.min(target.width, target.height);
-  const padX = Math.round(edge * insets.insetX);
-  const padY = Math.round(edge * insets.insetY);
-
-  const viewWidth = Math.max(1, Math.min(target.width, Math.max(260, Math.min(480, box.width + padX + 36))));
-  const viewHeight = Math.max(1, Math.min(target.height, Math.max(130, Math.min(260, box.height + padY + 36))));
-  const viewX = mark.corner.endsWith('right') ? target.width - viewWidth : 0;
-  const viewY = mark.corner.startsWith('bottom') ? target.height - viewHeight : 0;
+  const previewScale = maxEdge / Math.max(1, target.width, target.height);
+  const viewWidth = Math.max(1, Math.round(target.width * previewScale));
+  const viewHeight = Math.max(1, Math.round(target.height * previewScale));
 
   const rgba = new Uint8Array(viewWidth * viewHeight * 4);
   for (let i = 0; i < rgba.length; i += 4) {
@@ -400,41 +444,75 @@ export function renderReplacementLogoCornerPreview(input: {
   }
 
   if (sample) {
-    const { pixels: sp, oldMarkBox } = sample;
+    const { pixels: sp, sourceSize, oldMarkBox, subjectAlpha, subjectBounds } = sample;
+    const bounds: Rect = subjectBounds ?? { x: 0, y: 0, width: sp.width, height: sp.height };
     const innerW = Math.max(1, target.width * (1 - 2 * margin));
     const innerH = Math.max(1, target.height * (1 - 2 * margin));
-    const scale = Math.min(innerW / sp.width, innerH / sp.height);
-    const drawW = sp.width * scale;
-    const drawH = sp.height * scale;
-    const ox = (target.width - drawW) / 2;
-    const oy = (target.height - drawH) / 2;
+    const fitScale = Math.min(innerW / Math.max(1, bounds.width), innerH / Math.max(1, bounds.height));
+    const origRatio = Math.max(sourceSize.width / Math.max(1, sp.width), sourceSize.height / Math.max(1, sp.height));
+    const enlargementCap = maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultMaxEnlargement;
+    const enlargementNeeded = fitScale / Math.max(1e-6, origRatio);
+    const targetScale = whenTooSmall === 'keep-size' && enlargementNeeded > enlargementCap ? origRatio : fitScale;
+    const drawScale = targetScale * previewScale;
+    const drawW = bounds.width * drawScale;
+    const drawH = bounds.height * drawScale;
+    const ox = (viewWidth - drawW) / 2;
+    const oy = (viewHeight - drawH) / 2;
     const maskPad = 2;
-    for (let vy = 0; vy < viewHeight; vy++) {
-      const sy = Math.floor((viewY + vy - oy) / scale);
-      if (sy < 0 || sy >= sp.height) continue;
-      for (let vx = 0; vx < viewWidth; vx++) {
-        const sx = Math.floor((viewX + vx - ox) / scale);
-        if (sx < 0 || sx >= sp.width) continue;
-        if (oldMarkBox
-          && sx >= oldMarkBox.x - maskPad && sx < oldMarkBox.x + oldMarkBox.width + maskPad
-          && sy >= oldMarkBox.y - maskPad && sy < oldMarkBox.y + oldMarkBox.height + maskPad) {
-          continue;
+
+    const vy0 = Math.max(0, Math.floor(oy));
+    const vy1 = Math.min(viewHeight - 1, Math.ceil(oy + drawH) - 1);
+    const vx0 = Math.max(0, Math.floor(ox));
+    const vx1 = Math.min(viewWidth - 1, Math.ceil(ox + drawW) - 1);
+
+    for (let vy = vy0; vy <= vy1; vy++) {
+      const syStart = Math.max(bounds.y, Math.floor(bounds.y + (vy - oy) / drawScale));
+      const syEnd = Math.min(bounds.y + bounds.height, Math.max(syStart + 1, Math.ceil(bounds.y + (vy + 1 - oy) / drawScale)));
+      for (let vx = vx0; vx <= vx1; vx++) {
+        const sxStart = Math.max(bounds.x, Math.floor(bounds.x + (vx - ox) / drawScale));
+        const sxEnd = Math.min(bounds.x + bounds.width, Math.max(sxStart + 1, Math.ceil(bounds.x + (vx + 1 - ox) / drawScale)));
+        let rLin = 0, gLin = 0, bLin = 0, aSum = 0, count = 0;
+        for (let sy = syStart; sy < syEnd; sy++) {
+          for (let sx = sxStart; sx < sxEnd; sx++) {
+            count++;
+            if (!subjectAlpha && oldMarkBox
+              && sx >= oldMarkBox.x - maskPad && sx < oldMarkBox.x + oldMarkBox.width + maskPad
+              && sy >= oldMarkBox.y - maskPad && sy < oldMarkBox.y + oldMarkBox.height + maskPad) {
+              continue;
+            }
+            const idx = sy * sp.width + sx;
+            const sOffset = idx * 4;
+            const pixelAlpha = (sp.rgba[sOffset + 3]! / 255) * (subjectAlpha ? subjectAlpha[idx]! / 255 : 1);
+            if (pixelAlpha <= 0) continue;
+            aSum += pixelAlpha;
+            rLin += pixelAlpha * srgbToLinearChannel(sp.rgba[sOffset]! / 255);
+            gLin += pixelAlpha * srgbToLinearChannel(sp.rgba[sOffset + 1]! / 255);
+            bLin += pixelAlpha * srgbToLinearChannel(sp.rgba[sOffset + 2]! / 255);
+          }
         }
-        const sOffset = (sy * sp.width + sx) * 4;
-        const dOffset = (vy * viewWidth + vx) * 4;
-        blendOverLinear(rgba, dOffset, sp.rgba[sOffset]!, sp.rgba[sOffset + 1]!, sp.rgba[sOffset + 2]!, sp.rgba[sOffset + 3]!);
+        if (count === 0 || aSum <= 1e-6) continue;
+        const aByte = Math.round(Math.min(1, aSum / count) * 255);
+        const sr = Math.round(linearToSrgbChannel(rLin / aSum) * 255);
+        const sg = Math.round(linearToSrgbChannel(gLin / aSum) * 255);
+        const sb = Math.round(linearToSrgbChannel(bLin / aSum) * 255);
+        blendOverLinear(rgba, (vy * viewWidth + vx) * 4, sr, sg, sb, aByte);
       }
     }
   }
 
-  const placedRgba = resampleLinearStraightRgba(logoPixels.rgba, logoPixels.width, logoPixels.height, box.width, box.height);
-  for (let ly = 0; ly < box.height; ly++) {
-    const vy = box.y + ly - viewY;
+  const box = replacementMarkPlacementBox(mark, target);
+  const px = Math.round(box.x * previewScale);
+  const py = Math.round(box.y * previewScale);
+  const pw = Math.max(2, Math.round(box.width * previewScale));
+  const ph = Math.max(2, Math.round(box.height * previewScale));
+  const placedRgba = resampleLinearStraightRgba(logoPixels.rgba, logoPixels.width, logoPixels.height, pw, ph);
+  for (let ly = 0; ly < ph; ly++) {
+    const vy = py + ly;
     if (vy < 0 || vy >= viewHeight) continue;
-    for (let lx = 0; lx < box.width; lx++) {
-      const vx = box.x + lx - viewX;
+    for (let lx = 0; lx < pw; lx++) {
+      const vx = px + lx;
       if (vx < 0 || vx >= viewWidth) continue;
-      const sOffset = (ly * box.width + lx) * 4;
+      const sOffset = (ly * pw + lx) * 4;
       const dOffset = (vy * viewWidth + vx) * 4;
       blendOverLinear(rgba, dOffset, placedRgba[sOffset]!, placedRgba[sOffset + 1]!, placedRgba[sOffset + 2]!, placedRgba[sOffset + 3]!);
     }

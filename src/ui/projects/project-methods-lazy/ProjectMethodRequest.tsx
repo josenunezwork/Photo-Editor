@@ -241,6 +241,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           logos={settings.logos}
           margin={settings.margin}
           markSet={markSet}
+          maxEnlargement={maxEnlargement}
           onChange={logos => {
             setLogoSectionOpened(true);
             onSettingsChange({ ...settings, logos });
@@ -249,6 +250,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           onReplaceOpenChange={setReplaceOpen}
           replaceOpen={replaceOpen}
           targetSize={sizeIssue ? HAND_BUILT_DEFAULTS.size : size}
+          whenTooSmall={whenTooSmall}
         />
       ) : null}
       <div className="grid gap-1">

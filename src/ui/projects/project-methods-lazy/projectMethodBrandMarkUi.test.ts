@@ -4,7 +4,8 @@ import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/
 import {
   decodeReplacementLogoFile,
   decodeReplacementMarkRgba,
-  renderReplacementLogoCornerPreview,
+  LOGO_FRAME_PREVIEW_EDGE,
+  renderReplacementLogoFramePreview,
   replacementMarkPlacementBox,
   replacementMarkPlacementIssue,
   withReplacementMarkInset,
@@ -124,7 +125,7 @@ describe('projectMethodBrandMarkUi', () => {
     expect(clamped.inset).toBe(GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
   });
 
-  it('renders a live 100% corner preview with the new logo in the chosen corner and old mark cleared', () => {
+  it('renders a whole-frame ~220 px preview with the framed sample and live logo placement that updates on corner, width, and distance changes', () => {
     const logoRgba = new Uint8Array(40 * 10 * 4);
     for (let i = 0; i < logoRgba.length; i += 4) {
       logoRgba[i] = 10;
@@ -139,6 +140,15 @@ describe('projectMethodBrandMarkUi', () => {
       sampleRgba[i + 2] = 255;
       sampleRgba[i + 3] = 255;
     }
+    // Paint a centered green product in the sample.
+    for (let y = 20; y < 80; y++) {
+      for (let x = 35; x < 65; x++) {
+        const p = (y * 100 + x) * 4;
+        sampleRgba[p] = 40;
+        sampleRgba[p + 1] = 160;
+        sampleRgba[p + 2] = 60;
+      }
+    }
     // Paint a bright red old badge in bottom-right of the sample.
     for (let y = 80; y < 95; y++) {
       for (let x = 70; x < 95; x++) {
@@ -149,27 +159,59 @@ describe('projectMethodBrandMarkUi', () => {
       }
     }
 
-    const preview = renderReplacementLogoCornerPreview({
+    const baseInput = {
       target: { width: 1000, height: 1000 },
       backgroundHex: '#ffffff',
       margin: 0.05,
-      mark: { width: 40, height: 10, corner: 'bottom-right', size: 0.2, inset: 0.02 },
       logoPixels: { width: 40, height: 10, rgba: logoRgba },
       sample: {
         pixels: { width: 100, height: 100, rgba: sampleRgba },
+        sourceSize: { width: 1000, height: 1000 },
         oldMarkBox: { x: 70, y: 80, width: 25, height: 15 },
+        subjectAlpha: null,
+        subjectBounds: null,
       },
+    };
+
+    const bottomRight = renderReplacementLogoFramePreview({
+      ...baseInput,
+      mark: { width: 40, height: 10, corner: 'bottom-right', size: 0.2, inset: 0.02 },
     });
+    expect(bottomRight.width).toBe(LOGO_FRAME_PREVIEW_EDGE);
+    expect(bottomRight.height).toBe(LOGO_FRAME_PREVIEW_EDGE);
 
-    // Placed box is 200x50 at (780, 930) inside a 1000x1000 canvas.
-    const viewX = 1000 - preview.width;
-    const viewY = 1000 - preview.height;
-    const logoCenter = ((950 - viewY) * preview.width + (880 - viewX)) * 4;
-    expect([preview.rgba[logoCenter], preview.rgba[logoCenter + 1], preview.rgba[logoCenter + 2]]).toEqual([10, 20, 220]);
+    // Center of frame shows the green product.
+    const center = (110 * bottomRight.width + 110) * 4;
+    expect(bottomRight.rgba[center + 1]).toBeGreaterThan(120);
 
-    // Old red badge area (y=80..95 -> target y=770..905) inside the corner crop above the new logo stays clean white.
-    const clearedPixel = ((890 - viewY) * preview.width + (800 - viewX)) * 4;
-    expect([preview.rgba[clearedPixel], preview.rgba[clearedPixel + 1], preview.rgba[clearedPixel + 2]]).toEqual([255, 255, 255]);
+    // Bottom-right logo sits at ~x=[172..216], y=[205..216].
+    const brPixel = (210 * bottomRight.width + 194) * 4;
+    expect(bottomRight.rgba[brPixel + 2]).toBeGreaterThan(180);
+
+    // Changing corner to top-left moves the blue logo to top-left and clears bottom-right.
+    const topLeft = renderReplacementLogoFramePreview({
+      ...baseInput,
+      mark: { width: 40, height: 10, corner: 'top-left', size: 0.2, inset: 0.02 },
+    });
+    const tlPixel = (10 * topLeft.width + 24) * 4;
+    expect(topLeft.rgba[tlPixel + 2]).toBeGreaterThan(180);
+    expect([topLeft.rgba[brPixel], topLeft.rgba[brPixel + 1], topLeft.rgba[brPixel + 2]]).toEqual([255, 255, 255]);
+
+    // Changing width and distance changes the rendered pixels.
+    const widerFarther = renderReplacementLogoFramePreview({
+      ...baseInput,
+      mark: { width: 40, height: 10, corner: 'top-left', size: 0.3, inset: 0.08 },
+    });
+    expect(Buffer.compare(Buffer.from(widerFarther.rgba), Buffer.from(topLeft.rgba))).not.toBe(0);
+
+    // Portrait 4:5 result preserves aspect ratio within 220 px.
+    const portrait = renderReplacementLogoFramePreview({
+      ...baseInput,
+      target: { width: 1600, height: 2000 },
+      mark: { width: 40, height: 10, corner: 'bottom-right', size: 0.2, inset: 0.02 },
+    });
+    expect(portrait.width).toBe(176);
+    expect(portrait.height).toBe(220);
   });
 
   it('formats card marks with at most two visible marks and moves extras behind details', () => {

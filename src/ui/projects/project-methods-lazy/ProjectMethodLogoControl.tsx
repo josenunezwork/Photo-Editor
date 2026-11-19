@@ -5,6 +5,7 @@ import {
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
   type GeneralImageMethodReplacementMark,
+  type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
@@ -12,12 +13,12 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import {
   decodeReplacementLogoFile,
   decodeReplacementMarkRgba,
-  loadSampleCornerPreviewSource,
+  loadSampleFramePreviewSource,
   readReplacementMarkInsets,
-  renderReplacementLogoCornerPreview,
+  renderReplacementLogoFramePreview,
   replacementMarkPlacementIssue,
   withReplacementMarkInset,
-  type SampleCornerPreviewSource,
+  type SampleFramePreviewSource,
 } from './projectMethodBrandMarkUi';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
@@ -35,6 +36,8 @@ export interface ProjectMethodLogoControlProps {
   readonly targetSize: Size;
   readonly backgroundHex: string;
   readonly margin: number;
+  readonly maxEnlargement?: number;
+  readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly disabled: boolean;
   readonly markSet?: BrandMarkSet | null;
   readonly firstSample?: LibraryDocumentRef;
@@ -49,6 +52,8 @@ export function ProjectMethodLogoControl({
   targetSize,
   backgroundHex,
   margin,
+  maxEnlargement,
+  whenTooSmall,
   disabled,
   markSet,
   firstSample,
@@ -67,7 +72,7 @@ export function ProjectMethodLogoControl({
   const [fileError, setFileError] = useState<string | null>(null);
   const [samplePreview, setSamplePreview] = useState<{
     readonly key: string;
-    readonly source: SampleCornerPreviewSource | null;
+    readonly source: SampleFramePreviewSource | null;
   } | null>(null);
 
   const activeMark = logos?.policy === 'replace' ? logos.mark : null;
@@ -95,7 +100,7 @@ export function ProjectMethodLogoControl({
     if (effectivePolicy !== 'replace' || !firstSample) return;
     if (samplePreview?.key === sampleKey) return;
     const controller = new AbortController();
-    void loadSampleCornerPreviewSource(firstSample, markSet, controller.signal)
+    void loadSampleFramePreviewSource(firstSample, markSet, controller.signal)
       .then(source => {
         if (!controller.signal.aborted) setSamplePreview({ key: sampleKey, source });
       })
@@ -117,17 +122,20 @@ export function ProjectMethodLogoControl({
   }, [blockingError, errorId, onErrorIdChange]);
 
   const logoPixels = activeMark && decoded?.sha256 === activeMark.sha256 ? decoded.pixels : null;
-  const cornerPreview = useMemo(() => {
+  const framePreview = useMemo(() => {
     if (!activeMark || !logoPixels) return null;
-    return renderReplacementLogoCornerPreview({
+    return renderReplacementLogoFramePreview({
       target: targetSize,
       backgroundHex,
       margin,
+      maxEnlargement,
+      whenTooSmall,
       mark: activeMark,
       logoPixels,
       sample: samplePreview?.key === sampleKey ? samplePreview.source : null,
     });
-  }, [activeMark, backgroundHex, logoPixels, margin, sampleKey, samplePreview, targetSize]);
+  }, [activeMark, backgroundHex, logoPixels, margin, maxEnlargement, sampleKey, samplePreview, targetSize, whenTooSmall]);
+  const previewCaption = firstSample?.title ?? COPY.logoPreviewTitle;
 
   const openFilePicker = () => {
     if (!fileInputRef.current) return;
@@ -331,17 +339,19 @@ export function ProjectMethodLogoControl({
                 ) : null}
               </div>
 
-              {cornerPreview ? (
-                <figure className="grid content-start gap-1" data-project-method-logo-preview="true">
-                  <figcaption className="text-[11px] text-secondary">{COPY.logoPreviewTitle}</figcaption>
-                  <div className="max-w-full overflow-auto rounded border border-border bg-input">
+              {framePreview ? (
+                <figure className="grid content-start justify-items-start gap-1" data-project-method-logo-preview="true">
+                  <div className="flex h-[222px] w-[222px] items-center justify-center overflow-hidden rounded border border-border bg-input">
                     <RgbaView
                       actual
                       className="block"
-                      label={COPY.logoPreviewAlt(COPY.logoCornersLower[activeMark.corner])}
-                      pixels={cornerPreview}
+                      label={COPY.logoPreviewAlt(previewCaption, COPY.logoCornersLower[activeMark.corner])}
+                      pixels={framePreview}
                     />
                   </div>
+                  <figcaption className="max-w-[222px] truncate text-[11px] text-secondary" title={previewCaption}>
+                    {previewCaption}
+                  </figcaption>
                 </figure>
               ) : null}
             </div>

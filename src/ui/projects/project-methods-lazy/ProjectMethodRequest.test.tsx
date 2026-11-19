@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { ProjectMethodRequest } from './ProjectMethodRequest';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -48,6 +48,7 @@ function Request({
   onTry = vi.fn(),
   measuringMargin = false,
   markSet = null,
+  firstSample,
   sizeScope,
   initialSettings,
   onSettingsCapture,
@@ -56,6 +57,7 @@ function Request({
   onTry?: () => void;
   measuringMargin?: boolean;
   markSet?: BrandMarkSet | null;
+  firstSample?: LibraryDocumentRef;
   sizeScope?: readonly Size[];
   initialSettings?: Partial<HandBuiltMethodSettings>;
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
@@ -63,6 +65,7 @@ function Request({
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
+    firstSample={firstSample}
     markSet={markSet}
     measuringMargin={measuringMargin}
     sizeScope={sizeScope}
@@ -118,7 +121,17 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Brand set', request: '' };
-  const view = render(<Request initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
+  const sampleRef: LibraryDocumentRef = {
+    id: 'sample-1',
+    title: '01-61362GY-A_f1',
+    width: 1000,
+    height: 1000,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-1' },
+  };
+  const view = render(<Request firstSample={sampleRef} initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
 
   const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
   expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoKeep }).checked).toBe(true);
@@ -144,7 +157,10 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   fireEvent.change(input, { target: { files: [validLogo] } });
   await waitFor(() => expect(latest.logos?.policy).toBe('replace'));
   expect(document.querySelector('[data-project-method-logo-swatches="true"]')).not.toBeNull();
-  expect(document.querySelector('[data-project-method-logo-preview="true"]')).not.toBeNull();
+  const previewFigure = document.querySelector('[data-project-method-logo-preview="true"]');
+  expect(previewFigure).not.toBeNull();
+  expect(previewFigure?.textContent).toContain('01-61362GY-A_f1');
+  expect(previewFigure?.textContent).not.toContain('Corner preview (100%)');
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
   fireEvent.change(group.getByRole('combobox', { name: COPY.logoCornerLabel }), { target: { value: 'top-left' } });
