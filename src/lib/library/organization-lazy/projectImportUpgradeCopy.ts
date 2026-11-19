@@ -51,6 +51,16 @@ function changedAfterReplaceSentence(skippedTitles: readonly string[]): string {
     : `${subject} were changed after the replace and were left as they are${names}.`;
 }
 
+function openDuringUndoSentence(openTitles: readonly string[]): string {
+  const count = openTitles.length;
+  if (count === 0) return '';
+  const names = formatNamedTitles(openTitles);
+  const subject = countNoun(count, 'photo');
+  return count === 1
+    ? `${subject} is open in the editor and was left as it is${names}. Close its tab, then undo again.`
+    : `${subject} are open in the editor and were left as they are${names}. Close their tabs, then undo again.`;
+}
+
 export const PROJECT_IMPORT_UPGRADE_COPY = {
   matchNotice: (count: number, summary: ImportUpgradeSizeSummary | null): string =>
     (count === 1
@@ -133,7 +143,12 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     if (skipped.length === 0) return base;
     return `${base} Kept ${countNoun(skipped.length, 'photo')} separate.${reasonText}`;
   },
-  undoneSummary: (restored: number, skippedTitles: readonly string[] = [], allLarger = false): string => {
+  undoneSummary: (
+    restored: number,
+    skippedTitles: readonly string[] = [],
+    allLarger = false,
+    openTitles: readonly string[] = [],
+  ): string => {
     const restoredPhrase = restored === 1
       ? 'the earlier photo is back'
       : `${countNoun(restored, 'earlier photo')} are back`;
@@ -144,11 +159,13 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
       : (restored === 1
           ? 'the new file remains in this project as a separate photo'
           : 'the new files remain in this project as separate photos');
-    const base = `Undid replace — ${restoredPhrase}; ${keptFilesPhrase}.`;
-    if (skippedTitles.length === 0) return base;
-    return `${base} ${changedAfterReplaceSentence(skippedTitles)}`;
+    const parts = [`Undid replace — ${restoredPhrase}; ${keptFilesPhrase}.`];
+    if (openTitles.length > 0) parts.push(openDuringUndoSentence(openTitles));
+    if (skippedTitles.length > 0) parts.push(changedAfterReplaceSentence(skippedTitles));
+    return parts.join(' ');
   },
   changedAfterReplaceSentence,
+  openDuringUndoSentence,
   skippedHeading: 'Kept as separate photos',
   skippedRow: (title: string, reason: string): string => `“${title}” — ${reason}`,
   refusal: {

@@ -612,12 +612,14 @@ describe('projectImportUpgradeActions', () => {
     expect(undoResult).toMatchObject({
       status: 'undone',
       restoredCount: 1,
-      skippedTitles: ['SKU-CROP', 'SKU-PIN', 'SKU-OPEN'],
+      skippedTitles: ['SKU-CROP', 'SKU-PIN'],
+      openTitles: ['SKU-OPEN'],
     });
     if (undoResult.status !== 'undone') throw new Error('Expected partial undo');
 
-    const summary = COPY.undoneSummary(undoResult.restoredCount, undoResult.skippedTitles);
-    expect(summary).toContain('3 photos were changed after the replace and were left as they are');
+    const summary = COPY.undoneSummary(undoResult.restoredCount, undoResult.skippedTitles, false, undoResult.openTitles);
+    expect(summary).toContain('2 photos were changed after the replace and were left as they are');
+    expect(summary).toContain('1 photo is open in the editor and was left as it is (“SKU-OPEN”).');
     expect(summary).toContain('“SKU-CROP”');
     expect(summary).toContain('“SKU-PIN”');
     expect(summary).toContain('“SKU-OPEN”');
@@ -1139,5 +1141,62 @@ describe('projectImportUpgradeActions', () => {
     expect(upgraded.sourceByteHash).not.toBe(staleNewHash);
     expect(upgraded.versions?.[0]?.sourceByteHash).toBe(expectedOldHash);
     expect(upgraded.versions?.[0]?.sourceByteHash).not.toBe(staleOldHash);
+  });
+
+  it('reports open-in-editor truthfully during partial Undo and returns a remaining receipt for the open photo', async () => {
+    const ex1 = makeSnapshotPhoto('ex-1', 'SKU-A', 320, 320, 'tile-a-320', THUMB_SMALL);
+    const ex2 = makeSnapshotPhoto('ex-2', 'SKU-B', 320, 320, 'tile-b-320', THUMB_SMALL);
+    const in1 = makeSnapshotPhoto('in-1', 'SKU-A', 1200, 1200, 'tile-a-1200', THUMB_LARGE);
+    const in2 = makeSnapshotPhoto('in-2', 'SKU-B', 1200, 1200, 'tile-b-1200', THUMB_LARGE);
+    await saveProject({
+      id: 'proj-partial-undo',
+      name: 'Partial Undo',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [ex1, ex2, in1, in2],
+    });
+    const before = (await loadProjectStrict('proj-partial-undo'))!;
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-1', 'ex-2']),
+      evaluateVisualMismatches: async candidates => new Map(candidates.map(p => [p.existingId, false])),
+    });
+    const replaced = await replaceProjectImportUpgrades(
+      { projectId: 'proj-partial-undo', projectCreatedAt: 10, pairs },
+      { verifySnapshotExists: async () => true, isPhotoOpenInCurrentTab: () => false, isCloudBacked: () => false, now: () => 200 },
+    );
+    expect(replaced.replacedCount).toBe(2);
+    expect(replaced.undoReceipt).not.toBeNull();
+
+    // Photo ex-2 is unchanged, merely open in the editor during Undo.
+    const firstUndo = await undoProjectImportUpgrades(replaced.undoReceipt!, {
+      isPhotoOpenInCurrentTab: (_projectId, refId) => refId === 'ex-2',
+      isCloudBacked: () => false,
+      now: () => 300,
+    });
+    expect(firstUndo.status).toBe('undone');
+    if (firstUndo.status !== 'undone') return;
+    expect(firstUndo.restoredCount).toBe(1);
+    expect(firstUndo.skippedTitles).toEqual([]);
+    expect(firstUndo.openTitles).toEqual(['SKU-B']);
+    expect(firstUndo.remainingReceipt?.entries.map(entry => entry.existingId)).toEqual(['ex-2']);
+
+    // Closing ex-2 and undoing the remaining receipt restores SKU-B as well.
+    const secondUndo = await undoProjectImportUpgrades(firstUndo.remainingReceipt!, {
+      isPhotoOpenInCurrentTab: () => false,
+      isCloudBacked: () => false,
+      now: () => 400,
+    });
+    expect(secondUndo.status).toBe('undone');
+    if (secondUndo.status !== 'undone') return;
+    expect(secondUndo.restoredCount).toBe(1);
+    expect(secondUndo.skippedTitles).toEqual([]);
+    expect(secondUndo.openTitles).toEqual([]);
+    expect(secondUndo.remainingReceipt).toBeNull();
+
+    const finalProject = (await loadProjectStrict('proj-partial-undo'))!;
+    expect(finalProject.documents.map(doc => doc.id)).toEqual(['ex-1', 'ex-2', 'in-1', 'in-2']);
+    expect(finalProject.documents[0]!.width).toBe(320);
+    expect(finalProject.documents[1]!.width).toBe(320);
   });
 });

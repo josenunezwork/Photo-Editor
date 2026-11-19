@@ -681,4 +681,88 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
       forgetProjectDocumentLink(openDocId);
     }
   });
+
+  it('explains an open photo truthfully on partial Undo and keeps Undo Replace available for what remains', async () => {
+    const existing = [
+      makeDoc('ex-u1', 'SKU-U1', 320, 320, THUMB_A),
+      makeDoc('ex-u2', 'SKU-U2', 320, 320, THUMB_A),
+    ];
+    await saveProject({ id: 'p1', name: 'Lockers', createdAt: 1, updatedAt: 1, documents: existing });
+    const initial = (await loadProjectStrict('p1'))!;
+    useLibraryStore.setState({ projects: [initial] });
+
+    const openDocId = 'editor-doc-partial-undo';
+    try {
+      let latestWorkflow!: ProjectImportResults;
+      render(<Harness onReady={workflow => { latestWorkflow = workflow; }} />);
+      const ticket = latestWorkflow.capture('p1', 'detail-drop');
+
+      const incoming = [
+        makeDoc('in-u1', 'SKU-U1', 1000, 1000, THUMB_B),
+        makeDoc('in-u2', 'SKU-U2', 1000, 1000, THUMB_B),
+      ];
+      await saveProject({ ...initial, updatedAt: 2, documents: [...initial.documents, ...incoming] });
+      useLibraryStore.setState({ projects: [(await loadProjectStrict('p1'))!] });
+
+      latestWorkflow.publish(ticket, {
+        kind: 'returned',
+        summary: { added: 2, skipped: [], total: 2, stopped: false },
+        sources: incoming.map(doc => ({ file: new File([new Uint8Array([1])], `${doc.title}.jpg`, { type: 'image/jpeg' }) })),
+        scanLimitReached: false,
+        written: incoming.map(doc => ({ id: doc.id, fileName: `${doc.title}.jpg` })),
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Replace 2 with the New Files…' }));
+      const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(2) }));
+
+      const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
+
+      // Open SKU-U2 unchanged in an editor tab before clicking Undo Replace.
+      useEditorStore.setState({ document: { id: openDocId } as never });
+      rememberProjectDocumentLink(openDocId, {
+        projectId: 'p1',
+        projectCreatedAt: 1,
+        projectName: 'Lockers',
+        refId: 'ex-u2',
+        head: { tileDocumentId: 'tile-in-u2', revisionAtAdd: 1 },
+      });
+      useDocumentTabsStore.setState({
+        tabs: [{ id: 'tab-u2', title: 'SKU-U2', dirty: false, createdAt: 1, order: 0, kind: 'document', session: { document: { id: openDocId } } } as never],
+        activeTabId: 'tab-u2',
+      });
+
+      fireEvent.click(undoBtn);
+
+      await waitFor(() => {
+        const text = document.querySelector('[data-project-import-upgrade]')?.textContent ?? '';
+        expect(text).toContain('the earlier photo is back');
+        expect(text).toContain('open in the editor');
+        expect(text).toContain('SKU-U2');
+        expect(text).not.toContain('changed after the replace');
+      });
+
+      // Undo Replace MUST remain available for SKU-U2.
+      const remainingUndoBtn = screen.getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.undoAction });
+      expect(remainingUndoBtn.disabled).toBe(false);
+
+      // Close SKU-U2's tab and click Undo Replace again to finish restoring both photos.
+      useEditorStore.setState({ document: null });
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      forgetProjectDocumentLink(openDocId);
+
+      fireEvent.click(remainingUndoBtn);
+      await waitFor(async () => {
+        const restored = (await loadProjectStrict('p1'))!;
+        expect(restored.documents).toHaveLength(4);
+        expect(restored.documents.find(doc => doc.id === 'ex-u1')?.width).toBe(320);
+        expect(restored.documents.find(doc => doc.id === 'ex-u2')?.width).toBe(320);
+      });
+      expect(screen.queryByRole('button', { name: UPGRADE_COPY.undoAction })).toBeNull();
+    } finally {
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+      useEditorStore.setState({ document: null });
+      forgetProjectDocumentLink(openDocId);
+    }
+  });
 });

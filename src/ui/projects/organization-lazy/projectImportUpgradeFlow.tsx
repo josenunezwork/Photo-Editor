@@ -111,15 +111,32 @@ export async function executeImportUpgradeUndo(
 > {
   const outcome = await undoProjectImportUpgrades(receipt, { isPhotoOpenInCurrentTab });
   if (outcome.status === 'undone') {
+    const summaryText = PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
+      outcome.restoredCount,
+      outcome.skippedTitles,
+      allLarger,
+      outcome.openTitles,
+    );
+    if (outcome.remainingReceipt) {
+      return {
+        status: 'undone',
+        state: {
+          phase: 'replaced',
+          replacedCount: outcome.remainingReceipt.entries.length,
+          allLarger,
+          skipped: [],
+          summaryText,
+          undoReceipt: outcome.remainingReceipt,
+          undoing: false,
+          undoError: null,
+        },
+      };
+    }
     return {
       status: 'undone',
       state: {
         phase: 'undone',
-        summaryText: PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
-          outcome.restoredCount,
-          outcome.skippedTitles,
-          allLarger,
-        ),
+        summaryText,
       },
     };
   }
@@ -352,9 +369,20 @@ export function createImportUpgradeController(host: {
       if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => {
         if (entry.upgrade?.phase !== 'replaced') return entry;
-        return outcome.status === 'undone'
-          ? { ...entry, upgrade: outcome.state }
-          : { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
+        if (outcome.status !== 'undone') {
+          return { ...entry, upgrade: { ...entry.upgrade, undoing: false, undoError: outcome.reason } };
+        }
+        if (outcome.state.phase === 'replaced') {
+          return {
+            ...entry,
+            upgrade: {
+              ...outcome.state,
+              skipped: entry.upgrade.skipped,
+              ...(entry.upgrade.retryPairs ? { retryPairs: entry.upgrade.retryPairs } : {}),
+            },
+          };
+        }
+        return { ...entry, upgrade: outcome.state };
       });
     }).catch(() => {
       if (host.current() !== owner) return;

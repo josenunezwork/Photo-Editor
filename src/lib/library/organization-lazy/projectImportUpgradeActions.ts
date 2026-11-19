@@ -140,6 +140,8 @@ export type ProjectImportUpgradeUndoResult =
       readonly status: 'undone';
       readonly restoredCount: number;
       readonly skippedTitles: readonly string[];
+      readonly openTitles: readonly string[];
+      readonly remainingReceipt: ProjectImportUpgradeUndoReceipt | null;
       readonly project: LibraryProject;
     }
   | { readonly status: 'refused'; readonly reason: string };
@@ -881,11 +883,15 @@ export async function undoProjectImportUpgrades(
       const savedAt = nowFn();
       let refusalReason: string | null = null;
       let skippedTitles: string[] = [];
+      let openTitles: string[] = [];
+      let remainingEntries: ImportUpgradeUndoEntry[] = [];
       let restoredCount = 0;
 
       const result = await mutateTileReferences(receipt.projectId, fresh => {
         refusalReason = null;
         skippedTitles = [];
+        openTitles = [];
+        remainingEntries = [];
         restoredCount = 0;
 
         if (fresh.createdAt !== receipt.projectCreatedAt || fresh.deletedAt !== undefined) {
@@ -901,11 +907,23 @@ export async function undoProjectImportUpgrades(
         const restoredIncomingById = new Map<string, LibraryDocumentRef>();
 
         for (const entry of receipt.entries) {
-          const liveExisting = lockedExistingIds.has(entry.existingId)
-            ? canUndoReplacedEntry(fresh, entry, receipt.projectId, isPhotoOpenInCurrentTab)
-            : null;
+          const currentName = uniqueRef(fresh, entry.existingId)?.title ?? entry.title;
+          const openOrLockedOut = !lockedExistingIds.has(entry.existingId)
+            || isPhotoOpenInCurrentTab(receipt.projectId, entry.existingId)
+            || isPhotoOpenInCurrentTab(receipt.projectId, entry.incomingId);
+          if (openOrLockedOut) {
+            // Distinguish an unchanged open photo (still undoable once closed) from one that changed.
+            const stillUndoable = canUndoReplacedEntry(fresh, entry, receipt.projectId, () => false) !== null;
+            if (stillUndoable) {
+              openTitles.push(currentName);
+              remainingEntries.push(entry);
+            } else {
+              skippedTitles.push(currentName);
+            }
+            continue;
+          }
+          const liveExisting = canUndoReplacedEntry(fresh, entry, receipt.projectId, isPhotoOpenInCurrentTab);
           if (!liveExisting) {
-            const currentName = uniqueRef(fresh, entry.existingId)?.title ?? entry.title;
             skippedTitles.push(currentName);
             continue;
           }
@@ -915,7 +933,13 @@ export async function undoProjectImportUpgrades(
 
         restoredCount = restoredExistingById.size;
         if (restoredCount === 0) {
-          refusalReason = COPY.changedAfterReplaceSentence(skippedTitles);
+          if (openTitles.length > 0 && skippedTitles.length === 0) {
+            refusalReason = COPY.openDuringUndoSentence(openTitles);
+          } else if (openTitles.length > 0 && skippedTitles.length > 0) {
+            refusalReason = `${COPY.openDuringUndoSentence(openTitles)} ${COPY.changedAfterReplaceSentence(skippedTitles)}`;
+          } else {
+            refusalReason = COPY.changedAfterReplaceSentence(skippedTitles);
+          }
           return null;
         }
 
@@ -941,10 +965,20 @@ export async function undoProjectImportUpgrades(
         return { status: 'refused', reason: refusalReason ?? COPY.refusal.undoChanged };
       }
       onProjectCommitted(result.project);
+      const remainingReceipt: ProjectImportUpgradeUndoReceipt | null = remainingEntries.length > 0
+        ? {
+            projectId: receipt.projectId,
+            projectCreatedAt: receipt.projectCreatedAt,
+            initialDocumentOrder: receipt.initialDocumentOrder,
+            entries: remainingEntries,
+          }
+        : null;
       return {
         status: 'undone',
         restoredCount,
         skippedTitles,
+        openTitles,
+        remainingReceipt,
         project: result.project,
       };
     },
