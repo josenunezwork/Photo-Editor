@@ -1446,6 +1446,167 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   }, 30_000);
 
+  it('excuses text only inside the matched replacement logo, rejects crimson/altered variants as logo-differs, and still matches JPEG Q70', async () => {
+    const w = 600, h = 600;
+    const logoW = 144, logoH = 38;
+    const paintBox = (buf: Uint8Array, bw: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+        buf.set([rgb[0], rgb[1], rgb[2], 255], (y * bw + x) * 4);
+      }
+    };
+    const makeWordmark = (primary: readonly [number, number, number]) => {
+      const buf = new Uint8Array(logoW * logoH * 4).fill(255);
+      for (let k = 0; k < 7; k++) paintBox(buf, logoW, 5 + k * 19, 4, 14, 15, primary);
+      paintBox(buf, logoW, 5, 22, logoW - 10, 3, primary);
+      for (let k = 0; k < 12; k++) paintBox(buf, logoW, 5 + k * 11, 28, 7, 6, [158, 160, 164]);
+      return buf;
+    };
+    const navyLogo = makeWordmark([42, 60, 82]);
+    const crimsonLogo = makeWordmark([182, 24, 34]);
+    const ox = w - 9 - logoW, oy = h - 13 - logoH;
+    const makePhotoWithLogo = (logoBuf: Uint8Array) => {
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      paintBox(rgba, w, 170, 36, 260, 520, [52, 54, 58]);
+      for (let y = 0; y < logoH; y++) for (let x = 0; x < logoW; x++) {
+        rgba.set(logoBuf.subarray((y * logoW + x) * 4, (y * logoW + x) * 4 + 4), ((oy + y) * w + (ox + x)) * 4);
+      }
+      return rgba;
+    };
+    const base = await whiteMethod();
+    const mkReplace = async (logoBuf: Uint8Array) => {
+      const mark = await encodeReplacementMarkPng({
+        width: logoW, height: logoH, rgba: logoBuf, corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      return {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: w, height: h },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+    };
+    const navyMethod = await mkReplace(navyLogo);
+    const crimsonMethod = await mkReplace(crimsonLogo);
+
+    // 1. Recoloured crimson logo in corner under navy look -> logo-differs (never silently replaced).
+    const crimsonInCorner = makePhotoWithLogo(crimsonLogo);
+    const resCrimsonDiffers = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: crimsonInCorner, identity: 'crimson-differs', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(resCrimsonDiffers.status).toBe('needs-check');
+    expect(resCrimsonDiffers.receipt.failures).toEqual(['logo-differs']);
+
+    // 2. Altered lettering in corner logo under navy look -> logo-differs (never silently replaced).
+    const alteredCorner = makePhotoWithLogo(navyLogo);
+    paintBox(alteredCorner, w, ox + 5 + 3 * 19, oy + 4, 14, 15, [255, 255, 255]);
+    const resAlteredDiffers = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: alteredCorner, identity: 'altered-differs', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(resAlteredDiffers.status).toBe('needs-check');
+    expect(resAlteredDiffers.receipt.failures).toEqual(['logo-differs']);
+
+    // 3. Matching crimson logo in BOTH recipe and corner + red "SUPER SALE" strokes across the product ->
+    //    must STILL fail overlay-text (recognition may only discount text inside the matched logo box!).
+    const crimsonWithPromo = makePhotoWithLogo(crimsonLogo);
+    for (let k = 0; k < 10; k++) {
+      // Thin crimson glyph strokes crossing from the left margin onto the locker body.
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 260, 16, 4, [210, 24, 34]);
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 260, 4, 24, [210, 24, 34]);
+      paintBox(crimsonWithPromo, w, 120 + k * 28, 280, 16, 4, [210, 24, 34]);
+    }
+    const emptySet = learnBrandMarks([]);
+    const promoEvidence = await buildLocalMethodMarkEvidence({ width: w, height: h, rgba: crimsonWithPromo }, emptySet);
+    expect(promoEvidence?.overlayText?.confidence).toBe('high');
+    for (const ev of [undefined, promoEvidence]) {
+      const promoRun = await runLocalMethod(crimsonMethod, {
+        width: w, height: h, rgba: crimsonWithPromo, identity: 'crimson-promo', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        ...(ev ? { markEvidence: ev } : {}),
+      });
+      expect(promoRun.status).toBe('needs-check');
+      expect(promoRun.receipt.failures).toEqual(['overlay-text']);
+    }
+
+    // 4. True logo re-saved as JPEG quality 70 still matches and returns Ready.
+    const trueNavy = makePhotoWithLogo(navyLogo);
+    const enc70 = jpeg.encode({ width: w, height: h, data: Buffer.from(trueNavy) }, 70);
+    const dec70 = jpeg.decode(enc70.data, { useTArray: true });
+    const jpg70Rgba = new Uint8Array(dec70.data.buffer, dec70.data.byteOffset, dec70.data.byteLength);
+    const jpg70Run = await runLocalMethod(navyMethod, {
+      width: w, height: h, rgba: jpg70Rgba, identity: 'navy-jpg70', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    });
+    expect(jpg70Run.status).toBe('checks-passed');
+    if (jpg70Run.status === 'checks-passed') {
+      expect(jpg70Run.receipt.derived?.markAction).toBe('replaced');
+    }
+
+    // 5. Real owner reference photo when on disk: JPEG Q70 still Ready; crimson & altered lettering -> logo-differs.
+    const refDir = [
+      resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
+      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+    ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
+    if (refDir) {
+      const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
+      const cropPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-logo-2026-crop.png'))));
+      const refMark = await encodeReplacementMarkPng({
+        width: cropPng.width, height: cropPng.height, rgba: cropPng.data,
+        corner: 'bottom-right', size: 0.23, insetX: 0.015, insetY: 0.021,
+      });
+      const refMethod = {
+        ...base,
+        artifact: {
+          ...base.artifact,
+          targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+          helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, margin: 0.05 } : hp),
+          logos: { policy: 'replace' as const, mark: refMark },
+          maxEnlargement: 1.25,
+          whenTooSmall: 'keep-size' as const,
+        },
+      };
+      // Real reference re-saved as JPEG quality 70 -> Ready!
+      const refEnc70 = jpeg.encode({ width: refPng.width, height: refPng.height, data: Buffer.from(refPng.data) }, 70);
+      const refDec70 = jpeg.decode(refEnc70.data, { useTArray: true });
+      const refJpg70 = new Uint8Array(refDec70.data.buffer, refDec70.data.byteOffset, refDec70.data.byteLength);
+      const refJpgRes = await runLocalMethod(refMethod, {
+        width: refPng.width, height: refPng.height, rgba: refJpg70,
+        identity: 'ref-jpg70', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refJpgRes.status).toBe('checks-passed');
+
+      // Real reference with crimson-recoloured corner logo -> logo-differs!
+      const refCrimson = refPng.data.slice();
+      for (let y = 920; y < 990; y++) for (let x = 740; x < 995; x++) {
+        const p = (y * 1000 + x) * 4;
+        const r = refCrimson[p]!, g = refCrimson[p + 1]!, b = refCrimson[p + 2]!;
+        if (255 - Math.min(r, g, b) > 20 && b > r + 4) {
+          const d = 255 - Math.min(r, g, b);
+          refCrimson[p] = Math.min(255, Math.round(255 - d * 0.25));
+          refCrimson[p + 1] = Math.max(0, Math.round(255 - d * 0.92));
+          refCrimson[p + 2] = Math.max(0, Math.round(255 - d * 0.85));
+        }
+      }
+      const refCrimsonRes = await runLocalMethod(refMethod, {
+        width: 1000, height: 1000, rgba: refCrimson,
+        identity: 'ref-crimson', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refCrimsonRes.status).toBe('needs-check');
+      expect(refCrimsonRes.receipt.failures).toEqual(['logo-differs']);
+
+      // Real reference with altered corner lettering -> logo-differs!
+      const refAltered = refPng.data.slice();
+      paintBox(refAltered, 1000, 830, 932, 16, 20, [255, 255, 255]);
+      const refAlteredRes = await runLocalMethod(refMethod, {
+        width: 1000, height: 1000, rgba: refAltered,
+        identity: 'ref-altered', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      });
+      expect(refAlteredRes.status).toBe('needs-check');
+      expect(refAlteredRes.receipt.failures).toEqual(['logo-differs']);
+    }
+  }, 30_000);
+
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one
   // connected foreground silhouette cannot be counted by classical connected-component checks alone.
   it.todo(

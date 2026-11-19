@@ -2012,15 +2012,252 @@ export interface ReplacementMarkMatchInput {
   readonly insetY: number;
 }
 
+export type ReplacementMarkMatchResult =
+  | ({ readonly status: 'matched' } & VerifiedBrandMarkTemplate)
+  | { readonly status: 'differs'; readonly box: BrandMarkBox; readonly correlation: number };
+
 /**
- * Matches a look's own replacement logo against `image` at the configured corner, scale, and inset tolerance
- * using the same correlation, colour-match, and product-protection checks as learned marks. Returns null when
- * the corner does not carry the logo or when the logo artwork lacks graphic contrast (for example a solid block).
+ * Per-pixel colour and shape tolerances for verifying that a corner logo matches the look's own replacement logo
+ * at its placed size. Accounts for JPEG quality 70 (4:2:0 chroma subsampling + DCT ringing) and 1-px registration
+ * while rejecting recoloured variants (for example crimson for navy) and altered lettering.
+ */
+export const REPLACEMENT_MARK_PIXEL_RULES = Object.freeze({
+  registrationPx: 1,
+  nearMissCorrelation: 0.72,
+  pixelChannelTolerance: 45,
+  inkColorShiftThreshold: 32,
+  maxInkColorShiftFraction: 0.06,
+  maxMeanInkChannelBias: 14,
+  maxMeanInkError: 18,
+  maxMeanBackgroundError: 14,
+  maxInkMismatchFraction: 0.015,
+  maxBackgroundMismatchFraction: 0.015,
+  maxMismatchComponentPixels: 10,
+});
+
+function resampleCompositedLogoLinear(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  if (sw === dw && sh === dh) return src.slice();
+  const out = new Uint8Array(dw * dh * 4);
+  const scaleX = sw / dw, scaleY = sh / dh;
+  const supportX = Math.max(1, scaleX), supportY = Math.max(1, scaleY);
+  for (let dy = 0; dy < dh; dy++) {
+    const cy = (dy + 0.5) * scaleY - 0.5;
+    const y0 = Math.max(0, Math.floor(cy - supportY)), y1 = Math.min(sh - 1, Math.ceil(cy + supportY));
+    for (let dx = 0; dx < dw; dx++) {
+      const cx = (dx + 0.5) * scaleX - 0.5;
+      const x0 = Math.max(0, Math.floor(cx - supportX)), x1 = Math.min(sw - 1, Math.ceil(cx + supportX));
+      let wSum = 0, pr = 0, pg = 0, pb = 0;
+      for (let sy = y0; sy <= y1; sy++) {
+        const wy = Math.max(0, 1 - Math.abs(sy - cy) / supportY);
+        if (wy <= 0) continue;
+        for (let sx = x0; sx <= x1; sx++) {
+          const wx = Math.max(0, 1 - Math.abs(sx - cx) / supportX);
+          const w = wx * wy;
+          if (w <= 0) continue;
+          const p = (sy * sw + sx) * 4;
+          wSum += w;
+          pr += w * SRGB8_TO_LINEAR[src[p]!]!;
+          pg += w * SRGB8_TO_LINEAR[src[p + 1]!]!;
+          pb += w * SRGB8_TO_LINEAR[src[p + 2]!]!;
+        }
+      }
+      const o = (dy * dw + dx) * 4;
+      if (wSum <= 0) { out[o + 3] = 255; continue; }
+      out[o] = encodeLinear(pr / wSum);
+      out[o + 1] = encodeLinear(pg / wSum);
+      out[o + 2] = encodeLinear(pb / wSum);
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Compares the composited replacement logo ink crop directly against the photo at its placed size, checking both
+ * colour and shape on ink and background pixels with 1-px registration and JPEG Q70 noise tolerance.
+ */
+function verifyReplacementMarkAtPlacedSize(
+  image: BrandMarkRaster,
+  alignedBox: BrandMarkBox,
+  backgroundRgb: readonly [number, number, number],
+  croppedLogoRgba: Uint8Array,
+  cropWidth: number,
+  cropHeight: number,
+): { readonly ok: true; readonly box: BrandMarkBox; readonly ink: Uint8Array } | { readonly ok: false } {
+  const R = BRAND_MARK_RULES;
+  const P = REPLACEMENT_MARK_PIXEL_RULES;
+  const candidates: Array<{ w: number; h: number }> = [];
+  const seen = new Set<string>();
+  const addDim = (w: number, h: number) => {
+    if (w < 8 || h < 4 || w > image.width || h > image.height) return;
+    const key = `${w}x${h}`;
+    if (!seen.has(key)) { seen.add(key); candidates.push({ w, h }); }
+  };
+  addDim(alignedBox.width, alignedBox.height);
+  for (let dw = -4; dw <= 2; dw++) {
+    const w = alignedBox.width + dw;
+    const h = Math.round(w * (cropHeight / cropWidth));
+    addDim(w, h);
+    addDim(w, alignedBox.height);
+  }
+
+  let bestFit: { w: number; h: number; ox: number; oy: number; ref: Uint8Array; score: number } | null = null;
+  for (const { w, h } of candidates) {
+    const ref = resampleCompositedLogoLinear(croppedLogoRgba, cropWidth, cropHeight, w, h);
+    const cx0 = alignedBox.x + Math.round((alignedBox.width - w) / 2);
+    const cy0 = alignedBox.y + Math.round((alignedBox.height - h) / 2);
+    for (let dy = -3; dy <= 3; dy++) {
+      const oy = cy0 + dy;
+      if (oy < 0 || oy + h > image.height) continue;
+      for (let dx = -3; dx <= 3; dx++) {
+        const ox = cx0 + dx;
+        if (ox < 0 || ox + w > image.width) continue;
+        let sum = 0, samples = 0;
+        for (let ly = 0; ly < h; ly += 2) {
+          for (let lx = 0; lx < w; lx += 2) {
+            const rp = (ly * w + lx) * 4;
+            const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
+            sum += Math.abs(image.rgba[pp]! - ref[rp]!)
+              + Math.abs(image.rgba[pp + 1]! - ref[rp + 1]!)
+              + Math.abs(image.rgba[pp + 2]! - ref[rp + 2]!);
+            samples++;
+          }
+        }
+        const score = samples > 0 ? sum / samples : Infinity;
+        if (!bestFit || score < bestFit.score) bestFit = { w, h, ox, oy, ref, score };
+      }
+    }
+  }
+  if (!bestFit) return { ok: false };
+
+  const { w, h, ox, oy, ref } = bestFit;
+  const reg = P.registrationPx;
+  let inkN = 0, inkErrSum = 0, inkShift = 0, inkFail = 0;
+  let biasR = 0, biasG = 0, biasB = 0;
+  let bgN = 0, bgErrSum = 0, bgFail = 0;
+  const mismatchMask = new Uint8Array(w * h);
+  const refInk = new Uint8Array(w * h);
+
+  for (let ly = 0; ly < h; ly++) {
+    for (let lx = 0; lx < w; lx++) {
+      const rp = (ly * w + lx) * 4;
+      const pp = ((oy + ly) * image.width + (ox + lx)) * 4;
+      const rDist = channelDistance(ref, rp, backgroundRgb);
+      let dP2R = 999, dR2P = 999, bestMatchP = pp;
+      for (let ny = -reg; ny <= reg; ny++) {
+        const y2 = ly + ny;
+        if (y2 < 0 || y2 >= h) continue;
+        for (let nx = -reg; nx <= reg; nx++) {
+          const x2 = lx + nx;
+          if (x2 < 0 || x2 >= w) continue;
+          const rp2 = (y2 * w + x2) * 4;
+          const e1 = Math.max(
+            Math.abs(image.rgba[pp]! - ref[rp2]!),
+            Math.abs(image.rgba[pp + 1]! - ref[rp2 + 1]!),
+            Math.abs(image.rgba[pp + 2]! - ref[rp2 + 2]!),
+          );
+          if (e1 < dP2R) dP2R = e1;
+          const pp2 = ((oy + y2) * image.width + (ox + x2)) * 4;
+          const e2 = Math.max(
+            Math.abs(ref[rp]! - image.rgba[pp2]!),
+            Math.abs(ref[rp + 1]! - image.rgba[pp2 + 1]!),
+            Math.abs(ref[rp + 2]! - image.rgba[pp2 + 2]!),
+          );
+          if (e2 < dR2P) { dR2P = e2; bestMatchP = pp2; }
+        }
+      }
+      if (rDist > R.inkDistance) {
+        refInk[ly * w + lx] = 1;
+        inkN++;
+        inkErrSum += dR2P;
+        biasR += image.rgba[bestMatchP]! - ref[rp]!;
+        biasG += image.rgba[bestMatchP + 1]! - ref[rp + 1]!;
+        biasB += image.rgba[bestMatchP + 2]! - ref[rp + 2]!;
+        if (dR2P > P.inkColorShiftThreshold) inkShift++;
+        if (dR2P > P.pixelChannelTolerance) {
+          inkFail++;
+          mismatchMask[ly * w + lx] = 1;
+        }
+      } else {
+        bgN++;
+        bgErrSum += dP2R;
+        if (dP2R > P.pixelChannelTolerance) {
+          bgFail++;
+          mismatchMask[ly * w + lx] = 1;
+        }
+      }
+    }
+  }
+  if (inkN < 8) return { ok: false };
+  const meanInkErr = inkErrSum / inkN;
+  const meanBias = Math.max(Math.abs(biasR), Math.abs(biasG), Math.abs(biasB)) / inkN;
+  const inkShiftFrac = inkShift / inkN;
+  const inkFailFrac = inkFail / inkN;
+  const meanBgErr = bgN > 0 ? bgErrSum / bgN : 0;
+  const bgFailFrac = bgN > 0 ? bgFail / bgN : 0;
+  if (meanInkErr > P.maxMeanInkError
+    || meanBias > P.maxMeanInkChannelBias
+    || inkShiftFrac > P.maxInkColorShiftFraction
+    || inkFailFrac > P.maxInkMismatchFraction
+    || meanBgErr > P.maxMeanBackgroundError
+    || bgFailFrac > P.maxBackgroundMismatchFraction) {
+    return { ok: false };
+  }
+  if (inkFail + bgFail > P.maxMismatchComponentPixels) {
+    const comps = labelComponents(mismatchMask, w, h, 8).components;
+    for (const comp of comps) {
+      if (comp.pixels > P.maxMismatchComponentPixels) return { ok: false };
+    }
+  }
+
+  // Derive the exact ink mask at placed resolution: inside the verified logo box `(ox, oy, w, h)` every pixel
+  // has passed per-pixel colour+shape verification, so any non-backdrop pixel (`dist > 4`, including faint JPEG
+  // DCT ringing inside letter counters) is explained logo/ringing; outside `(ox, oy, w, h)` allow at most a 2-px
+  // antialias/ringing halo adjacent to `refInk`.
+  const pad = 2;
+  const bx0 = Math.max(0, ox - pad);
+  const by0 = Math.max(0, oy - pad);
+  const bx1 = Math.min(image.width, ox + w + pad);
+  const by1 = Math.min(image.height, oy + h + pad);
+  const bw = bx1 - bx0, bh = by1 - by0;
+  const ink = new Uint8Array(bw * bh);
+  for (let py = by0; py < by1; py++) {
+    for (let px = bx0; px < bx1; px++) {
+      const pp = (py * image.width + px) * 4;
+      const dist = channelDistance(image.rgba, pp, backgroundRgb);
+      const lx = px - ox, ly = py - oy;
+      const insidePlaced = lx >= 0 && lx < w && ly >= 0 && ly < h;
+      if (insidePlaced && (refInk[ly * w + lx] || dist > 4)) {
+        ink[(py - by0) * bw + (px - bx0)] = 255;
+        continue;
+      }
+      if (dist > 8 && dist <= P.pixelChannelTolerance) {
+        let nearRefInk = false;
+        for (let dy = -pad; dy <= pad && !nearRefInk; dy++) {
+          const ry = ly + dy;
+          if (ry < 0 || ry >= h) continue;
+          for (let dx = -pad; dx <= pad; dx++) {
+            const rx = lx + dx;
+            if (rx >= 0 && rx < w && refInk[ry * w + rx]) { nearRefInk = true; break; }
+          }
+        }
+        if (nearRefInk) ink[(py - by0) * bw + (px - bx0)] = 255;
+      }
+    }
+  }
+  return { ok: true, box: { x: bx0, y: by0, width: bw, height: bh }, ink };
+}
+
+/**
+ * Matches a look's own replacement logo against `image` at the configured corner, scale, and inset tolerance.
+ * Verifies both coarse template correlation and per-pixel colour + shape at the placed size (with JPEG Q70 and
+ * 1-px registration tolerance). Returns `'matched'` only for the same logo, `'differs'` for a near-miss in the
+ * corner (such as a recoloured variant or altered lettering), and `null` when no matching corner mark is present.
  */
 export function matchReplacementMarkOnSource(
   image: BrandMarkRaster,
   mark: ReplacementMarkMatchInput,
-): VerifiedBrandMarkTemplate | null {
+): ReplacementMarkMatchResult | null {
   const R = BRAND_MARK_RULES;
   if (image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
   if (!CORNERS.includes(mark.corner) || mark.width < 4 || mark.height < 4
@@ -2129,7 +2366,12 @@ export function matchReplacementMarkOnSource(
 
   type Match = { box: BrandMarkBox; correlation: number; difference: number };
   let best: Match | null = null;
+  let bestNearMiss: Match | null = null;
   const consider = (box: BrandMarkBox, agreement: { correlation: number; difference: number }) => {
+    if (agreement.correlation >= REPLACEMENT_MARK_PIXEL_RULES.nearMissCorrelation
+      && (!bestNearMiss || agreement.correlation > bestNearMiss.correlation)) {
+      bestNearMiss = { box, ...agreement };
+    }
     if (agreement.correlation >= R.matchCorrelation && agreement.difference <= R.matchDifference && (!best || agreement.correlation > best.correlation)) {
       best = { box, ...agreement };
     }
@@ -2179,14 +2421,66 @@ export function matchReplacementMarkOnSource(
   }
 
   const match = best as Match | null;
-  if (!match) return null;
+  const nearMiss = bestNearMiss as Match | null;
+  if (!match) {
+    return nearMiss ? { status: 'differs', box: nearMiss.box, correlation: nearMiss.correlation } : null;
+  }
   const verified = verifyBrandMarkTemplateOnSource(image, {
     corner: mark.corner,
     templateBox: match.box,
     templatePatchRgba: patchRgba,
     templatePatchInk: patchInk,
   });
-  return verified.matched ? verified : null;
+  if (!verified.matched) {
+    return { status: 'differs', box: match.box, correlation: match.correlation };
+  }
+  if (verified.touchesProduct) {
+    return { status: 'matched', ...verified };
+  }
+  const croppedLogo = new Uint8Array(inkW * inkH * 4);
+  for (let y = 0; y < inkH; y++) {
+    const srcStart = ((iy0 + y) * mw + ix0) * 4;
+    croppedLogo.set(composited.subarray(srcStart, srcStart + inkW * 4), y * inkW * 4);
+  }
+  const placedMatch = verifyReplacementMarkAtPlacedSize(
+    image,
+    verified.alignedBox,
+    verified.backgroundRgb,
+    croppedLogo,
+    inkW,
+    inkH,
+  );
+  if (!placedMatch.ok) {
+    return { status: 'differs', box: verified.alignedBox, correlation: match.correlation };
+  }
+  // When placed-size pixel verification succeeds, every ink and background pixel in the box is accounted for
+  // at native resolution (superseding coarse 96x32 quantization residuals such as JPEG Q70 DCT ringing).
+  // Re-check plain boundary cleanliness around the placed ink box so non-plain surfaces still stay fail-closed.
+  const pb = placedMatch.box;
+  let boundaryClean = 0, boundaryTotal = 0;
+  const hasPlacedInk = (px: number, py: number) =>
+    px >= pb.x && px < pb.x + pb.width && py >= pb.y && py < pb.y + pb.height
+    && placedMatch.ink[(py - pb.y) * pb.width + (px - pb.x)]! > 0;
+  for (let py = Math.max(0, pb.y - 1); py <= Math.min(image.height - 1, pb.y + pb.height); py++) {
+    for (let px = Math.max(0, pb.x - 1); px <= Math.min(image.width - 1, pb.x + pb.width); px++) {
+      if (hasPlacedInk(px, py)) continue;
+      if (hasPlacedInk(px - 1, py) || hasPlacedInk(px + 1, py) || hasPlacedInk(px, py - 1) || hasPlacedInk(px, py + 1)) {
+        boundaryTotal++;
+        const p = (py * image.width + px) * 4;
+        if (image.rgba[p + 3]! >= 240 && channelDistance(image.rgba, p, verified.backgroundRgb) <= 32) boundaryClean++;
+      }
+    }
+  }
+  const placedOnPlain = !verified.touchesProduct
+    && (verified.onPlainBackground || (verified.hasUnexplainedInk && boundaryTotal > 0 && boundaryClean / boundaryTotal >= 0.70));
+  return {
+    status: 'matched',
+    ...verified,
+    box: pb,
+    ink: placedMatch.ink,
+    hasUnexplainedInk: false,
+    onPlainBackground: placedOnPlain,
+  };
 }
 
 // ── 6. Single-Photo Text, Edge and Fragment Checks ───────────────────────────

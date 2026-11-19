@@ -345,18 +345,29 @@ export interface LocalMethodMarkFindingInput {
 }
 export type LocalMethodMarkNotCheckedReason = 'too-few-photos';
 
+export interface LocalMethodMarkBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface LocalMethodMarkEvidence {
   readonly width: number;
   readonly height: number;
   readonly pixelDigest: string;
   readonly mark?: LocalMethodMarkFindingInput | null;
-  readonly overlayText?: { readonly confidence: 'high' | 'low'; readonly kinds?: readonly OverlayTextKind[] } | null;
+  readonly overlayText?: {
+    readonly confidence: 'high' | 'low';
+    readonly kinds?: readonly OverlayTextKind[];
+    readonly boxes?: readonly LocalMethodMarkBox[];
+  } | null;
   readonly notCheckedReason?: LocalMethodMarkNotCheckedReason;
 }
 export interface ValidatedLocalMethodMark {
   readonly template: string;
   readonly corner: GeneralImageMethodLogoCorner;
-  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly box: LocalMethodMarkBox;
   readonly ink: Uint8Array;
   readonly onPlainBackground: boolean;
   readonly hasUnexplainedInk: boolean;
@@ -371,6 +382,7 @@ export type ValidatedLocalMethodMarkEvidence =
       readonly overlayText: 'high' | 'low' | null;
       readonly overlayTextPlacement?: 'over' | 'beside';
       readonly mark: ValidatedLocalMethodMark | null;
+      readonly replacementMarkDiffers?: boolean;
       readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
     };
 
@@ -390,25 +402,54 @@ function mergeOverlayConfidence(a: 'high' | 'low' | null, b: 'high' | 'low' | nu
   return null;
 }
 
+function allOverlayBoxesInsideMark(
+  boxes: readonly LocalMethodMarkBox[],
+  markBox: LocalMethodMarkBox,
+  sourceWidth: number,
+  sourceHeight: number,
+): boolean {
+  if (boxes.length === 0) return false;
+  // Allow only the native-pixel rounding slack from `detectOverlayText`'s 500-px working grid.
+  const pad = Math.max(2, Math.ceil(Math.max(sourceWidth, sourceHeight) / 500) + 1);
+  const mx0 = markBox.x - pad;
+  const my0 = markBox.y - pad;
+  const mx1 = markBox.x + markBox.width + pad;
+  const my1 = markBox.y + markBox.height + pad;
+  return boxes.every(b => b.x >= mx0 && b.y >= my0 && b.x + b.width <= mx1 && b.y + b.height <= my1);
+}
+
+function mergeOverlayFindings(a: OverlayTextFinding | null, b: OverlayTextFinding | null): OverlayTextFinding | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    confidence: a.confidence === 'high' || b.confidence === 'high' ? 'high' : 'low',
+    kinds: [...new Set([...a.kinds, ...b.kinds])],
+    boxes: [...a.boxes, ...b.boxes],
+  };
+}
+
 function resolveOverlayResult(
   suppliedConfidence: 'high' | 'low' | null,
   suppliedKinds: readonly OverlayTextKind[] | null,
+  suppliedBoxes: readonly LocalMethodMarkBox[] | null,
   detected: OverlayTextFinding | null,
-  replacementMatched: boolean,
+  excusedBox: LocalMethodMarkBox | null,
+  sourceSize: { readonly width: number; readonly height: number },
 ): { readonly overlayText: 'high' | 'low' | null; readonly overlayTextPlacement?: 'over' | 'beside' } {
-  // When a photo already carries the look's replacement logo, single-photo overlay detection from before the logo
-  // was recognised is superseded by re-running `detectOverlayText` with the verified logo excluded; set-level
-  // repeated overlays and untyped supplied claims stay fail-closed.
+  // Recognising a corner logo may discount supplied overlay evidence ONLY when every supplied box lies
+  // inside that logo's box and no set-level repeated-overlay or untyped claim is present. Text anywhere
+  // else on the photo stays fail-closed.
   let effConf = suppliedConfidence;
   let effKinds = suppliedKinds;
-  if (replacementMatched && suppliedKinds !== null) {
-    if (suppliedKinds.includes('repeated-overlay')) {
-      effConf = 'high';
-      effKinds = ['repeated-overlay'];
-    } else {
-      effConf = null;
-      effKinds = [];
-    }
+  if (
+    excusedBox !== null
+    && suppliedKinds !== null
+    && !suppliedKinds.includes('repeated-overlay')
+    && suppliedBoxes !== null
+    && allOverlayBoxesInsideMark(suppliedBoxes, excusedBox, sourceSize.width, sourceSize.height)
+  ) {
+    effConf = null;
+    effKinds = [];
   }
   const overlayText = mergeOverlayConfidence(effConf, detected?.confidence ?? null);
   if (overlayText !== 'high') return { overlayText };
@@ -484,18 +525,38 @@ export function validateLocalMethodMarkEvidence(
   const matchExistingReplacement = (
     suppliedOverlay: 'high' | 'low' | null,
     suppliedKinds: readonly OverlayTextKind[] | null,
+    suppliedBoxes: readonly LocalMethodMarkBox[] | null,
     markNotCheckedReason?: LocalMethodMarkNotCheckedReason,
   ): ValidatedLocalMethodMarkEvidence => {
     if (replacementMark) {
       const matched = matchReplacementMarkOnSource(source, replacementMark);
-      if (matched) {
+      if (matched?.status === 'differs') {
+        const unmasked = detectOverlayText(source, null);
+        const outsideDetected = unmasked && !allOverlayBoxesInsideMark(unmasked.boxes, matched.box, source.width, source.height)
+          ? unmasked
+          : null;
+        return {
+          ok: true,
+          ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, outsideDetected, matched.box, source),
+          mark: null,
+          replacementMarkDiffers: true,
+        };
+      }
+      if (matched?.status === 'matched') {
         if (matched.onPlainBackground && !matched.hasUnexplainedInk) {
           const fillRgb = matched.backgroundRgb;
           const cleanedRgba = cleanVerifiedMarkPixels(source, matched.box, matched.ink, fillRgb);
-          const detected = detectOverlayText(source, { box: matched.box, ink: matched.ink });
+          const unmasked = detectOverlayText(source, null);
+          const masked = detectOverlayText(source, { box: matched.box, ink: matched.ink });
+          // Even in standalone mode (no supplied evidence), unmasked text extending outside the matched logo box
+          // is never excused by masking the corner logo.
+          const outsideUnmasked = unmasked && !allOverlayBoxesInsideMark(unmasked.boxes, matched.box, source.width, source.height)
+            ? unmasked
+            : null;
+          const detected = mergeOverlayFindings(masked, outsideUnmasked);
           return {
             ok: true,
-            ...resolveOverlayResult(suppliedOverlay, suppliedKinds, detected, true),
+            ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, matched.box, source),
             mark: {
               template: 'replacement-logo',
               corner: replacementMark.corner,
@@ -511,7 +572,7 @@ export function validateLocalMethodMarkEvidence(
         const detected = detectOverlayText(source, null);
         return {
           ok: true,
-          ...resolveOverlayResult(suppliedOverlay, suppliedKinds, detected, false),
+          ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
           mark: {
             template: 'replacement-logo',
             corner: replacementMark.corner,
@@ -528,20 +589,21 @@ export function validateLocalMethodMarkEvidence(
     const detected = detectOverlayText(source, null);
     return {
       ok: true,
-      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, detected, false),
+      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
       mark: null,
       ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
     };
   };
 
   if (raw === undefined) {
-    return matchExistingReplacement(null, null);
+    return matchExistingReplacement(null, null, null);
   }
   if (!raw || typeof raw !== 'object' || raw.pixelDigest !== pixelDigest || raw.width !== source.width || raw.height !== source.height) {
     return { ok: false, reason: 'stale-mark-evidence' };
   }
   let suppliedOverlay: 'high' | 'low' | null = null;
   let suppliedKinds: readonly OverlayTextKind[] | null = null;
+  let suppliedBoxes: readonly LocalMethodMarkBox[] | null = null;
   if (raw.overlayText !== undefined && raw.overlayText !== null) {
     if (typeof raw.overlayText !== 'object' || (raw.overlayText.confidence !== 'high' && raw.overlayText.confidence !== 'low')) {
       return { ok: false, reason: 'invalid-mark-evidence' };
@@ -552,6 +614,21 @@ export function validateLocalMethodMarkEvidence(
       }
       suppliedKinds = raw.overlayText.kinds;
     }
+    if (raw.overlayText.boxes !== undefined) {
+      if (!Array.isArray(raw.overlayText.boxes)) return { ok: false, reason: 'invalid-mark-evidence' };
+      const parsedBoxes: LocalMethodMarkBox[] = [];
+      for (const b of raw.overlayText.boxes) {
+        if (!b || typeof b !== 'object'
+          || !Number.isSafeInteger(b.x) || !Number.isSafeInteger(b.y)
+          || !Number.isSafeInteger(b.width) || !Number.isSafeInteger(b.height)
+          || b.x < 0 || b.y < 0 || b.width < 1 || b.height < 1
+          || b.x + b.width > source.width || b.y + b.height > source.height) {
+          return { ok: false, reason: 'invalid-mark-evidence' };
+        }
+        parsedBoxes.push({ x: b.x, y: b.y, width: b.width, height: b.height });
+      }
+      suppliedBoxes = parsedBoxes;
+    }
     suppliedOverlay = raw.overlayText.confidence;
   }
   let markNotCheckedReason: LocalMethodMarkNotCheckedReason | undefined;
@@ -560,7 +637,7 @@ export function validateLocalMethodMarkEvidence(
     markNotCheckedReason = raw.notCheckedReason;
   }
   if (raw.mark === undefined || raw.mark === null) {
-    return matchExistingReplacement(suppliedOverlay, suppliedKinds, markNotCheckedReason);
+    return matchExistingReplacement(suppliedOverlay, suppliedKinds, suppliedBoxes, markNotCheckedReason);
   }
   if (markNotCheckedReason !== undefined) return { ok: false, reason: 'invalid-mark-evidence' };
   const m = raw.mark;
@@ -601,7 +678,7 @@ export function validateLocalMethodMarkEvidence(
     const detected = detectOverlayText(source, null);
     return {
       ok: true,
-      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, detected, false),
+      ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
       mark: {
         template: m.template,
         corner: m.corner,
@@ -633,7 +710,7 @@ export function validateLocalMethodMarkEvidence(
   const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
   return {
     ok: true,
-    ...resolveOverlayResult(suppliedOverlay, suppliedKinds, detected, false),
+    ...resolveOverlayResult(suppliedOverlay, suppliedKinds, suppliedBoxes, detected, null, source),
     mark: {
       template: m.template,
       corner: m.corner,

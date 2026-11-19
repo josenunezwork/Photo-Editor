@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { groupNeedCheckRows, needCheckRowDistance } from './projectMethodNeedCheckModel';
-import { PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHOD_NEED_CHECK_GROUPS, projectMethodReasonText } from './projectMethodsCopy';
 
 function checkRow(
   ordinal: number,
@@ -145,14 +145,16 @@ describe('projectMethodNeedCheckModel', () => {
       checkRow(2, 'low-text', { failure: { failures: ['possible-overlay-text'] } }),
       checkRow(3, 'edge-text', { failure: { failures: ['edge-text-or-marks'] } }),
       checkRow(4, 'missing-logo', { failure: { failures: ['mark-not-found'] } }),
+      checkRow(5, 'diff-logo', { failure: { failures: ['logo-differs'] } }),
     ]);
     expect(markAndOverlayGroups.map(g => ({ kind: g.kind, title: g.title, canRetry: g.canRetryWithSettings }))).toEqual([
+      { kind: 'logo-check', title: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, canRetry: true },
       { kind: 'overlay-text', title: PROJECT_METHOD_NEED_CHECK_GROUPS['overlay-text'].title, canRetry: false },
       { kind: 'margin-text', title: PROJECT_METHOD_NEED_CHECK_GROUPS['margin-text'].title, canRetry: false },
       { kind: 'possible-overlay-text', title: PROJECT_METHOD_NEED_CHECK_GROUPS['possible-overlay-text'].title, canRetry: false },
       { kind: 'edge-text-or-marks', title: PROJECT_METHOD_NEED_CHECK_GROUPS['edge-text-or-marks'].title, canRetry: false },
-      { kind: 'logo-check', title: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, canRetry: true },
     ]);
+    expect(projectMethodReasonText(['logo-differs'])).toBe('Logo differs from the look’s logo.');
   });
 
   it('uses plain shop-owner words without technical jargon in every group title and fix', () => {

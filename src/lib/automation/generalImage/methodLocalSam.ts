@@ -121,6 +121,12 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
+  if (validatedMark.replacementMarkDiffers) {
+    return {
+      evidence: { ...bound, refusalReason: 'logo-differs', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
   const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
   if (validatedMark.mark && !validatedMark.mark.onPlainBackground) {
     if (validatedMark.mark.hasUnexplainedInk) {

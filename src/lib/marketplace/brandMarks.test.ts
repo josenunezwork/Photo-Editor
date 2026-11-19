@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import jpeg from 'jpeg-js';
 import {
   BRAND_MARK_RULES,
   createBrandMarkLearner,
@@ -983,10 +984,12 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       const hit = matchReplacementMarkOnSource(photo, {
         ...art, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
       });
-      expect(hit).not.toBeNull();
-      expect(hit!.onPlainBackground).toBe(true);
-      expect(hit!.hasUnexplainedInk).toBe(false);
-      expect(hit!.touchesProduct).toBe(false);
+      expect(hit?.status).toBe('matched');
+      if (hit?.status === 'matched') {
+        expect(hit.onPlainBackground).toBe(true);
+        expect(hit.hasUnexplainedInk).toBe(false);
+        expect(hit.touchesProduct).toBe(false);
+      }
     }
 
     // Wrong corner or unrelated badge does not match.
@@ -1014,6 +1017,46 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     const touchHit = matchReplacementMarkOnSource(touching, {
       ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
     });
-    expect(touchHit === null || touchHit.onPlainBackground === false).toBe(true);
+    expect(touchHit === null || touchHit.status === 'differs' || touchHit.onPlainBackground === false).toBe(true);
+
+    // True logo re-saved as JPEG quality 70 still matches cleanly.
+    const encoded70 = jpeg.encode({ width: photo.width, height: photo.height, data: Buffer.from(photo.rgba) }, 70);
+    const decoded70 = jpeg.decode(encoded70.data, { useTArray: true });
+    const jpg70 = {
+      width: decoded70.width,
+      height: decoded70.height,
+      rgba: new Uint8Array(decoded70.data.buffer, decoded70.data.byteOffset, decoded70.data.byteLength),
+    };
+    const jpgHit = matchReplacementMarkOnSource(jpg70, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(jpgHit?.status).toBe('matched');
+    if (jpgHit?.status === 'matched') {
+      expect(jpgHit.onPlainBackground).toBe(true);
+      expect(jpgHit.hasUnexplainedInk).toBe(false);
+    }
+
+    // Recoloured crimson variant (crimson instead of navy) must NOT match: returns near-miss 'differs'.
+    const crimson = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    for (let y = oy; y < oy + logoCrop.height; y++) {
+      for (let x = ox; x < ox + logoCrop.width; x++) {
+        const p = (y * photo.width + x) * 4;
+        if (crimson.rgba[p + 2]! > crimson.rgba[p]! + 15) {
+          crimson.rgba[p] = 178; crimson.rgba[p + 1] = 28; crimson.rgba[p + 2] = 38;
+        }
+      }
+    }
+    const crimsonHit = matchReplacementMarkOnSource(crimson, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(crimsonHit?.status).toBe('differs');
+
+    // Altered lettering (one glyph removed/altered inside the wordmark) must NOT match: returns near-miss 'differs'.
+    const altered = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    paintRect(altered, ox + 6 + 3 * 24, oy + 5, 17, 18, [255, 255, 255]);
+    const alteredHit = matchReplacementMarkOnSource(altered, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(alteredHit?.status).toBe('differs');
   });
 });

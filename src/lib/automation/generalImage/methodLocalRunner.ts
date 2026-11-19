@@ -175,7 +175,13 @@ function cloneMarkEvidence(raw: LocalMethodMarkEvidence | undefined): LocalMetho
       }
     : raw.mark;
   const overlayText = raw.overlayText && typeof raw.overlayText === 'object'
-    ? { ...raw.overlayText, ...(Array.isArray(raw.overlayText.kinds) ? { kinds: [...raw.overlayText.kinds] } : {}) }
+    ? {
+        ...raw.overlayText,
+        ...(Array.isArray(raw.overlayText.kinds) ? { kinds: [...raw.overlayText.kinds] } : {}),
+        ...(Array.isArray(raw.overlayText.boxes)
+          ? { boxes: raw.overlayText.boxes.map(b => (b && typeof b === 'object' ? { ...b } : b)) }
+          : {}),
+      }
     : raw.overlayText;
   return { ...raw, ...(raw.mark !== undefined ? { mark } : {}), ...(raw.overlayText !== undefined ? { overlayText } : {}) };
 }
@@ -458,6 +464,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse(validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }
     if (validatedMark.overlayText === 'low') return refuse('possible-overlay-text');
+    if (validatedMark.replacementMarkDiffers) return refuse('logo-differs');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
     }

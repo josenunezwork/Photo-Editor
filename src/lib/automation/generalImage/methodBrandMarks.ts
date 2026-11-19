@@ -14,6 +14,7 @@ import {
   findRepeatedOverlay,
   learnBrandMarks,
   matchReplacementMarkOnSource,
+  REPLACEMENT_MARK_PIXEL_RULES,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -28,6 +29,7 @@ import {
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
   type ReplacementMarkMatchInput,
+  type ReplacementMarkMatchResult,
   type RepeatedOverlaySpace,
   type RepeatedOverlayTemplate,
 } from '@/lib/marketplace/brandMarks';
@@ -58,6 +60,7 @@ export {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   learnBrandMarks,
   matchReplacementMarkOnSource,
+  REPLACEMENT_MARK_PIXEL_RULES,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -76,6 +79,7 @@ export {
   type OverlayTextKind,
   type RenderedDetachedIslandsFinding,
   type ReplacementMarkMatchInput,
+  type ReplacementMarkMatchResult,
   type RepeatedOverlaySpace,
   type RepeatedOverlayTemplate,
 };
@@ -144,7 +148,9 @@ export async function buildLocalMethodMarkEvidence(
           confidence: mark.confidence,
         }
       : null,
-    overlayText: overlayText ? { confidence: overlayText.confidence, kinds: overlayText.kinds } : null,
+    overlayText: overlayText
+      ? { confidence: overlayText.confidence, kinds: overlayText.kinds, boxes: overlayText.boxes }
+      : null,
     ...(notCheckedReason ? { notCheckedReason } : {}),
   };
 }
