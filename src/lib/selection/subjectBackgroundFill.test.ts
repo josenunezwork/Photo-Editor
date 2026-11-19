@@ -346,4 +346,81 @@ describe('subjectBackgroundFill', () => {
       }
     }
   });
+
+  it('does not alter glass contours or refuse on scattered tiny specks or grounded refractive caustics', () => {
+    // 1) A product on a studio sweep with a sharp vertical contour edge (refraction rim) and 4 tiny 2x2 shadow-edge specks
+    //    must NOT be mistaken for text-like glyphs along a baseline, and alpha > 0 pixels must stay untouched.
+    const width = 400, height = 400;
+    const rgba = new Uint8Array(width * height * 4);
+    const subjectAlpha = new Uint8Array(width * height);
+    const bg = 248;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x, p = i * 4;
+        const inCore = x >= 140 && x < 260 && y >= 50 && y < 340;
+        const inSoftRim = !inCore && x >= 137 && x < 263 && y >= 50 && y < 340;
+        const inOuterEdge = !inCore && !inSoftRim && (x === 134 || x === 135 || x === 264 || x === 265) && y >= 60 && y < 330;
+        if (inCore) {
+          rgba.set([185, 185, 185, 255], p);
+          subjectAlpha[i] = 255;
+        } else if (inSoftRim) {
+          rgba.set([152, 152, 152, 255], p);
+          subjectAlpha[i] = 24; // low-alpha refractive glass contour (< 0.15)
+        } else if (inOuterEdge) {
+          rgba.set([186, 186, 186, 255], p); // sharp dark glass refraction edge beside silhouette
+        } else {
+          const shadow = y >= 332 && y <= 354 && x >= 128 && x <= 272
+            ? Math.round(24 * Math.max(0, 1 - (y - 332) / 26))
+            : 0;
+          const v = bg - shadow;
+          rgba.set([v, v, v, 255], p);
+        }
+      }
+    }
+    // Add 4 tiny 2x2 shadow-edge specks (like mailboxes/15 or smirnoff at native size).
+    for (const [sx, sy] of [[150, 344], [180, 346], [210, 345], [240, 348]] as const) {
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+        rgba.set([192, 192, 192, 255], ((sy + dy) * width + (sx + dx)) * 4);
+      }
+    }
+    const sweep = estimateStudioSweepField({ width, height, data: rgba });
+    expect(sweep).not.toBeNull();
+
+    const replaced = replaceSubjectBackground({ width, height, rgba, subjectAlpha, sweep, shadow: 'keep' });
+    expect(replaced.shadowStrokeDetected).toBeFalsy();
+    // Soft rim (alpha > 0) along the glass contour must keep its darkened contour instead of being wiped out.
+    const rimIdx = 200 * width + 138;
+    expect(replaced.alpha[rimIdx]).toBeGreaterThan(0);
+    expect(replaced.rgba[rimIdx * 4]!).toBeLessThan(240);
+
+    const framed = frameSubjectOnBackground({
+      width, height, rgba, subjectAlpha, sweep, targetSize: { width, height }, targetFill: 0.85, shadow: 'keep',
+    });
+    expect(framed.shadowStrokeDetected).toBeFalsy();
+
+    // 2) With refractiveTrimap: true, sharp refraction caustic ridges inside the grounded glass base region
+    //    must NEVER trigger shadowStrokeDetected in either frameSubjectOnBackground or replaceSubjectBackground.
+    const glassRgba = rgba.slice();
+    // Paint sharp caustic ridges right inside the grounded foot band (bottom 8% of bottle, y=316..350).
+    for (let k = 0; k < 5; k++) {
+      for (let dy = 0; dy < 10; dy++) {
+        for (let dx = 0; dx < 3; dx++) {
+          const px = 148 + k * 20 + dx;
+          const py = 342 + dy;
+          glassRgba.set([172, 172, 172, 255], (py * width + px) * 4);
+        }
+      }
+    }
+    const glassSweep = estimateStudioSweepField({ width, height, data: glassRgba });
+    expect(glassSweep).not.toBeNull();
+    const glassFramed = frameSubjectOnBackground({
+      width, height, rgba: glassRgba, subjectAlpha, sweep: glassSweep, refractiveTrimap: true,
+      targetSize: { width, height }, targetFill: 0.85, shadow: 'keep',
+    });
+    const glassReplaced = replaceSubjectBackground({
+      width, height, rgba: glassRgba, subjectAlpha, sweep: glassSweep, refractiveTrimap: true, shadow: 'keep',
+    });
+    expect(glassFramed.shadowStrokeDetected).toBeFalsy();
+    expect(glassReplaced.shadowStrokeDetected).toBeFalsy();
+  });
 });

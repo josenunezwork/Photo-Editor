@@ -313,9 +313,10 @@ function buildRebuiltShadowField(alpha: Float32Array, width: number, height: num
 /**
  * Filters a candidate studio-sweep darkening field so only genuine smooth contact shadows survive:
  * (a) connected to the product silhouette through continuous darkening,
- * (b) low spatial frequency — sharp bidirectional stroke structure (grey text or rules) is detected across the
- *     entire would-be shadow zone, excluded from copying, and reported via `shadowStrokeDetected`,
- * (c) below or beside the product, never above `productTop`.
+ * (b) excludes text-like stroke darkening (glyph-sized components aligned along a horizontal baseline) outside
+ *     the product silhouette and outside grounded refractive glass regions, reporting via `shadowStrokeDetected`,
+ * (c) below or beside the product, never above `productTop`,
+ * (d) never modifies any pixel inside the product silhouette (`alpha > 0`) or its glass/refractive trimap.
  */
 function filterKeptStudioShadowField(input: {
   readonly darkening: Float32Array;
@@ -324,22 +325,29 @@ function filterKeptStudioShadowField(input: {
   readonly distSq: Float64Array;
   readonly maxReach: number;
   readonly productTop: number;
+  readonly productBottom: number;
+  readonly refractiveTrimap?: boolean;
   readonly width: number;
   readonly height: number;
 }): { readonly shadowStrokeDetected: boolean } {
-  const { darkening, srgbDrop, alpha, distSq, maxReach, productTop, width, height } = input;
+  const { darkening, srgbDrop, alpha, distSq, maxReach, productTop, productBottom, refractiveTrimap = false, width, height } = input;
   const n = width * height;
   const maxReachSq = maxReach * maxReach;
   const ridgeRadius = Math.max(7, Math.min(18, Math.round(Math.max(width, height) * 0.016)));
+  // In a grounded studio-glass shot, refractive caustics sit in the foot band (bottom 10% and below) and are not text.
+  const refractiveGroundTop = refractiveTrimap
+    ? Math.floor(productTop + Math.max(0, productBottom - productTop) * 0.90)
+    : height;
 
-  // 1) Detect sharp bidirectional stroke structure (text glyphs, rules) anywhere in the would-be shadow zone.
+  // 1) Detect sharp bidirectional stroke structure strictly outside the product silhouette (`alpha === 0`).
   const strokeMask = new Uint8Array(n);
   let anyStroke = false;
   for (let y = 0; y < height; y += 1) {
+    if (refractiveTrimap && y >= refractiveGroundTop) continue;
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
-      if (alpha[i]! >= 0.15 || distSq[i]! <= 2 || distSq[i]! > maxReachSq) continue;
+      if (alpha[i]! > 0 || distSq[i]! <= 2 || distSq[i]! > maxReachSq) continue;
       const d0 = srgbDrop[i]!;
       if (d0 < 14) continue;
 
@@ -350,13 +358,13 @@ function filterKeptStudioShadowField(input: {
         const nrow = ny * width;
         for (let nx = sx0; nx <= sx1; nx += 1) {
           const ni = nrow + nx;
-          if (alpha[ni]! >= 0.15) continue;
+          if (alpha[ni]! > 0) continue;
           const v = srgbDrop[ni]!;
-          if (nx + 1 < width && alpha[ni + 1]! < 0.15) {
+          if (nx + 1 < width && alpha[ni + 1]! === 0) {
             const s = Math.abs(v - srgbDrop[ni + 1]!);
             if (s > maxStep) maxStep = s;
           }
-          if (ny + 1 < height && alpha[ni + width]! < 0.15) {
+          if (ny + 1 < height && alpha[ni + width]! === 0) {
             const s = Math.abs(v - srgbDrop[ni + width]!);
             if (s > maxStep) maxStep = s;
           }
@@ -367,12 +375,12 @@ function filterKeptStudioShadowField(input: {
       let minL = d0, minR = d0;
       for (let dx = 1; dx <= ridgeRadius && x - dx >= 0; dx += 1) {
         const ni = row + x - dx;
-        if (alpha[ni]! >= 0.15) break;
+        if (alpha[ni]! > 0) break;
         if (srgbDrop[ni]! < minL) minL = srgbDrop[ni]!;
       }
       for (let dx = 1; dx <= ridgeRadius && x + dx < width; dx += 1) {
         const ni = row + x + dx;
-        if (alpha[ni]! >= 0.15) break;
+        if (alpha[ni]! > 0) break;
         if (srgbDrop[ni]! < minR) minR = srgbDrop[ni]!;
       }
       let isStroke = d0 - minL >= 12 && d0 - minR >= 12;
@@ -380,12 +388,12 @@ function filterKeptStudioShadowField(input: {
         let minU = d0, minD = d0;
         for (let dy = 1; dy <= ridgeRadius && y - dy >= 0; dy += 1) {
           const ni = (y - dy) * width + x;
-          if (alpha[ni]! >= 0.15) break;
+          if (alpha[ni]! > 0) break;
           if (srgbDrop[ni]! < minU) minU = srgbDrop[ni]!;
         }
         for (let dy = 1; dy <= ridgeRadius && y + dy < height; dy += 1) {
           const ni = (y + dy) * width + x;
-          if (alpha[ni]! >= 0.15) break;
+          if (alpha[ni]! > 0) break;
           if (srgbDrop[ni]! < minD) minD = srgbDrop[ni]!;
         }
         isStroke = d0 - minU >= 12 && d0 - minD >= 12;
@@ -400,33 +408,79 @@ function filterKeptStudioShadowField(input: {
   let shadowStrokeDetected = false;
   if (anyStroke) {
     const labeled = labelComponents(strokeMask, width, height, 8);
-    const strokeComps = labeled.components.filter(c => c.pixels >= 3);
-    const totalStrokePx = strokeComps.reduce((sum, c) => sum + c.pixels, 0);
-    shadowStrokeDetected = (strokeComps.length >= 3 && totalStrokePx >= 12)
-      || strokeComps.some(c => c.pixels >= 16 && Math.max(c.box.width, c.box.height) >= 12);
-    if (strokeComps.length > 0) {
-      const strokeIds = new Set(strokeComps.map(c => c.id));
+    const longest = Math.max(width, height);
+    const minGlyphH = Math.max(5, Math.min(14, Math.round(longest * 0.012)));
+    const maxGlyphH = Math.max(36, Math.round(longest * 0.15));
+    const minGlyphPx = Math.max(8, Math.round(minGlyphH * 1.5));
+    // Restrict to glyph-sized components so scattered 2×2 dust specks or vertical glass contours are never mistaken for text.
+    const glyphs = labeled.components.filter(c =>
+      c.pixels >= minGlyphPx
+      && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
+      && c.box.width >= 2 && c.box.width <= maxGlyphH * 3
+      && c.box.height / Math.max(1, c.box.width) <= 8
+      && c.box.width / Math.max(1, c.box.height) <= 10,
+    );
+    const textLikeIds = new Set<number>();
+    const minRowPx = Math.max(28, minGlyphPx * 3);
+    for (const seed of glyphs) {
+      const seedMidY = seed.box.y + seed.box.height * 0.5;
+      const seedBotY = seed.box.y + seed.box.height;
+      const rowPeers = glyphs.filter(g => {
+        const tol = Math.max(4, Math.round(Math.max(seed.box.height, g.box.height) * 0.45));
+        const gMidY = g.box.y + g.box.height * 0.5;
+        const gBotY = g.box.y + g.box.height;
+        const aligned = Math.abs(gMidY - seedMidY) <= tol || Math.abs(gBotY - seedBotY) <= tol;
+        const similarHeight = Math.max(seed.box.height, g.box.height) <= Math.min(seed.box.height, g.box.height) * 2.2;
+        return aligned && similarHeight;
+      }).sort((a, b) => a.box.x - b.box.x);
+      if (rowPeers.length < 3) continue;
+      let run: typeof rowPeers = [rowPeers[0]!];
+      const commitRun = (items: typeof rowPeers) => {
+        if (items.length < 3) return;
+        const totalPx = items.reduce((sum, item) => sum + item.pixels, 0);
+        if (totalPx >= minRowPx) {
+          for (const item of items) textLikeIds.add(item.id);
+        }
+      };
+      for (let k = 1; k < rowPeers.length; k += 1) {
+        const prev = run[run.length - 1]!;
+        const curr = rowPeers[k]!;
+        const maxGap = Math.max(24, Math.round(Math.max(prev.box.height, curr.box.height) * 3.5));
+        const gap = curr.box.x - (prev.box.x + prev.box.width);
+        if (gap <= maxGap) {
+          run.push(curr);
+        } else {
+          commitRun(run);
+          run = [curr];
+        }
+      }
+      commitRun(run);
+    }
+    if (textLikeIds.size > 0) {
+      shadowStrokeDetected = true;
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
-          if (!strokeIds.has(labeled.labels[y * width + x]!)) continue;
+          if (!textLikeIds.has(labeled.labels[y * width + x]!)) continue;
           const y0 = Math.max(0, y - 2), y1 = Math.min(height - 1, y + 2);
           const x0 = Math.max(0, x - 2), x1 = Math.min(width - 1, x + 2);
           for (let ny = y0; ny <= y1; ny += 1) {
             const nrow = ny * width;
-            for (let nx = x0; nx <= x1; nx += 1) darkening[nrow + nx] = 0;
+            for (let nx = x0; nx <= x1; nx += 1) {
+              if (alpha[nrow + nx]! === 0) darkening[nrow + nx] = 0;
+            }
           }
         }
       }
     }
   }
 
-  // 2) Never copy darkening above the product's top.
+  // 2) Never copy shadow darkening above the product's top (while leaving silhouette pixels untouched).
   const topCutoff = Math.max(0, Math.floor(productTop));
-  for (let y = 0; y < topCutoff; y += 1) {
-    darkening.fill(0, y * width, (y + 1) * width);
+  for (let i = 0; i < topCutoff * width; i += 1) {
+    if (alpha[i]! === 0) darkening[i] = 0;
   }
 
-  // 3) Retain only darkening connected to the product silhouette through continuous darkening.
+  // 3) Retain only darkening connected to the product silhouette through continuous darkening; never alter `alpha > 0`.
   const connected = new Uint8Array(n);
   const queue = new Int32Array(n);
   let head = 0, tail = 0;
@@ -434,7 +488,7 @@ function filterKeptStudioShadowField(input: {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
-      if (alpha[i]! >= 0.05) {
+      if (alpha[i]! > 0) {
         connected[i] = 1;
         queue[tail++] = i;
       }
@@ -458,7 +512,7 @@ function filterKeptStudioShadowField(input: {
     }
   }
   for (let i = topCutoff * width; i < n; i += 1) {
-    if (!connected[i]) darkening[i] = 0;
+    if (!connected[i] && alpha[i]! === 0) darkening[i] = 0;
   }
 
   return { shadowStrokeDetected };
@@ -579,6 +633,8 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
       distSq,
       maxReach,
       productTop: bbox ? bbox.y : 0,
+      productBottom: bbox ? bbox.y + bbox.height : height,
+      refractiveTrimap: options.refractiveTrimap,
       width,
       height,
     });
@@ -822,6 +878,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
       distSq,
       maxReach,
       productTop: transform.placedBox.top,
+      productBottom: transform.placedBox.bottom,
+      refractiveTrimap: input.refractiveTrimap,
       width: dw,
       height: dh,
     });
