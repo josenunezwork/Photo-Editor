@@ -169,15 +169,16 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     }
     const lockedWorking = compositeWithInwardMaskLock(workingSource, rawCandidate, workingMaskRgba, reqW, reqH);
     const candidatePixels = encodeGeneralImagePixels(reqW, reqH, lockedWorking.pixels)!;
-    const permissionMaskPixels = encodeGeneralImagePixels(reqW, reqH, workingMaskRgba)!;
+    const canonicalKey = await port.registerCanonicalRegion!({ binding: captured!.binding, region: canonical });
+    expect(canonicalKey).toBeTruthy();
 
     const pub = await port.publish({
       binding: captured!.binding,
       pixels: candidatePixels,
       name: 'Locked pane edit',
       form: 'replacement',
-      permissionMask: permissionMaskPixels,
-      canonicalRegion: canonical,
+      areaEdit: true,
+      canonicalRegionKey: canonicalKey,
       signal,
     });
     expect(pub.status).toBe('published');
@@ -245,12 +246,17 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     tampered[(12 * docW + 12) * 4] = 200; // valid inside edit
     tampered[(2 * docW + 2) * 4] = 91; // 1/255 outside violation
 
+    const canonical = await createCanonicalApprovedRegion(maskRgba, docW, docH);
+    const canonicalKey = await port.registerCanonicalRegion!({ binding: captured!.binding, region: canonical });
+    expect(canonicalKey).toBeTruthy();
+
     const pub = await port.publish({
       binding: captured!.binding,
       pixels: encodeGeneralImagePixels(docW, docH, tampered)!,
       name: 'Tampered edit',
       form: 'replacement',
-      permissionMask: encodeGeneralImagePixels(docW, docH, maskRgba)!,
+      areaEdit: true,
+      canonicalRegionKey: canonicalKey,
       signal,
     });
     expect(pub).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.keepOutsideViolation });
@@ -324,13 +330,15 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     const lockedWorking = compositeWithInwardMaskLock(workingSource, rawCandidate, workingMaskRgba, reqW, reqH);
     const candidatePixels = encodeGeneralImagePixels(reqW, reqH, lockedWorking.pixels)!;
 
-    // Publish with the working-size permissionMask; Keep MUST still lock to the canonical 4000x3000 mask, never a round-tripped copy.
+    // Publish by canonicalRegionKey only; Keep MUST lock to the canonical 4000x3000 mask, never a round-tripped copy.
+    expect(captured!.canonicalRegionKey).toBeTruthy();
     const pub = await port.publish({
       binding: captured!.binding,
       pixels: candidatePixels,
       name: '12MP locked edit',
       form: 'replacement',
-      permissionMask: captured!.selectionMask!,
+      areaEdit: true,
+      canonicalRegionKey: captured!.canonicalRegionKey,
       signal,
     });
     expect(pub.status).toBe('published');
@@ -437,12 +445,21 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
       edited[i * 4 + 3] = 255;
     }
 
+    const narrowedCanonical = await createCanonicalApprovedRegion(approvedDocMask, docW, docH);
+    const narrowedKey = await port.registerCanonicalRegion!({
+      binding: captured!.binding,
+      region: narrowedCanonical,
+      baseRegionKey: captured!.canonicalRegionKey,
+    });
+    expect(narrowedKey).toBeTruthy();
+
     const pub = await port.publish({
       binding: captured!.binding,
       pixels: encodeGeneralImagePixels(reqW, reqH, edited)!,
       name: 'Crop locked edit',
       form: 'replacement',
-      permissionMask: encodeGeneralImagePixels(docW, docH, approvedDocMaskRgba)!,
+      areaEdit: true,
+      canonicalRegionKey: narrowedKey,
       signal,
     });
     expect(pub.status).toBe('published');
@@ -547,12 +564,16 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
         fullEdited[off] = 190;
       }
     }
+    const fullCanonical = await createCanonicalApprovedRegion(fullMaskRgba, docW, docH);
+    const fullKey = await port.registerCanonicalRegion!({ binding: fullCapture!.binding, region: fullCanonical });
+    expect(fullKey).toBeTruthy();
     const fullPub = await port.publish({
       binding: fullCapture!.binding,
       pixels: encodeGeneralImagePixels(docW, docH, fullEdited)!,
       name: 'Full-frame locked',
       form: 'replacement',
-      permissionMask: encodeGeneralImagePixels(docW, docH, fullMaskRgba)!,
+      areaEdit: true,
+      canonicalRegionKey: fullKey,
       signal,
     });
     expect(fullPub.status).toBe('published');

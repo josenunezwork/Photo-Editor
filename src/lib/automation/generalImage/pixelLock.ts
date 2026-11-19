@@ -1284,14 +1284,21 @@ export type GeneralImageResultScopeSentence = Readonly<{
  * Returns the plain-language scope sentence for a delivered/kept candidate only when true:
  * - After Keep (`options.kept === true`): locked sentence comes ONLY from the shared Keep verifier's verdict
  *   (`keepVerdict.ok && keepVerdict.outsideChangedPixels === 0 && keepVerdict.outsideMaxDelta === 0 && keepVerdict.summarySentence !== null`).
- * - Before Keep: locked sentence comes from the verified pixel-lock verdict/summary.
+ * - Before Keep: locked sentence may be shown ONLY when computed against the canonical region at full
+ *   document resolution (dimensions match both `documentDimensions` and `canonicalRegion`, when present).
+ *   Working-resolution checks say nothing about outside pixels before Keep.
  * - User-clicked whole-photo authorization (`editScope.kind === 'whole-photo' && grantedBy === 'user-click'`)
  *   -> "The whole photo was open to change — your choice"
  * - Otherwise null (never emits either sentence when unverified).
  */
 export function generalImageResultScopeSentence(
   candidate: Readonly<{ pixelLock?: GeneralImagePixelLockSummary; editScope?: GeneralImageEditScope }> | null | undefined,
-  options?: Readonly<{ kept?: boolean; keepVerdict?: CanonicalRegionDocumentVerdict | null }>,
+  options?: Readonly<{
+    kept?: boolean;
+    keepVerdict?: CanonicalRegionDocumentVerdict | null;
+    documentDimensions?: Readonly<{ width: number; height: number }> | null;
+    canonicalRegion?: Pick<CanonicalApprovedRegion, 'width' | 'height'> | null;
+  }>,
 ): GeneralImageResultScopeSentence | null {
   if (!candidate) return null;
   const verdict = options?.keepVerdict ?? null;
@@ -1310,8 +1317,14 @@ export function generalImageResultScopeSentence(
   }
   if (!options?.kept) {
     const lock = candidate.pixelLock;
+    const matchesDoc = !options?.documentDimensions
+      || (lock?.width === options.documentDimensions.width && lock?.height === options.documentDimensions.height);
+    const matchesCanonical = !options?.canonicalRegion
+      || (lock?.width === options.canonicalRegion.width && lock?.height === options.canonicalRegion.height);
     if (
       lock
+      && matchesDoc
+      && matchesCanonical
       && lock.outsideAreaChangedPixels === 0
       && lock.outsideAreaMaxDelta === 0
       && lock.editableAreaPixels > 0

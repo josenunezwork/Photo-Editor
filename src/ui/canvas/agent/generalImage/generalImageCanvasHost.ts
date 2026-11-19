@@ -24,7 +24,6 @@ import {
   downsampleWholePhotoRgba,
   planWholePhotoScale,
   renderScaledPreviewWithPlan,
-  resamplePermissionMaskAlpha8,
   wholePhotoDimensionsAreAdmissible,
   type WholePhotoScalePlan,
 } from '@/lib/automation/generalImage/wholePhotoScale';
@@ -107,6 +106,7 @@ type AreaCaptureRecord = Readonly<{
   cropFeatherMask: Float32Array;
   requestSourceRgba: Uint8Array;
   canonicalRegion: CanonicalApprovedRegion;
+  canonicalRegionKey: string;
   selectionName: string;
 }>;
 
@@ -116,6 +116,7 @@ type ScaledCaptureRecord = {
   readonly plan: WholePhotoScalePlan;
   readonly requestSourceRgba: Uint8Array;
   readonly canonicalRegion: CanonicalApprovedRegion | null;
+  readonly canonicalRegionKey: string | null;
   previewBaseRgba: Uint8Array | null;
   readonly previewWidth: number;
   readonly previewHeight: number;
@@ -131,7 +132,7 @@ type CachedScaledChangePlan = PrecomputedWorkingChangePlan & {
 const MAX_SCALED_PREVIEW_EDGE = 1600;
 const areaCaptures = new WeakMap<GeneralImageSourceBinding, AreaCaptureRecord>();
 const scaledCaptures = new WeakMap<GeneralImageSourceBinding, ScaledCaptureRecord>();
-const canonicalRegions = new WeakMap<GeneralImageSourceBinding, CanonicalApprovedRegion>();
+const bindingCanonicalRegionKeys = new WeakMap<GeneralImageSourceBinding, string>();
 const scaledChangePlans = new WeakMap<GeneralImageSourceBinding, CachedScaledChangePlan>();
 
 let currentKeepProgress: number | null = null;
@@ -580,7 +581,7 @@ type StagedComposition = Readonly<{
   witnesses: readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[];
   pixels: GeneralImagePixels;
   allocationBytes: number;
-  canonicalRegion: CanonicalApprovedRegion | null;
+  canonicalRegionKey: string | null;
 }>;
 
 function preparedNativeHistoryCallbacks(prepared: PreparedNativeStage, bridge: LayerResourceBridge) {
@@ -729,8 +730,20 @@ function textVisibility(
 export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvironment): GeneralImageCanvasPort {
   let nextSourceKey = 1;
   let nextStagedComposition = 1;
+  let nextCanonicalRegion = 1;
   let stagedCompositionBytes = 0;
   const captures = new WeakMap<object, SourceRecord>();
+  const canonicalRegionStore = new Map<string, Readonly<{ documentId: string; region: CanonicalApprovedRegion }>>();
+  const storeCanonicalRegion = (documentId: string, region: CanonicalApprovedRegion): string => {
+    const key = `canonical-region-${nextCanonicalRegion++}-${region.sha256.slice(0, 12)}`;
+    canonicalRegionStore.set(key, Object.freeze({ documentId, region }));
+    while (canonicalRegionStore.size > 256) {
+      const oldest = canonicalRegionStore.keys().next().value;
+      if (oldest === undefined) break;
+      canonicalRegionStore.delete(oldest);
+    }
+    return key;
+  };
   const stagedCompositions = new Map<string, StagedComposition>();
   const pendingReleases = new Map<string, Set<string>>();
   const nativeOrphans = new Map<object, Readonly<{ cleanup: () => boolean; bytes: number }>>();
@@ -927,11 +940,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     plan: AreaEditCropPlan;
     cropFeatherMask: Float32Array;
     canonicalRegion: CanonicalApprovedRegion;
+    canonicalRegionKey: string;
     selectionName: string;
   }>>();
   const rememberPublishedAreaContinuity = (
     key: string,
-    entry: Readonly<{ plan: AreaEditCropPlan; cropFeatherMask: Float32Array; canonicalRegion: CanonicalApprovedRegion; selectionName: string }>,
+    entry: Readonly<{ plan: AreaEditCropPlan; cropFeatherMask: Float32Array; canonicalRegion: CanonicalApprovedRegion; canonicalRegionKey: string; selectionName: string }>,
   ) => {
     publishedAreaContinuity.set(key, entry);
     while (publishedAreaContinuity.size > 4) {
@@ -940,13 +954,35 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       publishedAreaContinuity.delete(oldest);
     }
   };
-  const publishedScaledContinuity = new Map<string, WholePhotoScalePlan>();
-  const rememberPublishedScaledContinuity = (key: string, plan: WholePhotoScalePlan) => {
-    publishedScaledContinuity.set(key, plan);
+  const publishedScaledContinuity = new Map<string, Readonly<{
+    plan: WholePhotoScalePlan;
+    canonicalRegion: CanonicalApprovedRegion | null;
+    canonicalRegionKey: string | null;
+  }>>();
+  const rememberPublishedScaledContinuity = (
+    key: string,
+    entry: Readonly<{ plan: WholePhotoScalePlan; canonicalRegion: CanonicalApprovedRegion | null; canonicalRegionKey: string | null }>,
+  ) => {
+    publishedScaledContinuity.set(key, entry);
     while (publishedScaledContinuity.size > 4) {
       const oldest = publishedScaledContinuity.keys().next().value;
       if (oldest === undefined) break;
       publishedScaledContinuity.delete(oldest);
+    }
+  };
+  const publishedCanonicalContinuity = new Map<string, Readonly<{
+    canonicalRegion: CanonicalApprovedRegion;
+    canonicalRegionKey: string;
+  }>>();
+  const rememberPublishedCanonicalContinuity = (
+    key: string,
+    entry: Readonly<{ canonicalRegion: CanonicalApprovedRegion; canonicalRegionKey: string }>,
+  ) => {
+    publishedCanonicalContinuity.set(key, entry);
+    while (publishedCanonicalContinuity.size > 4) {
+      const oldest = publishedCanonicalContinuity.keys().next().value;
+      if (oldest === undefined) break;
+      publishedCanonicalContinuity.delete(oldest);
     }
   };
   return Object.freeze({
@@ -993,6 +1029,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let plan: AreaEditCropPlan | null = null;
         let cropFeatherMask: Float32Array | null = null;
         let canonicalRegion: CanonicalApprovedRegion | null = null;
+        let canonicalRegionKey: string | null = null;
         let selectionName = selectionMode === 'protected' ? 'Protected selection complement' : 'Marked area';
 
         if (inheritedArea !== null) {
@@ -1000,6 +1037,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           plan = inheritedArea.plan;
           cropFeatherMask = inheritedArea.cropFeatherMask;
           canonicalRegion = inheritedArea.canonicalRegion;
+          canonicalRegionKey = inheritedArea.canonicalRegionKey;
           selectionName = inheritedArea.selectionName;
         } else {
           const totalPixels = source.width * source.height;
@@ -1104,14 +1142,16 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             maskBounds: Object.freeze({ ...plan.maskBounds }),
             cropRect: Object.freeze({ ...plan.cropRect }),
           });
+          const resolvedRegionKey = canonicalRegionKey ?? storeCanonicalRegion(source.id, canonicalRegion);
           captures.set(binding, capture);
-          canonicalRegions.set(binding, canonicalRegion);
+          bindingCanonicalRegionKeys.set(binding, resolvedRegionKey);
           areaCaptures.set(binding, Object.freeze({
             plan: frozenPlan,
             cropOriginalRgba,
             cropFeatherMask,
             requestSourceRgba,
             canonicalRegion,
+            canonicalRegionKey: resolvedRegionKey,
             selectionName,
           }));
           const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
@@ -1122,6 +1162,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             asset,
             selectionMask: Object.freeze({ id: 'selection', name: selectionName, role: 'mask' as const, ...selectionMask }),
             canonicalRegion,
+            canonicalRegionKey: resolvedRegionKey,
             areaEdit: frozenPlan,
           });
         }
@@ -1129,11 +1170,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (explicitMask !== null) return null;
       }
 
-      const inheritedScalePlan = options?.providerTarget === undefined
+      const inheritedScaled = options?.providerTarget === undefined
         && options?.areaEdit !== true
         && (options?.selection === undefined || options.selection === 'ignore')
         ? publishedScaledContinuity.get(sourceKey) ?? null
         : null;
+      const inheritedScalePlan = inheritedScaled?.plan ?? null;
       const scalePlan = inheritedScalePlan
         && inheritedScalePlan.documentWidth === source.width
         && inheritedScalePlan.documentHeight === source.height
@@ -1209,6 +1251,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
         let selectionMask: ReturnType<typeof encodeGeneralImagePixels> = null;
         let canonicalRegion: CanonicalApprovedRegion | null = null;
+        let canonicalRegionKey: string | null = null;
         if (selection) {
           const fullResSelectionAlpha8 = new Uint8Array(selection.data.length);
           for (let index = 0; index < selection.data.length; index += 1) {
@@ -1218,7 +1261,23 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           // Store the canonical approved region ONCE at full document resolution with its digest.
           canonicalRegion = await createCanonicalApprovedRegion(fullResSelectionAlpha8, source.width, source.height);
+          canonicalRegionKey = storeCanonicalRegion(source.id, canonicalRegion);
           // Working-size mask is derived from the canonical region for provider sends only.
+          const maskRgba = deriveWorkingMaskFromCanonicalRegion(
+            canonicalRegion,
+            scalePlan.requestWidth,
+            scalePlan.requestHeight,
+          );
+          selectionMask = await encodeGeneralImagePixelsAsync(scalePlan.requestWidth, scalePlan.requestHeight, maskRgba);
+          if (!selectionMask) return null;
+        } else if (
+          inheritedScaled?.canonicalRegion
+          && inheritedScaled.canonicalRegionKey
+          && inheritedScaled.canonicalRegion.width === source.width
+          && inheritedScaled.canonicalRegion.height === source.height
+        ) {
+          canonicalRegion = inheritedScaled.canonicalRegion;
+          canonicalRegionKey = inheritedScaled.canonicalRegionKey;
           const maskRgba = deriveWorkingMaskFromCanonicalRegion(
             canonicalRegion,
             scalePlan.requestWidth,
@@ -1229,7 +1288,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
 
         captures.set(binding, captureRecord);
-        if (canonicalRegion !== null) canonicalRegions.set(binding, canonicalRegion);
+        if (canonicalRegionKey !== null) bindingCanonicalRegionKeys.set(binding, canonicalRegionKey);
         scaledCaptures.set(binding, {
           isCurrent: () => environment.compositor() === compositor
             && sourceIsCurrent(captureRecord, useEditorStore.getState(), compositor, environment.generation())
@@ -1245,11 +1304,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           },
           requestSourceRgba,
           canonicalRegion,
+          canonicalRegionKey,
           previewBaseRgba,
           previewWidth,
           previewHeight,
         });
-        rememberPublishedScaledContinuity(sourceKey, scalePlan);
+        rememberPublishedScaledContinuity(sourceKey, { plan: scalePlan, canonicalRegion, canonicalRegionKey });
         const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
         copyGeneralImagePreviewMemo(pixels, asset);
         return rememberCapture(Object.freeze({
@@ -1258,6 +1318,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           asset,
           ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
           ...(canonicalRegion ? { canonicalRegion } : {}),
+          ...(canonicalRegionKey ? { canonicalRegionKey } : {}),
           scaledPhoto: scalePlan,
         }));
       }
@@ -1283,6 +1344,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         || (selection !== null && useEditorStore.getState().document?.selection !== selection)) return null;
       let selectionMask: ReturnType<typeof encodeGeneralImagePixels> = null;
       let canonicalRegion: CanonicalApprovedRegion | null = null;
+      let canonicalRegionKey: string | null = null;
+      const inheritedCanonical = options?.areaEdit !== true
+        && (options?.selection === undefined || options.selection === 'ignore')
+        ? publishedCanonicalContinuity.get(sourceKey) ?? null
+        : null;
       if (selection) {
         const mask = new Uint8Array(source.width * source.height * 4);
         for (let index = 0; index < selection.data.length; index += 1) {
@@ -1292,8 +1358,20 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           mask[offset] = 255; mask[offset + 1] = 255; mask[offset + 2] = 255; mask[offset + 3] = alpha;
         }
         canonicalRegion = await createCanonicalApprovedRegion(mask, source.width, source.height);
-        canonicalRegions.set(binding, canonicalRegion);
+        canonicalRegionKey = storeCanonicalRegion(source.id, canonicalRegion);
+        bindingCanonicalRegionKeys.set(binding, canonicalRegionKey);
         selectionMask = encodeGeneralImagePixels(source.width, source.height, mask);
+        if (!selectionMask) return null;
+      } else if (
+        inheritedCanonical
+        && inheritedCanonical.canonicalRegion.width === source.width
+        && inheritedCanonical.canonicalRegion.height === source.height
+      ) {
+        canonicalRegion = inheritedCanonical.canonicalRegion;
+        canonicalRegionKey = inheritedCanonical.canonicalRegionKey;
+        bindingCanonicalRegionKeys.set(binding, canonicalRegionKey);
+        const maskRgba = deriveWorkingMaskFromCanonicalRegion(canonicalRegion, source.width, source.height);
+        selectionMask = encodeGeneralImagePixels(source.width, source.height, maskRgba);
         if (!selectionMask) return null;
       }
       const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
@@ -1304,10 +1382,50 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         asset,
         ...(selectionMask ? { selectionMask: Object.freeze({ id: 'selection', name: selectionMode === 'protected' ? 'Protected selection complement' : 'Current selection', role: 'mask' as const, ...selectionMask }) } : {}),
         ...(canonicalRegion ? { canonicalRegion } : {}),
+        ...(canonicalRegionKey ? { canonicalRegionKey } : {}),
       }));
     },
+    registerCanonicalRegion: async ({ binding, region, baseRegionKey }: Parameters<NonNullable<GeneralImageCanvasPort['registerCanonicalRegion']>>[0]): Promise<string | null> => {
+      const state = useEditorStore.getState();
+      const target = state.document;
+      const capture = captures.get(binding);
+      const compositor = environment.compositor();
+      if (
+        !target
+        || !capture
+        || !compositor
+        || !sourceIsCurrent(capture, state, compositor, environment.generation())
+        || !generalImageBindingMatches(binding, target, environment.generation())
+      ) {
+        return null;
+      }
+      if (
+        region.width !== target.width
+        || region.height !== target.height
+        || !(await verifyCanonicalApprovedRegion(region))
+      ) {
+        return null;
+      }
+      const effectiveBaseKey = baseRegionKey ?? bindingCanonicalRegionKeys.get(binding) ?? null;
+      let effectiveRegion = region;
+      if (effectiveBaseKey !== null) {
+        const baseStored = canonicalRegionStore.get(effectiveBaseKey) ?? null;
+        if (
+          !baseStored
+          || baseStored.documentId !== target.id
+          || baseStored.region.width !== target.width
+          || baseStored.region.height !== target.height
+          || !(await verifyCanonicalApprovedRegion(baseStored.region))
+        ) {
+          return null;
+        }
+        effectiveRegion = await intersectCanonicalApprovedRegion(baseStored.region, region.alpha8);
+      }
+      if (effectiveRegion.editablePixels === 0) return null;
+      return storeCanonicalRegion(target.id, effectiveRegion);
+    },
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, permissionMask, canonicalRegion: suppliedCanonicalRegion, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -1337,113 +1455,62 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (!sparseOk) return Object.freeze({ status: 'invalid' as const });
         }
 
-        const explicitPermissionSupplied =
-          (permissionMask !== undefined && permissionMask !== null)
-          || (suppliedCanonicalRegion !== undefined && suppliedCanonicalRegion !== null);
-
-        // Resolve ONE canonical approved region at full document source resolution (immutable, digest-checked).
-        // Working-size masks from the send never replace an existing source-resolution canonical region.
-        let activeCanonicalRegion: CanonicalApprovedRegion | null =
-          canonicalRegions.get(binding) ?? area?.canonicalRegion ?? scaled?.canonicalRegion ?? null;
-        if (activeCanonicalRegion !== null) {
+        // Keep accepts NO mask or region from its caller and NEVER rebuilds one.
+        // Look up the immutable document-resolution canonical region solely by key.
+        const bindingKey = bindingCanonicalRegionKeys.get(binding) ?? null;
+        const explicitAreaKeep = areaEdit === true || canonicalRegionKey !== undefined;
+        const requiresCanonicalRegion =
+          explicitAreaKeep
+          || bindingKey !== null
+          || area !== null
+          || (scaled?.canonicalRegionKey ?? null) !== null;
+        let activeCanonicalRegion: CanonicalApprovedRegion | null = null;
+        let resolvedCanonicalKey: string | null = null;
+        if (requiresCanonicalRegion) {
+          const lookupKey =
+            canonicalRegionKey !== undefined
+              ? canonicalRegionKey
+              : areaEdit === true
+                ? null
+                : bindingKey ?? area?.canonicalRegionKey ?? scaled?.canonicalRegionKey ?? null;
+          if (typeof lookupKey !== 'string' || lookupKey.length === 0) {
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
+          }
+          const stored = canonicalRegionStore.get(lookupKey) ?? null;
           if (
-            activeCanonicalRegion.width !== target.width
-            || activeCanonicalRegion.height !== target.height
-            || !(await verifyCanonicalApprovedRegion(activeCanonicalRegion))
+            !stored
+            || stored.documentId !== target.id
+            || stored.region.width !== target.width
+            || stored.region.height !== target.height
+            || !(await verifyCanonicalApprovedRegion(stored.region))
           ) {
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
+          }
+          if (bindingKey !== null && lookupKey !== bindingKey) {
+            const baseStored = canonicalRegionStore.get(bindingKey) ?? null;
+            if (
+              !baseStored
+              || baseStored.documentId !== target.id
+              || baseStored.region.width !== target.width
+              || baseStored.region.height !== target.height
+              || !(await verifyCanonicalApprovedRegion(baseStored.region))
+            ) {
+              return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
+            }
+            for (let i = 0; i < stored.region.alpha8.length; i += 1) {
+              if (stored.region.alpha8[i]! > 0 && baseStored.region.alpha8[i]! === 0) {
+                return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
+              }
+            }
+          }
+          activeCanonicalRegion = stored.region;
+          resolvedCanonicalKey = lookupKey;
+          if (activeCanonicalRegion.editablePixels === 0) {
             return Object.freeze({
               status: 'invalid' as const,
-              ...(explicitPermissionSupplied ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+              ...(explicitAreaKeep ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
             });
           }
-        }
-        if (suppliedCanonicalRegion !== undefined && suppliedCanonicalRegion !== null) {
-          if (
-            suppliedCanonicalRegion.width !== target.width
-            || suppliedCanonicalRegion.height !== target.height
-            || !(await verifyCanonicalApprovedRegion(suppliedCanonicalRegion))
-          ) {
-            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
-          }
-          activeCanonicalRegion = activeCanonicalRegion !== null
-            ? await intersectCanonicalApprovedRegion(activeCanonicalRegion, suppliedCanonicalRegion.alpha8)
-            : suppliedCanonicalRegion;
-        }
-        if (permissionMask !== undefined && permissionMask !== null) {
-          const decodedMask = decodeGeneralImagePixels(permissionMask);
-          const expectedMaskW = scaled ? scaled.plan.requestWidth : area ? area.plan.requestWidth : target.width;
-          const expectedMaskH = scaled ? scaled.plan.requestHeight : area ? area.plan.requestHeight : target.height;
-          const matchesDoc = permissionMask.width === target.width && permissionMask.height === target.height;
-          const matchesReq = permissionMask.width === expectedMaskW && permissionMask.height === expectedMaskH;
-          if (!decodedMask || (!matchesDoc && !matchesReq)) {
-            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
-          }
-          if (matchesDoc) {
-            // Document-resolution permission mask: adopt directly or strictly intersect; zero resampling.
-            activeCanonicalRegion = activeCanonicalRegion !== null
-              ? await intersectCanonicalApprovedRegion(activeCanonicalRegion, decodedMask)
-              : await createCanonicalApprovedRegion(decodedMask, target.width, target.height);
-          } else if (activeCanonicalRegion !== null) {
-            // A canonical region already exists at document resolution. Never replace it with a resampled working copy.
-            // Only intersect when the working permission mask is strictly narrower than the derived working send mask.
-            const derivedWorking = deriveWorkingMaskFromCanonicalRegion(
-              activeCanonicalRegion,
-              permissionMask.width,
-              permissionMask.height,
-              area?.plan.cropRect,
-            );
-            let workingNarrowed = false;
-            for (let i = 3; i < decodedMask.length; i += 4) {
-              if (derivedWorking[i]! > 0 && decodedMask[i]! === 0) {
-                workingNarrowed = true;
-                break;
-              }
-            }
-            if (workingNarrowed) {
-              const subDocAlpha8 = new Uint8Array(target.width * target.height);
-              if (area !== null) {
-                const { cropRect } = area.plan;
-                const mappedCrop = resamplePermissionMaskAlpha8(
-                  decodedMask,
-                  permissionMask.width,
-                  permissionMask.height,
-                  cropRect.width,
-                  cropRect.height,
-                );
-                for (let row = 0; row < cropRect.height; row += 1) {
-                  const dstRow = (cropRect.y + row) * target.width + cropRect.x;
-                  subDocAlpha8.set(mappedCrop.subarray(row * cropRect.width, (row + 1) * cropRect.width), dstRow);
-                }
-              } else {
-                subDocAlpha8.set(
-                  resamplePermissionMaskAlpha8(
-                    decodedMask,
-                    permissionMask.width,
-                    permissionMask.height,
-                    target.width,
-                    target.height,
-                  ),
-                );
-              }
-              activeCanonicalRegion = await intersectCanonicalApprovedRegion(activeCanonicalRegion, subDocAlpha8);
-            }
-          } else {
-            // No prior document-resolution region existed (e.g. engine-segmented working capture).
-            const mappedDocAlpha8 = resamplePermissionMaskAlpha8(
-              decodedMask,
-              permissionMask.width,
-              permissionMask.height,
-              target.width,
-              target.height,
-            );
-            activeCanonicalRegion = await createCanonicalApprovedRegion(mappedDocAlpha8, target.width, target.height);
-          }
-        }
-        if (activeCanonicalRegion !== null && activeCanonicalRegion.editablePixels === 0) {
-          return Object.freeze({
-            status: 'invalid' as const,
-            ...(explicitPermissionSupplied ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
-          });
         }
 
         let candidate: Uint8Array;
@@ -1502,7 +1569,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             || measureOutsideFeatherMaxDelta(area.cropOriginalRgba, composite.compositedCropRgba, effectiveCropFeatherMask) !== 0) {
             return Object.freeze({
               status: 'invalid' as const,
-              ...(explicitPermissionSupplied ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+              ...(explicitAreaKeep ? { reason: PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
             });
           }
           if (composite.overlayLayerRgba !== null) {
@@ -1731,7 +1798,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (!verdict.ok) {
             return Object.freeze({
               status: 'invalid' as const,
-              ...(explicitPermissionSupplied ? { reason: verdict.reason ?? PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
+              ...(explicitAreaKeep ? { reason: verdict.reason ?? PIXEL_LOCK_COPY.keepOutsideViolation } : {}),
             });
           }
           pixelLockVerdict = verdict;
@@ -1830,11 +1897,21 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 plan: area.plan,
                 cropFeatherMask: area.cropFeatherMask,
                 canonicalRegion: activeCanonicalRegion ?? area.canonicalRegion,
+                canonicalRegionKey: resolvedCanonicalKey ?? area.canonicalRegionKey,
                 selectionName: area.selectionName,
               });
             }
             if (scaled !== null) {
-              rememberPublishedScaledContinuity(sourceKey, scaled.plan);
+              rememberPublishedScaledContinuity(sourceKey, {
+                plan: scaled.plan,
+                canonicalRegion: activeCanonicalRegion ?? scaled.canonicalRegion,
+                canonicalRegionKey: resolvedCanonicalKey ?? scaled.canonicalRegionKey,
+              });
+            } else if (area === null && activeCanonicalRegion !== null && resolvedCanonicalKey !== null) {
+              rememberPublishedCanonicalContinuity(sourceKey, {
+                canonicalRegion: activeCanonicalRegion,
+                canonicalRegionKey: resolvedCanonicalKey,
+              });
             }
             return Object.freeze({
               status: 'published' as const,
@@ -1902,6 +1979,18 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (protectionMask !== null && stagedCanonicalRegion === null) return null;
         const resolvedCanonicalRegion = stagedCanonicalRegion ? await stagedCanonicalRegion : null;
         if (!generalImageSignalIsLive(signal)) return null;
+        let finalCanonicalRegion = resolvedCanonicalRegion;
+        const bindingBaseKey = bindingCanonicalRegionKeys.get(binding) ?? null;
+        if (bindingBaseKey !== null) {
+          const baseStored = canonicalRegionStore.get(bindingBaseKey) ?? null;
+          if (!baseStored || baseStored.documentId !== target.id || !(await verifyCanonicalApprovedRegion(baseStored.region))) return null;
+          finalCanonicalRegion = finalCanonicalRegion !== null
+            ? await intersectCanonicalApprovedRegion(baseStored.region, finalCanonicalRegion.alpha8)
+            : baseStored.region;
+        }
+        const resolvedCanonicalRegionKey = finalCanonicalRegion !== null
+          ? storeCanonicalRegion(target.id, finalCanonicalRegion)
+          : null;
         const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
         if (stagedPlan.kind === 'text-behind-subject' && layers[0]?.pixels) {
@@ -1936,7 +2025,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const raw = readPixelOnlyDocumentOutput('general-image-capture', draft, (document) => compositor.readCompositePixelsSrgb(document));
           const pixels = await encodeGeneralImagePixelsAsync(raw.width, raw.height, raw.data);
           if (!pixels || raw.width !== source.width || raw.height !== source.height
-            || !previewRespectsProtection(source, pixels, resolvedCanonicalRegion)
+            || !previewRespectsProtection(source, pixels, finalCanonicalRegion)
             || !generalImageSignalIsLive(signal)
             || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
             || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())
@@ -1959,7 +2048,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             witnesses: witnessed,
             pixels,
             allocationBytes,
-            canonicalRegion: resolvedCanonicalRegion,
+            canonicalRegionKey: resolvedCanonicalRegionKey,
           });
           stagedCompositions.set(stagedId, staged);
           stagedCompositionBytes += allocationBytes;
@@ -2016,10 +2105,23 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             }
             nativeCanonicalRegion = await createCanonicalApprovedRegion(decodedMask, target.width, target.height);
           }
+          const nativeBaseKey = bindingCanonicalRegionKeys.get(input.binding) ?? null;
+          if (nativeBaseKey !== null) {
+            const baseStored = canonicalRegionStore.get(nativeBaseKey) ?? null;
+            if (!baseStored || baseStored.documentId !== target.id || !(await verifyCanonicalApprovedRegion(baseStored.region))) {
+              throw new Error('native-stage-mask-invalid');
+            }
+            nativeCanonicalRegion = nativeCanonicalRegion !== null
+              ? await intersectCanonicalApprovedRegion(baseStored.region, nativeCanonicalRegion.alpha8)
+              : baseStored.region;
+          }
+          const nativeCanonicalRegionKey = nativeCanonicalRegion !== null
+            ? storeCanonicalRegion(target.id, nativeCanonicalRegion)
+            : null;
           const stagedId = `general-image-native-step-${nextStagedComposition++}`;
           stagedCompositions.set(stagedId, Object.freeze({ ...native, binding: input.binding, capture, compositor, bridge, plan: null, nativeStep: native.step,
             witnesses: witnesses as readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[],
-            canonicalRegion: nativeCanonicalRegion }));
+            canonicalRegionKey: nativeCanonicalRegionKey }));
           return Object.freeze({ stagedId, pixels: native.pixels, step: native.step });
         } catch { releaseNative(native.layers, native.prepared); refund(native.allocationBytes); return null; }
       }, { signal: input.signal }).catch(() => null);
@@ -2045,14 +2147,17 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
         // ONE shared pre-commit verification gate for staged compositions and native adjustment steps.
         let pixelLockVerdict: CanonicalRegionDocumentVerdict | undefined;
-        if (staged.canonicalRegion !== null) {
+        if (staged.canonicalRegionKey !== null) {
+          const stored = canonicalRegionStore.get(staged.canonicalRegionKey) ?? null;
           if (
-            staged.canonicalRegion.width !== target.width
-            || staged.canonicalRegion.height !== target.height
-            || !(await verifyCanonicalApprovedRegion(staged.canonicalRegion))
+            !stored
+            || stored.documentId !== target.id
+            || stored.region.width !== target.width
+            || stored.region.height !== target.height
+            || !(await verifyCanonicalApprovedRegion(stored.region))
           ) {
             releaseStagedInsideGate(stagedId);
-            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
+            return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.missingCanonicalRegion });
           }
           let beforeDoc: { width: number; height: number; data: Uint8Array };
           let afterDoc: { width: number; height: number; data: Uint8Array };
@@ -2066,7 +2171,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const verdict = verifyDocumentPixelsAgainstCanonicalRegion({
             beforeDocumentRgba: beforeDoc.data,
             afterDocumentRgba: afterDoc.data,
-            canonicalRegion: staged.canonicalRegion,
+            canonicalRegion: stored.region,
           });
           if (!verdict.ok) {
             releaseStagedInsideGate(stagedId);

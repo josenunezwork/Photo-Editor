@@ -666,6 +666,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setError(null);
       const taskInput: GeneralImageTaskInput = { candidateCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
+        ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
+        ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
+        ...(sourceCapture.areaEdit || sourceCapture.selectionMask || sourceCapture.canonicalRegionKey ? { areaEdit: true } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
@@ -1012,7 +1015,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }),
     [view?.regions, sendMaskAsset, sourceCapture?.areaEdit, activeSelection],
   );
-  const selectedScopeSentence = generalImageResultScopeSentence(selected);
+  const previewDocumentDimensions = sourceCapture?.areaEdit
+    ? { width: sourceCapture.areaEdit.documentWidth, height: sourceCapture.areaEdit.documentHeight }
+    : sourceCapture?.scaledPhoto
+      ? { width: sourceCapture.scaledPhoto.documentWidth, height: sourceCapture.scaledPhoto.documentHeight }
+      : editorDocument
+        ? { width: editorDocument.width, height: editorDocument.height }
+        : null;
+  const selectedScopeSentence = generalImageResultScopeSentence(selected, {
+    documentDimensions: previewDocumentDimensions,
+    canonicalRegion: sourceCapture?.canonicalRegion ?? null,
+  });
   const keptScopeStep = view?.phase === 'published'
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
     : null;

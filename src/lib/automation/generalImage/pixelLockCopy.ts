@@ -9,4 +9,5 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   misalignedCandidate: 'The result did not line up with your photo.',
   outsideViolation: 'This draft changed pixels outside the locked area and was blocked.',
   keepOutsideViolation: 'Keep was blocked because pixels outside the marked area would have changed.',
+  missingCanonicalRegion: 'This result lost its area, so it can’t be kept safely. Try the edit again.',
 });
