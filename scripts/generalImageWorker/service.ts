@@ -84,7 +84,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { cleanSam31ResponseMasks, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
 import { filterRepeatedPaneBank } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -131,9 +131,8 @@ const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_P
 /** Retired task ids are remembered so an id is not admitted twice; the oldest are forgotten so the memory, not the worker's lifetime task count, is bounded. */
 const MAX_TASK_TOMBSTONES = 4096;
 interface VariantRequestRecord { readonly taskId: string; readonly intentEpoch: number; readonly requestId: string; readonly controller: AbortController; readonly pending: Set<Promise<void>>; generationAttached: boolean; generationAdmitted: boolean; batch: ImageVariantsBatch | null; revoked: boolean; failedCleanup: boolean; drain: Promise<GeneralImageImageVariantsRevokeResult | null> | null; result: GeneralImageImageVariantsRevokeResult | null }
-const PERSON_REGION_CLASS_RE = /\b(person|people|worker|workers|man|men|woman|women|boy|boys|girl|girls|child|children|baby|babies|human|humans|face|faces|head|heads|body|bodies|portrait|portraits|bride|groom|customer|customers|employee|employees|staff|player|players|runner|runners|dancer|dancers|singer|singers|rider|riders|driver|drivers|doctor|nurse|chef|soldier|guard|pedestrian|crowd|family|couple|friend|friends|hand|hands|arm|arms|leg|legs|skin|hair|eyes|smile|sleeve|sleeves|shirt|jacket|coat|dress|suit)\b/i;
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; personClassRegionIds?: Set<string>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant { regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -232,7 +231,7 @@ function requestsSupportSet(value:unknown):boolean {
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   if (!Number.isSafeInteger(epoch) || epoch < 0 || (grant.intentEpoch !== null && epoch < grant.intentEpoch)) return false;
   if (!grant.preparations.useIntentEpoch(epoch)) return false;
-  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.personClassRegionIds?.clear(); grant.unfinalizedEngineRegionIds?.clear(); grant.variants?.finish(); grant.variants=undefined; grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;grant.diagnosticCandidateThrough=-1;grant.diagnosticCandidateEnded=false;grant.diagnosticCandidateBlocked=false;grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticBudget?.retire();grant.diagnosticBudget=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false; grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
+  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.unfinalizedEngineRegionIds?.clear(); grant.variants?.finish(); grant.variants=undefined; grant.diagnosticCandidate?.retire();grant.diagnosticCandidate=undefined;grant.diagnosticCandidateThrough=-1;grant.diagnosticCandidateEnded=false;grant.diagnosticCandidateBlocked=false;grant.diagnosticRasters?.retire();grant.diagnosticRasters=undefined;grant.diagnosticBudget?.retire();grant.diagnosticBudget=undefined;grant.diagnosticRetired=false;grant.diagnosticBlocked=false; grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
   grant.intentEpoch = epoch;
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
@@ -478,8 +477,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
    * Single final-step person subtraction for every engine-derived region before it becomes an approved area.
    * Every region-producing route (/v1/region, /v1/region-chain, /v1/method/region-prepare) and the edit-dispatch
    * safety gate calls this function after all segment/refine/invert/union/intersect/dilate/chain steps complete.
-   * Exceptions: regions whose own class lineage is a person (grant.personClassRegionIds), and user-drawn or
-   * user-pointed (/v1/sam/segment) regions which never pass through this function.
+   * Person-class exemption is decided SOLELY by geometry (>= 80% of the region's own pixels lie on detected people),
+   * recomputed on every derived result — never by label text or inheritance. User-drawn and user-pointed (/v1/sam/segment)
+   * regions never pass through this function.
    */
   const finalizeEngineRegionsWithoutPeople = async (
     grant: TaskGrant,
@@ -489,7 +489,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     signal: AbortSignal,
     witness?: WorkingInputAcceptedRasterWitness,
   ): Promise<readonly GeneralImageRegionResource[]> => {
-    const needsCheck = regionIds.some(id => !grant.personClassRegionIds?.has(id) && grant.unfinalizedEngineRegionIds?.has(id));
+    const needsCheck = regionIds.some(id => grant.unfinalizedEngineRegionIds?.has(id));
     const sourceSha256 = needsCheck ? sourceDigest(source) : null;
     const personMasks = needsCheck && sourceSha256
       ? await queryTaskPersonMasks(grant, source, sourceSha256, signal)
@@ -499,11 +499,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const ref = registry.reference(id, witness);
       const raw = registry.getRawMask(id, witness);
       if (!ref || !raw) continue;
-      if (grant.personClassRegionIds?.has(id) || !grant.unfinalizedEngineRegionIds?.has(id)) {
+      if (!grant.unfinalizedEngineRegionIds?.has(id)) {
         finalized.push({ ...ref, alpha8Base64: Buffer.from(raw).toString('base64') });
         continue;
       }
-      if (personMasks.length === 0) {
+      if (personMasks.length === 0 || isRegionPersonByGeometry(raw, personMasks)) {
         grant.unfinalizedEngineRegionIds?.delete(id);
         finalized.push({ ...ref, alpha8Base64: Buffer.from(raw).toString('base64') });
         continue;
@@ -534,11 +534,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (request.operation.kind === 'derive') {
       try {
         const derived = registry.derive(request.operation, capacity, witness);
-        // Invert always produces background, never a person-class region; other derives preserve person-class only if every input was person-class.
-        const isPersonDerived = request.operation.operation !== 'invert'
-          && request.operation.regionIds.every(id => grant.personClassRegionIds?.has(id));
-        if (isPersonDerived) (grant.personClassRegionIds ??= new Set()).add(derived.id);
-        else (grant.unfinalizedEngineRegionIds ??= new Set()).add(derived.id);
+        // Every derived region is evaluated by its own final geometry against detected people, never inherited.
+        (grant.unfinalizedEngineRegionIds ??= new Set()).add(derived.id);
         if (!finalizePeople) {
           return { regions: [derived], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, ...evicted() };
         }
@@ -565,11 +562,6 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!sourceSha256) return null;
       const prompt = request.operation.prompt;
       const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
-      const isPersonRegionClass = request.operation.kind === 'refine'
-        ? Boolean(grant.personClassRegionIds?.has(request.operation.regionId))
-        : prompt.kind === 'text'
-          ? PERSON_REGION_CLASS_RE.test(prompt.text)
-          : prompt.label !== undefined && PERSON_REGION_CLASS_RE.test(prompt.label);
       let resources: GeneralImageRegionResource[]; let outcome: GeneralImageRegionOutcome;
       if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
         // Cleanup precedes every digest, bound and coverage the region carries (samMaskCleanup).
@@ -612,7 +604,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               };
               const isPaneQuery = /\b(window|pane|glass|locker|cubby|compartment|cabinet|door)\b/i.test(prompt.text)
                 && !/\b(keypad|lock|handle|latch|knob|nameplate)\b/i.test(prompt.text);
-              const panePersonMasks = isPersonRegionClass ? [] : await queryTaskPersonMasks(grant, source, sourceSha256, signal);
+              const detectedPeople = await queryTaskPersonMasks(grant, source, sourceSha256, signal);
+              const panePersonMasks = isRegionPersonByGeometry(unionAlpha, detectedPeople) ? [] : detectedPeople;
               const hardwareMasks = isPaneQuery ? await queryHardware('keypad', 0.5) : [];
               const sourceRgba = decodeGeneralImagePixels(source);
               const filtered = filterRepeatedPaneBank({
@@ -667,8 +660,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const regions = registry.admitNative(resources,capacity,maxNativeInstances,witness);
         if (regions.length !== outcome.returnedCount) return null;
         for (const admitted of regions) {
-          if (isPersonRegionClass) (grant.personClassRegionIds ??= new Set()).add(admitted.id);
-          else (grant.unfinalizedEngineRegionIds ??= new Set()).add(admitted.id);
+          (grant.unfinalizedEngineRegionIds ??= new Set()).add(admitted.id);
         }
         if (!finalizePeople) return { regions, outcome, ...evicted() };
         const finalized = await finalizeEngineRegionsWithoutPeople(grant, registry, regions.map(item => item.id), source, signal, witness);

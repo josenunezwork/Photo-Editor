@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_COPY, GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE, GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as gateV1, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as gateV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
@@ -68,10 +70,14 @@ function countOverlap(regionAlpha: Uint8Array, personAlpha: Uint8Array): number 
 
 const PERSON_RECT = [24, 24, 34, 34] as const; // exactly 10 x 10 = 100 person pixels
 const WALL_RECT = [8, 8, 56, 56] as const;     // large single region completely covering the 100 person pixels
+const HALF_WALL_HALF_PERSON_RECT = [14, 24, 34, 34] as const; // 20 x 10 = 200 pixels: 100 wall + 100 person (50% person < 80%)
+const MOSTLY_PERSON_RECT = [22, 24, 34, 34] as const; // 12 x 10 = 120 pixels: 100 person + 20 wall (83.3% >= 80%)
 const ADJACENT_WALL_RECT = [12, 24, 24, 34] as const; // touches left edge of PERSON_RECT so dilate grows into person
 const CORNER_RECT = [0, 0, 16, 16] as const;   // disjoint from person so outside (invert) covers all 100 person pixels
 const personMask = makeRect(...PERSON_RECT);
 const wallMask = makeRect(...WALL_RECT);
+const halfWallHalfPersonMask = makeRect(...HALF_WALL_HALF_PERSON_RECT);
+const mostlyPersonMask = makeRect(...MOSTLY_PERSON_RECT);
 const adjacentWallMask = makeRect(...ADJACENT_WALL_RECT);
 const cornerMask = makeRect(...CORNER_RECT);
 const sourceBytes = makeSourceRgba(PERSON_RECT);
@@ -150,8 +156,10 @@ async function startFixture(options?: { readonly proposal?: GeneralImageProposal
     status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
     segment: vi.fn(async request => {
       if (request.mode === 'interactive') return samAnswer(request, [wallMask]);
-      if (request.text === 'person' || request.text === 'worker') return samAnswer(request, [personMask]);
-      if (request.text === 'wall' || request.text === 'locker window') return samAnswer(request, [wallMask]);
+      if (request.text === 'person' || request.text === 'worker' || request.text === 'foreground target') return samAnswer(request, [personMask]);
+      if (request.text === 'wall' || request.text === 'locker window' || request.text === 'wall behind the person') return samAnswer(request, [wallMask]);
+      if (request.text === 'half wall half person' || request.text === 'person with wall') return samAnswer(request, [halfWallHalfPersonMask]);
+      if (request.text === 'mostly person') return samAnswer(request, [mostlyPersonMask]);
       if (request.text === 'adjacent wall') return samAnswer(request, [adjacentWallMask]);
       if (request.text === 'corner') return samAnswer(request, [cornerMask]);
       return samAnswer(request, []);
@@ -613,5 +621,140 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'person' }], matches: 'exactly-one', target: 'inside' },
     }, 3);
     expect(countOverlap(new Uint8Array(Buffer.from(v3Person.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(100);
+  });
+
+  it('Geometry-only person exception (reviewer reproduction): "wall behind the person" unioned with "person" subtracts people (0/100 editable, 0/100 changed)', async () => {
+    const { call } = await startFixture();
+
+    const wallBehindRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'wall behind the person', exemplarBox: null } },
+    });
+    expect(wallBehindRes.status).toBe(200);
+    const wallBehind = parseGeneralImageRegionResult(await wallBehindRes.json())!.regions[0]!;
+    // Label contains "person" but only 100/2304 (~4.3%) of its pixels lie on detected people -> subtracted!
+    expect(countOverlap(new Uint8Array(Buffer.from(wallBehind.alpha8Base64, 'base64')), personMask)).toBe(0);
+
+    const personRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'person', exemplarBox: null } },
+    });
+    expect(personRes.status).toBe(200);
+    const personReg = parseGeneralImageRegionResult(await personRes.json())!.regions[0]!;
+    expect(countOverlap(new Uint8Array(Buffer.from(personReg.alpha8Base64, 'base64')), personMask)).toBe(100);
+
+    // Union of "wall behind the person" + "person" has only ~4.3% person overlap -> recomputed geometry < 80% -> people subtracted!
+    const unionRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'derive', operation: 'union', regionIds: [wallBehind.id, personReg.id] },
+    });
+    expect(unionRes.status).toBe(200);
+    const unionReg = parseGeneralImageRegionResult(await unionRes.json())!.regions[0]!;
+    expect(countOverlap(new Uint8Array(Buffer.from(unionReg.alpha8Base64, 'base64')), personMask)).toBe(0);
+
+    const editRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Repaint the wall.',
+      source,
+      mask: null,
+      targetRegionId: unionReg.id,
+      imageService,
+      maxCostMicros: 100,
+    });
+    expect(editRes.status).toBe(200);
+    expect(countChangedPersonPixels(decodeGeneralImagePixels((await editRes.json()).pixels)!)).toBe(0);
+  });
+
+  it('Geometry-only person exception: half wall / half person (50% < 80%) subtracts people even with a person-worded label, while >= 80% person geometry stands regardless of label', async () => {
+    const { call } = await startFixture();
+
+    // 50% wall / 50% person (even when label says "person with wall") -> < 80% -> people subtracted!
+    const halfRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'person with wall', exemplarBox: null } },
+    });
+    expect(halfRes.status).toBe(200);
+    const halfReg = parseGeneralImageRegionResult(await halfRes.json())!.regions[0]!;
+    expect(countOverlap(new Uint8Array(Buffer.from(halfReg.alpha8Base64, 'base64')), personMask)).toBe(0);
+
+    // Non-person label ('foreground target') whose geometry is 100% on detected people (>= 80%) -> person-class exception applies!
+    const geoPersonRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'foreground target', exemplarBox: null } },
+    });
+    expect(geoPersonRes.status).toBe(200);
+    const geoPersonReg = parseGeneralImageRegionResult(await geoPersonRes.json())!.regions[0]!;
+    expect(countOverlap(new Uint8Array(Buffer.from(geoPersonReg.alpha8Base64, 'base64')), personMask)).toBe(100);
+
+    // 83.3% on detected people (>= 80%) -> person-class exception applies!
+    const mostlyRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: source.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'mostly person', exemplarBox: null } },
+    });
+    expect(mostlyRes.status).toBe(200);
+    const mostlyReg = parseGeneralImageRegionResult(await mostlyRes.json())!.regions[0]!;
+    expect(countOverlap(new Uint8Array(Buffer.from(mostlyReg.alpha8Base64, 'base64')), personMask)).toBe(100);
+
+    // Person check note still applies via delivery gate when editing the person region.
+    const editRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Brighten subject.',
+      source,
+      mask: null,
+      targetRegionId: geoPersonReg.id,
+      imageService,
+      maxCostMicros: 100,
+    });
+    expect(editRes.status).toBe(200);
+    const editedPixels = (await editRes.json()).pixels;
+    expect(countChangedPersonPixels(decodeGeneralImagePixels(editedPixels)!)).toBe(100);
+    const prepRes = await call('delivery-gate/prepare', {
+      version: gateV1,
+      taskId: 'task-people-policy',
+      source: { width: W, height: H, rgbaBase64: source.rgbaBase64 },
+      productPrompts: [],
+    });
+    const prepared = parseGeneralImageDeliveryGatePrepareResult(await prepRes.json())!;
+    const evalRes = await call('delivery-gate/evaluate', {
+      version: gateV2,
+      taskId: 'task-people-policy',
+      sourceSha256: prepared.sourceSha256,
+      promptsSha256: prepared.promptsSha256,
+      candidate: editedPixels,
+      targetAlpha8Base64: geoPersonReg.alpha8Base64,
+    });
+    expect(evalRes.status).toBe(200);
+    const evaluated = parseGeneralImageDeliveryGateEvaluateResult(await evalRes.json())!;
+    expect(evaluated.notes).toContain(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE);
+    expect(generalImageDeliveryGateNoteCopy(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE)).toBe(GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_COPY);
+  });
+
+  it('structural guard: worker service contains no label-matching regex or inherited personClassRegionIds for person exception', () => {
+    const serviceSource = readFileSync(fileURLToPath(new URL('./service.ts', import.meta.url)), 'utf8');
+    expect(serviceSource).not.toContain('PERSON_REGION_CLASS_RE');
+    expect(serviceSource).not.toContain('personClassRegionIds');
+    expect(serviceSource).toContain('isRegionPersonByGeometry(');
   });
 });

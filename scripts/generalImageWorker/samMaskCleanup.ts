@@ -125,6 +125,42 @@ export function dilateBinaryMask(alpha: Uint8Array, width: number, height: numbe
   return output;
 }
 
+/**
+ * Geometry threshold for classifying an engine-derived region as a person region:
+ * at least 80% of the region's own foreground pixels must lie on detected people.
+ * No label or request text decides this; derived regions are always recomputed from their own pixels.
+ */
+export const PERSON_REGION_PIXEL_OVERLAP_THRESHOLD = 0.8;
+
+/** Fraction (0..1) of `regionAlpha`'s own foreground pixels (>= 128) that lie on any detected person mask. */
+export function computePersonPixelOverlapFraction(
+  regionAlpha: Uint8Array,
+  personMasks: readonly Uint8Array[],
+): number {
+  let regionPixels = 0;
+  let overlapPixels = 0;
+  for (let i = 0; i < regionAlpha.length; i += 1) {
+    if (regionAlpha[i]! < 128) continue;
+    regionPixels += 1;
+    for (let m = 0; m < personMasks.length; m += 1) {
+      if (personMasks[m]![i]! >= 128) {
+        overlapPixels += 1;
+        break;
+      }
+    }
+  }
+  return regionPixels === 0 ? 0 : overlapPixels / regionPixels;
+}
+
+/** True ONLY when at least 80% of `regionAlpha`'s own area lies on detected people. */
+export function isRegionPersonByGeometry(
+  regionAlpha: Uint8Array,
+  personMasks: readonly Uint8Array[],
+): boolean {
+  if (personMasks.length === 0) return false;
+  return computePersonPixelOverlapFraction(regionAlpha, personMasks) >= PERSON_REGION_PIXEL_OVERLAP_THRESHOLD;
+}
+
 /** Subtracts every exclusion mask (optionally dilated) from `target`, returning a new 0/255 alpha8 mask. */
 export function samMaskSubtract(target: Uint8Array, exclusions: readonly Uint8Array[], width: number, height: number, dilateRadius = 0): Uint8Array {
   const count = width * height;
