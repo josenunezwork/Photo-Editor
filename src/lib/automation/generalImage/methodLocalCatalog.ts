@@ -22,6 +22,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
+  'src/lib/automation/project/jobs/projectMethodStorage.ts',
+  'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',

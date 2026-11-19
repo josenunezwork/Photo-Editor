@@ -165,6 +165,17 @@ export function methodContactSheet(rows: readonly MethodRunRow[]) {
 export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
   return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
 }
+function formatPreparationError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const cleaned = raw
+    .replace(/[\r\n\t]+/gu, ' ')
+    .replace(/\b(?:Bearer|Basic)\s+\S+/giu, '[redacted]')
+    .replace(/data:[^,\s]+,\S+/giu, '[redacted]')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (!cleaned) return 'Unexpected brand-mark preparation error';
+  return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
+}
 async function resolveRunBrandMarkSet(
   option: MethodRunOptions['brandMarks'],
   invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
@@ -173,17 +184,14 @@ async function resolveRunBrandMarkSet(
 ): Promise<BrandMarkSet | undefined> {
   const mode = option ?? 'auto';
   if (mode === 'off') return undefined;
-  if (mode !== 'auto') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
-  }
   const supportedFiles: string[] = [];
   for (const name of entries) {
     if (!isSupportedInput(name)) continue;
     const sourcePath = join(input, name);
     if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
   }
-  if (supportedFiles.length < BRAND_MARK_RULES.minimumWitnesses) {
-    return { templates: [], photos: supportedFiles.length, distinctPhotos: supportedFiles.length };
+  if (supportedFiles.length === 0) {
+    return { templates: [], photos: 0, distinctPhotos: 0 };
   }
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const learner = createBrandMarkLearner();
@@ -237,7 +245,51 @@ export async function runMethodFiles(options: MethodRunOptions) {
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  const markSet = await resolveRunBrandMarkSet(options.brandMarks, invocation, input, entries);
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  }
+  let markSet: BrandMarkSet | undefined;
+  try {
+    markSet = await resolveRunBrandMarkSet(options.brandMarks, invocation, input, entries);
+  } catch (error) {
+    const preparationError = formatPreparationError(error);
+    const failedRows: MethodRunRow[] = entries.map(name => ({
+      source: name,
+      sourceSha256: null,
+      originalUnchanged: null,
+      status: 'needs-check',
+      failures: ['mark-check-failed'],
+      outputs: [],
+    }));
+    const failedReceipt = {
+      schema: 'local-method-files-v1',
+      methodDigest: invocation.methodDigest,
+      parameters: invocation.parameters,
+      brandMarks: { mode: 'auto' as const, status: 'failed' as const, error: preparationError },
+      preparationError,
+      localOnly: true,
+      providerRequests: 0,
+      providerSpend: 0,
+      count: failedRows.length,
+      written: 0,
+      needsCheck: failedRows.length,
+      rows: failedRows,
+    };
+    const exceptions = {
+      schema: 'local-method-exceptions-v1',
+      methodDigest: invocation.methodDigest,
+      count: failedRows.length,
+      exceptions: methodRunExceptions(failedRows),
+    };
+    await directory(destination);
+    const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
+    await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
+    const sheet = new TextEncoder().encode(methodContactSheet(failedRows));
+    await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
+    const receiptBytes = new TextEncoder().encode(JSON.stringify(failedReceipt, null, 2) + '\n');
+    await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+    throw new Error(`Brand-mark preparation failed: ${preparationError}`);
+  }
   const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,

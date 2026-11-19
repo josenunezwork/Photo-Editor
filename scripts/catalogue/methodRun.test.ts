@@ -600,3 +600,70 @@ it('counts unreadable photos during CLI auto brand-mark learning and records mar
     expect(exec.derived?.markNotCheckedReason).toBe('too-few-photos');
   }
 });
+
+it('counts unreadable files in the under-three-photos CLI brand-mark tally', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-under3-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 240, h = 240;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let y = 30; y < 210; y++) {
+    for (let x = 35; x < 205; x++) rgba.set([60, 95, 130, 255], (y * w + x) * 4);
+  }
+  await writeFile(join(input, 'good-0.png'), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  await writeFile(join(input, 'corrupt-0.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
+
+  const baseMethod = await localMethodFixture();
+  const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork });
+  expect(receipt.brandMarks).toEqual({
+    mode: 'auto',
+    photos: 1,
+    distinctPhotos: 1,
+    unreadablePhotos: 1,
+    templates: 0,
+    checked: false,
+    notCheckedReason: 'too-few-photos',
+  });
+});
+
+it('writes a receipt and readable error instead of leaving a missing output directory when CLI preparation fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-preperr-'));
+  roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const w = 220, h = 220;
+  for (let i = 0; i < 3; i++) {
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 30; y < 190; y++) {
+      for (let x = 30; x < 190; x++) rgba.set([50 + i * 30, 90, 130, 255], (y * w + x) * 4);
+    }
+    await writeFile(join(input, `p-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
+  }
+
+  const baseMethod = await localMethodFixture();
+  const spy = vi.spyOn(methodBrandMarksModule, 'createBrandMarkLearner').mockImplementation(() => {
+    throw new Error('learner crashed during preparation');
+  });
+  try {
+    await expect(runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute: executeMethodWork }))
+      .rejects.toThrow(/learner crashed during preparation/i);
+  } finally {
+    spy.mockRestore();
+  }
+
+  const files = await readdir(out);
+  expect(files).toEqual(expect.arrayContaining(['receipt.json', 'exceptions.json', 'needs-check.html']));
+  const receipt = JSON.parse(await readFile(join(out, 'receipt.json'), 'utf8')) as {
+    written: number;
+    needsCheck: number;
+    preparationError?: string;
+    brandMarks: { mode: string; status?: string; error?: string };
+    rows: Array<{ status: string; failures: string[] }>;
+  };
+  expect(receipt.written).toBe(0);
+  expect(receipt.needsCheck).toBe(3);
+  expect(receipt.preparationError).toContain('learner crashed during preparation');
+  expect(receipt.brandMarks).toMatchObject({ mode: 'auto', status: 'failed', error: 'learner crashed during preparation' });
+  expect(receipt.rows.every(r => r.status === 'needs-check' && r.failures.includes('mark-check-failed'))).toBe(true);
+});

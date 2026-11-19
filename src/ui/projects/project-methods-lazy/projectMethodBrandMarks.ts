@@ -60,8 +60,8 @@ export async function learnProjectBrandMarks(
 ): Promise<BrandMarkSet> {
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
-  if (docs.length < BRAND_MARK_RULES.minimumWitnesses) {
-    return { templates: [], photos: docs.length, distinctPhotos: docs.length };
+  if (docs.length === 0) {
+    return { templates: [], photos: 0, distinctPhotos: 0 };
   }
   const key = photoSetDigest ?? projectCacheKey(project);
   const existing = learnedMarkCache.get(key);

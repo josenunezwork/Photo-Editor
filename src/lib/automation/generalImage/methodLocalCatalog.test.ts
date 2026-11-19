@@ -30,6 +30,7 @@ describe('installed local helper and check identities', () => {
       'src/lib/automation/project/jobs/projectMethodResources.ts',
       'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
       'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+      'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
       'scripts/catalogue/methodRun.ts',
     ]));
     expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe('2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb');
