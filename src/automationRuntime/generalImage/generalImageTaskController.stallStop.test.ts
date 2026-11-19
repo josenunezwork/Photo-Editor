@@ -146,16 +146,240 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Stopped after baseline + 4 genuinely stalled revise rounds (5 experiments, 10 model calls — not 17+ calls).
+    // Stopped after baseline + 2 consecutive fruitless on-device experiments on the same target (3 experiments, 6 model calls).
     expect(view.terminalReason).toBe('stalled-no-progress');
     expect(view.phase).toBe('partial');
-    expect(view.experiments).toBe(5);
-    expect(view.modelCalls).toBe(10);
+    expect(view.experiments).toBe(3);
+    expect(view.modelCalls).toBe(6);
+    expect(view.selectedCandidateId).not.toBeNull();
     expect(view.summary).toContain('no measurable progress');
-    expect(view.summary).toContain('floor contact');
+    expect(view.summary).toContain('hard floor seam');
   });
 
-  it('continues past 4 rounds when localized shadow pixels measurably improve each pass (8 px darkened by 18 RGB/pass) even with identical critic finding wording', async () => {
+  it('caps fruitless on-device experiments at 2 even when pixels shift strongly each pass without raising the critic assessment (T1__r2 pattern)', async () => {
+    let expIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-t1-r2',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # glass fallback ${expIndex + 1}`,
+            explanation: `Local glass dimming fallback ${expIndex + 1}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Darkened locker panes locally, but several items still looked pasted in.',
+          issues: ['The yellow hard hat still looks pasted in.', 'Gray haze flattens the upper pouch.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        // Strong pixel change each pass (>= 18 RGB/pass) that previously fooled visualImproved into resetting stall count.
+        pixels: shadowProgressPixels(++expIndex),
+        report: { summary: `Glass fallback pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 't1-r2-cap',
+    });
+
+    await controller.start({
+      goal: 'Make what you see through the locker glass look real.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    // Baseline EX1 + 2 consecutive fruitless on-device experiments (EX2, EX3) -> stop and deliver best candidate.
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.phase).toBe('partial');
+    expect(view.experiments).toBe(3);
+    expect(view.selectedCandidateId).not.toBeNull();
+    expect(view.delivery?.basis).toBe('best-effort');
+  });
+
+  it('stops after 2 consecutive fruitless on-device experiments following a paid image-edit on the same target', async () => {
+    let planTurn = 0;
+    let expIndex = 0;
+    const maskBytes = new Uint8Array(W * H * 4);
+    for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) maskBytes[(y * W + x) * 4 + 3] = 255;
+    const mask: GeneralImageAsset = { id: 'mask', name: 'panes', role: 'mask', ...encodeGeneralImagePixels(W, H, maskBytes)! };
+    const maskedPixels = (step: number) => {
+      const bytes = new Uint8Array(sourceBytes);
+      const v = Math.max(0, 150 - step * 20);
+      for (let y = 6; y < 14; y++) for (let x = 6; x < 14; x++) bytes.set([v, v, v, 255], (y * W + x) * 4);
+      return encodeGeneralImagePixels(W, H, bytes)!;
+    };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-paid-then-local',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          planTurn += 1;
+          if (planTurn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              sourceAssetId: 'source',
+              maskAssetId: 'mask',
+              prompt: 'LOCAL EDIT: Make the locker glass contents look real.',
+              explanation: 'Use the image service on the masked panes.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # local fallback ${expIndex + 1}`,
+            explanation: `On-device fallback ${expIndex + 1}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Several locker items still look pasted in.',
+          issues: ['Items still look pasted in.', 'Haze remains over panes.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: maskedPixels(++expIndex + 1),
+        report: { summary: `On-device fallback ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: maskedPixels(1),
+        summary: 'External image-edit candidate received.',
+        measurements: {},
+        chargedMicros: 50_000,
+        reservedMicros: 1_500_000,
+        costStatus: 'actual' as const,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'paid-then-local-cap',
+      maxAutoImageRepairs: 1,
+    });
+
+    await controller.start({
+      goal: 'Make what you see through the locker glass look real.',
+      assets: [source, mask],
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 3_000_000,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    // 1 paid IE1 (establishes baseline for this target) + 2 fruitless on-device experiments (EX1, EX2) -> stop!
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.phase).toBe('partial');
+    expect(view.experiments).toBe(2);
+    expect(view.candidates).toHaveLength(3);
+    expect(view.selectedCandidateId).not.toBeNull();
+  });
+
+  it('resets the fruitless on-device counter when the critic assessment improves and continues to accept (T2/T4 pattern)', async () => {
+    let criticIndex = 0;
+    let expIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-critic-improves',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # improve ${expIndex + 1}`,
+            explanation: `Refinement pass ${expIndex + 1}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        criticIndex += 1;
+        // EX1: baseline (major+minor); EX2: fruitless #1 (major+minor); EX3: raises critic assessment (minor only -> resets to 0);
+        // EX4: fruitless #1 (minor only); EX5: accept!
+        if (criticIndex === 5) {
+          return generalImageTestTurn(request, reviewProposal(request, { summary: 'Accepted.', issues: [] }, 'accept', false));
+        }
+        const severe = criticIndex <= 2;
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: severe ? 'Major issue remains.' : 'Only minor edge polish remains.',
+          issues: severe ? ['Major defect.', 'Minor rim.'] : ['Minor rim.'],
+        }, 'revise', severe));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: shadowProgressPixels(++expIndex),
+        report: { summary: `Pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'critic-improves-replay',
+    });
+
+    await controller.start({
+      goal: 'Make the lockers sit in the room.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    expect(view.terminalReason).toBe('accepted');
+    expect(view.phase).toBe('ready');
+    expect(view.experiments).toBe(5);
+  });
+
+  it('continues past 4 rounds when maxFruitlessOnDeviceExperiments is disabled and localized shadow pixels measurably improve each pass', async () => {
     let criticIndex = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -198,6 +422,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
       createTaskId: () => 'progress-replay',
+      maxFruitlessOnDeviceExperiments: null,
     });
 
     await controller.start({
@@ -287,5 +512,113 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.terminalReason).toBe('accepted');
     expect(view.phase).toBe('ready');
     expect(view.experiments).toBe(5);
+  });
+
+  it('resets the fruitless on-device counter when switching to a different target region', async () => {
+    const sha256 = async (bytes: Uint8Array) => {
+      const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    };
+    const sourceSha256 = await sha256(sourceBytes);
+    const alphaA = new Uint8Array(W * H);
+    const alphaB = new Uint8Array(W * H);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) alphaA[y * W + x] = 255;
+    for (let y = 10; y < 20; y++) for (let x = 10; x < 20; x++) alphaB[y * W + x] = 255;
+    const regionA = {
+      id: 'region-a', taskId: 'target-switch-replay', intentEpoch: 0, sourceAssetId: 'source', sourceSha256,
+      maskSha256: await sha256(alphaA), width: W, height: H, provenance: 'model' as const,
+      bounds: { x: 0, y: 0, width: 10, height: 10 }, coverage: 0.25, version: 1, parentIds: [] as string[],
+      overlayPreviewId: null, modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64),
+      score: 0.95, scoreKind: 'detector-confidence' as const, alpha8Base64: Buffer.from(alphaA).toString('base64'),
+    };
+    const regionB = {
+      id: 'region-b', taskId: 'target-switch-replay', intentEpoch: 0, sourceAssetId: 'source', sourceSha256,
+      maskSha256: await sha256(alphaB), width: W, height: H, provenance: 'model' as const,
+      bounds: { x: 10, y: 10, width: 10, height: 10 }, coverage: 0.25, version: 1, parentIds: [] as string[],
+      overlayPreviewId: null, modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64),
+      score: 0.94, scoreKind: 'detector-confidence' as const, alpha8Base64: Buffer.from(alphaB).toString('base64'),
+    };
+    const regionPixels = (region: 'a' | 'b', step: number) => {
+      const bytes = new Uint8Array(sourceBytes);
+      const v = Math.max(0, 145 - step * 15);
+      const y0 = region === 'a' ? 2 : 12, x0 = region === 'a' ? 2 : 12;
+      for (let y = y0; y < y0 + 6; y++) for (let x = x0; x < x0 + 6; x++) bytes.set([v, v, v, 255], (y * W + x) * 4);
+      return encodeGeneralImagePixels(W, H, bytes)!;
+    };
+    let expIndex = 0;
+    let criticIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-target-switch',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          if (!request.regions?.length) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'regions', exemplarBox: null } },
+              explanation: 'Locate target regions.',
+            });
+          }
+          // EX1 & EX2 on region-a (baseline + fruitless #1), then switch to region-b for EX3 (resets!) and EX4 (accept!).
+          const targetRegionId = expIndex < 2 ? 'region-a' : 'region-b';
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            targetRegionId,
+            program: `def edit(images, context):\n    return images  # ${targetRegionId}-${expIndex + 1}`,
+            explanation: `Target ${targetRegionId} pass ${expIndex + 1}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        criticIndex += 1;
+        if (criticIndex === 4) {
+          return generalImageTestTurn(request, reviewProposal(request, { summary: 'Accepted on new target.', issues: [] }, 'accept', false));
+        }
+        return generalImageTestTurn(request, reviewProposal(request, { summary: 'Still needs revision.', issues: ['Defect remains.', 'Minor edge.'] }, 'revise', true));
+      }),
+      region: vi.fn(async () => ({ regions: [regionA, regionB], outcome: { kind: 'instances' as const, matchedCount: 2, returnedCount: 2, hasMore: false } })),
+      experiment: vi.fn(async () => {
+        const next = ++expIndex;
+        return {
+          kind: 'candidate' as const,
+          pixels: regionPixels(next <= 2 ? 'a' : 'b', next),
+          report: { summary: `Pass ${next}.`, measurements: {} },
+        };
+      }),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'target-switch-replay',
+    });
+
+    await controller.start({
+      goal: 'Fix the target regions.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    expect(view.terminalReason).toBe('accepted');
+    expect(view.phase).toBe('ready');
+    // 1 region call + 4 experiment calls (EX1/EX2 on region-a, EX3/EX4 on region-b).
+    expect(view.experiments).toBe(5);
+    expect(view.candidates).toHaveLength(4);
   });
 });

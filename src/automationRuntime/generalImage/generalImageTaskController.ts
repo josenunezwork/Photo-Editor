@@ -183,6 +183,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly spendLedgerPollMs?: number;
   /** Consecutive revise rounds with no measurable progress before stopping early (default 4; null disables). */
   readonly maxStalledReviseRounds?: number | null;
+  /** Consecutive on-device experiments on the same target that do not raise the critic's assessment before stopping (default 2; null disables). */
+  readonly maxFruitlessOnDeviceExperiments?: number | null;
   /**
    * Automatic paid image-service retries allowed after the first paid call (default 0; strictly capped at
    * GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1). Every retry starts from clean source, never a generated JPEG.
@@ -539,10 +541,27 @@ export function createGeneralImageTaskController(
   if (options.maxModelCalls !== undefined && !isGeneralImageModelCallCap(options.maxModelCalls)) throw new RangeError('General Image maxModelCalls must be a safe integer from 8 to 48.');
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
   const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 4 : options.maxStalledReviseRounds;
+  const maxFruitlessOnDeviceExperiments = options.maxFruitlessOnDeviceExperiments !== undefined
+    ? options.maxFruitlessOnDeviceExperiments
+    : (maxStalledReviseRounds === null ? null : 2);
   const autoImageRepairsLimit = options.maxAutoImageRepairs === undefined
     ? 0
     : Math.min(GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS, Math.max(0, Math.trunc(options.maxAutoImageRepairs)));
   const singleTurnPaidImageLimit = 1 + autoImageRepairsLimit;
+  let onDeviceExperimentLoop: {
+    taskId: string | null;
+    revision: number;
+    targetKey: string;
+    hasQuality: boolean;
+    bestMet: number;
+    bestCritical: number;
+    bestMajor: number;
+    bestOpen: number;
+    bestIssues: number;
+    bestGatePass: boolean;
+    bestGateFailures: number;
+    consecutiveFruitless: number;
+  } | null = null;
   let reviseStall: {
     taskId: string | null;
     revision: number;
@@ -1173,6 +1192,14 @@ export function createGeneralImageTaskController(
   // Target union for evidence crops, partial-application checks and delivery-gate checks without widening hard pixel-lock permissions.
   const candidateTargetMask = (candidate: GeneralImageCandidate, mask: GeneralImageAsset | null): GeneralImageAsset | null =>
     candidateDeliveryTargets.get(candidate.id) ?? candidateEffectiveMask(candidate, mask);
+  /** Identifies the target a candidate edited so consecutive fruitless on-device loops reset when the target changes. */
+  const candidateTargetKey = (candidate: GeneralImageCandidate): string => {
+    const effective = candidateEffectiveMasks.get(candidate.id) ?? candidateDeliveryTargets.get(candidate.id) ?? null;
+    if (effective) return `mask:${effective.width}x${effective.height}:${effective.rgbaBase64}`;
+    const rects = candidateTargetRects.get(candidate.id);
+    if (rects && rects.length > 0) return `rects:${rects.map(r => `${r.x},${r.y},${r.width},${r.height}`).join(';')}`;
+    return 'whole';
+  };
   const partialApplicationFor = async (candidate: GeneralImageCandidate): Promise<PartialApplicationDiagnostics | null> => {
     const source = input ? sourceAsset(input.assets) : null;
     if (!source) return null;
@@ -2925,12 +2952,30 @@ export function createGeneralImageTaskController(
         return 'ready';
       }
       warmGate(view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned);
-      if (verdict.verdict === 'revise' && maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
+      const stopStalled = (explanation: string): 'ready' => {
+        const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
+        running = false;
+        restoreIncumbent();
+        const effort = currentIncumbent() === null ? bestEffortNow() : null;
+        if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
+          holdUncheckedPeople(effort.pick.candidate);
+          return 'ready';
+        }
+        const fields = effort ? bestEffortFields(effort.pick, 'stalled-no-progress', 'stalled-no-progress') : {};
+        if (effort?.pick && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: effort.pick.candidate.id };
+        set({ phase: 'partial', terminalReason: 'stalled-no-progress', ...fields, summary: explanation, unmet: unmetList, question: null });
+        journal('review', explanation, revisioned.id, revisioned.measurement);
+        recordTask('partial');
+        if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
+        return 'ready';
+      };
+      if (verdict.verdict === 'revise' && ((maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) || (maxFruitlessOnDeviceExperiments !== null && maxFruitlessOnDeviceExperiments > 0))) {
         const openFindings = (revisioned.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
         const hasQuality = revisioned.qualityEvidence !== undefined;
         const criticalCount = hasQuality ? openFindings.filter(finding => finding.severity === 'critical').length : Number.POSITIVE_INFINITY;
         const majorCount = hasQuality ? openFindings.filter(finding => finding.severity === 'major').length : Number.POSITIVE_INFINITY;
         const openCount = hasQuality ? openFindings.length : Number.POSITIVE_INFINITY;
+        const issueCount = verdict.issues.filter(Boolean).length;
         const findingArea = hasQuality
           ? openFindings.reduce((sum, { bbox }) => sum + (Number.isFinite(bbox.width * bbox.height) ? bbox.width * bbox.height : 1), 0)
           : Number.POSITIVE_INFINITY;
@@ -2944,6 +2989,78 @@ export function createGeneralImageTaskController(
         const peopleSsim = gateNums?.peopleSsim ?? null;
         const productsSsim = gateNums?.productsSsim ?? null;
 
+        // Cap fruitless consecutive on-device experiments on the same target: raw pixel churn alone cannot reset this counter.
+        if (maxFruitlessOnDeviceExperiments !== null && maxFruitlessOnDeviceExperiments > 0) {
+          const isOnDeviceExperiment = !paidImageDraft && !native;
+          const targetKey = candidateTargetKey(revisioned);
+          const sameTargetLoop = onDeviceExperimentLoop !== null
+            && onDeviceExperimentLoop.taskId === view.taskId
+            && onDeviceExperimentLoop.revision === revision
+            && onDeviceExperimentLoop.targetKey === targetKey;
+          if (!isOnDeviceExperiment || !sameTargetLoop) {
+            onDeviceExperimentLoop = {
+              taskId: view.taskId,
+              revision,
+              targetKey,
+              hasQuality,
+              bestMet: met.length,
+              bestCritical: criticalCount,
+              bestMajor: majorCount,
+              bestOpen: openCount,
+              bestIssues: issueCount,
+              bestGatePass: gatePass,
+              bestGateFailures: gateFailureCount,
+              consecutiveFruitless: 0,
+            };
+          } else {
+            const loop = onDeviceExperimentLoop!;
+            const criticRaised = met.length > loop.bestMet
+              || (hasQuality && loop.hasQuality
+                ? (criticalCount < loop.bestCritical
+                  || (criticalCount === loop.bestCritical && majorCount < loop.bestMajor)
+                  || (criticalCount === loop.bestCritical && majorCount === loop.bestMajor && openCount < loop.bestOpen))
+                : issueCount < loop.bestIssues)
+              || (!loop.bestGatePass && gateSettled && (gatePass || gateFailureCount < loop.bestGateFailures));
+            if (criticRaised) {
+              const bestCritical = hasQuality && loop.hasQuality ? Math.min(loop.bestCritical, criticalCount) : criticalCount;
+              const bestMajor = hasQuality && loop.hasQuality
+                ? (criticalCount < loop.bestCritical ? majorCount : Math.min(loop.bestMajor, majorCount))
+                : majorCount;
+              const bestOpen = hasQuality && loop.hasQuality
+                ? ((criticalCount < loop.bestCritical || majorCount < loop.bestMajor) ? openCount : Math.min(loop.bestOpen, openCount))
+                : openCount;
+              onDeviceExperimentLoop = {
+                taskId: view.taskId,
+                revision,
+                targetKey,
+                hasQuality: hasQuality || loop.hasQuality,
+                bestMet: Math.max(loop.bestMet, met.length),
+                bestCritical,
+                bestMajor,
+                bestOpen,
+                bestIssues: Math.min(loop.bestIssues, issueCount),
+                bestGatePass: loop.bestGatePass || gatePass,
+                bestGateFailures: Math.min(loop.bestGateFailures, gateFailureCount),
+                consecutiveFruitless: 0,
+              };
+            } else {
+              onDeviceExperimentLoop = {
+                ...loop,
+                hasQuality: hasQuality || loop.hasQuality,
+                bestCritical: loop.hasQuality ? loop.bestCritical : criticalCount,
+                bestMajor: loop.hasQuality ? loop.bestMajor : majorCount,
+                bestOpen: loop.hasQuality ? loop.bestOpen : openCount,
+                consecutiveFruitless: loop.consecutiveFruitless + 1,
+              };
+            }
+            if (onDeviceExperimentLoop.consecutiveFruitless >= maxFruitlessOnDeviceExperiments) {
+              const unresolved = verdict.issues.filter(Boolean).slice(0, 2).join(' ') || verdict.summary;
+              return stopStalled(`Stopped after ${onDeviceExperimentLoop.consecutiveFruitless} consecutive on-device experiments with no measurable progress. Could not resolve: ${unresolved}`);
+            }
+          }
+        }
+
+        if (maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
         if (reviseStall === null || reviseStall.taskId !== view.taskId || reviseStall.revision !== revision) {
           reviseStall = {
             taskId: view.taskId,
@@ -3029,23 +3146,9 @@ export function createGeneralImageTaskController(
           }
           if (reviseStall.stalled >= maxStalledReviseRounds) {
             const unresolved = verdict.issues.filter(Boolean).slice(0, 2).join(' ') || verdict.summary;
-            const explanation = `Stopped after ${reviseStall.stalled} rounds with no measurable progress. Could not resolve: ${unresolved}`;
-            const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
-            running = false;
-            restoreIncumbent();
-            const effort = currentIncumbent() === null ? bestEffortNow() : null;
-            if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
-              holdUncheckedPeople(effort.pick.candidate);
-              return 'ready';
-            }
-            const fields = effort ? bestEffortFields(effort.pick, 'stalled-no-progress', 'stalled-no-progress') : {};
-            if (effort?.pick && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: effort.pick.candidate.id };
-            set({ phase: 'partial', terminalReason: 'stalled-no-progress', ...fields, summary: explanation, unmet: unmetList, question: null });
-            journal('review', explanation, revisioned.id, revisioned.measurement);
-            recordTask('partial');
-            if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
-            return 'ready';
+            return stopStalled(`Stopped after ${reviseStall.stalled} rounds with no measurable progress. Could not resolve: ${unresolved}`);
           }
+        }
         }
       }
       routingReason = 'candidate-revision';
@@ -3055,6 +3158,7 @@ export function createGeneralImageTaskController(
       return 'repair';
     }
     reviseStall = null;
+    onDeviceExperimentLoop = null;
     const incumbent = currentIncumbent();
     const coverage = (item: GeneralImageCandidate) => candidateRequirements(item.metRequirementIds, item.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
     const nextCoverage = coverage(revisioned); const priorCoverage = incumbent === null ? [] : coverage(incumbent);

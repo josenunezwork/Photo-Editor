@@ -33,7 +33,7 @@ function setup(script: Script, clock = { at: 0 }) {
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: encodeGeneralImagePixels(2, 1, new Uint8Array([60 + edits, 20, 30, 255, 40, 50, 60, 255]))!, summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const canvas = { capture: vi.fn(), publish: vi.fn<GeneralImageCanvasPort['publish']>(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at, ...script.options });
+  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at, maxFruitlessOnDeviceExperiments: null, ...script.options });
   if (script.pace) controller.setPace(script.pace);
   // Every stop the view reports names its cause.
   const unexplained: string[] = [];
