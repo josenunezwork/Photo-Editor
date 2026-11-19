@@ -148,6 +148,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
 
     {continuationBlocked && phase !== 'stopped' ? <p data-general-image-continuation-blocked="true" className="text-[11px] leading-4 text-secondary">{props.continuationDisabledReason}</p> : null}
     {continuation && view?.canContinue && props.continueHoldSummary && !continuationBlocked ? <p data-general-image-paid-hold="continue" className="text-[11px] leading-4 text-secondary">{props.continueHoldSummary}</p> : null}
+    {result && !freshTaskRequired && view?.canProceed && (props.proceedHoldSummary ?? props.continueHoldSummary) ? <p data-general-image-paid-hold="proceed" className="text-[11px] leading-4 text-secondary">{props.proceedHoldSummary ?? props.continueHoldSummary}</p> : null}
 
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
@@ -165,6 +166,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
     </div> : null}
 
+    {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (props.sendHoldSummary ?? props.continueHoldSummary) ? <p data-general-image-paid-hold="send" className="text-[11px] leading-4 text-secondary">{props.sendHoldSummary ?? props.continueHoldSummary}</p> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }

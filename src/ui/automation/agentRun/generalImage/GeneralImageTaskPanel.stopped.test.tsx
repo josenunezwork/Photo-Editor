@@ -101,6 +101,8 @@ function makeController(initial: GeneralImageTaskView = idleView) {
     continueAssignment: vi.fn(async () => undefined),
     continueWithThreeOptions: vi.fn(async () => undefined),
     clearUnconfirmedHold: vi.fn(async () => true),
+    setAssignmentAllowance: vi.fn(async () => true),
+    resetUnreadableSpendLedger: vi.fn(async () => true),
     refreshSpendLedger: vi.fn(async () => true),
     stop: vi.fn(),
     dispose: vi.fn(),
@@ -342,7 +344,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(task.controller.clearUnconfirmedHold).not.toHaveBeenCalled();
 
     fireEvent.click(clearButton);
-    expect(task.controller.clearUnconfirmedHold).toHaveBeenCalledExactlyOnceWith('res-unconfirmed-1');
+    expect(task.controller.clearUnconfirmedHold).toHaveBeenCalledExactlyOnceWith('res-unconfirmed-1', 'asg-1');
   });
 
   it('Ruling 4: after a 3-option run is stopped, Start Again discloses 1 image ($1.50) and Make 3 Options is its own explicit button disclosing 3 images ($4.50)', async () => {
@@ -439,5 +441,152 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(screen.getByRole('button', { name: COPY.startAgain })).toBeTruthy();
     // Strictly one accent button in the panel.
     expect(accentButtons().length).toBeLessThanOrEqual(1);
+  });
+
+  it('Ruling 1, 4, 5, 6: refreshes on pair, surfaces unreadable ledger & reset in Details, flags invalid usage, and updates allowance via Details control', async () => {
+    const task = await startPaidTask();
+    // Ruling 4: panel refreshes spend ledger on mount / after pairing.
+    expect(task.controller.refreshSpendLedger).toHaveBeenCalled();
+
+    // Ruling 1: unreadable ledger blocks Start Again and exposes explicit "Start a new spending record" in Details.
+    act(() => {
+      task.setView({
+        ...idleView,
+        taskId: 'task-1',
+        assignmentId: 'asg-1',
+        phase: 'stopped',
+        terminalReason: 'stopped',
+        source: sourceAsset,
+        goal: 'Make locker glass look real.',
+        canContinue: true,
+        ledgerState: 'unreadable',
+        ledgerMessage: COPY.spendLedgerUnreadable,
+      });
+    });
+
+    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
+    expect(startAgain.disabled).toBe(true);
+    const resetBtn = document.querySelector<HTMLButtonElement>('[data-general-image-reset-spending-record="true"]')!;
+    expect(resetBtn).toBeTruthy();
+    expect(resetBtn.textContent).toBe(COPY.startNewSpendingRecord);
+    expect(task.controller.resetUnreadableSpendLedger).not.toHaveBeenCalled();
+    fireEvent.click(resetBtn);
+    expect(task.controller.resetUnreadableSpendLedger).toHaveBeenCalledOnce();
+
+    // Ruling 1 & 6: after reset, priorSpendUnknown + invalidUsageFlag + allowance control appear in Details.
+    act(() => {
+      task.setView({
+        ...idleView,
+        taskId: 'task-1',
+        assignmentId: 'asg-1',
+        phase: 'stopped',
+        terminalReason: 'stopped',
+        source: sourceAsset,
+        goal: 'Make locker glass look real.',
+        canContinue: true,
+        ledgerState: 'ready',
+        priorSpendUnknown: true,
+        spendSnapshot: {
+          assignmentId: 'asg-1',
+          allowanceMicros: 4_000_000,
+          settledMicros: 795_456,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: 3_204_544,
+          priorSpendUnknown: true,
+          calls: [{
+            reservationId: 'res-bad-usage',
+            assignmentId: 'asg-1',
+            taskId: 'task-1',
+            reservedMicros: 1_500_000,
+            heldAt: 1,
+            status: 'settled',
+            chargedMicros: 795_456,
+            costStatus: 'upper-bound',
+            estimated: true,
+            invalidUsageFlag: true,
+            settledAt: 2,
+          }],
+          unmatched: [],
+        },
+        stopSettlement: { status: 'settled-estimated', stoppedCallMicros: 795_456, totalSpentMicros: 795_456, estimated: true, heldMicros: 0, unconfirmedMicros: 0 },
+      });
+    });
+
+    expect(document.querySelector('[data-general-image-prior-spend-unknown="true"]')?.textContent).toContain(COPY.priorSpendUnknown);
+    expect(document.querySelector('[data-general-image-invalid-usage="true"]')?.textContent).toContain(COPY.invalidUsageNotice);
+
+    // Lower allowance via Details allowance form -> invokes controller.setAssignmentAllowance(1_000_000).
+    const allowanceForm = document.querySelector<HTMLFormElement>('[data-general-image-assignment-allowance="true"]')!;
+    const allowanceInput = allowanceForm.querySelector<HTMLInputElement>('input[type="number"]')!;
+    fireEvent.change(allowanceInput, { target: { value: '1' } });
+    fireEvent.submit(allowanceForm);
+    expect(task.controller.setAssignmentAllowance).toHaveBeenCalledExactlyOnceWith(1_000_000);
+  });
+
+  it('Ruling 5: after restart and re-pair (before starting a task), unconfirmed holds appear in Details with explicit clear button', async () => {
+    const task = makeController({
+      ...idleView,
+      taskId: null,
+      assignmentId: null,
+      unconfirmedHolds: [{
+        reservationId: 'res-restart-1',
+        assignmentId: 'asg-prev',
+        taskId: 'task-prev',
+        reservedMicros: 1_500_000,
+        heldAt: 1000,
+        status: 'unconfirmed',
+      }],
+      imageUnconfirmedMicros: 1_500_000,
+    });
+    render(
+      <GeneralImageTaskPanel
+        initialGoal="Make locker glass look real."
+        onClose={vi.fn()}
+        pairWorker={vi.fn(async () => ({ controller: task.controller, status: geminiWorker }))}
+        readAsset={vi.fn(async () => null)}
+        captureCurrentPhoto={vi.fn(async () => captureFixture)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:41234#token' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await Promise.resolve();
+    });
+
+    const clearButton = document.querySelector<HTMLButtonElement>('[data-general-image-clear-unconfirmed="res-restart-1"]')!;
+    expect(clearButton).toBeTruthy();
+    fireEvent.click(clearButton);
+    expect(task.controller.clearUnconfirmedHold).toHaveBeenCalledExactlyOnceWith('res-restart-1', 'asg-prev');
+  });
+
+  it('Ruling 8 & 3: Send and Keep Going on a ready result disclose 1 image and $1.50 held, and partial option batches state how many were sent', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView,
+        taskId: 'task-1',
+        assignmentId: 'asg-1',
+        phase: 'ready',
+        source: sourceAsset,
+        goal: 'Make locker glass look real.',
+        candidates: [sampleCandidate],
+        selectedCandidateId: sampleCandidate.id,
+        canProceed: true,
+        humanCandidates: true,
+        humanCandidateBatch: {
+          requested: 3,
+          ready: 2,
+          sent: 2,
+          failures: [{ option: 3, kind: 'billing', dispatch: 'notSent' }],
+        },
+      });
+    });
+
+    const actionBar = document.querySelector<HTMLElement>('[data-general-image-action-bar="true"]')!;
+    expect(actionBar.querySelector('[data-general-image-paid-hold="proceed"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(actionBar.querySelector('[data-general-image-paid-hold="send"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(document.querySelector('[data-general-image-result-headline]')?.textContent).toContain('(2 of 3 sent)');
   });
 });

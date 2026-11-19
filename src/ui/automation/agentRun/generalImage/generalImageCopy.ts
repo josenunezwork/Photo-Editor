@@ -36,6 +36,14 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   makeThreeOptions: 'Make 3 Options',
   unconfirmedHoldsHeading: 'Unconfirmed holds',
   clearUnconfirmedHold: (amount: string) => `I checked my provider account: clear this (${amount})`,
+  spendLedgerUnreadable: "The spending record couldn't be read, so nothing was sent.",
+  startNewSpendingRecord: 'Start a new spending record',
+  priorSpendUnknown: 'Earlier spending on this allowance is unknown.',
+  invalidUsageNotice: 'The service returned an unusable usage figure for an image, so it was settled at the estimated price.',
+  conflictingReceiptNotice: 'Conflicting receipts arrived for an image; the larger amount is counted.',
+  unmatchedReceiptsNotice: (amount: string) => `${amount} from an unmatched service receipt is counted against this allowance.`,
+  updateAllowanceLabel: 'Spending limit for this request',
+  updateAllowanceAction: 'Update Limit',
   nothingHeld: 'Nothing is held.',
   lastResult: 'Last result',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
@@ -131,12 +139,17 @@ export function generalImageAllowanceInsufficientReason(
   return `${left} left of ${total}; ${subject} ${needed} held.`;
 }
 
-export function generalImageTerminalSpentCopy(spentMicros: number, allowanceMicros: number | null): string {
+export function generalImageTerminalSpentCopy(
+  spentMicros: number,
+  allowanceMicros: number | null,
+  estimated = false,
+): string {
   if (spentMicros <= 0) return 'Nothing was spent.';
+  const word = estimated ? 'estimated' : 'spent';
   if (allowanceMicros !== null && allowanceMicros > 0) {
-    return `${generalImageMoney(spentMicros)} spent of ${generalImageMoney(allowanceMicros)}.`;
+    return `${generalImageMoney(spentMicros)} ${word} of ${generalImageMoney(allowanceMicros)}.`;
   }
-  return `${generalImageMoney(spentMicros)} spent.`;
+  return `${generalImageMoney(spentMicros)} ${word}.`;
 }
 
 export function generalImageTerminalHeldCopy(heldMicros: number): string {

@@ -8,10 +8,11 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
   tryMore: 'Try 3 more',
-  ready: (ready: number, requested: number) => {
+  ready: (ready: number, requested: number, sent?: number) => {
     const words = (count: number) => ['Zero', 'One', 'Two', 'Three'][count] ?? String(count);
     const missing = requested - ready;
-    return missing === 0 ? `${words(ready)} options ready` : `${words(ready)} of ${words(requested).toLowerCase()} ready — ${words(missing).toLowerCase()} could not be made`;
+    const sentSuffix = sent !== undefined && sent < requested ? ` (${String(sent)} of ${String(requested)} sent)` : '';
+    return missing === 0 ? `${words(ready)} options ready` : `${words(ready)} of ${words(requested).toLowerCase()} ready — ${words(missing).toLowerCase()} could not be made${sentSuffix}`;
   },
   retryOption: (option: number) => `Retry Option ${String(option)}`,
   retryCost: (micros: number) => `Retry reserves ${generalImageMoney(micros)} for this option; the provider’s final charge could be higher.`,
