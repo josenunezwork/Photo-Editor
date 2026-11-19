@@ -882,3 +882,25 @@ it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within
   expect(digestB).toMatch(/^[a-f0-9]{64}$/);
   expect(digestA).not.toBe(digestB);
 });
+
+it('round-trips a multi-template high-resolution learned BrandMarkSet through serializeBrandMarkSet/deserializeBrandMarkSet', async () => {
+  const { BRAND_MARK_PATCH, deserializeBrandMarkSet, serializeBrandMarkSet } = await import('@/lib/automation/generalImage/methodBrandMarks');
+  const patchLen = BRAND_MARK_PATCH.width * BRAND_MARK_PATCH.height;
+  // Five high-resolution 768 px-scale templates (~180x60 sample crops each) exceed the old 200k string budget.
+  const templates = Array.from({ length: 5 }, (_, i) => ({
+    id: `mark-${i + 1}-bottom-right`,
+    corner: 'bottom-right' as const,
+    witnesses: 10,
+    members: 12,
+    patchRgba: new Uint8Array(patchLen * 4).fill(180),
+    patchInk: new Uint8Array(patchLen).fill(1),
+    sample: { width: 180, height: 60, rgba: new Uint8Array(180 * 60 * 4).fill(200) },
+    scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: 12 }],
+  }));
+  const json = serializeBrandMarkSet({ photos: 99, distinctPhotos: 99, templates });
+  expect(json.length).toBeGreaterThan(200_000);
+  const roundTripped = deserializeBrandMarkSet(json);
+  expect(roundTripped).not.toBeNull();
+  expect(roundTripped?.templates).toHaveLength(5);
+  expect(roundTripped?.templates[0]?.sample.width).toBe(180);
+});

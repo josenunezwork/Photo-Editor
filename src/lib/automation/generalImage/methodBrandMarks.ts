@@ -300,7 +300,9 @@ export function serializeBrandMarkSet(markSet: BrandMarkSet): string {
         count: a.count,
       })),
     })),
-  }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 200000, maxUtf8Bytes: 400000 });
+  // High-resolution fitted-composite learning can yield multiple templates with 768 px-scale sample crops;
+  // this JSON is persisted detached in the candidates store rather than inside job metadata.
+  }, { maxDepth: 12, maxNodes: 8000, maxStringCodeUnits: 2_000_000, maxUtf8Bytes: 2_500_000 });
 }
 
 function decodeBase64Bytes(value: unknown, expectedLength: number): Uint8Array | null {
@@ -318,7 +320,7 @@ function decodeBase64Bytes(value: unknown, expectedLength: number): Uint8Array |
 
 /** Inverse of `serializeBrandMarkSet`; returns null on any schema, type, or byte-length mismatch. */
 export function deserializeBrandMarkSet(json: string): BrandMarkSet | null {
-  if (typeof json !== 'string' || json.length === 0 || json.length > 400_000) return null;
+  if (typeof json !== 'string' || json.length === 0 || json.length > 2_500_000) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
