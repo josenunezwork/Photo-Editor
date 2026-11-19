@@ -450,7 +450,7 @@ export function renderReplacementLogoFramePreview(input: {
     const innerH = Math.max(1, target.height * (1 - 2 * margin));
     const fitScale = Math.min(innerW / Math.max(1, bounds.width), innerH / Math.max(1, bounds.height));
     const origRatio = Math.max(sourceSize.width / Math.max(1, sp.width), sourceSize.height / Math.max(1, sp.height));
-    const enlargementCap = maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultMaxEnlargement;
+    const enlargementCap = maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const enlargementNeeded = fitScale / Math.max(1e-6, origRatio);
     const targetScale = whenTooSmall === 'keep-size' && enlargementNeeded > enlargementCap ? origRatio : fitScale;
     const drawScale = targetScale * previewScale;
