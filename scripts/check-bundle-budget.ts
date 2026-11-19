@@ -63,7 +63,14 @@ const MB = 1_000_000;
 export const BUNDLE_BASELINE_PATH = 'scripts/bundle-baseline.json';
 export const BUNDLE_GROWTH_ALLOWANCES_PATH = 'scripts/bundle-growth-allowances.json';
 export const DEFAULT_SOURCE_DIFF_TOP_N = 15;
-export const BASELINE_PIN_CROSS_RUNTIME_TOLERANCE_BYTES = 512;
+// Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`), which perturbs
+// content-hash strings across chunks by ~1-15 B gzip per chunk (~120 B total)
+// after a commit lands even with identical `src/`. Keep 0 B exact matching on
+// the same revision and bound post-commit / cross-runtime hash entropy tightly.
+export const BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES = 512;
+export const BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES = 64;
+export const BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES = 1_024;
+export const BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES = 128;
 
 // ADR 0162: hard ceiling for the entry chunk (`assets/index-*.js`).
 // Measured basis: on Profile (b) (4x CPU, 20 Mbps / 40 ms RTT), entry evaluates at
@@ -2027,7 +2034,14 @@ export function buildBundleBaseline(params: {
 
 /**
  * Verifies that the committed `scripts/bundle-baseline.json` pin matches the
- * current build output (0 B tolerance when Node + zlib match, 512 B otherwise).
+ * current build output:
+ * - Same revision & same Node+zlib runtime: 0 B exact match.
+ * - Different commit revision (e.g., after committing the pin itself, which
+ *   rotates Vite's embedded `__BUILD_SHA__` and shifts gzip entropy of chunk
+ *   hash strings by a few bytes): exact chunk set, <= 64 B per chunk, <= 512 B
+ *   per group total.
+ * - Different Node or zlib runtime: exact chunk set, <= 128 B per chunk,
+ *   <= 1,024 B per group total.
  */
 export function verifyBundleBaselinePin(
   current: BundleBaseline,
@@ -2040,7 +2054,17 @@ export function verifyBundleBaselinePin(
   }
   const sameRuntime = current.runtime.node === pinned.runtime.node
     && current.runtime.zlib === pinned.runtime.zlib;
-  const tolerance = sameRuntime ? 0 : BASELINE_PIN_CROSS_RUNTIME_TOLERANCE_BYTES;
+  const sameRevision = current.editorRevision === pinned.editorRevision;
+  const totalTolerance = !sameRuntime
+    ? BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES
+    : sameRevision
+      ? 0
+      : BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES;
+  const chunkTolerance = !sameRuntime
+    ? BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES
+    : sameRevision
+      ? 0
+      : BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES;
   const drifts: string[] = [];
 
   const totalKeys: readonly (keyof BundleBaselineTotals)[] = [
@@ -2054,7 +2078,7 @@ export function verifyBundleBaselinePin(
   ];
   for (const key of totalKeys) {
     const diff = Math.abs(current.totals[key] - pinned.totals[key]);
-    if (diff > tolerance) {
+    if (diff > totalTolerance) {
       drifts.push(
         `totals.${key} pinned ${pinned.totals[key].toString()} B vs built ${current.totals[key].toString()} B (delta ${signedKb(current.totals[key] - pinned.totals[key])})`,
       );
@@ -2070,7 +2094,7 @@ export function verifyBundleBaselinePin(
       chunkDrifts.push(`${key} (added: ${kb(builtBytes ?? 0)})`);
     } else if (builtBytes === undefined) {
       chunkDrifts.push(`${key} (removed: was ${kb(pinnedBytes)})`);
-    } else if (Math.abs(builtBytes - pinnedBytes) > tolerance) {
+    } else if (Math.abs(builtBytes - pinnedBytes) > chunkTolerance) {
       chunkDrifts.push(`${key} (${kb(pinnedBytes)} -> ${kb(builtBytes)})`);
     }
   }

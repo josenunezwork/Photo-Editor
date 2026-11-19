@@ -1119,7 +1119,23 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(verifyBundleBaselinePin(drifted, baseline)).toEqual([
       expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
     ]);
-    // Different runtime permits <= 512 B zlib drift.
+    // Post-commit `__BUILD_SHA__` churn (same runtime, new revision) permits
+    // <= 512 B total / <= 64 B per chunk while still refusing real drift or chunk changes.
+    const postCommitChurn: BundleBaseline = {
+      ...baseline,
+      editorRevision: 'f'.repeat(40),
+      totals: { ...baseline.totals, precacheJsGzipBytes: baseline.totals.precacheJsGzipBytes + 120 },
+      chunks: { 'assets/index': 285_010 },
+    };
+    expect(verifyBundleBaselinePin(postCommitChurn, baseline)).toEqual([]);
+    const postCommitRealGrowth: BundleBaseline = {
+      ...postCommitChurn,
+      totals: { ...baseline.totals, entryGzipBytes: baseline.totals.entryGzipBytes + 800 },
+    };
+    expect(verifyBundleBaselinePin(postCommitRealGrowth, baseline)).toEqual([
+      expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
+    ]);
+    // Different runtime permits <= 1,024 B total / <= 128 B per chunk drift.
     const crossRuntime = { ...drifted, runtime: { node: 'v22.0.0', zlib: '1.2.12' } };
     expect(verifyBundleBaselinePin(crossRuntime, baseline)).toEqual([]);
 
