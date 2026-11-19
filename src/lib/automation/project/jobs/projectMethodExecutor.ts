@@ -218,10 +218,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   try {
     await requireCurrentProjectLook(version);
   } catch (error) {
-    // A run already started under an earlier editor version cannot resume with mismatched capabilities,
-    // while already-kept photos stay untouched.
-    const started = Boolean(job.batchSummary && (job.batchSummary.completed > 0 || job.batchSummary.nextOrdinal > 0));
-    if (started && error instanceof Error && error.message === COPY.staleLook) {
+    // A run with any prior attempt under an earlier editor version cannot resume with mismatched capabilities,
+    // even if interrupted before the first photo settled, while already-kept photos stay untouched.
+    const hadPriorAttempt = job.attempts.some(
+      attempt => attempt.fencingEpoch !== fence.fencingEpoch || attempt.endedAt !== null,
+    );
+    if (hadPriorAttempt && error instanceof Error && error.message === COPY.staleLook) {
       throw new Error(COPY.staleRun);
     }
     throw error;

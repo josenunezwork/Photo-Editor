@@ -113,6 +113,72 @@ it('D4 refuses resuming an interrupted run from an earlier editor version with a
   expect(afterItems.slice(1).every(item => item.status === 'pending' && item.startedAt === null)).toBe(true);
 });
 
+it('chooses the older-run message from prior attempt history even when interrupted before photo 0 settles', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const stale = await staleSampleTestLook(s.version, s.proof);
+
+  // Start the run and pause before photo 0 settles so completed and nextOrdinal remain 0.
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      await s.database.requestControl('method-job', 'pause', 'tab');
+    },
+  });
+  const pausedJob = (await s.database.load('method-job')).job;
+  expect(pausedJob).toMatchObject({
+    status: 'paused',
+    batchSummary: { completed: 0, nextOrdinal: 0 },
+  });
+  expect(pausedJob?.attempts.length).toBe(1);
+
+  // Simulate upgrading the editor so the persisted run carries an earlier catalog digest.
+  await new Promise<void>((resolve, reject) => {
+    const req = s.indexedDb.open(s.databaseName);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+      const store = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const getReq = store.get('method-job');
+      getReq.onsuccess = () => {
+        const record = getReq.result;
+        store.put({
+          ...record,
+          plan: {
+            ...record.plan,
+            projectMethod: {
+              ...scope,
+              versionJson: methodJobJson(stale.version),
+              proofJson: methodJobJson(stale.proof),
+            },
+          },
+        });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  await s.database.requestControl('method-job', 'resume', 'tab');
+  const afterUpgradeRead = vi.fn(s.publication.readSource);
+  const resumed = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab-2', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: afterUpgradeRead },
+  });
+  await resumed.runNext();
+
+  expect((await s.database.load('method-job')).job).toMatchObject({
+    status: 'failed',
+    outcome: { error: COPY.staleRun },
+  });
+  expect(afterUpgradeRead).not.toHaveBeenCalled();
+});
+
 it('resolves a scoped run from durable browser-only metadata without calling the paired engine port', async () => {
   const s = await methodJobTestSetup();
   const target = s.submission.plan.projectMethod!.targets[1]!;
