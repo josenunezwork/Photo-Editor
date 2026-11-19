@@ -1,4 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
+import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageRegionResult } from '@/lib/automation/generalImage/protocol';
@@ -13,12 +16,19 @@ import {
   createGeneralImageWorkerService,
   extractChromaStrokeMask,
   extendBadgeTaglineMask,
+  growBadgeOverlayMask,
+  inferRequestedTextBadgeColour,
   parseTextOrBadgePrompt,
   type GeneralImageComputeRunner,
   type GeneralImageWorkerBackend,
   type GeneralImageWorkerService,
   type Sam31WorkerRunner,
 } from './service';
+
+const SMB_ROOT = [
+  resolve(process.cwd(), 'tests/fixtures/photos/smb'),
+  '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 const origin = 'http://127.0.0.1:38481';
 const token = 'c'.repeat(64);
@@ -375,5 +385,306 @@ describe('/v1/region text/badge chroma union and logo fallback', () => {
     expect(alpha[290 * w + 300]).toBe(255);
     expect(alpha[320 * w + 300]).toBe(255);
     expect(alpha[320 * w + 430]).toBe(255);
+  });
+
+  it('infers a requested text/badge colour from the task goal without matching product colours', () => {
+    expect(inferRequestedTextBadgeColour(['Remove the red promotional text. Keep the mailbox exactly as it is.'], { isText: true, isBadge: false })).toBe('red');
+    expect(inferRequestedTextBadgeColour(['Remove the gold seal from the locker.'], { isText: false, isBadge: true })).toBe('yellow');
+    expect(inferRequestedTextBadgeColour(['Remove the old logo badge on the blue locker.'], { isText: false, isBadge: true })).toBeNull();
+    expect(inferRequestedTextBadgeColour(['Make this locker dark blue. Keep everything else the same.'], { isText: true, isBadge: false })).toBeNull();
+  });
+
+  it('excludes grey captions and black logos when a coloured text prompt or task goal names red, even if SAM returns a giant all-text mask', async () => {
+    const w = 240;
+    const h = 240;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRectRgba(rgba, w, 0, 0, w, h, [255, 255, 255, 255]);
+    fillRectRgba(rgba, w, 75, 20, 90, 180, [75, 58, 48, 255]); // dark bronze mailbox
+    // Red promotional text across mailbox (y=90..112, x=50..190)
+    fillRectRgba(rgba, w, 50, 90, 140, 22, [215, 65, 58, 255]);
+    // Grey caption on left margin (y=115..135, x=5..40)
+    fillRectRgba(rgba, w, 5, 115, 35, 20, [135, 135, 135, 255]);
+    // Grey bottom caption (y=215..228, x=40..135) and black MAILBOXES logo (y=215..232, x=155..232)
+    fillRectRgba(rgba, w, 40, 215, 95, 13, [145, 145, 145, 255]);
+    fillRectRgba(rgba, w, 155, 215, 77, 17, [25, 25, 25, 255]);
+
+    const source = { id: 'source', name: 'BronzeMailbox', role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+    const mailboxMask = makeAlphaRect(w, h, 75, 20, 90, 180);
+    // Simulate SAM returning one combined mask covering red text + grey captions + black logo (exact T4 failure mode).
+    const giantAllTextMask = new Uint8Array(w * h);
+    for (const [bx, by, bw, bh] of [[50, 90, 140, 22], [5, 115, 35, 20], [40, 215, 95, 13], [155, 215, 77, 17]] as const) {
+      for (let y = by; y < by + bh; y += 1) for (let x = bx; x < bx + bw; x += 1) giantAllTextMask[y * w + x] = 255;
+    }
+
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'text' && request.text === 'mailbox') return samAnswer(request, [{ alpha: mailboxMask, score: 0.93 }]);
+        if (request.mode === 'text' && request.text === 'text') return samAnswer(request, [{ alpha: giantAllTextMask, score: 0.88 }]);
+        return samAnswer(request, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 't4-colour-only', intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.', assets: [{ id: 'source', name: 'BronzeMailbox', role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Remove red text', status: 'open' }], step: 1 };
+    expect((await call('turn', turnBody)).status).toBe(200);
+
+    // Test both explicit colour prompt ('red promotional text') and omitted-colour planner prompt ('watermark' as in T4).
+    for (const samText of ['red promotional text', 'watermark']) {
+      const res = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 't4-colour-only',
+        intentEpoch: 1,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: samText, exemplarBox: null } },
+      });
+      expect(res.status).toBe(200);
+      const parsed = parseGeneralImageRegionResult(await res.json());
+      expect(parsed!.regions).toHaveLength(1);
+      const alpha = Buffer.from(parsed!.regions[0]!.alpha8Base64, 'base64');
+      // Red text is covered.
+      expect(alpha[100 * w + 120]).toBe(255);
+      // Left grey caption, bottom grey caption, and black MAILBOXES logo are strictly excluded (0%).
+      expect(alpha[125 * w + 20]).toBe(0);
+      expect(alpha[220 * w + 85]).toBe(0);
+      expect(alpha[222 * w + 190]).toBe(0);
+    }
+
+    // Requesting a colour that is absent ('blue promotional text') never falls back to uncoloured grey/black text.
+    const absentRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 't4-colour-only',
+      intentEpoch: 1,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'blue promotional text', exemplarBox: null } },
+    });
+    expect(absentRes.status).toBe(200);
+    const absentParsed = parseGeneralImageRegionResult(await absentRes.json());
+    expect(absentParsed!.regions).toHaveLength(0);
+  });
+
+  it.skipIf(!SMB_ROOT)('real T3/T4/T5 photos: named-colour mask covers >= 98% of red strokes and 0% of grey/black text and MAILBOXES logo', async () => {
+    const photos = [
+      { id: 'T3', file: 'mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg', promptText: 'promotional text' },
+      { id: 'T4', file: 'mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg', promptText: 'watermark' },
+      { id: 'T5', file: 'mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg', promptText: 'red promotional text' },
+    ] as const;
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+
+    const allTextUnionByPhoto = new Map<string, Uint8Array>();
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        // Simulate SAM returning a noisy all-text mask that covers red text + grey captions + bottom MAILBOXES logo.
+        if (request.mode === 'text' && request.text === 'text') {
+          const full = allTextUnionByPhoto.get(request.source.sha256);
+          if (full) return samAnswer(request, [{ alpha: full, score: 0.72 }]);
+        }
+        return samAnswer(request, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    for (const item of photos) {
+      const dec = jpeg.decode(new Uint8Array(readFileSync(join(SMB_ROOT!, item.file))), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100 });
+      const w = dec.width;
+      const h = dec.height;
+      const rgba = new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength);
+      const source = { id: 'source', name: item.id, role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+      // Build a worst-case SAM 'text' mask covering both the red strokes and all neutral captions/logo.
+      const noisySamMask = new Uint8Array(w * h);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const o = (y * w + x) * 4;
+          const r = rgba[o]!, g = rgba[o + 1]!, b = rgba[o + 2]!;
+          if ((r - Math.max(g, b) > 35 && r > 100) || y >= 920 || (x < 260 && y >= 390 && y <= 550 && Math.max(r, g, b) < 230)) {
+            noisySamMask[y * w + x] = 255;
+          }
+        }
+      }
+      const { createHash } = await import('node:crypto');
+      allTextUnionByPhoto.set(createHash('sha256').update(rgba).digest('hex'), noisySamMask);
+
+      const taskId = `real-${item.id}`;
+      const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.', assets: [{ id: 'source', name: item.id, role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Remove red text', status: 'open' }], step: 1 };
+      expect((await call('turn', turnBody)).status).toBe(200);
+
+      const res = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId,
+        intentEpoch: 1,
+        assets: [source],
+        operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: item.promptText, exemplarBox: null } },
+      });
+      expect(res.status).toBe(200);
+      const parsed = parseGeneralImageRegionResult(await res.json());
+      expect(parsed!.regions).toHaveLength(1);
+      const alpha = Buffer.from(parsed!.regions[0]!.alpha8Base64, 'base64');
+
+      let redTotal = 0;
+      let redCovered = 0;
+      let neutralTextAndLogoMasked = 0;
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const i = y * w + x;
+          const o = i * 4;
+          const r = rgba[o]!, g = rgba[o + 1]!, b = rgba[o + 2]!;
+          if (r - Math.max(g, b) > 35 && r > 100) {
+            redTotal += 1;
+            if (alpha[i]! >= 128) redCovered += 1;
+          }
+          const isNeutralInk = Math.max(r, g, b) < 230 && (r - Math.max(g, b)) < 15;
+          const inBottomCaptionOrLogo = y >= 920;
+          const inLeftGreyCaption = x < 260 && y >= 390 && y <= 550;
+          if (isNeutralInk && (inBottomCaptionOrLogo || inLeftGreyCaption) && alpha[i]! >= 128) {
+            neutralTextAndLogoMasked += 1;
+          }
+        }
+      }
+      expect(redTotal).toBeGreaterThan(10_000);
+      expect(redCovered / redTotal).toBeGreaterThanOrEqual(0.98);
+      expect(neutralTextAndLogoMasked).toBe(0);
+    }
+  });
+
+  it('grows geometric badge masks (T8 scenario) by the measured halo rule without biting into an adjacent dark locker plinth', async () => {
+    const w = 160;
+    const h = 160;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRectRgba(rgba, w, 0, 0, w, h, [255, 255, 255, 255]);
+    // Dark wood/black locker plinth extending down to y=131 (just 3 px above the badge top-left corner at y=135!)
+    fillRectRgba(rgba, w, 20, 10, 108, 122, [20, 20, 22, 255]);
+    // Corner badge pill at x=122..156, y=135..149 with a 1-px outer border and a tagline at y=152..154.
+    fillRectRgba(rgba, w, 121, 134, 36, 17, [45, 55, 70, 255]);
+    fillRectRgba(rgba, w, 123, 136, 32, 13, [140, 165, 195, 255]);
+    fillRectRgba(rgba, w, 126, 152, 26, 2, [40, 40, 40, 255]);
+
+    const source = { id: 'source', name: 'WoodLocker', role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+    // Tight undilated SAM geometric mask (stops 1 px inside the border and misses the tagline, just like T8).
+    const tightBadge = makeAlphaRect(w, h, 123, 136, 32, 13);
+
+    const direct = growBadgeOverlayMask(tightBadge, rgba, w, h);
+    expect(direct.radiusPx).toBeGreaterThanOrEqual(4);
+    // Border (y=134) and tagline (y=153) are covered.
+    expect(direct.alpha[134 * w + 140]).toBe(255);
+    expect(direct.alpha[153 * w + 135]).toBe(255);
+    // Adjacent dark locker plinth (y=131, x=125 — 5 px above tightBadge) stays strictly excluded!
+    expect(direct.alpha[131 * w + 125]).toBe(0);
+    expect(direct.alpha[128 * w + 100]).toBe(0);
+
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'interactive') return samAnswer(request, [{ alpha: tightBadge, score: 0.92 }]);
+        return samAnswer(request, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 't8-badge-geom', intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Remove the old logo badge. Keep the locker exactly as it is.', assets: [{ id: 'source', name: 'WoodLocker', role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Remove badge', status: 'open' }], step: 1 };
+    expect((await call('turn', turnBody)).status).toBe(200);
+
+    const res = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 't8-badge-geom',
+      intentEpoch: 1,
+      assets: [source],
+      operation: {
+        kind: 'segment',
+        sourceAssetId: 'source',
+        modelId: SAM31_MODEL_ID,
+        prompt: { kind: 'geometric', foreground: [[0.85, 0.89]], background: [], box: [[0.74, 0.83], [0.99, 0.99]], label: 'old logo badge' },
+      },
+    });
+    expect(res.status).toBe(200);
+    const parsed = parseGeneralImageRegionResult(await res.json());
+    expect(parsed!.regions).toHaveLength(1);
+    const alpha = Buffer.from(parsed!.regions[0]!.alpha8Base64, 'base64');
+    // Outer badge border and tagline are covered by the grown geometric badge mask.
+    expect(alpha[134 * w + 140]).toBe(255);
+    expect(alpha[153 * w + 135]).toBe(255);
+    // Dark locker plinth 3 px above the badge stays untouched.
+    expect(alpha[131 * w + 125]).toBe(0);
+  });
+
+  it.skipIf(!SMB_ROOT)('real T8 badge photo: growBadgeOverlayMask covers all badge ink and tagline with zero locker plinth pixels touched', () => {
+    const dec = jpeg.decode(new Uint8Array(readFileSync(join(SMB_ROOT!, 'lockers/65-18-43361RO_f.jpg'))), { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100 });
+    const w = dec.width;
+    const h = dec.height;
+    const rgba = new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength);
+    // Tight interior badge mask (stopping 1 px inside the pill border and excluding tagline, matching T8's undilated SAM output).
+    const tight = makeAlphaRect(w, h, 252, 297, 64, 16);
+    const grown = growBadgeOverlayMask(tight, rgba, w, h);
+    expect(grown.radiusPx).toBe(5);
+    let missedBadgeInk = 0;
+    let lockerPlinthHit = 0;
+    for (let y = 285; y < h; y += 1) {
+      for (let x = 235; x < w; x += 1) {
+        const i = y * w + x;
+        const o = i * 4;
+        const lum = 0.2126 * rgba[o]! + 0.7152 * rgba[o + 1]! + 0.0722 * rgba[o + 2]!;
+        const inside = grown.alpha[i]! >= 128;
+        if (x <= 258 && y <= 293 && lum < 235 && inside) lockerPlinthHit += 1;
+        if (x >= 249 && y >= 295 && lum < 235 && !inside) missedBadgeInk += 1;
+      }
+    }
+    expect(missedBadgeInk).toBe(0);
+    expect(lockerPlinthHit).toBe(0);
   });
 });

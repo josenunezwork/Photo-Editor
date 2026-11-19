@@ -504,9 +504,10 @@ export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { p
     // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
     // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
-    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(input.prompt ?? ''));
-    // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail.
-    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height);
+    const prompt = input.prompt ?? '';
+    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(prompt), { prompt });
+    // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail, except inside the target mask on removal/fill/recolour intents.
+    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, mask: target.mask });
     input.checkpoint?.();
     output = guarded.pixels;
     if (focus) {
