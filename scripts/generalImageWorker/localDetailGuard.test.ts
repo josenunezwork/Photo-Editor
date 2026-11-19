@@ -226,4 +226,53 @@ describe('local detail guard', () => {
     expect(guarded.pixels).toEqual(outcome.pixels);
     expect(guarded.report.measurements.detailTilesRestored ?? 0).toBe(0);
   });
+
+  it('does not re-inject bright flat source detail on interior-recess, glass-contents, or relighting edits (T1, T2)', () => {
+    const source = textured(5);
+    // Softened + recessed/darkened interior candidate inside a pane mask (what Gemini/Python produces on T1/T2).
+    const recessed = smoothed(source, 16, 16, 80, 80, 0.72);
+    const mask = new Uint8Array(W * H * 4);
+    for (let y = 16; y < 80; y++) for (let x = 16; x < 80; x++) mask[(y * W + x) * 4 + 3] = 255;
+
+    for (const prompt of [
+      "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.",
+      'LOCAL EDIT: Make the existing contents look like real objects sitting inside the lockers, viewed through clear glass. Rebuild their lighting with soft contact shadows and recessed side and back shading.',
+      'LOCAL EDIT: Make the contents visible through all locker windows look like real objects sitting inside recessed compartments. Replace the flat, pasted-in appearance with believable interior depth and ambient light falloff into the recesses.',
+      'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+    ]) {
+      const guardedGen = guardGenerativeDetail(source, recessed, W, H, { prompt, mask });
+      expect(guardedGen.measurements.detailTilesRestored ?? 0).toBe(0);
+      expect(Buffer.from(guardedGen.pixels).equals(Buffer.from(recessed))).toBe(true);
+    }
+
+    // Local Python relighting/shading fallback also restores 0 tiles when the task goal is glass/composite relighting.
+    const input = encodeGeneralImagePixels(W, H, source)!;
+    const outcome: GeneralImageExperimentOutcome = {
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(W, H, recessed)!,
+      report: {
+        summary: 'Reduced haze and shaded recessed locker interiors.',
+        measurements: { changedPixels: 4096 },
+      },
+    };
+    const guardedLocal = applyLocalDetailGuard(outcome, input, {
+      prompt: ["The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room."],
+      mask,
+    });
+    if (guardedLocal.kind !== 'candidate') throw new Error('candidate expected');
+    expect(guardedLocal.pixels).toEqual(outcome.pixels);
+    expect(guardedLocal.report.measurements.detailTilesRestored ?? 0).toBe(0);
+
+    // Outside the target mask, texture protection remains active even on a relighting prompt.
+    const fullSoftened = smoothed(source, 8, 8, 88, 88, 0.8);
+    const halfMask = new Uint8Array(W * H * 4);
+    for (let y = 8; y < 88; y++) for (let x = 48; x < 88; x++) halfMask[(y * W + x) * 4 + 3] = 255;
+    const split = guardLocalDetail(source, fullSoftened, W, H, {
+      prompt: 'Make what you see through the locker glass look real.',
+      mask: halfMask,
+    });
+    expect(region(split.pixels, 48, 8, 88, 88)).toEqual(region(fullSoftened, 48, 8, 88, 88));
+    expect(split.restored).toBe(true);
+    expect(region(split.pixels, 16, 16, 40, 80)).not.toEqual(region(fullSoftened, 16, 16, 40, 80));
+  });
 });
