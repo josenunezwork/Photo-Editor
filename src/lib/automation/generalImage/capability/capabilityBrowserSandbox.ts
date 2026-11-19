@@ -271,6 +271,7 @@ function createBrowserCapabilitySandboxSession(
     transfer: Transferable[],
     expectedKind: CapabilityOutputKind | 'set-summary',
     inputByteLength: number,
+    inputPixels: number,
     maxExpectedReplyBytes: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
@@ -280,6 +281,7 @@ function createBrowserCapabilitySandboxSession(
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
         inputByteLength,
+        inputPixels,
       );
       const t0 = performance.now();
 
@@ -371,6 +373,7 @@ function createBrowserCapabilitySandboxSession(
         [copy.buffer],
         'set-summary',
         copy.byteLength,
+        rasters.count * rasters.width * rasters.height,
         CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes,
         Math.min(4_000, Math.max(1_000, validated.limits.maxMilliseconds * 4)),
       );
@@ -400,15 +403,21 @@ function createBrowserCapabilitySandboxSession(
         transfers.push(summaryBuffer);
         inputBytes += sCopy.byteLength;
       }
-      const maxExpectedReplyBytes = effectiveCapabilityMemoryBytes(
-        validated.limits.maxMemoryBytes,
-        inputBytes,
+      const inputPixels = photo.width * photo.height;
+      const maxExpectedReplyBytes = Math.min(
+        CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput,
+        effectiveCapabilityMemoryBytes(
+          validated.limits.maxMemoryBytes,
+          inputBytes,
+          inputPixels,
+        ),
       );
       const res = await dispatchOnce(
         { op: 'run', width: photo.width, height: photo.height, rgbaBuffer: rgbaCopy.buffer, summaryBuffer },
         transfers,
         validated.outputKind,
         inputBytes,
+        inputPixels,
         maxExpectedReplyBytes,
         validated.limits.maxMilliseconds,
       );

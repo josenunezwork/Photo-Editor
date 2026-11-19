@@ -981,6 +981,7 @@ function createNodeCapabilitySandboxSession(
     summaryBytes: Uint8Array | undefined,
     expectedKind: CapabilityOutputKind | 'set-summary',
     inputByteLength: number,
+    inputPixels: number,
     maxExpectedReplyBytes: number,
     timeoutMs: number,
   ): Promise<{ readonly buffer: ArrayBuffer } & CapabilityExecutionMetrics> =>
@@ -990,6 +991,7 @@ function createNodeCapabilitySandboxSession(
       const maxAllowedMemoryBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
         inputByteLength,
+        inputPixels,
       );
       const t0 = performance.now();
 
@@ -1096,6 +1098,7 @@ function createNodeCapabilitySandboxSession(
         undefined,
         'set-summary',
         rasters.rgba.byteLength,
+        rasters.count * rasters.width * rasters.height,
         CAPABILITY_HARD_CEILINGS.maxSetSummaryBytes,
         Math.min(4_000, Math.max(1_000, validated.limits.maxMilliseconds * 4)),
       );
@@ -1114,9 +1117,11 @@ function createNodeCapabilitySandboxSession(
     async executePhoto(photo, summary) {
       assertValidPhotoInput(photo, summary);
       const inputBytes = photo.rgba.byteLength + (summary ? summary.byteLength : 0);
+      const inputPixels = photo.width * photo.height;
       const maxExpectedReplyBytes = effectiveCapabilityMemoryBytes(
         validated.limits.maxMemoryBytes,
         inputBytes,
+        inputPixels,
       );
       const res = await dispatchOnce(
         {
@@ -1129,6 +1134,7 @@ function createNodeCapabilitySandboxSession(
         summary,
         validated.outputKind,
         inputBytes,
+        inputPixels,
         maxExpectedReplyBytes,
         validated.limits.maxMilliseconds,
       );

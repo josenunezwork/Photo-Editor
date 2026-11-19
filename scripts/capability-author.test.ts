@@ -13,6 +13,7 @@ import {
   CAPABILITY_SET_REDUCTION_EDGE,
   computeCapabilityPhotoDigest,
   parseSavedCapabilityJson,
+  verifyAndOpenSavedCapabilitySandbox,
   verifyCapabilityProof,
   type CapabilityNamedPhoto,
 } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -35,6 +36,7 @@ import {
 import { openNodeCapabilitySandbox } from './catalogue/capabilityNodeSandbox';
 import {
   CAPABILITY_AUTHOR_HELP,
+  loadSortedPhotosFromDirectory,
   openValidatedOutputDir,
   runCapabilityAuthorCli,
   writeExclusiveAnchoredProof,
@@ -43,7 +45,9 @@ import { decodeSource } from './marketplaceBatch/decode';
 
 const SMB_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
 const SMB_MAILBOXES_DIR = join(SMB_ROOT, 'mailboxes');
+const SMB_CMYK_LOCKER = join(SMB_ROOT, 'lockers', '59-High_School_3_Tier.jpg');
 const HAS_SMB_FIXTURES = existsSync(SMB_MAILBOXES_DIR);
+const HAS_SMB_CMYK_LOCKER = existsSync(SMB_CMYK_LOCKER);
 
 function makePngBuffer(width: number, height: number, draw: (rgba: Uint8Array) => void): Buffer {
   const png = new PNG({ width, height });
@@ -676,6 +680,143 @@ function run(photo, std, summary) {
       await rm(work, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(!HAS_SMB_CMYK_LOCKER)('decodes CMYK JPEG (59-High_School_3_Tier.jpg) via lazy sRGB colour decoder and closes it cleanly in finally', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-cmyk-'));
+    const privateTmp = join(work, 'private-tmp');
+    const previousTmpdir = process.env.TMPDIR;
+    try {
+      const photosDir = join(work, 'photos');
+      await mkdir(photosDir, { recursive: true });
+      await mkdir(privateTmp, { recursive: true });
+      const cmykBytes = await readFile(SMB_CMYK_LOCKER);
+      // Confirm raw decodeSource rejects this CMYK JPEG before decodeSourceSrgb handles it.
+      expect(decodeSource(new Uint8Array(cmykBytes.buffer, cmykBytes.byteOffset, cmykBytes.byteLength)).ok).toBe(false);
+      await writeFile(join(photosDir, '01-cmyk.jpg'), cmykBytes);
+      await writeFile(join(photosDir, '02-srgb.png'), makePngBuffer(16, 16, () => {}));
+
+      process.env.TMPDIR = privateTmp;
+      const loaded = await loadSortedPhotosFromDirectory(photosDir);
+      expect(loaded).toHaveLength(2);
+      const cmykPhoto = loaded.find((p) => p.id === '01-cmyk.jpg');
+      expect(cmykPhoto).toBeDefined();
+      expect(cmykPhoto!.width).toBeGreaterThan(100);
+      expect(cmykPhoto!.height).toBeGreaterThan(100);
+      expect(cmykPhoto!.rgba.byteLength).toBe(cmykPhoto!.width * cmykPhoto!.height * 4);
+      // Browser decoder cleaned up its temp profile directory on close().
+      expect(await readdir(privateTmp)).toEqual([]);
+    } finally {
+      if (previousTmpdir === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmpdir;
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('documents the CMYK loopback HTTP listener and transient Chromium profile in CLI help, including with --work', () => {
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/127\.0\.0\.1|loopback/i);
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/chromium.*profile|transient.*profile/i);
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/--work/);
+  });
+
+  it('opens a verified saved capability end to end through the production Node sandbox entrypoint', async () => {
+    const makeTilePhoto = (id: string, variant: number, withBlueCorner: boolean): CapabilityNamedPhoto => {
+      const width = 48;
+      const height = 48;
+      const rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const idx = (y * width + x) * 4;
+          const base = variant === 0
+            ? (x < 24 ? 225 : 190)
+            : variant === 1
+              ? (y < 24 ? 235 : 175)
+              : variant === 2
+                ? (((x + y) % 10 < 5) ? 230 : 185)
+                : variant === 3
+                  ? ((x > 16 && y > 16) ? 160 : 240)
+                  : (((x * 2 + y) % 12 < 6) ? 220 : 170);
+          rgba[idx] = base;
+          rgba[idx + 1] = base;
+          rgba[idx + 2] = base;
+          rgba[idx + 3] = 255;
+        }
+      }
+      if (withBlueCorner) {
+        for (let y = 0; y < 8; y += 1) {
+          for (let x = 0; x < 8; x += 1) {
+            const idx = (y * width + x) * 4;
+            rgba[idx] = 15;
+            rgba[idx + 1] = 25;
+            rgba[idx + 2] = 240;
+          }
+        }
+      }
+      return { id, width, height, rgba };
+    };
+    const blueSource = `
+function run(photo, std) {
+  const n = photo.width * photo.height;
+  const out = std.u8(n);
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    if (photo.rgba[p + 2] > 180 && photo.rgba[p] < 60 && photo.rgba[p + 1] < 60) {
+      out[i] = 255;
+    }
+  }
+  return out;
+}
+`.trim();
+    const expectedPos = {
+      kind: 'mask' as const,
+      mustCoverBoxes: [{ x: 0, y: 0, width: 8, height: 8 }],
+      mustStayClearBoxes: [{ x: 16, y: 16, width: 24, height: 24 }],
+    };
+    const expectedNeg = { kind: 'mask' as const, expectEmpty: true as const };
+    const samples = [
+      { photo: makeTilePhoto('s1.png', 0, true), expected: expectedPos },
+      { photo: makeTilePhoto('s2.png', 1, false), expected: expectedNeg },
+    ];
+    const heldOut = [
+      { photo: makeTilePhoto('h1.png', 2, true), expected: expectedPos },
+      { photo: makeTilePhoto('h2.png', 3, true), expected: expectedPos },
+      { photo: makeTilePhoto('h3.png', 4, false), expected: expectedNeg },
+    ];
+    const task = {
+      kind: 'mask' as const,
+      sentence: 'Mask solid blue corner mark on test tiles.',
+      maskKind: 'exclusion-mask' as const,
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.25 },
+    };
+
+    const authored = await authorCapability({
+      task,
+      samples,
+      heldOut,
+      author: async () => ({ source: blueSource }),
+      openSandbox: (def) => openNodeCapabilitySandbox(def),
+    });
+    expect(authored.status).toBe('proven');
+
+    const opened = await verifyAndOpenSavedCapabilitySandbox(
+      authored.saved!,
+      { samples, heldOut },
+      task,
+      { openSandbox: (def) => openNodeCapabilitySandbox(def) },
+    );
+    expect(opened.status).toBe('valid');
+    expect(opened.valid).toBe(true);
+    if (!opened.valid) throw new Error('Expected verified Node open to succeed');
+    try {
+      expect(opened.definition.selfTests).toEqual([]);
+      const exec = await opened.session.executePhoto(samples[0]!.photo);
+      expect(exec.result.kind).toBe('exclusion-mask');
+      if (exec.result.kind === 'exclusion-mask') {
+        expect(exec.result.nonZeroPixels).toBe(64);
+      }
+    } finally {
+      await opened.session.close();
+    }
+  }, 30_000);
 });
 
 /**

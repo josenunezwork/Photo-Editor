@@ -16,10 +16,19 @@
 import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 
+import { isVerifiedSavedEmptySelfTestDefinition } from './capabilityProof';
+
 export const PROJECT_CAPABILITY_SCHEMA = 'project-capability-v1' as const;
 export const CAPABILITY_RUNTIME_ID = 'capability-js-v1' as const;
-export const CAPABILITY_STD_REVISION = 'capability-std-v1' as const;
+export const CAPABILITY_STD_REVISION_V1 = 'capability-std-v1' as const;
+export const CAPABILITY_STD_REVISION_V2 = 'capability-std-v2' as const;
+export const CAPABILITY_STD_REVISION = CAPABILITY_STD_REVISION_V2;
+export type CapabilityStdRevision = typeof CAPABILITY_STD_REVISION_V1 | typeof CAPABILITY_STD_REVISION_V2;
 export const CAPABILITY_SOURCE_DIGEST_DOMAIN = 'project-capability-source-v1' as const;
+
+export function isSupportedCapabilityStdRevision(value: unknown): value is CapabilityStdRevision {
+  return value === CAPABILITY_STD_REVISION_V1 || value === CAPABILITY_STD_REVISION_V2;
+}
 
 export type CapabilityStage = 'pre-subject' | 'post-subject' | 'pre-check';
 export type CapabilityInputKind = 'photo-rgba8' | 'photo-and-set-summary';
@@ -81,7 +90,7 @@ export interface CapabilityDefinition {
   readonly name: string;
   readonly description: string;
   readonly runtime: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly stage: CapabilityStage;
   readonly inputKind: CapabilityInputKind;
   readonly outputKind: CapabilityOutputKind;
@@ -120,7 +129,9 @@ export const CAPABILITY_VERDICT_REASONS = Object.freeze([
 
 export const CAPABILITY_HARD_CEILINGS = Object.freeze({
   maxCodeBytes: 16_384,
-  maxMemoryBytes: 64 * 1024 * 1024,
+  maxMemoryBytes: 96 * 1024 * 1024,
+  maxMemoryBytesSmallInput: 64 * 1024 * 1024,
+  largeInputMemoryThresholdPixels: 4_000_000,
   minMemoryBytes: 1_024,
   baseMemoryFloorBytes: 4 * 1024 * 1024,
   maxMemoryPerInputByte: 8,
@@ -139,8 +150,18 @@ export const CAPABILITY_HARD_CEILINGS = Object.freeze({
   maxMeasurementMagnitude: 1_000_000_000,
   minChangedFraction: 0.001,
   maxChangedFraction: 0.25,
+  maxExclusionChangedFraction: 0.25,
+  maxSubjectChangedFraction: 0.80,
   maxUntrustedJsonBytes: 1_048_576,
 });
+
+export function maxChangedFractionForOutputKind(
+  outputKind: 'exclusion-mask' | 'subject-mask',
+): number {
+  return outputKind === 'subject-mask'
+    ? CAPABILITY_HARD_CEILINGS.maxSubjectChangedFraction
+    : CAPABILITY_HARD_CEILINGS.maxExclusionChangedFraction;
+}
 
 export const CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 10,
@@ -149,29 +170,35 @@ export const CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxUtf8Bytes: CAPABILITY_HARD_CEILINGS.maxUntrustedJsonBytes,
 });
 
-const textEncoder = new TextEncoder();
+function getTextEncoder(): TextEncoder {
+  return new TextEncoder();
+}
 
 export function utf8ByteLength(value: string): number {
-  return textEncoder.encode(value).byteLength;
+  return getTextEncoder().encode(value).byteLength;
 }
 
 // FIPS 180-4 round constants for synchronous, zero-dependency SHA-256 in browser and Node.
-const SHA256_K = new Uint32Array([
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-]);
+// Returned from a hoisted function so digest helpers remain safe under any ESM evaluation order.
+function getSha256K(): readonly number[] {
+  return [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+}
 
 export function sha256BytesSync(input: Uint8Array, domain?: string): string {
+  const kTable = getSha256K();
   let bytes = input;
   if (domain !== undefined) {
     if (domain.includes('\u0000')) throw new TypeError('SHA-256 digest domains cannot contain NUL.');
-    const prefix = textEncoder.encode(`${domain}\u0000`);
+    const prefix = getTextEncoder().encode(`${domain}\u0000`);
     const combined = new Uint8Array(prefix.length + input.length);
     combined.set(prefix);
     combined.set(input, prefix.length);
@@ -223,7 +250,7 @@ export function sha256BytesSync(input: Uint8Array, domain?: string): string {
     for (let i = 0; i < 64; i += 1) {
       const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
       const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + s1 + ch + SHA256_K[i]! + w[i]!) >>> 0;
+      const temp1 = (h + s1 + ch + kTable[i]! + w[i]!) >>> 0;
       const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
       const maj = (a & b) ^ (a & c) ^ (b & c);
       const temp2 = (s0 + maj) >>> 0;
@@ -254,24 +281,34 @@ export function sha256BytesSync(input: Uint8Array, domain?: string): string {
 }
 
 export function sha256Utf8Sync(text: string, domain?: string): string {
-  return sha256BytesSync(textEncoder.encode(text), domain);
+  return sha256BytesSync(getTextEncoder().encode(text), domain);
 }
 
-/** Memory allowed for one Worker call scales with the input raster and never exceeds declared or hard ceilings. */
-export function effectiveCapabilityMemoryBytes(declaredMaxMemoryBytes: number, inputByteLength: number): number {
+/** Memory allowed for one Worker call scales with input size: 64 MiB ceiling up to 4 MP, 96 MiB above. */
+export function effectiveCapabilityMemoryBytes(
+  declaredMaxMemoryBytes: number,
+  inputByteLength: number,
+  inputPixels?: number,
+): number {
   const safeInput = Number.isSafeInteger(inputByteLength) && inputByteLength >= 0 ? inputByteLength : 0;
+  const safePixels = inputPixels !== undefined && Number.isSafeInteger(inputPixels) && inputPixels >= 0
+    ? inputPixels
+    : Math.floor(safeInput / 4);
+  const hardCeiling = safePixels > CAPABILITY_HARD_CEILINGS.largeInputMemoryThresholdPixels
+    ? CAPABILITY_HARD_CEILINGS.maxMemoryBytes
+    : CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput;
   const inputProportional = CAPABILITY_HARD_CEILINGS.baseMemoryFloorBytes
     + safeInput * CAPABILITY_HARD_CEILINGS.maxMemoryPerInputByte;
   return Math.min(
     declaredMaxMemoryBytes,
-    CAPABILITY_HARD_CEILINGS.maxMemoryBytes,
+    hardCeiling,
     inputProportional,
   );
 }
 
 export function computeCapabilitySourceDigest(input: {
   readonly runtime: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly source: string;
   readonly setReducerSource?: string;
 }): string {
@@ -520,8 +557,10 @@ function validStageOutputPair(stage: unknown, outputKind: unknown): stage is Cap
   return false;
 }
 
-/** Strict bounded parser for untrusted capability records. Returns a detached, frozen record or `null`. */
-export function parseCapabilityDefinition(value: unknown): CapabilityDefinition | null {
+function parseCapabilityDefinitionCore(
+  value: unknown,
+  allowEmptySelfTests: boolean,
+): CapabilityDefinition | null {
   try {
     canonicalStableJson(value, CAPABILITY_JSON_BUDGET);
   } catch {
@@ -543,7 +582,7 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
   if (!isPlainSingleLine(rec.name, 60)) return null;
   if (!isPlainSingleLine(rec.description, 160)) return null;
   if (rec.runtime !== CAPABILITY_RUNTIME_ID) return null;
-  if (rec.stdRevision !== CAPABILITY_STD_REVISION) return null;
+  if (!isSupportedCapabilityStdRevision(rec.stdRevision)) return null;
   if (rec.inputKind !== 'photo-rgba8' && rec.inputKind !== 'photo-and-set-summary') return null;
   if (
     rec.outputKind !== 'exclusion-mask'
@@ -560,8 +599,11 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
     required: ['maxCodeBytes', 'maxMemoryBytes', 'maxFuel', 'maxMilliseconds'],
   });
   if (!limitsRec) return null;
+  const maxMemCeiling = rec.stdRevision === CAPABILITY_STD_REVISION_V1
+    ? CAPABILITY_HARD_CEILINGS.maxMemoryBytesSmallInput
+    : CAPABILITY_HARD_CEILINGS.maxMemoryBytes;
   if (!isSafeIntInRange(limitsRec.maxCodeBytes, 1, CAPABILITY_HARD_CEILINGS.maxCodeBytes)) return null;
-  if (!isSafeIntInRange(limitsRec.maxMemoryBytes, CAPABILITY_HARD_CEILINGS.minMemoryBytes, CAPABILITY_HARD_CEILINGS.maxMemoryBytes)) return null;
+  if (!isSafeIntInRange(limitsRec.maxMemoryBytes, CAPABILITY_HARD_CEILINGS.minMemoryBytes, maxMemCeiling)) return null;
   if (!isSafeIntInRange(limitsRec.maxFuel, CAPABILITY_HARD_CEILINGS.minFuel, CAPABILITY_HARD_CEILINGS.maxFuel)) return null;
   if (!isSafeIntInRange(limitsRec.maxMilliseconds, CAPABILITY_HARD_CEILINGS.minMilliseconds, CAPABILITY_HARD_CEILINGS.maxMilliseconds)) return null;
   const limits: CapabilityLimits = Object.freeze({
@@ -601,11 +643,14 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
     ) {
       return null;
     }
+    const maxAllowedFraction = maxChangedFractionForOutputKind(
+      rec.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+    );
     if (
       !isFiniteInRange(
         rb.maxChangedFraction,
         CAPABILITY_HARD_CEILINGS.minChangedFraction,
-        CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+        maxAllowedFraction,
       )
     ) {
       return null;
@@ -636,7 +681,7 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
   }
 
   const rawSelfTests = readDenseDataArray(rec.selfTests, CAPABILITY_HARD_CEILINGS.maxSelfTests);
-  if (!rawSelfTests || rawSelfTests.length < 1) return null;
+  if (!rawSelfTests || (!allowEmptySelfTests && rawSelfTests.length < 1)) return null;
   const selfTests: CapabilitySelfTest[] = [];
   const names = new Set<string>();
   for (let i = 0; i < rawSelfTests.length; i += 1) {
@@ -682,6 +727,22 @@ export function parseCapabilityDefinition(value: unknown): CapabilityDefinition 
     ...withoutContentDigest,
     contentDigest: expectedContentDigest,
   });
+}
+
+/**
+ * Strict bounded parser for untrusted capability records. Returns a detached, frozen record or `null`.
+ * Standalone definitions always require at least one self-test; empty `selfTests` are accepted only
+ * for exact frozen definition objects minted privately by `verifyAndOpenSavedCapabilitySandbox` in
+ * `capabilityProof.ts` after verification succeeds. When a verified empty-selfTest definition passes
+ * full structural and digest re-validation, the same frozen verified object is returned so internal
+ * re-validation across sandbox open and worker/VM source generation preserves its authority without
+ * exposing any minting seam.
+ */
+export function parseCapabilityDefinition(value: unknown): CapabilityDefinition | null {
+  const allowEmptySelfTests = isVerifiedSavedEmptySelfTestDefinition(value);
+  const parsed = parseCapabilityDefinitionCore(value, allowEmptySelfTests);
+  if (!parsed) return null;
+  return allowEmptySelfTests ? (value as CapabilityDefinition) : parsed;
 }
 
 /** Bounds raw JSON byte size before calling `JSON.parse`, then runs `parseCapabilityDefinition`. */
@@ -815,6 +876,21 @@ export function validateMaskOutput(
     }
   }
 
+  const hardFractionCeiling = binaryOnly
+    ? CAPABILITY_HARD_CEILINGS.maxExclusionChangedFraction
+    : CAPABILITY_HARD_CEILINGS.maxSubjectChangedFraction;
+  if (
+    !isFiniteInRange(
+      regionBound.maxChangedFraction,
+      CAPABILITY_HARD_CEILINGS.minChangedFraction,
+      hardFractionCeiling,
+    )
+  ) {
+    return {
+      ok: false,
+      reason: `exceeded-max-changed-fraction: declared ${regionBound.maxChangedFraction} > ${hardFractionCeiling}`,
+    };
+  }
   const changedFraction = n > 0 ? nonZero / n : 0;
   if (changedFraction > regionBound.maxChangedFraction) {
     return {
@@ -1177,7 +1253,7 @@ export function encodeCapabilityBinaryReplyFrame(
   headerObj: Record<string, unknown>,
   payload?: ArrayBuffer | null,
 ): ArrayBuffer {
-  const headerBytes = textEncoder.encode(JSON.stringify(headerObj));
+  const headerBytes = getTextEncoder().encode(JSON.stringify(headerObj));
   if (headerBytes.byteLength === 0 || headerBytes.byteLength > CAPABILITY_BINARY_FRAME_HEADER_MAX_BYTES) {
     throw new CapabilitySandboxError('capability-invalid-worker-message', 'header-bytes-out-of-range');
   }

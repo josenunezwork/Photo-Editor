@@ -2,16 +2,20 @@
  * Offline command-line entrypoint for authoring and proving `project-capability-v1` programs over
  * a folder of photos using a scripted author read from a JSON file of candidate programs.
  *
- * Performs zero network calls and reads zero provider keys. Files named explicitly on the command
- * line (`--candidates`, `--task`) are the caller's own choice and may live anywhere. Every file
- * referenced from inside those files (photos and `referenceMaskPng`) must resolve, after following
- * links, strictly inside `--photos`. Photos are clustered deterministically by exact content digest
- * and 96 x 96 grayscale similarity (`>= 0.90`) so whole families stay together on one side of the
- * `samples`/`heldOut` split, then compiled with `capabilityCompiler` and executed inside the Node
- * `--permission` child-process sandbox (`openNodeCapabilitySandbox`). This script creates no
- * directories at all: the parent folder of `--out` must already exist as a real directory (not a
- * symbolic link) outside `--photos`, and the proof is written with atomic exclusive create
- * (`O_CREAT | O_EXCL | O_NOFOLLOW`).
+ * Performs zero external network calls and reads zero provider keys. Directly decodable sRGB PNGs
+ * and JPEGs decode strictly in-process; inputs requiring browser colour conversion (such as CMYK or
+ * non-sRGB ICC JPEGs) lazily start a local headless Chromium decoder over a `127.0.0.1` loopback
+ * HTTP listener (all non-loopback requests aborted) using a transient Chromium profile under the OS
+ * temp directory that is closed and removed in `finally`, including when `--work` is supplied. Files
+ * named explicitly on the command line (`--candidates`, `--task`) are the caller's own choice and
+ * may live anywhere. Every file referenced from inside those files (photos and `referenceMaskPng`)
+ * must resolve, after following links, strictly inside `--photos`. Photos are clustered
+ * deterministically by exact content digest and 96 x 96 grayscale similarity (`>= 0.90`) so whole
+ * families stay together on one side of the `samples`/`heldOut` split, then compiled with
+ * `capabilityCompiler` and executed inside the Node `--permission` child-process sandbox
+ * (`openNodeCapabilitySandbox`). This script creates no output directories at all: the parent folder
+ * of `--out` must already exist as a real directory (not a symbolic link) outside `--photos`, and
+ * the proof is written with atomic exclusive create (`O_CREAT | O_EXCL | O_NOFOLLOW`).
  *
  * Fail direction: missing/malformed CLI flags, symlinked inputs, reference masks outside `--photos`,
  * missing or symlinked output folders, output folders inside `--photos`, existing files or symlinks
@@ -55,12 +59,18 @@ import {
   splitItemsByFamily,
   type CapabilityExpectedAnswer,
   type CapabilityMaskBox,
+  type CapabilityMaskBoxTargetMode,
   type CapabilityMaskThresholds,
   type CapabilityThresholdPolicy,
 } from '@/lib/automation/generalImage/capability/capabilityScoring';
 
 import { openNodeCapabilitySandbox } from './catalogue/capabilityNodeSandbox';
-import { decodeSource } from './marketplaceBatch/decode';
+import {
+  BrowserColorDecoderUnavailableError,
+  decodeSourceSrgb,
+  startBrowserColorDecoder,
+  type BrowserColorDecoder,
+} from './marketplaceBatch/decode';
 
 export interface ScriptedCandidateProgram {
   readonly source: string;
@@ -97,6 +107,7 @@ export interface CapabilityAuthorCliTaskFile {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -119,8 +130,10 @@ export const CAPABILITY_AUTHOR_HELP = [
   '  - Everything referenced from inside those files (such as referenceMaskPng or protectedMaskPng) must resolve strictly inside --photos.',
   '  - This script creates no directories: the parent folder of --out must already exist as a real directory (not a symbolic link) outside --photos.',
   '  - The validated output directory is opened once and anchored by device+inode; the proof file is created by exclusive basename open (O_CREAT | O_EXCL | O_NOFOLLOW) and never overwrites an existing file or link.',
-  '  - With --work <empty-dir>: the sandbox uses that existing empty real directory (outside --photos and distinct from --out\'s parent) and creates no directories at all.',
+  '  - With --work <empty-dir>: the sandbox uses that existing empty real directory (outside --photos and distinct from --out\'s parent) and creates no sandbox directories.',
   '  - Without --work: the sandbox uses a temporary directory under the OS temp directory (created and removed by the sandbox).',
+  '  - Directly decodable sRGB PNGs/JPEGs decode in-process with no sockets or browser processes.',
+  '  - Colour-managed fallback inputs (such as CMYK or non-sRGB ICC JPEGs) lazily launch a local headless Chromium decoder using a 127.0.0.1 loopback HTTP listener (external requests aborted) and a transient Chromium profile under the OS temp directory (removed on teardown), including when --work is supplied.',
 ].join('\n');
 
 export interface CapabilityAuthorCliIo {
@@ -488,22 +501,45 @@ export async function loadSortedPhotosFromDirectory(
   }
 
   const photos: CapabilityNamedPhoto[] = [];
-  for (const rel of relPaths) {
-    const target = await realpath(join(root, rel));
-    if (!isStrictlyInsideDir(root, target)) {
-      throw new Error(`Refusing photo resolving outside photos directory: ${rel}`);
+  let browserDecoderPromise: Promise<BrowserColorDecoder> | undefined;
+  try {
+    for (const rel of relPaths) {
+      const target = await realpath(join(root, rel));
+      if (!isStrictlyInsideDir(root, target)) {
+        throw new Error(`Refusing photo resolving outside photos directory: ${rel}`);
+      }
+      const raw = await readFile(target);
+      const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      let decoded;
+      try {
+        decoded = await decodeSourceSrgb(bytes, () => (browserDecoderPromise ??= startBrowserColorDecoder()));
+      } catch (err) {
+        if (err instanceof BrowserColorDecoderUnavailableError) {
+          throw new Error(
+            `Failed to decode photo '${rel}': colour-managed sRGB browser decoder is unavailable (${err.message}).`,
+          );
+        }
+        throw err;
+      }
+      if (!decoded.ok) {
+        throw new Error(`Failed to decode photo '${rel}': ${decoded.reason}`);
+      }
+      photos.push(Object.freeze({
+        id: rel,
+        width: decoded.source.width,
+        height: decoded.source.height,
+        rgba: decoded.source.rgba,
+      }));
     }
-    const raw = await readFile(target);
-    const decoded = decodeSource(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
-    if (!decoded.ok) {
-      throw new Error(`Failed to decode photo '${rel}': ${decoded.reason}`);
+  } finally {
+    if (browserDecoderPromise) {
+      try {
+        const decoder = await browserDecoderPromise;
+        await decoder.close();
+      } catch {
+        // Best-effort close if browser decoder startup failed or already closed.
+      }
     }
-    photos.push(Object.freeze({
-      id: rel,
-      width: decoded.source.width,
-      height: decoded.source.height,
-      rgba: decoded.source.rgba,
-    }));
   }
   return Object.freeze(photos);
 }
@@ -752,6 +788,7 @@ export async function runCapabilityAuthorCli(
       ...(taskFile.regionBound !== undefined ? { regionBound: taskFile.regionBound } : {}),
       ...(taskFile.maskMustStayNearCover !== undefined ? { maskMustStayNearCover: taskFile.maskMustStayNearCover } : {}),
       ...(taskFile.negativesMustBeEmpty !== undefined ? { negativesMustBeEmpty: taskFile.negativesMustBeEmpty } : {}),
+      ...(taskFile.boxTargetMode !== undefined ? { boxTargetMode: taskFile.boxTargetMode } : {}),
       ...(taskFile.measurementSpec !== undefined ? { measurementSpec: taskFile.measurementSpec } : {}),
       ...(taskFile.useSetSummary !== undefined ? { useSetSummary: taskFile.useSetSummary } : {}),
       ...(taskFile.maskThresholds !== undefined ? { maskThresholds: taskFile.maskThresholds } : {}),

@@ -23,6 +23,7 @@ import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoal
 import {
   CAPABILITY_HARD_CEILINGS,
   CAPABILITY_VERDICT_REASONS,
+  maxChangedFractionForOutputKind,
   type CapabilityMeasurementSpec,
   type CapabilityRegionBound,
   type CapabilityValidatedResult,
@@ -65,6 +66,17 @@ export const CAPABILITY_MASK_MAX_EXTRA_OUTSIDE_COVER_RATIO = 1.0;
  * `maskMustStayNearCover: true`. Any masked pixel outside the grown union fails the photo.
  */
 export const CAPABILITY_MASK_NEAR_COVER_MARGIN_PX = 24;
+
+/** Maximum RGB channel difference from local border background defining non-background ink in a rough cover box. */
+export const CAPABILITY_BOX_INK_BG_DIFF_THRESHOLD = 16;
+
+/** Minimum non-background ink pixels required inside a cover box in `'non-background-ink'` mode. */
+export const CAPABILITY_BOX_INK_MIN_PIXELS = 8;
+
+/** Morphological dilation slack (px) granted around cover-box ink in `'non-background-ink'` mode. */
+export const CAPABILITY_BOX_INK_SLACK_DILATE_PX = 2;
+
+export type CapabilityMaskBoxTargetMode = 'full-box' | 'non-background-ink';
 
 /** Minimum number of held-out photos (and minimum distinct non-look-alike held-out photos) required for a proof. */
 export const CAPABILITY_MIN_HELD_OUT_PHOTOS = 3;
@@ -349,14 +361,18 @@ export function projectMaskBox(box: unknown): CapabilityMaskBox | null {
 }
 
 /** Projects a region bound onto its declared primitive fields only. */
-export function projectRegionBound(bound: unknown): CapabilityRegionBound | null {
+export function projectRegionBound(
+  bound: unknown,
+  outputKind: 'exclusion-mask' | 'subject-mask' = 'exclusion-mask',
+): CapabilityRegionBound | null {
   const scope = readOwnString(bound, 'scope');
   const maxChangedFraction = readOwnNumber(bound, 'maxChangedFraction');
+  const ceiling = maxChangedFractionForOutputKind(outputKind);
   if (
     (scope !== 'corners' && scope !== 'border-band' && scope !== 'exterior-only' && scope !== 'full-frame')
     || maxChangedFraction === null
     || maxChangedFraction < CAPABILITY_HARD_CEILINGS.minChangedFraction
-    || maxChangedFraction > CAPABILITY_HARD_CEILINGS.maxChangedFraction
+    || maxChangedFraction > ceiling
   ) {
     return null;
   }
@@ -1209,6 +1225,74 @@ function isResolvedPolicy(
 }
 
 /**
+ * Estimates local background RGB for a cover box from the component-wise median of its 1 px outer
+ * border ring (falling back to the box's 1 px inner perimeter when the box touches all edges).
+ */
+function estimateLocalBorderBackground(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  box: CapabilityMaskBox,
+): readonly [number, number, number] {
+  const histR = new Int32Array(256);
+  const histG = new Int32Array(256);
+  const histB = new Int32Array(256);
+  let count = 0;
+
+  const sample = (x: number, y: number): void => {
+    const p = (y * width + x) * 4;
+    histR[rgba[p]!] = histR[rgba[p]!]! + 1;
+    histG[rgba[p + 1]!] = histG[rgba[p + 1]!]! + 1;
+    histB[rgba[p + 2]!] = histB[rgba[p + 2]!]! + 1;
+    count += 1;
+  };
+
+  const x0 = Math.max(0, box.x - 1);
+  const x1 = Math.min(width - 1, box.x + box.width);
+  const y0 = Math.max(0, box.y - 1);
+  const y1 = Math.min(height - 1, box.y + box.height);
+
+  if (box.y > 0) {
+    for (let x = x0; x <= x1; x += 1) sample(x, y0);
+  }
+  if (box.y + box.height < height) {
+    for (let x = x0; x <= x1; x += 1) sample(x, y1);
+  }
+  const innerY0 = box.y;
+  const innerY1 = box.y + box.height - 1;
+  if (box.x > 0) {
+    for (let y = innerY0; y <= innerY1; y += 1) sample(x0, y);
+  }
+  if (box.x + box.width < width) {
+    for (let y = innerY0; y <= innerY1; y += 1) sample(x1, y);
+  }
+
+  if (count < 4) {
+    const bx1 = box.x + box.width - 1;
+    const by1 = box.y + box.height - 1;
+    for (let x = box.x; x <= bx1; x += 1) {
+      sample(x, box.y);
+      if (by1 > box.y) sample(x, by1);
+    }
+    for (let y = box.y + 1; y < by1; y += 1) {
+      sample(box.x, y);
+      if (bx1 > box.x) sample(bx1, y);
+    }
+  }
+
+  const medianOf = (hist: Int32Array): number => {
+    const mid = Math.floor(count / 2);
+    let acc = 0;
+    for (let v = 0; v < 256; v += 1) {
+      acc += hist[v]!;
+      if (acc > mid) return v;
+    }
+    return 255;
+  };
+  return [medianOf(histR), medianOf(histG), medianOf(histB)];
+}
+
+/**
  * Evaluates a candidate mask against a reference mask, cover/clear boxes, or an empty-mask target.
  * Fails closed on any shape, value, threshold-policy, extra-area, or expectation error.
  */
@@ -1221,6 +1305,8 @@ export function scoreMaskAgainstExpected(
   binaryOnly = true,
   maskMustStayNearCover = false,
   negativesMustBeEmpty = false,
+  boxTargetMode: CapabilityMaskBoxTargetMode = 'full-box',
+  photoRgba?: Uint8Array,
 ): CapabilityMaskScore {
   const totalPixels = validDimensions(width, height) ? width * height : 0;
   const fail = (reason: string, maskedPixels = 0): CapabilityMaskScore =>
@@ -1319,45 +1405,131 @@ export function scoreMaskAgainstExpected(
 
   if (expected.mustCoverBoxes && expected.mustCoverBoxes.length > 0) {
     isPositiveRow = true;
-    const coverRes = scoreMaskCoverRequired(mask, width, height, expected.mustCoverBoxes);
-    if (!coverRes) return fail('invalid-cover-box', maskedPixels);
-
-    // Every cover box individually must meet the cover floor (never pooled across boxes).
-    let worstCoverBoxIdx = -1;
-    let worstCoverBoxFracExact = 1;
-    for (let b = 0; b < expected.mustCoverBoxes.length; b += 1) {
-      const box = projectMaskBox(expected.mustCoverBoxes[b]);
-      if (!box) return fail('invalid-cover-box', maskedPixels);
-      const area = box.width * box.height;
-      let covered = 0;
-      for (let y = box.y; y < box.y + box.height; y += 1) {
-        const row = y * width;
-        for (let x = box.x; x < box.x + box.width; x += 1) {
-          if (mask[row + x]! > 0) covered += 1;
+    if (boxTargetMode === 'non-background-ink') {
+      const hasProtectedMask = expected.protectedMask !== undefined
+        && expected.protectedMask.some((v) => v > 0);
+      const hasReferenceMask = expected.referenceMask !== undefined
+        && expected.referenceMask.some((v) => v > 0);
+      if (!hasProtectedMask && !hasReferenceMask) {
+        return fail('non-background-ink-requires-protected-or-reference-mask', maskedPixels);
+      }
+      if (!(photoRgba instanceof Uint8Array) || photoRgba.length !== totalPixels * 4) {
+        return fail('missing-photo-rgba-for-non-background-ink-mode', maskedPixels);
+      }
+      const unionInk = new Uint8Array(totalPixels);
+      let worstCoverBoxIdx = -1;
+      let worstCoverBoxFracExact = 1;
+      for (let b = 0; b < expected.mustCoverBoxes.length; b += 1) {
+        const box = projectMaskBox(expected.mustCoverBoxes[b]);
+        if (!box || !isValidMaskBox(box, width, height)) return fail('invalid-cover-box', maskedPixels);
+        const [bgR, bgG, bgB] = estimateLocalBorderBackground(photoRgba, width, height, box);
+        let boxInk = 0;
+        let boxCovered = 0;
+        for (let y = box.y; y < box.y + box.height; y += 1) {
+          const row = y * width;
+          for (let x = box.x; x < box.x + box.width; x += 1) {
+            const idx = row + x;
+            const p = idx * 4;
+            const dr = Math.abs(photoRgba[p]! - bgR);
+            const dg = Math.abs(photoRgba[p + 1]! - bgG);
+            const db = Math.abs(photoRgba[p + 2]! - bgB);
+            if (Math.max(dr, dg, db) > CAPABILITY_BOX_INK_BG_DIFF_THRESHOLD) {
+              unionInk[idx] = 255;
+              boxInk += 1;
+              if (mask[idx]! > 0) boxCovered += 1;
+            }
+          }
+        }
+        if (boxInk < CAPABILITY_BOX_INK_MIN_PIXELS) {
+          worstCoverBoxFracExact = 0;
+          worstCoverBoxIdx = b;
+          reasons.push(
+            `cover-box-insufficient-ink: box[${b}] has ${boxInk} < ${CAPABILITY_BOX_INK_MIN_PIXELS} non-background pixels`,
+          );
+          continue;
+        }
+        const frac = boxCovered / boxInk;
+        if (frac < worstCoverBoxFracExact) {
+          worstCoverBoxFracExact = frac;
+          worstCoverBoxIdx = b;
         }
       }
-      const frac = area > 0 ? covered / area : 1;
-      if (frac < worstCoverBoxFracExact) {
-        worstCoverBoxFracExact = frac;
-        worstCoverBoxIdx = b;
-      }
-    }
-    const effectiveCover = Math.min(coverRes.fraction, roundScore(worstCoverBoxFracExact));
-    coverRequired = Math.min(coverRequired, effectiveCover);
-    if (worstCoverBoxFracExact < thresholds.minCoverRequired || coverRes.fraction < thresholds.minCoverRequired) {
-      reasons.push(
-        `cover-box-below-bar: box[${worstCoverBoxIdx}]=${roundScore(worstCoverBoxFracExact)} < ${thresholds.minCoverRequired}`,
-      );
-    }
 
-    // Cap extra masked area outside cover boxes so a sloppy over-broad mask cannot pass box-based scoring.
-    if (expected.referenceMask === undefined) {
-      const extraPixels = Math.max(0, maskedPixels - coverRes.coveredPixels);
-      const maxAllowedExtra = Math.floor(coverRes.requiredPixels * thresholds.maxExtraOutsideCoverRatio);
-      if (extraPixels > maxAllowedExtra) {
+      let unionInkPixels = 0;
+      let unionInkCovered = 0;
+      for (let i = 0; i < totalPixels; i += 1) {
+        if (unionInk[i]! > 0) {
+          unionInkPixels += 1;
+          if (mask[i]! > 0) unionInkCovered += 1;
+        }
+      }
+      const unionFrac = unionInkPixels > 0 ? unionInkCovered / unionInkPixels : 0;
+      const effectiveCover = Math.min(roundScore(unionFrac), roundScore(worstCoverBoxFracExact));
+      coverRequired = Math.min(coverRequired, effectiveCover);
+      if (worstCoverBoxFracExact < thresholds.minCoverRequired || unionFrac < thresholds.minCoverRequired) {
+        if (worstCoverBoxIdx >= 0 && !reasons.some((r) => r.startsWith('cover-box-insufficient-ink'))) {
+          reasons.push(
+            `cover-box-below-bar: box[${worstCoverBoxIdx}]=${roundScore(worstCoverBoxFracExact)} < ${thresholds.minCoverRequired}`,
+          );
+        }
+      }
+
+      if (expected.referenceMask === undefined) {
+        const dilatedInk = dilateBinaryMaskSquare(unionInk, width, height, CAPABILITY_BOX_INK_SLACK_DILATE_PX);
+        if (!dilatedInk) return fail('invalid-cover-box', maskedPixels);
+        let extraOutsideSlack = 0;
+        for (let i = 0; i < totalPixels; i += 1) {
+          if (mask[i]! > 0 && dilatedInk[i] === 0) {
+            extraOutsideSlack += 1;
+          }
+        }
+        if (extraOutsideSlack > 0) {
+          reasons.push(
+            `extra-mask-area-outside-ink-halo: ${extraOutsideSlack} px outside ${CAPABILITY_BOX_INK_SLACK_DILATE_PX}px ink halo (coverInk=${unionInkPixels})`,
+          );
+        }
+      }
+    } else {
+      const coverRes = scoreMaskCoverRequired(mask, width, height, expected.mustCoverBoxes);
+      if (!coverRes) return fail('invalid-cover-box', maskedPixels);
+
+      // Every cover box individually must meet the cover floor (never pooled across boxes).
+      let worstCoverBoxIdx = -1;
+      let worstCoverBoxFracExact = 1;
+      for (let b = 0; b < expected.mustCoverBoxes.length; b += 1) {
+        const box = projectMaskBox(expected.mustCoverBoxes[b]);
+        if (!box) return fail('invalid-cover-box', maskedPixels);
+        const area = box.width * box.height;
+        let covered = 0;
+        for (let y = box.y; y < box.y + box.height; y += 1) {
+          const row = y * width;
+          for (let x = box.x; x < box.x + box.width; x += 1) {
+            if (mask[row + x]! > 0) covered += 1;
+          }
+        }
+        const frac = area > 0 ? covered / area : 1;
+        if (frac < worstCoverBoxFracExact) {
+          worstCoverBoxFracExact = frac;
+          worstCoverBoxIdx = b;
+        }
+      }
+      const effectiveCover = Math.min(coverRes.fraction, roundScore(worstCoverBoxFracExact));
+      coverRequired = Math.min(coverRequired, effectiveCover);
+      if (worstCoverBoxFracExact < thresholds.minCoverRequired || coverRes.fraction < thresholds.minCoverRequired) {
         reasons.push(
-          `extra-mask-area-outside-cover: ${extraPixels} > ${maxAllowedExtra} (coverArea=${coverRes.requiredPixels})`,
+          `cover-box-below-bar: box[${worstCoverBoxIdx}]=${roundScore(worstCoverBoxFracExact)} < ${thresholds.minCoverRequired}`,
         );
+      }
+
+      // Cap extra masked area outside cover boxes so a sloppy over-broad mask cannot pass box-based scoring.
+      if (expected.referenceMask === undefined) {
+        const extraPixels = Math.max(0, maskedPixels - coverRes.coveredPixels);
+        const maxAllowedExtra = Math.floor(coverRes.requiredPixels * thresholds.maxExtraOutsideCoverRatio);
+        if (extraPixels > maxAllowedExtra) {
+          reasons.push(
+            `extra-mask-area-outside-cover: ${extraPixels} > ${maxAllowedExtra} (coverArea=${coverRes.requiredPixels})`,
+          );
+        }
       }
     }
   }
@@ -1576,6 +1748,8 @@ export function scoreValidatedResult(
   maskThresholds?: Partial<CapabilityMaskThresholds> | ResolvedMaskThresholdPolicy,
   maskMustStayNearCover = false,
   negativesMustBeEmpty = false,
+  boxTargetMode: CapabilityMaskBoxTargetMode = 'full-box',
+  photoRgba?: Uint8Array,
 ): CapabilityPhotoScore {
   if (expected.kind === 'mask') {
     if (result.kind !== 'exclusion-mask' && result.kind !== 'subject-mask') {
@@ -1599,6 +1773,8 @@ export function scoreValidatedResult(
       result.kind === 'exclusion-mask',
       maskMustStayNearCover,
       negativesMustBeEmpty,
+      boxTargetMode,
+      photoRgba,
     );
   }
 

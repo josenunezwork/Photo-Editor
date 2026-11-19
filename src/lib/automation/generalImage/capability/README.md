@@ -14,10 +14,15 @@ and set summaries).
   and `Math.hypot` are excluded. Identical inputs produce byte-identical outputs across Chromium and
   Node.
 - **Bounded work and validated output.** Every loop body and function entry consumes fuel, typed
-  array allocations and `fill`/`set`/`subarray` copies are charged against an input-proportional
-  memory cap (ceiling 64 MiB), external wall-clock deadlines terminate runaway runs, and every reply
-  envelope and output buffer is validated against the capability's declared shape, region bound,
-  measurement range, or verdict table before reaching the caller.
+  array allocations, reusable internal scratch pools (`scratchU8`/`scratchI32`, charged at high-water
+  alongside live bytes), and `fill`/`set`/`subarray` copies are charged against an input-proportional
+  memory cap (ceiling 64 MiB up to 4 MP, 96 MiB above 4 MP), external wall-clock deadlines terminate
+  runaway runs, and every reply envelope and output buffer is validated against the capability's
+  declared shape, region bound (`<= 0.25` for `exclusion-mask`, `<= 0.80` for `subject-mask`),
+  measurement range, or verdict table before reaching the caller. `capability-std-v2` adds optional
+  caller-reusable `out` buffers (refusing protected inputs and unsafe aliasing), `boxFilter`,
+  `rgbToLuma`, `thresholdAbove`/`thresholdBelow`, `notMask`/`andMask`/`orMask`, `iouMasks`, and
+  `alignPatchSad`, while keeping `capability-std-v1` definitions and digests supported.
 - **No cross-run state.** Browser runs default to one fresh `Blob` Worker per photo inside an
   opaque-origin iframe. Node runs execute every photo inside a brand-new zero-outer-object `node:vm`
   context with an isolated microtask queue (`microtaskMode: 'afterEvaluate'`), and kill and respawn
@@ -96,10 +101,10 @@ and set summaries).
   configured deadline (hard ceilings: 1 s per photo run, 4 s for the `reduceSet` step) before the
   parent removes the browser iframe or sends `SIGKILL` to the Node child.
 - **No hard JS heap cap in the browser Worker beyond accounted allocation.** Typed-array
-  allocations through `std` are accounted against the input-proportional cap (64 MiB ceiling), and
-  the compiler forbids object/array/string literals and `new`, but the browser provides no
-  per-Worker V8 heap limit equivalent to Node's `--max-old-space-size` if untrusted code bypassed
-  the compiler.
+  allocations and internal scratch pools through `std` are accounted against the input-proportional
+  cap (64 MiB ceiling up to 4 MP, 96 MiB above 4 MP), and the compiler forbids object/array/string
+  literals and `new`, but the browser provides no per-Worker V8 heap limit equivalent to Node's
+  `--max-old-space-size` if untrusted code bypassed the compiler.
 - **Run duration is visible to the parent.** The host measures elapsed wall-clock time (`elapsedMs`)
   around each call; timing of the capability's own execution is not hidden from the parent
   coordinator.

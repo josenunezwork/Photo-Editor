@@ -41,14 +41,17 @@ import { CapabilityCompileError, compileCapabilityUnit } from './capabilityCompi
 import {
   buildCapabilityDefinition,
   CAPABILITY_HARD_CEILINGS,
-  CAPABILITY_JSON_BUDGET,
   CAPABILITY_RUNTIME_ID,
   CAPABILITY_SANDBOX_ERROR_MESSAGES,
   CAPABILITY_STD_REVISION,
   CAPABILITY_VERDICT_REASONS,
   CapabilitySandboxError,
   classifyCapabilityRuntimeError,
+  computeCapabilityDigest,
   computeCapabilitySourceDigest,
+  isSupportedCapabilityStdRevision,
+  maxChangedFractionForOutputKind,
+  parseCapabilityDefinition,
   PROJECT_CAPABILITY_SCHEMA,
   sha256BytesSync,
   sha256Utf8Sync,
@@ -62,6 +65,7 @@ import {
   type CapabilitySandboxErrorCode,
   type CapabilitySelfTest,
   type CapabilityStage,
+  type CapabilityStdRevision,
   type CapabilityValidatedResult,
 } from './capabilityProtocol';
 import {
@@ -85,6 +89,7 @@ import {
   resolveMaskThresholdPolicy,
   scoreValidatedResult,
   type CapabilityExpectedAnswer,
+  type CapabilityMaskBoxTargetMode,
   type CapabilityMaskScore,
   type CapabilityMaskThresholds,
   type CapabilityMeasureScore,
@@ -120,12 +125,34 @@ export const MAX_SAVED_CAPABILITY_JSON_BYTES = 512 * 1024;
 export const MAX_PROOF_PHOTOS_PER_SPLIT = 256;
 export const MAX_PROOF_ATTEMPTS = 16;
 
+// Literal ceilings mirror `CAPABILITY_HARD_CEILINGS` so module evaluation stays TDZ-safe
+// regardless of whether `capabilityProtocol.ts` or `capabilityProof.ts` is imported first.
 export const DEFAULT_CAPABILITY_EXECUTION_LIMITS: CapabilityLimits = Object.freeze({
-  maxCodeBytes: CAPABILITY_HARD_CEILINGS.maxCodeBytes,
-  maxMemoryBytes: 32 * 1024 * 1024,
+  maxCodeBytes: 16_384,
+  maxMemoryBytes: 96 * 1024 * 1024,
   maxFuel: 45_000_000,
   maxMilliseconds: 500,
 });
+
+const RUNTIME_DIGEST_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
+  maxDepth: 10,
+  maxNodes: 300_000,
+  maxStringCodeUnits: 48_000,
+  maxUtf8Bytes: 256 * 1024,
+});
+
+const verifiedSavedEmptySelfTestDefs = new WeakSet<CapabilityDefinition>();
+
+/**
+ * Read-only predicate used by `capabilityProtocol.parseCapabilityDefinition` to recognize exact
+ * frozen `CapabilityDefinition` objects minted privately inside `verifyAndOpenSavedCapabilitySandbox`
+ * after proof verification succeeds. No minting function is exported anywhere.
+ */
+export function isVerifiedSavedEmptySelfTestDefinition(value: unknown): value is CapabilityDefinition {
+  return typeof value === 'object'
+    && value !== null
+    && verifiedSavedEmptySelfTestDefs.has(value as CapabilityDefinition);
+}
 
 export const SAVED_CAPABILITY_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 10,
@@ -180,7 +207,7 @@ export interface CapabilityProofPhotoRecord {
 export interface CapabilityProof {
   readonly schema: typeof CAPABILITY_PROOF_SCHEMA;
   readonly languageVersion: typeof CAPABILITY_RUNTIME_ID;
-  readonly stdRevision: typeof CAPABILITY_STD_REVISION;
+  readonly stdRevision: CapabilityStdRevision;
   readonly runtimeDigest: string;
   readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
@@ -190,6 +217,7 @@ export interface CapabilityProof {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -208,8 +236,29 @@ export interface CapabilityProof {
 
 export type CapabilityProofInput = Omit<CapabilityProof, 'proofDigest'>;
 
+/**
+ * Non-authoritative display-only string carried on a saved capability for UI presentation.
+ * Excluded from `sourceDigest` and `proofDigest`, never read by `verifyCapabilityProof`, and
+ * credential-scanned and length-capped by `parseSavedCapability`.
+ */
+export type SavedCapabilityDisplayOnly<T extends string = string> = T & {
+  readonly __savedCapabilityDisplayOnly?: true;
+};
+
+export const SAVED_CAPABILITY_DISPLAY_LIMITS = Object.freeze({
+  maxCapabilityIdChars: 64,
+  maxNameChars: 60,
+  maxSentenceChars: 240,
+});
+
 export interface SavedCapability {
   readonly schema: typeof SAVED_CAPABILITY_SCHEMA;
+  /** Display-only identifier (outside `proofDigest`; never read by verification). */
+  readonly capabilityId?: SavedCapabilityDisplayOnly;
+  /** Display-only short label (<= 60 chars, outside `proofDigest`; never read by verification). */
+  readonly name?: SavedCapabilityDisplayOnly;
+  /** Display-only plain sentence (<= 240 chars, outside `proofDigest`; never read by verification). */
+  readonly sentence?: SavedCapabilityDisplayOnly;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly sourceDigest: string;
@@ -252,6 +301,7 @@ export interface CapabilityVerificationTaskSpec {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary?: boolean;
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
@@ -573,11 +623,11 @@ export function computeCapabilityRuntimeDigest(
   const payload = canonicalStableJson(
     {
       schema: 'capability-runtime-source-digest-v2',
-      runtime: CAPABILITY_RUNTIME_ID,
-      stdRevision: CAPABILITY_STD_REVISION,
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
       files,
     },
-    CAPABILITY_JSON_BUDGET,
+    RUNTIME_DIGEST_JSON_BUDGET,
   );
   const digest = sha256Utf8Sync(payload, CAPABILITY_RUNTIME_DIGEST_DOMAIN);
   if (isDefault) cachedDefaultRuntimeDigest = digest;
@@ -692,6 +742,7 @@ export function computeCapabilityTaskDigest(input: {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover?: boolean;
   readonly negativesMustBeEmpty?: boolean;
+  readonly boxTargetMode?: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
@@ -699,7 +750,12 @@ export function computeCapabilityTaskDigest(input: {
   readonly samples: readonly CapabilityTaskDigestEntry[];
   readonly heldOut: readonly CapabilityTaskDigestEntry[];
 }): string {
-  const regionBound = input.regionBound !== undefined ? projectRegionBound(input.regionBound) : undefined;
+  const regionBound = input.regionBound !== undefined
+    ? projectRegionBound(
+        input.regionBound,
+        input.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+      )
+    : undefined;
   const measurementSpec = input.measurementSpec !== undefined ? projectMeasurementSpec(input.measurementSpec) : undefined;
   const maskThresholds = input.maskThresholds !== undefined ? projectMaskThresholds(input.maskThresholds) : undefined;
 
@@ -721,6 +777,7 @@ export function computeCapabilityTaskDigest(input: {
         ? {
             maskMustStayNearCover: Boolean(input.maskMustStayNearCover === true),
             negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty === true),
+            ...(input.boxTargetMode === 'non-background-ink' ? { boxTargetMode: 'non-background-ink' } : {}),
           }
         : {}),
       ...(measurementSpec ? { measurementSpec: { count: measurementSpec.count, min: measurementSpec.min, max: measurementSpec.max } } : {}),
@@ -834,6 +891,9 @@ function toPlainProofCore(
     ...(proof.negativesMustBeEmpty !== undefined
       ? { negativesMustBeEmpty: Boolean(proof.negativesMustBeEmpty) }
       : {}),
+    ...(proof.boxTargetMode !== undefined
+      ? { boxTargetMode: proof.boxTargetMode }
+      : {}),
     ...(proof.measurementSpec !== undefined
       ? {
           measurementSpec: {
@@ -912,6 +972,9 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
     ...(input.negativesMustBeEmpty !== undefined
       ? { negativesMustBeEmpty: Boolean(input.negativesMustBeEmpty) }
       : {}),
+    ...(input.boxTargetMode !== undefined
+      ? { boxTargetMode: input.boxTargetMode }
+      : {}),
     ...(input.measurementSpec !== undefined
       ? {
           measurementSpec: Object.freeze({
@@ -955,18 +1018,24 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
 // ── 4. Saved record build and strict parse ────────────────────────────────────────
 
 export function buildSavedCapability(input: {
+  readonly capabilityId?: SavedCapabilityDisplayOnly;
+  readonly name?: SavedCapabilityDisplayOnly;
+  readonly sentence?: SavedCapabilityDisplayOnly;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly proof: CapabilityProof;
 }): SavedCapability {
   const sourceDigest = computeCapabilitySourceDigest({
     runtime: CAPABILITY_RUNTIME_ID,
-    stdRevision: CAPABILITY_STD_REVISION,
+    stdRevision: input.proof.stdRevision,
     source: input.source,
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
   });
   const candidate: SavedCapability = Object.freeze({
     schema: SAVED_CAPABILITY_SCHEMA,
+    ...(input.capabilityId !== undefined ? { capabilityId: input.capabilityId } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.sentence !== undefined ? { sentence: input.sentence } : {}),
     source: input.source,
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
     sourceDigest,
@@ -990,6 +1059,9 @@ export function serializeSavedCapability(
   const includeTiming = options?.includeTiming === true;
   const plain: Record<string, unknown> = {
     schema: saved.schema,
+    ...(saved.capabilityId !== undefined ? { capabilityId: saved.capabilityId } : {}),
+    ...(saved.name !== undefined ? { name: saved.name } : {}),
+    ...(saved.sentence !== undefined ? { sentence: saved.sentence } : {}),
     source: saved.source,
     ...(saved.setReducerSource !== undefined ? { setReducerSource: saved.setReducerSource } : {}),
     sourceDigest: saved.sourceDigest,
@@ -1202,6 +1274,28 @@ function validTaskOutputStage(
   return outputKind === 'verdict' && stage === 'pre-check';
 }
 
+/**
+ * Projects an untrusted saved capability onto its executable fields (`schema`, `source`,
+ * `setReducerSource`, `sourceDigest`, `proof`), excluding display-only metadata (`capabilityId`,
+ * `name`, `sentence`) so display edits or overlength labels never affect verification while unknown
+ * keys and getters are still rejected fail-closed.
+ */
+function parseExecutableSavedCapability(value: unknown): SavedCapability | null {
+  const rec = readExactDataRecord(value, {
+    required: ['schema', 'source', 'sourceDigest', 'proof'],
+    optional: ['setReducerSource', 'capabilityId', 'name', 'sentence'],
+  });
+  if (!rec) return null;
+  const executableProjection: Record<string, unknown> = {
+    schema: rec.schema,
+    source: rec.source,
+    sourceDigest: rec.sourceDigest,
+    proof: rec.proof,
+    ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
+  };
+  return parseSavedCapabilityStructure(executableProjection, false);
+}
+
 function parseSavedCapabilityStructure(
   value: unknown,
   checkDigests: boolean,
@@ -1215,10 +1309,35 @@ function parseSavedCapabilityStructure(
 
   const rec = readExactDataRecord(value, {
     required: ['schema', 'source', 'sourceDigest', 'proof'],
-    optional: ['setReducerSource'],
+    optional: ['setReducerSource', 'capabilityId', 'name', 'sentence'],
   });
   if (!rec) return null;
   if (rec.schema !== SAVED_CAPABILITY_SCHEMA) return null;
+  let displayCapabilityId: SavedCapabilityDisplayOnly | undefined;
+  if (rec.capabilityId !== undefined) {
+    if (!isCapabilityId(rec.capabilityId) || containsCredentialShapedString(rec.capabilityId)) return null;
+    displayCapabilityId = rec.capabilityId;
+  }
+  let displayName: SavedCapabilityDisplayOnly | undefined;
+  if (rec.name !== undefined) {
+    if (
+      !isPlainSingleLine(rec.name, SAVED_CAPABILITY_DISPLAY_LIMITS.maxNameChars)
+      || containsCredentialShapedString(rec.name)
+    ) {
+      return null;
+    }
+    displayName = rec.name;
+  }
+  let displaySentence: SavedCapabilityDisplayOnly | undefined;
+  if (rec.sentence !== undefined) {
+    if (
+      !isPlainSingleLine(rec.sentence, SAVED_CAPABILITY_DISPLAY_LIMITS.maxSentenceChars)
+      || containsCredentialShapedString(rec.sentence)
+    ) {
+      return null;
+    }
+    displaySentence = rec.sentence;
+  }
   if (typeof rec.source !== 'string' || rec.source.trim().length === 0) return null;
   if (!isSha256Hex(rec.sourceDigest)) return null;
   if (rec.setReducerSource !== undefined && (typeof rec.setReducerSource !== 'string' || rec.setReducerSource.trim().length === 0)) {
@@ -1233,7 +1352,7 @@ function parseSavedCapabilityStructure(
       'status', 'attemptsUsed', 'distinctHeldOut',
       'samplePhotoDigests', 'heldOutPhotoDigests', 'samples', 'heldOut', 'proofDigest',
     ],
-    optional: ['regionBound', 'maskMustStayNearCover', 'negativesMustBeEmpty', 'measurementSpec', 'maskThresholds'],
+    optional: ['regionBound', 'maskMustStayNearCover', 'negativesMustBeEmpty', 'boxTargetMode', 'measurementSpec', 'maskThresholds'],
   });
   if (!proofRec) return null;
   if (proofRec.schema !== CAPABILITY_PROOF_SCHEMA) return null;
@@ -1245,7 +1364,7 @@ function parseSavedCapabilityStructure(
   }
   if (checkDigests) {
     if (proofRec.languageVersion !== CAPABILITY_RUNTIME_ID) return null;
-    if (proofRec.stdRevision !== CAPABILITY_STD_REVISION) return null;
+    if (!isSupportedCapabilityStdRevision(proofRec.stdRevision)) return null;
   }
   if (!isSha256Hex(proofRec.runtimeDigest) || !isSha256Hex(proofRec.taskDigest)) return null;
   if (proofRec.taskKind !== 'mask' && proofRec.taskKind !== 'measure' && proofRec.taskKind !== 'verdict') return null;
@@ -1293,11 +1412,15 @@ function parseSavedCapabilityStructure(
   let regionBound: CapabilityRegionBound | undefined;
   let maskMustStayNearCover: boolean | undefined;
   let negativesMustBeEmpty: boolean | undefined;
+  let boxTargetMode: CapabilityMaskBoxTargetMode | undefined;
   let maskThresholds: CapabilityMaskThresholds | undefined;
   if (proofRec.taskKind === 'mask') {
     const rb = readExactDataRecord(proofRec.regionBound, { required: ['scope', 'maxChangedFraction'] });
     if (!rb) return null;
-    const projectedRb = projectRegionBound(rb);
+    const projectedRb = projectRegionBound(
+      rb,
+      proofRec.outputKind === 'subject-mask' ? 'subject-mask' : 'exclusion-mask',
+    );
     if (!projectedRb) return null;
     regionBound = projectedRb;
 
@@ -1306,6 +1429,11 @@ function parseSavedCapabilityStructure(
 
     if (typeof proofRec.negativesMustBeEmpty !== 'boolean') return null;
     negativesMustBeEmpty = proofRec.negativesMustBeEmpty;
+
+    if (proofRec.boxTargetMode !== undefined) {
+      if (proofRec.boxTargetMode !== 'full-box' && proofRec.boxTargetMode !== 'non-background-ink') return null;
+      boxTargetMode = proofRec.boxTargetMode;
+    }
 
     const mt = readExactDataRecord(proofRec.maskThresholds, {
       required: [
@@ -1329,6 +1457,7 @@ function parseSavedCapabilityStructure(
       proofRec.regionBound !== undefined
       || proofRec.maskMustStayNearCover !== undefined
       || proofRec.negativesMustBeEmpty !== undefined
+      || proofRec.boxTargetMode !== undefined
       || proofRec.maskThresholds !== undefined
     ) {
       return null;
@@ -1427,7 +1556,7 @@ function parseSavedCapabilityStructure(
   const proof: CapabilityProof = Object.freeze({
     schema: proofRec.schema,
     languageVersion: proofRec.languageVersion as typeof CAPABILITY_RUNTIME_ID,
-    stdRevision: proofRec.stdRevision as typeof CAPABILITY_STD_REVISION,
+    stdRevision: proofRec.stdRevision as CapabilityStdRevision,
     runtimeDigest: proofRec.runtimeDigest,
     taskDigest: proofRec.taskDigest,
     taskKind: proofRec.taskKind,
@@ -1437,6 +1566,7 @@ function parseSavedCapabilityStructure(
     ...(regionBound !== undefined ? { regionBound } : {}),
     ...(maskMustStayNearCover !== undefined ? { maskMustStayNearCover } : {}),
     ...(negativesMustBeEmpty !== undefined ? { negativesMustBeEmpty } : {}),
+    ...(boxTargetMode !== undefined ? { boxTargetMode } : {}),
     ...(measurementSpec !== undefined ? { measurementSpec } : {}),
     thresholdPolicyName,
     ...(maskThresholds !== undefined ? { maskThresholds } : {}),
@@ -1456,7 +1586,7 @@ function parseSavedCapabilityStructure(
   if (checkDigests) {
     const expectedSourceDigest = computeCapabilitySourceDigest({
       runtime: CAPABILITY_RUNTIME_ID,
-      stdRevision: CAPABILITY_STD_REVISION,
+      stdRevision: proof.stdRevision,
       source: rec.source,
       ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
     });
@@ -1471,6 +1601,9 @@ function parseSavedCapabilityStructure(
 
   return Object.freeze({
     schema: rec.schema,
+    ...(displayCapabilityId !== undefined ? { capabilityId: displayCapabilityId } : {}),
+    ...(displayName !== undefined ? { name: displayName } : {}),
+    ...(displaySentence !== undefined ? { sentence: displaySentence } : {}),
     source: rec.source,
     ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
     sourceDigest: rec.sourceDigest,
@@ -1573,6 +1706,7 @@ export interface FrozenCapabilityTask {
   readonly regionBound?: CapabilityRegionBound;
   readonly maskMustStayNearCover: boolean;
   readonly negativesMustBeEmpty: boolean;
+  readonly boxTargetMode: CapabilityMaskBoxTargetMode;
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly useSetSummary: boolean | undefined;
   readonly thresholdPolicy?: ResolvedMaskThresholdPolicy;
@@ -1848,6 +1982,7 @@ export function freezeCapabilityTask(
 
   const maskNearProp = readOwnProp(rawTask, 'maskMustStayNearCover');
   const negEmptyProp = readOwnProp(rawTask, 'negativesMustBeEmpty');
+  const boxTargetProp = readOwnProp(rawTask, 'boxTargetMode');
   const maskKindProp = readOwnProp(rawTask, 'maskKind');
   const regionBoundProp = readOwnProp(rawTask, 'regionBound');
   const measSpecProp = readOwnProp(rawTask, 'measurementSpec');
@@ -1867,10 +2002,10 @@ export function freezeCapabilityTask(
     }
     const stage: CapabilityStage = outputKind === 'exclusion-mask' ? 'pre-subject' : 'post-subject';
     const regionBound = regionBoundProp.present && regionBoundProp.value !== undefined
-      ? projectRegionBound(regionBoundProp.value)
+      ? projectRegionBound(regionBoundProp.value, outputKind)
       : Object.freeze({
           scope: 'full-frame' as const,
-          maxChangedFraction: CAPABILITY_HARD_CEILINGS.maxChangedFraction,
+          maxChangedFraction: maxChangedFractionForOutputKind(outputKind),
         });
     if (!regionBound) {
       return { ok: false, reason: 'invalid-region-bound', staleReason: 'invalid-task' };
@@ -1888,6 +2023,13 @@ export function freezeCapabilityTask(
         return { ok: false, reason: 'invalid-negatives-must-be-empty', staleReason: 'invalid-task' };
       }
       negativesMustBeEmpty = negEmptyProp.value;
+    }
+    let boxTargetMode: CapabilityMaskBoxTargetMode = 'full-box';
+    if (boxTargetProp.present && boxTargetProp.value !== undefined) {
+      if (boxTargetProp.value !== 'full-box' && boxTargetProp.value !== 'non-background-ink') {
+        return { ok: false, reason: 'invalid-box-target-mode', staleReason: 'invalid-task' };
+      }
+      boxTargetMode = boxTargetProp.value;
     }
     const policyRes = resolveMaskThresholdPolicy({
       maskThresholds: rawMaskThresholds as Partial<CapabilityMaskThresholds> | undefined,
@@ -1908,6 +2050,7 @@ export function freezeCapabilityTask(
         regionBound,
         maskMustStayNearCover,
         negativesMustBeEmpty,
+        boxTargetMode,
         useSetSummary,
         thresholdPolicy: policyRes.policy,
         limits,
@@ -1921,6 +2064,7 @@ export function freezeCapabilityTask(
   if (
     (maskNearProp.present && maskNearProp.value !== undefined)
     || (negEmptyProp.present && negEmptyProp.value !== undefined)
+    || (boxTargetProp.present && boxTargetProp.value !== undefined)
     || (maskKindProp.present && maskKindProp.value !== undefined)
     || (regionBoundProp.present && regionBoundProp.value !== undefined)
   ) {
@@ -1946,6 +2090,7 @@ export function freezeCapabilityTask(
         stage: 'pre-check',
         maskMustStayNearCover: false,
         negativesMustBeEmpty: false,
+        boxTargetMode: 'full-box',
         measurementSpec,
         useSetSummary,
         limits,
@@ -1967,6 +2112,7 @@ export function freezeCapabilityTask(
       stage: 'pre-check',
       maskMustStayNearCover: false,
       negativesMustBeEmpty: false,
+      boxTargetMode: 'full-box',
       useSetSummary,
       limits,
     }),
@@ -2178,6 +2324,26 @@ export function freezeCapabilityPhotoSplit(
     }
   }
 
+  // Ink-mode mask tasks require an independently supplied non-empty protectedMask or referenceMask
+  // on every positive row across both samples and held-out so rough boxes cannot swallow product pixels.
+  if (frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink') {
+    const allRows = [...samples, ...heldOut];
+    for (let i = 0; i < allRows.length; i += 1) {
+      const exp = allRows[i]!.expected;
+      if (exp.kind !== 'mask' || classifyExpectedPolarity(exp) !== 'positive') continue;
+      const hasProtectedMask = exp.protectedMask !== undefined && exp.protectedMask.some((v) => v > 0);
+      const hasReferenceMask = exp.referenceMask !== undefined && exp.referenceMask.some((v) => v > 0);
+      if (!hasProtectedMask && !hasReferenceMask) {
+        return {
+          ok: false,
+          reason: 'non-background-ink-requires-protected-or-reference-mask',
+          staleReason: 'invalid-task',
+          statusForAuthoring: 'refused',
+        };
+      }
+    }
+  }
+
   // Cluster held-out photos into similarity families (96 x 96 grayscale correlation >= 0.90)
   // and exclude any held-out family that overlaps a sample photo.
   const sampleThumbs96 = samples.map((s) => computePhotoGrayscaleThumbnail96(s.photo));
@@ -2254,6 +2420,9 @@ export function freezeCapabilityPhotoSplit(
     regionBound: frozenTask.regionBound,
     maskMustStayNearCover: frozenTask.kind === 'mask' ? frozenTask.maskMustStayNearCover : undefined,
     negativesMustBeEmpty: frozenTask.kind === 'mask' ? frozenTask.negativesMustBeEmpty : undefined,
+    boxTargetMode: frozenTask.kind === 'mask' && frozenTask.boxTargetMode === 'non-background-ink'
+      ? 'non-background-ink'
+      : undefined,
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName: frozenTask.thresholdPolicy?.policyName ?? null,
     maskThresholds: frozenTask.thresholdPolicy?.thresholds,
@@ -2300,6 +2469,136 @@ export function freezeCapabilityPhotoSplit(
         heldOutPhotoDigests: Object.freeze(heldOutPhotoDigests),
       },
     };
+  }
+
+  // When measure samples split into >= 2 disjoint expected [min, max] bands, require heldOut to
+  // include >= 1 distinct (non-look-alike) photo whose expected range lies wholly inside one
+  // unambiguous minority band (never spanning into another band or extending outside the band).
+  if (frozenTask.kind === 'measure' && samples.length >= 2) {
+    const rangesOverlap = (
+      a: Extract<CapabilityExpectedAnswer, { kind: 'measure' }>,
+      b: Extract<CapabilityExpectedAnswer, { kind: 'measure' }>,
+    ): boolean => {
+      if (a.min.length !== b.min.length) return false;
+      for (let k = 0; k < a.min.length; k += 1) {
+        if (Math.max(a.min[k]!, b.min[k]!) > Math.min(a.max[k]!, b.max[k]!)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const sCount = samples.length;
+    const bandParent = Array.from({ length: sCount }, (_, idx) => idx);
+    const findBand = (x: number): number => {
+      let cur = x;
+      while (bandParent[cur] !== cur) {
+        bandParent[cur] = bandParent[bandParent[cur]!]!;
+        cur = bandParent[cur]!;
+      }
+      return cur;
+    };
+    for (let i = 0; i < sCount; i += 1) {
+      const expI = samples[i]!.expected;
+      if (expI.kind !== 'measure') continue;
+      for (let j = i + 1; j < sCount; j += 1) {
+        const expJ = samples[j]!.expected;
+        if (expJ.kind !== 'measure') continue;
+        if (rangesOverlap(expI, expJ)) {
+          const ri = findBand(i);
+          const rj = findBand(j);
+          if (ri !== rj) {
+            if (ri < rj) bandParent[rj] = ri;
+            else bandParent[ri] = rj;
+          }
+        }
+      }
+    }
+
+    const bandsByRoot = new Map<number, number[]>();
+    for (let i = 0; i < sCount; i += 1) {
+      const r = findBand(i);
+      let list = bandsByRoot.get(r);
+      if (!list) {
+        list = [];
+        bandsByRoot.set(r, list);
+      }
+      list.push(i);
+    }
+
+    if (bandsByRoot.size >= 2) {
+      const bands = Array.from(bandsByRoot.values());
+      const bandEnvelopes = bands.map((band) => {
+        const firstExp = samples[band[0]!]!.expected;
+        const dims = firstExp.kind === 'measure' ? firstExp.min.length : 0;
+        const min = new Array<number>(dims).fill(Number.POSITIVE_INFINITY);
+        const max = new Array<number>(dims).fill(Number.NEGATIVE_INFINITY);
+        for (const sIdx of band) {
+          const sExp = samples[sIdx]!.expected;
+          if (sExp.kind !== 'measure') continue;
+          for (let k = 0; k < dims; k += 1) {
+            if (sExp.min[k]! < min[k]!) min[k] = sExp.min[k]!;
+            if (sExp.max[k]! > max[k]!) max[k] = sExp.max[k]!;
+          }
+        }
+        return { min, max };
+      });
+      const minBandSize = Math.min(...bands.map((b) => b.length));
+      for (let bIdx = 0; bIdx < bands.length; bIdx += 1) {
+        const band = bands[bIdx]!;
+        if (band.length !== minBandSize) continue;
+        const env = bandEnvelopes[bIdx]!;
+        let hasDistinctHeldOutInBand = false;
+        for (let h = 0; h < heldOut.length; h += 1) {
+          if (heldOutLookAlike[h] === true) continue;
+          const hExp = heldOut[h]!.expected;
+          if (hExp.kind !== 'measure' || hExp.min.length !== env.min.length) continue;
+          let whollyInside = true;
+          for (let k = 0; k < env.min.length; k += 1) {
+            if (hExp.min[k]! < env.min[k]! || hExp.max[k]! > env.max[k]!) {
+              whollyInside = false;
+              break;
+            }
+          }
+          if (!whollyInside) continue;
+          const overlapsThisBand = band.some((sIdx) => {
+            const sExp = samples[sIdx]!.expected;
+            return sExp.kind === 'measure' && rangesOverlap(sExp, hExp);
+          });
+          if (!overlapsThisBand) continue;
+          let overlapsOtherBand = false;
+          for (let otherIdx = 0; otherIdx < bands.length; otherIdx += 1) {
+            if (otherIdx === bIdx) continue;
+            const otherBand = bands[otherIdx]!;
+            if (otherBand.some((sIdx) => {
+              const sExp = samples[sIdx]!.expected;
+              return sExp.kind === 'measure' && rangesOverlap(sExp, hExp);
+            })) {
+              overlapsOtherBand = true;
+              break;
+            }
+          }
+          if (!overlapsOtherBand) {
+            hasDistinctHeldOutInBand = true;
+            break;
+          }
+        }
+        if (!hasDistinctHeldOutInBand) {
+          return {
+            ok: false,
+            reason: 'held-out-missing-minority-band',
+            staleReason: 'insufficient-held-out',
+            statusForAuthoring: 'refused',
+            partial: {
+              taskDigest,
+              distinctHeldOut,
+              samplePhotoDigests: Object.freeze(samplePhotoDigests),
+              heldOutPhotoDigests: Object.freeze(heldOutPhotoDigests),
+            },
+          };
+        }
+      }
+    }
   }
 
   let cachedSampleSetRasters: CapabilitySetRastersInput | null = null;
@@ -2522,6 +2821,8 @@ export async function runAndScore(
         frozenTask.thresholdPolicy,
         frozenTask.maskMustStayNearCover,
         frozenTask.negativesMustBeEmpty,
+        frozenTask.boxTargetMode,
+        entry.photo.rgba,
       );
       const fuelUsed = Math.max(0, frozenTask.limits.maxFuel - exec.fuelRemaining);
       const outputDigest = computeCapabilityOutputDigest(exec.result);
@@ -2698,55 +2999,23 @@ function isDirectTaskArgument(value: unknown): value is CapabilityVerificationTa
   return kindProp.present && !taskProp.present;
 }
 
-/**
- * Re-verifies a saved capability strictly against the caller's task, expected answers, and photo
- * split. Deep-copies and freezes the caller's task, photo rasters, and reference masks at entry
- * before hashing, opening the sandbox, or scoring. Nothing from the saved record is ever used to
- * configure the sandbox, specification, thresholds, or scoring; saved fields that duplicate task
- * content are checked for exact equality and otherwise ignored. Executes through the single
- * internal `runAndScore` path shared with `authorCapability`.
- */
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  task: CapabilityVerificationTaskSpec,
-  options?: CapabilityProofVerificationRuntimeOptions,
-): Promise<CapabilityProofVerificationResult>;
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  options?: CapabilityProofVerificationOptions,
-): Promise<CapabilityProofVerificationResult>;
-export async function verifyCapabilityProof(
-  saved: unknown,
-  photos: CapabilityVerificationPhotoInput,
-  taskOrOptions?: CapabilityVerificationTaskSpec | CapabilityProofVerificationOptions,
-  maybeRuntimeOptions?: CapabilityProofVerificationRuntimeOptions,
-): Promise<CapabilityProofVerificationResult> {
-  // Synchronously resolve arguments and snapshot all caller inputs BEFORE any await.
-  const directTask = isDirectTaskArgument(taskOrOptions);
-  const runtimeOptions: CapabilityProofVerificationOptions | undefined = directTask
-    ? maybeRuntimeOptions
-    : (taskOrOptions as CapabilityProofVerificationOptions | undefined);
-  const expectedRuntimeDigest = runtimeOptions?.expectedRuntimeDigest ?? CAPABILITY_RUNTIME_DIGEST;
+async function verifySnapshottedCapabilityProof(params: {
+  readonly parsed: SavedCapability | null;
+  readonly normalized: ReturnType<typeof normalizeVerificationPhotos>;
+  readonly frozenTaskRes: ReturnType<typeof freezeCapabilityTask>;
+  readonly frozenSplitRes: ReturnType<typeof freezeCapabilityPhotoSplit> | null;
+  readonly expectedRuntimeDigest: string;
+  readonly openSandbox: CapabilitySandboxFactory | null;
+}): Promise<CapabilityProofVerificationResult> {
+  const {
+    parsed,
+    normalized,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest,
+    openSandbox,
+  } = params;
 
-  const normalized = normalizeVerificationPhotos(photos);
-  const rawCallerTask: unknown = directTask
-    ? taskOrOptions
-    : (runtimeOptions?.task ?? normalized?.task);
-
-  const frozenTaskRes = freezeCapabilityTask(rawCallerTask, {
-    requireSentence: false,
-    runtimeLimits: runtimeOptions?.limits,
-    maskThresholdsFallback: directTask ? undefined : runtimeOptions?.maskThresholds,
-    thresholdPolicyFallback: directTask ? undefined : runtimeOptions?.thresholdPolicy,
-  });
-
-  const frozenSplitRes = normalized && frozenTaskRes.ok
-    ? freezeCapabilityPhotoSplit(normalized.samples, normalized.heldOut, frozenTaskRes.task)
-    : null;
-
-  const parsed = parseSavedCapabilityStructure(saved, false);
   if (!parsed) {
     return Object.freeze({
       status: 'stale',
@@ -2766,9 +3035,12 @@ export async function verifyCapabilityProof(
 
   const { proof } = parsed;
 
+  const digestStdRevision: CapabilityStdRevision = isSupportedCapabilityStdRevision(proof.stdRevision)
+    ? proof.stdRevision
+    : CAPABILITY_STD_REVISION;
   const actualSourceDigest = computeCapabilitySourceDigest({
     runtime: CAPABILITY_RUNTIME_ID,
-    stdRevision: CAPABILITY_STD_REVISION,
+    stdRevision: digestStdRevision,
     source: parsed.source,
     ...(parsed.setReducerSource !== undefined ? { setReducerSource: parsed.setReducerSource } : {}),
   });
@@ -2858,6 +3130,9 @@ export async function verifyCapabilityProof(
       if (proof.negativesMustBeEmpty !== frozenTask.negativesMustBeEmpty) {
         addReason('task-digest-mismatch', 'Saved proof negativesMustBeEmpty differs from caller task.');
       }
+      if ((proof.boxTargetMode ?? 'full-box') !== frozenTask.boxTargetMode) {
+        addReason('task-digest-mismatch', 'Saved proof boxTargetMode differs from caller task.');
+      }
       if (!maskThresholdsEqual(proof.maskThresholds, frozenTask.thresholdPolicy?.thresholds)) {
         addReason('invalid-threshold-policy', 'Saved proof maskThresholds differ from caller threshold policy.');
       }
@@ -2933,8 +3208,6 @@ export async function verifyCapabilityProof(
     });
   }
 
-  const openSandbox: CapabilitySandboxFactory | null = runtimeOptions?.openSandbox
-    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
   if (!openSandbox) {
     addReason('sandbox-unavailable', 'No capability sandbox factory was provided in a non-browser environment.');
     return Object.freeze({
@@ -3003,5 +3276,212 @@ export async function verifyCapabilityProof(
     reasons: Object.freeze(reasons),
     details: Object.freeze(details),
     runtimeDigest: expectedRuntimeDigest,
+  });
+}
+
+/**
+ * Re-verifies a saved capability strictly against the caller's task, expected answers, and photo
+ * split. Deep-copies and freezes the caller's task, photo rasters, and reference masks at entry
+ * before hashing, opening the sandbox, or scoring. Nothing from the saved record is ever used to
+ * configure the sandbox, specification, thresholds, or scoring; saved fields that duplicate task
+ * content are checked for exact equality and otherwise ignored. Executes through the single
+ * internal `runAndScore` path shared with `authorCapability`.
+ */
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  task: CapabilityVerificationTaskSpec,
+  options?: CapabilityProofVerificationRuntimeOptions,
+): Promise<CapabilityProofVerificationResult>;
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  options?: CapabilityProofVerificationOptions,
+): Promise<CapabilityProofVerificationResult>;
+export async function verifyCapabilityProof(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  taskOrOptions?: CapabilityVerificationTaskSpec | CapabilityProofVerificationOptions,
+  maybeRuntimeOptions?: CapabilityProofVerificationRuntimeOptions,
+): Promise<CapabilityProofVerificationResult> {
+  // Synchronously resolve arguments and snapshot all caller inputs BEFORE any await.
+  const directTask = isDirectTaskArgument(taskOrOptions);
+  const runtimeOptions: CapabilityProofVerificationOptions | undefined = directTask
+    ? maybeRuntimeOptions
+    : (taskOrOptions as CapabilityProofVerificationOptions | undefined);
+  const expectedRuntimeDigest = runtimeOptions?.expectedRuntimeDigest ?? CAPABILITY_RUNTIME_DIGEST;
+  const openSandbox: CapabilitySandboxFactory | null = runtimeOptions?.openSandbox
+    ?? (typeof document !== 'undefined' ? (def) => openBrowserCapabilitySandbox(def) : null);
+
+  const normalized = normalizeVerificationPhotos(photos);
+  const rawCallerTask: unknown = directTask
+    ? taskOrOptions
+    : (runtimeOptions?.task ?? normalized?.task);
+
+  const frozenTaskRes = freezeCapabilityTask(rawCallerTask, {
+    requireSentence: false,
+    runtimeLimits: runtimeOptions?.limits,
+    maskThresholdsFallback: directTask ? undefined : runtimeOptions?.maskThresholds,
+    thresholdPolicyFallback: directTask ? undefined : runtimeOptions?.thresholdPolicy,
+  });
+
+  const frozenSplitRes = normalized && frozenTaskRes.ok
+    ? freezeCapabilityPhotoSplit(normalized.samples, normalized.heldOut, frozenTaskRes.task)
+    : null;
+
+  const parsed = parseExecutableSavedCapability(saved);
+
+  return verifySnapshottedCapabilityProof({
+    parsed,
+    normalized,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest,
+    openSandbox,
+  });
+}
+
+export type VerifiedSavedCapabilityOpenResult<TSession extends CapabilitySandboxSession> =
+  | {
+      readonly status: 'valid';
+      readonly valid: true;
+      readonly verification: CapabilityProofVerificationResult;
+      readonly definition: CapabilityDefinition;
+      readonly session: TSession;
+    }
+  | {
+      readonly status: 'stale';
+      readonly valid: false;
+      readonly verification: CapabilityProofVerificationResult;
+      readonly definition: null;
+      readonly session: null;
+    };
+
+/**
+ * Verifies a saved capability proof against the caller's photos and task, and ONLY when
+ * verification passes in this same call path, constructs a verified `CapabilityDefinition` with
+ * empty `selfTests: []` (no dummy placeholder) from the exact pre-await snapshots and opens the
+ * sandbox session.
+ *
+ * Display-only fields (`saved.capabilityId`, `saved.name`, `saved.sentence`) are never consulted
+ * during verification or execution configuration; the caller's frozen task remains authoritative.
+ */
+export async function verifyAndOpenSavedCapabilitySandbox<
+  TSession extends CapabilitySandboxSession = CapabilitySandboxSession,
+>(
+  saved: unknown,
+  photos: CapabilityVerificationPhotoInput,
+  task: CapabilityVerificationTaskSpec,
+  options: Omit<CapabilityProofVerificationRuntimeOptions, 'openSandbox'> & {
+    readonly openSandbox: (definition: CapabilityDefinition) => TSession | Promise<TSession>;
+  },
+): Promise<VerifiedSavedCapabilityOpenResult<TSession>> {
+  // Synchronously snapshot saved record, task, photos, and runtime options BEFORE any await so
+  // mutating caller objects during verification can never redirect the final opened definition.
+  const optionsObj = typeof options === 'object' && options !== null ? options : null;
+  const openSandboxProp = optionsObj ? readOwnProp(optionsObj, 'openSandbox') : { present: false as const };
+  const expectedDigestProp = optionsObj ? readOwnProp(optionsObj, 'expectedRuntimeDigest') : { present: false as const };
+  const limitsProp = optionsObj ? readOwnProp(optionsObj, 'limits') : { present: false as const };
+
+  const openSandboxSnapshot: ((definition: CapabilityDefinition) => TSession | Promise<TSession>) | null =
+    openSandboxProp.present && typeof openSandboxProp.value === 'function'
+      ? (openSandboxProp.value as (definition: CapabilityDefinition) => TSession | Promise<TSession>)
+      : null;
+  const expectedRuntimeDigestSnapshot =
+    expectedDigestProp.present && typeof expectedDigestProp.value === 'string'
+      ? expectedDigestProp.value
+      : CAPABILITY_RUNTIME_DIGEST;
+  const runtimeLimitsSnapshot = limitsProp.present
+    ? (limitsProp.value as Partial<CapabilityLimits> | undefined)
+    : undefined;
+
+  const parsedSnapshot = parseExecutableSavedCapability(saved);
+  const normalizedSnapshot = normalizeVerificationPhotos(photos);
+  const frozenTaskRes = freezeCapabilityTask(task, {
+    requireSentence: false,
+    runtimeLimits: runtimeLimitsSnapshot,
+  });
+  const frozenSplitRes = normalizedSnapshot && frozenTaskRes.ok
+    ? freezeCapabilityPhotoSplit(normalizedSnapshot.samples, normalizedSnapshot.heldOut, frozenTaskRes.task)
+    : null;
+
+  const verification = await verifySnapshottedCapabilityProof({
+    parsed: parsedSnapshot,
+    normalized: normalizedSnapshot,
+    frozenTaskRes,
+    frozenSplitRes,
+    expectedRuntimeDigest: expectedRuntimeDigestSnapshot,
+    openSandbox: openSandboxSnapshot,
+  });
+  if (!verification.valid || !parsedSnapshot || !frozenTaskRes.ok || !openSandboxSnapshot) {
+    return Object.freeze({
+      status: 'stale',
+      valid: false,
+      verification,
+      definition: null,
+      session: null,
+    });
+  }
+
+  const frozenTask = frozenTaskRes.task;
+  const inputKind: CapabilityInputKind = parsedSnapshot.setReducerSource !== undefined
+    ? 'photo-and-set-summary'
+    : 'photo-rgba8';
+
+  const sourceDigest = computeCapabilitySourceDigest({
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: parsedSnapshot.proof.stdRevision,
+    source: parsedSnapshot.source,
+    ...(parsedSnapshot.setReducerSource !== undefined
+      ? { setReducerSource: parsedSnapshot.setReducerSource }
+      : {}),
+  });
+  const withoutContentDigest: Omit<CapabilityDefinition, 'contentDigest'> = {
+    schema: PROJECT_CAPABILITY_SCHEMA,
+    capabilityId: frozenTask.capabilityId,
+    version: 1,
+    name: frozenTask.name,
+    description: frozenTask.sentence.slice(0, 160),
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: parsedSnapshot.proof.stdRevision,
+    stage: frozenTask.stage,
+    inputKind,
+    outputKind: frozenTask.outputKind,
+    ...(frozenTask.regionBound !== undefined
+      ? { regionBound: Object.freeze({ ...frozenTask.regionBound }) }
+      : {}),
+    ...(frozenTask.measurementSpec !== undefined
+      ? { measurementSpec: Object.freeze({ ...frozenTask.measurementSpec }) }
+      : {}),
+    limits: Object.freeze({ ...frozenTask.limits }),
+    source: parsedSnapshot.source,
+    sourceDigest,
+    ...(parsedSnapshot.setReducerSource !== undefined
+      ? { setReducerSource: parsedSnapshot.setReducerSource }
+      : {}),
+    selfTests: Object.freeze([]),
+  };
+  const contentDigest = computeCapabilityDigest(withoutContentDigest);
+  const definition: CapabilityDefinition = Object.freeze({
+    ...withoutContentDigest,
+    contentDigest,
+  });
+
+  // Mint empty-selfTest authority privately in this helper only after verification succeeded, and
+  // confirm full structural + digest validation before handing it to the snapshotted sandbox opener.
+  verifiedSavedEmptySelfTestDefs.add(definition);
+  const validated = parseCapabilityDefinition(definition);
+  if (validated !== definition) {
+    verifiedSavedEmptySelfTestDefs.delete(definition);
+    throw new Error(`Invalid verified capability definition '${frozenTask.capabilityId}'.`);
+  }
+
+  const session = await openSandboxSnapshot(definition);
+  return Object.freeze({
+    status: 'valid',
+    valid: true,
+    verification,
+    definition,
+    session,
   });
 }
