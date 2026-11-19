@@ -27,10 +27,14 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
       <ol className="grid gap-2" aria-label={COPY.regions}>
       {current.map((region, index) => {
         const preview = region.overlayPreviewId ? previews.find(item => item.role === 'region' && item.assetId === region.overlayPreviewId) ?? null : null;
+        const union = region.provenance === 'model' ? region.detectionUnion : undefined;
+        const detectedCount = union ? (union.detectedCount ?? union.instances) : null;
+        const inferredCount = union ? (union.inferredCount ?? 0) : 0;
         return <li key={region.id} className="grid gap-1 rounded border border-border bg-panel-raised p-2">
         <p className="text-[12px] font-medium text-primary">{COPY.regionName(index + 1)}</p>
         <p className="text-[11px] leading-4 text-secondary">{COPY.regionBounds(region.bounds.x, region.bounds.y, region.bounds.width, region.bounds.height)}</p>
         <p className="text-[11px] leading-4 text-secondary">{region.provenance === 'derived' ? COPY.derivedRegion : COPY.modelRegion}</p>
+        {detectedCount !== null ? <p data-general-image-region-provenance="true" className="text-[11px] leading-4 text-secondary">{COPY.regionProvenanceSummary(detectedCount, inferredCount)}</p> : null}
         {preview ? <img className="max-h-40 w-full rounded border border-border object-contain" src={preview.dataUrl} alt={COPY.regionOverlay(region.id)} /> : null}
         {region.overlayPreviewId && !preview ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionOverlayUnavailable}</p> : null}
       </li>;

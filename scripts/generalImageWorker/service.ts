@@ -465,6 +465,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           let unionAlpha: Uint8Array;
           let unionInstances: number;
           let unionScore: number;
+          let unionProvenance: { detectedCount: number; inferredCount: number; inferredRects?: readonly { x: number; y: number; width: number; height: number }[] } | null = null;
           if (response.acceptedUnion && response.acceptedBoxes) {
             unionAlpha = new Uint8Array(Buffer.from(response.acceptedUnion.alpha8Base64, 'base64'));
             unionInstances = response.acceptedUnion.instances;
@@ -499,7 +500,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               });
               if (filtered.alpha.some(value => value > 0)) {
                 unionAlpha = filtered.alpha;
-                if (filtered.applied) unionInstances = filtered.keptPanes.length;
+                if (filtered.applied) {
+                  unionInstances = filtered.keptPanes.length;
+                  const inferredRects = filtered.inferredPanes.map(pane => ({
+                    x: pane.bbox.x,
+                    y: pane.bbox.y,
+                    width: pane.bbox.width,
+                    height: pane.bbox.height,
+                  }));
+                  unionProvenance = {
+                    detectedCount: filtered.keptPanes.length - filtered.inferredPanes.length,
+                    inferredCount: filtered.inferredPanes.length,
+                    ...(inferredRects.length > 0 ? { inferredRects } : {}),
+                  };
+                }
               } else if (personMasks.length > 0 || hardwareMasks.length > 0) {
                 const subtracted = samMaskSubtract(unionAlpha, [...personMasks, ...hardwareMasks], source.width, source.height, 2);
                 if (subtracted.some(value => value > 0)) unionAlpha = subtracted;
@@ -512,7 +526,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             unionInstances = union.instances;
             unionScore = union.score;
           }
-          answers = [{ alpha: unionAlpha, score: unionScore, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: unionInstances } }, ...decoded.slice(0, maxNativeInstances - 1)];
+          answers = [{ alpha: unionAlpha, score: unionScore, scoreKind: 'detector-confidence', detectionUnion: { basis: 'all-instances', instances: unionInstances, ...(unionProvenance ?? { detectedCount: unionInstances, inferredCount: 0 }) } }, ...decoded.slice(0, maxNativeInstances - 1)];
         }
         resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
         outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };

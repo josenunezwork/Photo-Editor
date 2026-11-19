@@ -125,6 +125,7 @@ import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDig
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import { classifyGeneralImageRequestScope } from '@/lib/automation/generalImage/localRequestScope';
 import { buildGeneralImagePixelLockSummary, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { renderRegionOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -267,22 +268,7 @@ function hasEditableMaskPixels(mask: GeneralImageAsset): boolean {
 }
 
 function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegionResource): GeneralImagePixels | null {
-  const sourceBytes = decodeGeneralImagePixels(source);
-  if (sourceBytes === null || source.width !== region.width || source.height !== region.height) return null;
-  try {
-    const alpha = decodeGeneralImageBytes(region.alpha8Base64, region.width * region.height);
-    if (!alpha || alpha.length * 4 !== sourceBytes.length) return null;
-    const output = new Uint8Array(sourceBytes);
-    for (let pixel = 0; pixel < alpha.length; pixel += 1) {
-      const strength = alpha[pixel]! / 510;
-      if (strength === 0) continue;
-      const offset = pixel * 4;
-      output[offset] = Math.round(output[offset]! * (1 - strength) + 59 * strength);
-      output[offset + 1] = Math.round(output[offset + 1]! * (1 - strength) + 130 * strength);
-      output[offset + 2] = Math.round(output[offset + 2]! * (1 - strength) + 246 * strength);
-    }
-    return encodeGeneralImagePixels(source.width, source.height, output);
-  } catch { return null; }
+  return renderRegionOverlayPixels(source, region);
 }
 
 function regionOutcomeSummary(outcome: GeneralImageRegionOutcome): string {

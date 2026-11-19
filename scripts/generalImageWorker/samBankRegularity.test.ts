@@ -283,4 +283,131 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     // Unoccluded right interior of Col 5 Row 1 stays editable.
     expect(result.alpha[305 * WIDTH + 420]).toBe(255);
   });
+
+  it('never invents a 12th rectangle from 11 grid detections on a uniform grey image', () => {
+    const w = 400;
+    const h = 300;
+    const grey = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) {
+      grey.set([128, 128, 128, 255], i * 4);
+    }
+
+    // 4 cols x 3 rows = 12 lattice slots; omit (col=3, row=2).
+    const boxes: SamBankAcceptedBox[] = [];
+    const unionAlpha = new Uint8Array(w * h);
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        if (c === 3 && r === 2) continue;
+        const bbox = { x: 40 + c * 80, y: 30 + r * 80, width: 48, height: 60 };
+        boxes.push({ score: 0.9, bbox, area: bbox.width * bbox.height });
+        fillRectAlpha(unionAlpha, w, h, bbox);
+      }
+    }
+    expect(boxes).toHaveLength(11);
+
+    const result = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: w,
+      height: h,
+      sourceRgba: grey,
+    });
+
+    expect(result.inferredPanes).toHaveLength(0);
+    expect(result.keptPanes).toHaveLength(11);
+    expect(result.keptPanes.every(p => !p.inferred)).toBe(true);
+    // The 12th slot at (280, 190, 48, 60) must have 0 masked pixels.
+    let inventedPixels = 0;
+    for (let y = 190; y < 250; y += 1) {
+      for (let x = 280; x < 328; x += 1) {
+        if (result.alpha[y * w + x]! > 0) inventedPixels += 1;
+      }
+    }
+    expect(inventedPixels).toBe(0);
+  });
+
+  it('never invents cells when sourceRgba is absent or when fewer than 3 sides show edge evidence', () => {
+    const w = 400;
+    const h = 300;
+    const boxes: SamBankAcceptedBox[] = [];
+    const unionAlpha = new Uint8Array(w * h);
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        if (c === 3 && r === 2) continue;
+        const bbox = { x: 40 + c * 80, y: 30 + r * 80, width: 48, height: 60 };
+        boxes.push({ score: 0.9, bbox, area: bbox.width * bbox.height });
+        fillRectAlpha(unionAlpha, w, h, bbox);
+      }
+    }
+
+    // Without image pixels, never infer.
+    const noImage = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: w,
+      height: h,
+      sourceRgba: null,
+    });
+    expect(noImage.inferredPanes).toHaveLength(0);
+
+    // Draw real dark panes for all 11 detected slots, but only a 2-sided corner (top + left bar) at the 12th slot.
+    const twoSided = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) twoSided.set([110, 110, 108, 255], i * 4);
+    for (const box of boxes) {
+      for (let y = box.bbox.y; y < box.bbox.y + box.bbox.height; y += 1) {
+        for (let x = box.bbox.x; x < box.bbox.x + box.bbox.width; x += 1) {
+          twoSided.set([48, 52, 56, 255], (y * w + x) * 4);
+        }
+      }
+    }
+    // At the 12th slot (280..328, 190..250): darken a large open region extending right & down so only top and left have edges.
+    for (let y = 190; y < h; y += 1) {
+      for (let x = 280; x < w; x += 1) {
+        twoSided.set([48, 52, 56, 255], (y * w + x) * 4);
+      }
+    }
+
+    const partial = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: w,
+      height: h,
+      sourceRgba: twoSided,
+    });
+    expect(partial.inferredPanes).toHaveLength(0);
+  });
+
+  it('rejects a 12th slot whose interior color differs strongly from its detected neighbours even with 4-sided edges', () => {
+    const w = 400;
+    const h = 300;
+    const scene = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) scene.set([110, 110, 108, 255], i * 4);
+    const boxes: SamBankAcceptedBox[] = [];
+    const unionAlpha = new Uint8Array(w * h);
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        const bbox = { x: 40 + c * 80, y: 30 + r * 80, width: 48, height: 60 };
+        const color: readonly [number, number, number, number] = c === 3 && r === 2
+          ? [195, 40, 40, 255] // red sign, NOT a dark glass pane
+          : [48, 52, 56, 255];
+        for (let y = bbox.y; y < bbox.y + bbox.height; y += 1) {
+          for (let x = bbox.x; x < bbox.x + bbox.width; x += 1) {
+            scene.set(color, (y * w + x) * 4);
+          }
+        }
+        if (c === 3 && r === 2) continue;
+        boxes.push({ score: 0.9, bbox, area: bbox.width * bbox.height });
+        fillRectAlpha(unionAlpha, w, h, bbox);
+      }
+    }
+
+    const result = filterRepeatedPaneBank({
+      unionAlpha,
+      acceptedBoxes: boxes,
+      width: w,
+      height: h,
+      sourceRgba: scene,
+    });
+    expect(result.inferredPanes).toHaveLength(0);
+  });
 });
