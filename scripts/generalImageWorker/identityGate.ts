@@ -65,6 +65,12 @@ export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   personEdgeBandSevereFrac: 0.02,
   personEdgeBandExcessDeP95: 5.0,
   personEdgeBandMinDeP95: 10.0,
+  personOuterEdgeMaxDe: 18.0,
+  personOuterEdgeMaxBgFrac: 0.45,
+  personOuterEdgeMaxPerpLab: 6.0,
+  personOuterEdgeMaxBrightenL: 16.0,
+  personOuterEdgeDamagedFrac: 0.02,
+  personOuterEdgeLocalFrac: 0.40,
   personStructureSsim: 0.85,
   personStructureEdgeF1: 0.85,
 });
@@ -75,6 +81,7 @@ export const IDENTITY_GATE_REASONS = Object.freeze({
   personToneShifted: 'person colour tone shifted',
   personGreyed: 'person lost colour and turned grey',
   personSeam: 'visible seam inside the person region',
+  edgesDamaged: 'edges damaged',
   edgesSmeared: 'edges smeared into the subject',
   facialFeaturesShifted: 'facial features shifted',
   personChanged: 'person appearance changed',
@@ -128,6 +135,7 @@ export interface IdentityPersonSafetyMetrics {
   readonly edge_band_de_p95: number;
   readonly edge_band_excess_de_p95: number;
   readonly edge_band_severe_frac: number;
+  readonly outer_edge_damaged_frac: number;
   readonly structure_ssim: number | null;
   readonly structure_edge_f1: number | null;
   readonly surroundings_transform_applied: boolean;
@@ -304,7 +312,27 @@ export function skimageCanny(plane: Float32Array, w: number, h: number, sigma = 
   return out;
 }
 
-interface Frame { readonly w: number; readonly h: number; readonly labS: Float32Array; readonly labC: Float32Array; readonly de: Float32Array; readonly ssim: Float64Array; readonly edgesS: Uint8Array; readonly edgesC: Uint8Array }
+interface Frame { readonly w: number; readonly h: number; readonly rgbaS: Uint8Array; readonly rgbaC: Uint8Array; readonly labS: Float32Array; readonly labC: Float32Array; readonly de: Float32Array; readonly ssim: Float64Array; readonly edgesS: Uint8Array; readonly edgesC: Uint8Array }
+
+const SRGB_TO_LIN = (() => {
+  const lut = new Float64Array(256);
+  for (let i = 0; i < 256; i++) {
+    const c = i / 255;
+    lut[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+  return lut;
+})();
+
+function rgbToLabPixel(r: number, g: number, b: number, out: Float64Array, at = 0): void {
+  const rl = SRGB_TO_LIN[r]!, gl = SRGB_TO_LIN[g]!, bl = SRGB_TO_LIN[b]!;
+  const fx = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+  const x = fx((0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047);
+  const y = fx(0.2126729 * rl + 0.7151522 * gl + 0.072175 * bl);
+  const z = fx((0.0193339 * rl + 0.119192 * gl + 0.9503041 * bl) / 1.08883);
+  out[at] = 116 * y - 16;
+  out[at + 1] = 500 * (x - y);
+  out[at + 2] = 200 * (y - z);
+}
 /** The scorer's text_proxy over `region`. */
 function textProxy(frame: Frame, region: Uint8Array): IdentityTextProxy {
   const { w, h, edgesS, edgesC } = frame, tiles: { x: number; y: number; ds: number; dc: number }[] = [];
@@ -1018,31 +1046,104 @@ function measureStructureTiles(
   return { worstSsim, worstEdgeF1 };
 }
 
+/** Computes unblurred mean Lab of local background (!mask) and local deep interior (mask && distSq > deepSq) around (cx, cy). */
+function localEdgeContext(
+  rgbaS: Uint8Array,
+  rgbaC: Uint8Array,
+  mask: Uint8Array,
+  distAt: (x: number, y: number) => number,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  bgRadius: number,
+  intRadius: number,
+  deepSq: number,
+  fallbackDeepSq: number,
+  outBg: Float64Array,
+  outInt: Float64Array,
+): { hasBg: boolean; hasInt: boolean } {
+  const tmp = new Float64Array(3);
+  let bgN = 0, bgL = 0, bgA = 0, bgB = 0;
+  const bx0 = Math.max(0, cx - bgRadius), bx1 = Math.min(w - 1, cx + bgRadius);
+  const by0 = Math.max(0, cy - bgRadius), by1 = Math.min(h - 1, cy + bgRadius);
+  for (let y = by0; y <= by1; y++) {
+    const row = y * w;
+    for (let x = bx0; x <= bx1; x++) {
+      const j = row + x;
+      if (mask[j]) continue;
+      const p = j * 4;
+      rgbToLabPixel(rgbaC[p]!, rgbaC[p + 1]!, rgbaC[p + 2]!, tmp);
+      bgN++;
+      bgL += tmp[0]!; bgA += tmp[1]!; bgB += tmp[2]!;
+    }
+  }
+  if (bgN > 0) { outBg[0] = bgL / bgN; outBg[1] = bgA / bgN; outBg[2] = bgB / bgN; }
+
+  let intN = 0, intL = 0, intA = 0, intB = 0;
+  let fbN = 0, fbL = 0, fbA = 0, fbB = 0;
+  const ix0 = Math.max(0, cx - intRadius), ix1 = Math.min(w - 1, cx + intRadius);
+  const iy0 = Math.max(0, cy - intRadius), iy1 = Math.min(h - 1, cy + intRadius);
+  for (let y = iy0; y <= iy1; y++) {
+    const row = y * w;
+    for (let x = ix0; x <= ix1; x++) {
+      const j = row + x;
+      if (!mask[j]) continue;
+      const d2 = distAt(x, y);
+      if (d2 > deepSq) {
+        const p = j * 4;
+        rgbToLabPixel(rgbaS[p]!, rgbaS[p + 1]!, rgbaS[p + 2]!, tmp);
+        intN++; intL += tmp[0]!; intA += tmp[1]!; intB += tmp[2]!;
+      } else if (d2 > fallbackDeepSq) {
+        const p = j * 4;
+        rgbToLabPixel(rgbaS[p]!, rgbaS[p + 1]!, rgbaS[p + 2]!, tmp);
+        fbN++; fbL += tmp[0]!; fbA += tmp[1]!; fbB += tmp[2]!;
+      }
+    }
+  }
+  if (intN > 0) { outInt[0] = intL / intN; outInt[1] = intA / intN; outInt[2] = intB / intN; }
+  else if (fbN > 0) { outInt[0] = fbL / fbN; outInt[1] = fbA / fbN; outInt[2] = fbB / fbN; intN = fbN; }
+  return { hasBg: bgN > 0, hasInt: intN > 0 };
+}
+
+interface PersonSafetyInternalResult {
+  readonly metrics: IdentityPersonSafetyMetrics;
+  readonly matteRimCleared: Uint8Array | null;
+}
+
 /**
  * Evaluates per-person safety uniformly across the entire person region (every interior pixel, regardless of
  * complexion, pose, rotation, greyscale or scene tint): strict local tile grids with combined perceptual budgets,
- * interior shift-seam detection, edge-band smear past nominal defringe width, and local tile structure fidelity.
+ * interior shift-seam detection, outer edge-band direction/magnitude/brightening checks (with matte-rim restoration
+ * allowance), inner edge-band smear past nominal defringe width, and local tile structure fidelity.
  */
 function evaluatePersonSafety(
   frame: Frame,
   personInstances: readonly IdentityInstance[],
   thresholds: IdentityGateThresholds,
   surroundingsTransformApplied: boolean,
-): IdentityPersonSafetyMetrics {
-  const { w, h, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
-  const nominalSq = thresholds.personEdgeBandNominalPx * thresholds.personEdgeBandNominalPx;
-  const interiorErodePx = thresholds.personEdgeBandNominalPx + 2;
+): PersonSafetyInternalResult {
+  const { w, h, rgbaS, rgbaC, labS, labC, ssim, edgesS, edgesC } = frame, N = w * h;
+  const nominalPx = thresholds.personEdgeBandNominalPx;
+  const nominalSq = nominalPx * nominalPx;
+  const interiorErodePx = nominalPx + 2;
   const interiorSq = interiorErodePx * interiorErodePx;
   const maxBandSq = thresholds.personEdgeBandMaxPx * thresholds.personEdgeBandMaxPx;
-  const structEdgeErodeSq = (thresholds.personEdgeBandNominalPx + 1) * (thresholds.personEdgeBandNominalPx + 1);
+  const structEdgeErodeSq = (nominalPx + 1) * (nominalPx + 1);
+  const matteBandMaxPx = Math.max(6, nominalPx + 4);
+  const matteBandMaxSq = matteBandMaxPx * matteBandMaxPx;
+  const matteDeepSq = (matteBandMaxPx + 1) * (matteBandMaxPx + 1);
   let totalPersonPx = 0;
   let worstAb = 0, worstHue = 0, worstChromaLoss = 0;
   let worstTileAbP95 = 0, worstTileAbMax = 0, worstCombined = 0;
   let worstSeamP98 = 0, seamTriggered = false;
   let toneTriggered = false, greyTriggered = false;
   let worstEdgeDeP95 = 0, worstEdgeExcessP95 = 0, worstEdgeSevereFrac = 0;
+  let worstOuterDamagedFrac = 0, outerEdgeDamaged = false;
   let worstStructureSsim: number | null = null, worstStructureEdgeF1: number | null = null;
+  let matteRimClearedUnion: Uint8Array | null = null;
   const notes: string[] = [];
+  const bgBuf = new Float64Array(3), intBuf = new Float64Array(3);
 
   for (const instance of personInstances) {
     const mask = toBinary(instance.mask, N);
@@ -1062,7 +1163,6 @@ function evaluatePersonSafety(
       const sRow = y * dw;
       for (let x = 0; x < dw; x++) outsideSub[sRow + x] = mask[fRow + x] ? 0 : 1;
     }
-    // Treat pixels touching the frame edge as inside-bounded rather than outside if mask reaches the frame edge.
     const distSqSub = squaredDistanceTransform(outsideSub, dw, dh);
     const distAt = (x: number, y: number) => distSqSub[(y - dy0) * dw + (x - dx0)]!;
 
@@ -1110,6 +1210,121 @@ function evaluatePersonSafety(
       continue;
     }
 
+    // Pass 1: inspect the edge band (0 < d <= matteBandMaxPx) for legitimate matte-rim restoration toward clean
+    // subject interior AND for outer-edge damage (moving away from source & background, exceeding magnitude, or brightening).
+    const matteRestored = new Uint8Array(N);
+    const outerBand = new Uint8Array(N);
+    const outerBad = new Uint8Array(N);
+    const pixLab = new Float64Array(6);
+    let matteRestoredCount = 0;
+    let outerEdgeCount = 0, outerBadCount = 0;
+    for (let y = minY; y <= maxY; y++) {
+      const row = y * w;
+      for (let x = minX; x <= maxX; x++) {
+        const i = row + x;
+        if (!mask[i]) continue;
+        const d2 = distAt(x, y);
+        if (d2 > matteBandMaxSq) continue;
+        const isOuter = d2 <= nominalSq;
+        if (isOuter) { outerBand[i] = 1; outerEdgeCount++; }
+        const p = i * 4;
+        if (rgbaS[p] === rgbaC[p] && rgbaS[p + 1] === rgbaC[p + 1] && rgbaS[p + 2] === rgbaC[p + 2]) continue;
+        rgbToLabPixel(rgbaS[p]!, rgbaS[p + 1]!, rgbaS[p + 2]!, pixLab, 0);
+        rgbToLabPixel(rgbaC[p]!, rgbaC[p + 1]!, rgbaC[p + 2]!, pixLab, 3);
+        const ls = pixLab[0]!, as = pixLab[1]!, bs = pixLab[2]!;
+        const lc = pixLab[3]!, ac = pixLab[4]!, bc = pixLab[5]!;
+        const de76 = Math.hypot(lc - ls, ac - as, bc - bs);
+        if (de76 <= 4.0) continue;
+
+        const ctx = localEdgeContext(rgbaS, rgbaC, mask, distAt, w, h, x, y, 6, 9, matteDeepSq, interiorSq, bgBuf, intBuf);
+        if (ctx.hasInt) {
+          const distSI = Math.hypot(ls - intBuf[0]!, as - intBuf[1]!, bs - intBuf[2]!);
+          const distCI = Math.hypot(lc - intBuf[0]!, ac - intBuf[1]!, bc - intBuf[2]!);
+          // True matte-rim removal: source edge pixel stood out sharply from clean subject interior (e.g. bright white
+          // studio fringe) and the candidate restored it directly onto the clean subject interior without brightening.
+          const isForeignRim = distSI >= 15 && (ls > intBuf[0]! + 8 || distSI >= 20);
+          if (isForeignRim && distCI <= 0.45 * distSI && distCI <= 12 && lc <= Math.max(ls, intBuf[0]!) + 4) {
+            matteRestored[i] = 1;
+            matteRestoredCount++;
+            continue;
+          }
+        }
+        if (isOuter) {
+          // Outer 2-px defringe may only move edge pixels toward the local background colour by a bounded amount.
+          let permitted = false;
+          if (ctx.hasBg) {
+            const vSB0 = bgBuf[0]! - ls, vSB1 = bgBuf[1]! - as, vSB2 = bgBuf[2]! - bs;
+            const vSC0 = lc - ls, vSC1 = ac - as, vSC2 = bc - bs;
+            const lenSB2 = vSB0 * vSB0 + vSB1 * vSB1 + vSB2 * vSB2;
+            const t = lenSB2 > 1e-6 ? (vSC0 * vSB0 + vSC1 * vSB1 + vSC2 * vSB2) / lenSB2 : -1;
+            const p0 = vSC0 - t * vSB0, p1 = vSC1 - t * vSB1, p2 = vSC2 - t * vSB2;
+            const perp = Math.hypot(p0, p1, p2);
+            const dL = lc - ls;
+            const bgBrighter = bgBuf[0]! > ls + 2;
+            const brightenOk = bgBrighter ? dL <= thresholds.personOuterEdgeMaxBrightenL : dL <= 4.0;
+            if (
+              t >= 0 && t <= thresholds.personOuterEdgeMaxBgFrac &&
+              perp <= thresholds.personOuterEdgeMaxPerpLab &&
+              de76 <= thresholds.personOuterEdgeMaxDe &&
+              brightenOk
+            ) {
+              permitted = true;
+            }
+          }
+          if (!permitted) {
+            outerBad[i] = 1;
+            outerBadCount++;
+          }
+        }
+      }
+    }
+
+    if (outerEdgeCount > 0) {
+      const frac = outerBadCount / outerEdgeCount;
+      if (frac > worstOuterDamagedFrac) worstOuterDamagedFrac = frac;
+      if (outerBadCount >= 24 && frac >= thresholds.personOuterEdgeDamagedFrac) outerEdgeDamaged = true;
+      if (!outerEdgeDamaged && outerBadCount >= 24) {
+        const winSize = 32, winStride = 16;
+        for (let ty = minY; ty <= maxY && !outerEdgeDamaged; ty += winStride) {
+          const ty1 = Math.min(maxY + 1, ty + winSize);
+          for (let tx = minX; tx <= maxX && !outerEdgeDamaged; tx += winStride) {
+            const tx1 = Math.min(maxX + 1, tx + winSize);
+            let wOuter = 0, wBad = 0;
+            for (let y = ty; y < ty1; y++) {
+              const row = y * w;
+              for (let x = tx; x < tx1; x++) {
+                const i = row + x;
+                if (outerBand[i]) { wOuter++; if (outerBad[i]) wBad++; }
+              }
+            }
+            if (wOuter >= 24 && wBad / wOuter >= thresholds.personOuterEdgeLocalFrac) outerEdgeDamaged = true;
+          }
+        }
+      }
+    }
+
+    // Dilate verified matte-rim restoration mask slightly (bounded to the rim zone) so sigma-1 Lab blur bleed from
+    // removing a 5-px matte rim does not falsely trigger interior colour, seam, or edge-smear alarms.
+    let matteIgnore: Uint8Array | null = null;
+    if (matteRestoredCount >= 32) {
+      const subRestored = sliceU8(matteRestored, w, minX, minY, bboxW, bboxH);
+      const subDil = dilate(subRestored, bboxW, bboxH, 3);
+      matteIgnore = new Uint8Array(N);
+      if (!matteRimClearedUnion) matteRimClearedUnion = new Uint8Array(N);
+      for (let y = 0; y < bboxH; y++) {
+        const fRow = (minY + y) * w + minX;
+        const sRow = y * bboxW;
+        for (let x = 0; x < bboxW; x++) {
+          if (!subDil[sRow + x]) continue;
+          const fi = fRow + x;
+          if (mask[fi] && distAt(minX + x, minY + y) <= maxBandSq) {
+            matteIgnore[fi] = 1;
+            matteRimClearedUnion[fi] = 1;
+          }
+        }
+      }
+    }
+
     const interior = new Uint8Array(N);
     const structMask = new Uint8Array(N);
     let innerN = 0, abSum = 0, hueSum = 0, hueN = 0, csSum = 0, ccSum = 0;
@@ -1120,6 +1335,7 @@ function evaluatePersonSafety(
       for (let x = minX; x <= maxX; x++) {
         const i = row + x;
         if (!mask[i]) continue;
+        if (matteIgnore && matteIgnore[i]) continue;
         const d2 = distAt(x, y);
         const ls = labS[i * 3]!, as = labS[i * 3 + 1]!, bs = labS[i * 3 + 2]!;
         const lc = labC[i * 3]!, ac = labC[i * 3 + 1]!, bc = labC[i * 3 + 2]!;
@@ -1253,6 +1469,9 @@ function evaluatePersonSafety(
   if (seamTriggered) {
     reasons.push(IDENTITY_GATE_REASONS.personSeam);
   }
+  if (outerEdgeDamaged) {
+    reasons.push(IDENTITY_GATE_REASONS.edgesDamaged);
+  }
   if (
     worstEdgeSevereFrac >= thresholds.personEdgeBandSevereFrac ||
     (worstEdgeExcessP95 >= thresholds.personEdgeBandExcessDeP95 && worstEdgeDeP95 >= thresholds.personEdgeBandMinDeP95)
@@ -1267,22 +1486,26 @@ function evaluatePersonSafety(
   }
 
   return {
-    person_px: totalPersonPx,
-    ab_mean: round(worstAb, 3),
-    hue_deg: round(worstHue, 3),
-    chroma_loss: round(worstChromaLoss, 4),
-    tile_ab_p95: round(worstTileAbP95, 3),
-    tile_ab_max: round(worstTileAbMax, 3),
-    combined_max: round(worstCombined, 3),
-    seam_lab_p98: round(worstSeamP98, 3),
-    edge_band_de_p95: round(worstEdgeDeP95, 3),
-    edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
-    edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
-    structure_ssim: worstStructureSsim === null ? null : round(worstStructureSsim, 4),
-    structure_edge_f1: worstStructureEdgeF1 === null ? null : round(worstStructureEdgeF1, 4),
-    surroundings_transform_applied: surroundingsTransformApplied,
-    notes,
-    reasons,
+    metrics: {
+      person_px: totalPersonPx,
+      ab_mean: round(worstAb, 3),
+      hue_deg: round(worstHue, 3),
+      chroma_loss: round(worstChromaLoss, 4),
+      tile_ab_p95: round(worstTileAbP95, 3),
+      tile_ab_max: round(worstTileAbMax, 3),
+      combined_max: round(worstCombined, 3),
+      seam_lab_p98: round(worstSeamP98, 3),
+      edge_band_de_p95: round(worstEdgeDeP95, 3),
+      edge_band_excess_de_p95: round(worstEdgeExcessP95, 3),
+      edge_band_severe_frac: round(worstEdgeSevereFrac, 4),
+      outer_edge_damaged_frac: round(worstOuterDamagedFrac, 4),
+      structure_ssim: worstStructureSsim === null ? null : round(worstStructureSsim, 4),
+      structure_edge_f1: worstStructureEdgeF1 === null ? null : round(worstStructureEdgeF1, 4),
+      surroundings_transform_applied: surroundingsTransformApplied,
+      notes,
+      reasons,
+    },
+    matteRimCleared: matteRimClearedUnion,
   };
 }
 
@@ -1299,6 +1522,15 @@ function regionDeSsim(frame: Frame, region: Uint8Array): { deP95: number; ssim: 
   }
   vals.sort();
   return { deP95: sortedPercentile(vals, 95), ssim: ss / n };
+}
+
+function sliceRgba(src: Uint8Array, w: number, x0: number, y0: number, cw: number, ch: number): Uint8Array {
+  const out = new Uint8Array(cw * ch * 4);
+  for (let y = 0; y < ch; y++) {
+    const srcStart = ((y0 + y) * w + x0) * 4;
+    out.set(src.subarray(srcStart, srcStart + cw * 4), y * cw * 4);
+  }
+  return out;
 }
 
 function sliceFloat3(src: Float32Array, w: number, x0: number, y0: number, cw: number, ch: number): Float32Array {
@@ -1366,7 +1598,7 @@ function evaluatePeopleWithSurroundings(
 
   let personPx = 0;
   let abMean = 0, hueDeg = 0, chromaLoss = 0, tileAbP95 = 0, tileAbMax = 0, combinedMax = 0;
-  let seamP98 = 0, edgeDeP95 = 0, edgeExcessP95 = 0, edgeSevereFrac = 0;
+  let seamP98 = 0, edgeDeP95 = 0, edgeExcessP95 = 0, edgeSevereFrac = 0, outerEdgeDamagedFrac = 0;
   let structureSsim: number | null = null, structureEdgeF1: number | null = null;
   let anyTransformApplied = false;
   let anyFailed = false;
@@ -1388,11 +1620,20 @@ function evaluatePeopleWithSurroundings(
     if (s.edge_band_de_p95 > edgeDeP95) edgeDeP95 = s.edge_band_de_p95;
     if (s.edge_band_excess_de_p95 > edgeExcessP95) edgeExcessP95 = s.edge_band_excess_de_p95;
     if (s.edge_band_severe_frac > edgeSevereFrac) edgeSevereFrac = s.edge_band_severe_frac;
+    if (s.outer_edge_damaged_frac > outerEdgeDamagedFrac) outerEdgeDamagedFrac = s.outer_edge_damaged_frac;
     if (s.structure_ssim !== null && (structureSsim === null || s.structure_ssim < structureSsim)) structureSsim = s.structure_ssim;
     if (s.structure_edge_f1 !== null && (structureEdgeF1 === null || s.structure_edge_f1 < structureEdgeF1)) structureEdgeF1 = s.structure_edge_f1;
     if (s.surroundings_transform_applied) anyTransformApplied = true;
     for (const n of s.notes) addNote(n);
     for (const r of s.reasons) addReason(r);
+  };
+
+  const subtractMask = (base: Uint8Array, exclude: Uint8Array | null): Uint8Array => {
+    if (!exclude) return base;
+    const out = new Uint8Array(base.length);
+    let any = false;
+    for (let i = 0; i < base.length; i++) if (base[i] && !exclude[i]) { out[i] = 1; any = true; }
+    return any ? out : base;
   };
 
   for (const instance of protectedPeopleInstances) {
@@ -1401,8 +1642,9 @@ function evaluatePeopleWithSurroundings(
     if (bbox.count === 0) continue;
     const eroded = erode(mask, w, h, erodePx);
     const evalMask = eroded.some(Boolean) ? eroded : mask;
-    const rawBody = regionDeSsim(frame, evalMask);
-    const rawSafety = evaluatePersonSafety(frame, [instance], thresholds, false);
+    const rawEval = evaluatePersonSafety(frame, [instance], thresholds, false);
+    const rawSafety = rawEval.metrics;
+    const rawBody = regionDeSsim(frame, subtractMask(evalMask, rawEval.matteRimCleared));
     const rawBodyFailed = rawBody.ssim < thresholds.personSsim || rawBody.deP95 >= thresholds.personDeP95;
     if (!rawBodyFailed && rawSafety.reasons.length === 0) {
       absorb(rawSafety);
@@ -1438,9 +1680,12 @@ function evaluatePeopleWithSurroundings(
     const Le = lightnessPlane(expectedCrop, cropN);
     const LcCrop = sliceF32(Lc, w, cropX0, cropY0, cropW, cropH);
     const edgesCCrop = sliceU8(frame.edgesC, w, cropX0, cropY0, cropW, cropH);
+    const candCrop = sliceRgba(candidate, w, cropX0, cropY0, cropW, cropH);
     const cropFrame: Frame = {
       w: cropW,
       h: cropH,
+      rgbaS: expectedCrop,
+      rgbaC: candCrop,
       labS: labE,
       labC: labCCrop,
       de: deRes,
@@ -1454,8 +1699,9 @@ function evaluatePeopleWithSurroundings(
       mask: maskCrop,
       ...(fb ? { faceBox: { x0: fb.x0 - cropX0, y0: fb.y0 - cropY0, x1: fb.x1 - cropX0, y1: fb.y1 - cropY0 } } : {}),
     };
-    const resBody = regionDeSsim(cropFrame, evalMaskCrop);
-    const resSafety = evaluatePersonSafety(cropFrame, [croppedInstance], thresholds, true);
+    const resEval = evaluatePersonSafety(cropFrame, [croppedInstance], thresholds, true);
+    const resSafety = resEval.metrics;
+    const resBody = regionDeSsim(cropFrame, subtractMask(evalMaskCrop, resEval.matteRimCleared));
     const resBodyFailed = resBody.ssim < thresholds.personSsim || resBody.deP95 >= thresholds.personDeP95;
     absorb(resSafety);
     if (resBodyFailed || resSafety.reasons.length > 0) {
@@ -1479,6 +1725,7 @@ function evaluatePeopleWithSurroundings(
       edge_band_de_p95: round(edgeDeP95, 3),
       edge_band_excess_de_p95: round(edgeExcessP95, 3),
       edge_band_severe_frac: round(edgeSevereFrac, 4),
+      outer_edge_damaged_frac: round(outerEdgeDamagedFrac, 4),
       structure_ssim: structureSsim === null ? null : round(structureSsim, 4),
       structure_edge_f1: structureEdgeF1 === null ? null : round(structureEdgeF1, 4),
       surroundings_transform_applied: anyTransformApplied,
@@ -1529,7 +1776,7 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     const labS = blurredLab(source, W, H), labC = blurredLab(candidate, W, H), de = new Float32Array(N);
     for (let i = 0; i < N; i++) de[i] = ciede2000(labS[i * 3]!, labS[i * 3 + 1]!, labS[i * 3 + 2]!, labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!);
     const Ls = lightnessPlane(source, N), Lc = lightnessPlane(candidate, N);
-    const frame: Frame = { w: W, h: H, labS, labC, de, ssim: ssimMap(Ls, Lc, W, H), edgesS: skimageCanny(Ls, W, H), edgesC: skimageCanny(Lc, W, H) };
+    const frame: Frame = { w: W, h: H, rgbaS: source, rgbaC: candidate, labS, labC, de, ssim: ssimMap(Ls, Lc, W, H), edgesS: skimageCanny(Ls, W, H), edgesC: skimageCanny(Lc, W, H) };
     const sorted = Float32Array.from(de).sort();
     frameP95 = round(sortedPercentile(sorted, 95), 3); frameMedian = round(sortedPercentile(sorted, 50), 3);
     if (hueRegion) products = regionMetrics(frame, hueRegion);

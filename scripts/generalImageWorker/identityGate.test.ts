@@ -770,4 +770,84 @@ describe('identity gate', () => {
     expect(evaluateIdentityGate({ source: cSrc, candidate: cCand, width: cw, height: ch, instances: [{ kind: 'person', mask: adultMask }, { kind: 'person', mask: childMask }] }).pass, 'child beside adult subtle face cast must fail').toBe(false);
     expect(evaluateIdentityGate({ source: cSrc, candidate: cSrc, width: cw, height: ch, instances: [{ kind: 'person', mask: adultMask }, { kind: 'person', mask: childMask }] }).pass, 'child beside adult control must pass').toBe(true);
   });
+
+  it('catches hairline bright outlines and off-axis outer edge damage as edges damaged while passing a correct 2-px defringe and uniform 5-px matte rim removal', () => {
+    const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // 1. Hairline +110 RGB on ~150 pixels within 2 px of top silhouette above hairline -> MUST FAIL as 'edges damaged'.
+    const hw = 180, hh = 240, hn = hw * hh;
+    const hSrc = new Uint8Array(hn * 4);
+    const hMask = new Uint8Array(hn);
+    for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) {
+      const i = y * hw + x;
+      let r = 182, g = 184, b = 180;
+      if (x >= 55 && x < 125 && y >= 24 && y < 220) {
+        hMask[i] = 1;
+        if (y < 44) { r = 64; g = 54; b = 46; } // dark hair
+        else if (y < 86) { r = 214; g = 170; b = 142; } // face
+        else { r = 52; g = 74; b = 104; } // torso
+      }
+      hSrc.set([r, g, b, 255], i * 4);
+    }
+    const hairline = new Uint8Array(hSrc);
+    let hairPx = 0;
+    for (let y = 24; y < 44; y++) for (let x = 55; x < 125; x++) {
+      const distEdge = Math.min(x - 55, 124 - x, y - 24, 219 - y);
+      if (distEdge < 2) {
+        hairPx++;
+        const p = (y * hw + x) * 4;
+        hairline[p] = clamp8(hairline[p]! + 110);
+        hairline[p + 1] = clamp8(hairline[p + 1]! + 110);
+        hairline[p + 2] = clamp8(hairline[p + 2]! + 110);
+      }
+    }
+    expect(hairPx).toBeGreaterThanOrEqual(140);
+    const hairRes = evaluateIdentityGate({ source: hSrc, candidate: hairline, width: hw, height: hh, instances: [{ kind: 'person', mask: hMask }] });
+    expect(hairRes.pass, 'hairline +110 bright outline must fail').toBe(false);
+    expect(hairRes.failures).toContain('person-identity');
+    expect(hairRes.reasons).toContain('edges damaged');
+
+    // 2. Off-axis chromatic outline (+70 green, -50 red/blue) within 2 px of silhouette -> MUST FAIL as 'edges damaged'.
+    const offAxis = new Uint8Array(hSrc);
+    for (let y = 24; y < 80; y++) for (let x = 55; x < 125; x++) {
+      const distEdge = Math.min(x - 55, 124 - x, y - 24, 219 - y);
+      if (distEdge < 2) {
+        const p = (y * hw + x) * 4;
+        offAxis[p] = clamp8(offAxis[p]! - 50);
+        offAxis[p + 1] = clamp8(offAxis[p + 1]! + 70);
+        offAxis[p + 2] = clamp8(offAxis[p + 2]! - 50);
+      }
+    }
+    const offRes = evaluateIdentityGate({ source: hSrc, candidate: offAxis, width: hw, height: hh, instances: [{ kind: 'person', mask: hMask }] });
+    expect(offRes.pass, 'off-axis outer edge damage must fail').toBe(false);
+    expect(offRes.reasons).toContain('edges damaged');
+
+    // 3. Correct 2-px defringe on a pale-fringed cut-out AND 4. Uniform 5-px matte rim removal -> BOTH MUST PASS.
+    for (const rimWidth of [2, 5]) {
+      const dw = 200, dh = 200, dn = dw * dh;
+      const dSrc = new Uint8Array(dn * 4);
+      const dCand = new Uint8Array(dn * 4);
+      const dMask = new Uint8Array(dn);
+      const cx = 100, cy = 100, R = 60;
+      for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
+        const i = y * dw + x;
+        const distFromCenter = Math.hypot(x - cx, y - cy);
+        if (distFromCenter <= R) {
+          dMask[i] = 1;
+          const depth = R - distFromCenter;
+          if (depth <= rimWidth) {
+            dSrc.set([235, 235, 235, 255], i * 4); // pale white matte fringe in source
+          } else {
+            dSrc.set([40, 60, 140, 255], i * 4); // clean subject interior
+          }
+          dCand.set([40, 60, 140, 255], i * 4); // matte rim cleanly removed to subject interior
+        } else {
+          dSrc.set([60, 70, 60, 255], i * 4);
+          dCand.set([60, 70, 60, 255], i * 4);
+        }
+      }
+      const rimRes = evaluateIdentityGate({ source: dSrc, candidate: dCand, width: dw, height: dh, instances: [{ kind: 'person', mask: dMask }] });
+      expect(rimRes.pass, `uniform ${rimWidth}-px matte rim removal must pass`).toBe(true);
+      expect(rimRes.failures).toEqual([]);
+    }
+  });
 });
