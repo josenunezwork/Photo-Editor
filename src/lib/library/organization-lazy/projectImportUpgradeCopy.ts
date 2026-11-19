@@ -53,7 +53,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   dialogTitle: 'Replace Matching Photos',
   closeDialog: 'Close',
   dialogDescription:
-    'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions.',
+    'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions. You can undo this.',
   selectAll: 'Select All Safe Matches',
   clearSelection: 'Clear Selection',
   selectionSummary: (selected: number, total: number): string =>
@@ -93,7 +93,12 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   rejectBadge: 'Reject',
   starsBadge: (rating: number): string => '★'.repeat(rating),
   versionsBadge: (count: number): string => countNoun(count, 'earlier version'),
-  replacedSummary: (replaced: number, skipped: readonly { title: string; reason: string }[], stopped: boolean): string => {
+  replacedSummary: (
+    replaced: number,
+    skipped: readonly { title: string; reason: string }[],
+    stopped: boolean,
+    allLarger = false,
+  ): string => {
     const distinctReasons: string[] = [];
     for (const item of skipped) {
       if (!distinctReasons.includes(item.reason)) distinctReasons.push(item.reason);
@@ -105,12 +110,25 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
       if (stopped) return 'Stopped before any photos were replaced. Both copies were kept.';
       return `Could not replace ${countNoun(skipped.length, 'photo')} — kept separate${reasonText}.`;
     }
-    const base = `${stopped ? 'Stopped · ' : ''}Replaced ${countNoun(replaced, 'photo')} with the new ${replaced === 1 ? 'file' : 'files'}. Every replaced photo keeps its earlier file in Versions.`;
+    const replacementTarget = allLarger
+      ? (replaced === 1 ? 'a larger original' : 'larger originals')
+      : (replaced === 1 ? 'the new file' : 'the new files');
+    const base = `${stopped ? 'Stopped · ' : ''}Replaced ${countNoun(replaced, 'photo')} with ${replacementTarget}. Every replaced photo keeps its earlier file in Versions.`;
     if (skipped.length === 0) return base;
     return `${base} Kept ${countNoun(skipped.length, 'photo')} separate${reasonText}.`;
   },
-  undoneSummary: (restored: number, skippedTitles: readonly string[] = []): string => {
-    const base = `Undid replace — restored ${countNoun(restored, 'earlier photo')} and put back the imported ${restored === 1 ? 'tile' : 'tiles'}.`;
+  undoneSummary: (restored: number, skippedTitles: readonly string[] = [], allLarger = false): string => {
+    const restoredPhrase = restored === 1
+      ? 'the earlier photo is back'
+      : `${countNoun(restored, 'earlier photo')} are back`;
+    const keptFilesPhrase = allLarger
+      ? (restored === 1
+          ? 'the larger file remains in this project as a separate photo'
+          : 'the larger files remain in this project as separate photos')
+      : (restored === 1
+          ? 'the new file remains in this project as a separate photo'
+          : 'the new files remain in this project as separate photos');
+    const base = `Undid replace — ${restoredPhrase}; ${keptFilesPhrase}.`;
     if (skippedTitles.length === 0) return base;
     return `${base} ${changedAfterReplaceSentence(skippedTitles)}`;
   },

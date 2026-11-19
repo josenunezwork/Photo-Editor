@@ -133,6 +133,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     fireEvent.click(openBtn);
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
     expect(within(dialog).getByText(UPGRADE_COPY.dialogDescription)).toBeTruthy();
+    expect(dialog.textContent).toContain('You can undo this.');
     expect(within(dialog).getAllByText(dimensionText(320, 320))).toHaveLength(8);
     expect(within(dialog).getAllByText(dimensionText(1200, 1200))).toHaveLength(8);
 
@@ -165,7 +166,9 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
     const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
     expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
-    expect(screen.getByText(/Every replaced photo keeps its earlier file in Versions\./u)).toBeTruthy();
+    expect(screen.getByText(/Replaced 7 photos with larger originals\. Every replaced photo keeps its earlier file in Versions\./u)).toBeTruthy();
+    const bannerAfterReplace = document.querySelector('[data-project-import-results]')?.textContent ?? '';
+    expect(bannerAfterReplace).not.toContain('Added 8 photos');
     fireEvent.click(undoBtn);
 
     await waitFor(async () => {
@@ -174,7 +177,9 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
       expect(restored.documents[0]).toMatchObject({ id: 'ex-0', width: 320, height: 320, rating: 4, flag: 'pick' });
       expect(restored.documents[0]!.versions).toBeUndefined();
     });
-    expect(await screen.findByText(UPGRADE_COPY.undoneSummary(7))).toBeTruthy();
+    const undoneNode = await screen.findByText(UPGRADE_COPY.undoneSummary(7, [], true));
+    expect(undoneNode.textContent).not.toMatch(/\btiles?\b/iu);
+    expect(undoneNode.textContent).toContain('separate photos');
   });
 
   it('unticks smaller, reshaped, and copy-marker incoming files by default and shows plain-word notes', async () => {
@@ -282,7 +287,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
     expect(screen.getByText('Undo is available until you leave this page')).toBeTruthy();
     expect(screen.getByText(
-      'Stopped · Replaced 1 photo with the new file. Every replaced photo keeps its earlier file in Versions.',
+      'Stopped · Replaced 1 photo with a larger original. Every replaced photo keeps its earlier file in Versions.',
     )).toBeTruthy();
 
     const afterStopped = (await loadProjectStrict('p1'))!;

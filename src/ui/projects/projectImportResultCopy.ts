@@ -9,7 +9,7 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   resultOption: (result: ProjectImportResult) => `${result.id} · ${PROJECT_IMPORT_RESULT_COPY.notice(result)}`,
   loading: 'Loading import results…', loadingUpgrade: 'Loading matching photos…', unavailable: 'Import results could not be opened. The retained result is still available; review it again when the optional view can load.',
   details: 'Details', resolved: 'Files found', added: 'Photos added', skipped: 'Skipped', tail: 'Not added',
-  unknown: 'Unknown', returned: 'Photos added', alreadyInProjectStatus: 'Already in project', stopped: 'Import stopped', incomplete: 'Import interrupted',
+  unknown: 'Unknown', returned: 'Photos added', replacedStatus: 'Photos replaced', undoneStatus: 'Replace undone', alreadyInProjectStatus: 'Already in project', stopped: 'Import stopped', incomplete: 'Import interrupted',
   filename: 'Filename', outcome: 'Result', reason: 'Reason',
   skipRow: 'Skipped', tailRow: 'Not attempted', noReason: 'The importer did not attempt this input.',
   noRows: 'No files need attention.',
@@ -30,21 +30,33 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   notice: (result: ProjectImportResult): string => {
     const status = result.kind === 'incomplete'
       ? PROJECT_IMPORT_RESULT_COPY.incomplete
-      : result.stopped
-        ? PROJECT_IMPORT_RESULT_COPY.stopped
-        : (result.reportedAdded ?? 0) === 0 && (result.alreadyInProject ?? 0) > 0
-          ? PROJECT_IMPORT_RESULT_COPY.alreadyInProjectStatus
-          : PROJECT_IMPORT_RESULT_COPY.returned;
+      : result.upgrade?.phase === 'replaced' && result.upgrade.replacedCount > 0
+        ? PROJECT_IMPORT_RESULT_COPY.replacedStatus
+        : result.upgrade?.phase === 'undone'
+          ? PROJECT_IMPORT_RESULT_COPY.undoneStatus
+          : result.stopped
+            ? PROJECT_IMPORT_RESULT_COPY.stopped
+            : (result.reportedAdded ?? 0) === 0 && (result.alreadyInProject ?? 0) > 0
+              ? PROJECT_IMPORT_RESULT_COPY.alreadyInProjectStatus
+              : PROJECT_IMPORT_RESULT_COPY.returned;
     return `“${result.projectName.text}” · ${PROJECT_IMPORT_RESULT_COPY.route(result.route)} · ${status}`;
   },
   route: (route: ProjectImportRoute): string => ({ files: 'Files', folder: 'Folder', 'detail-drop': 'Dropped photos', 'card-drop': 'Dropped photos' })[route],
   count: (value: number | null): string => value === null ? PROJECT_IMPORT_RESULT_COPY.unknown : value.toLocaleString(),
   summary: (result: ProjectImportResult): string => {
     if (result.kind === 'incomplete') return PROJECT_IMPORT_RESULT_COPY.incompleteBody;
-    const added = result.reportedAdded ?? 0;
+    const replacedCount = result.upgrade?.phase === 'replaced' ? result.upgrade.replacedCount : 0;
+    const rawAdded = result.reportedAdded ?? 0;
+    const added = replacedCount > 0 ? Math.max(0, rawAdded - replacedCount) : rawAdded;
     const already = result.alreadyInProject ?? 0;
     const parts: string[] = [];
-    if (added > 0 || (already === 0 && !result.skipped && !result.unattempted)) {
+    if (result.upgrade?.phase === 'undone') {
+      if (already > 0) parts.push(PROJECT_IMPORT_RESULT_COPY.alreadyInProject(already));
+      if (result.skipped) parts.push(`${result.skipped} skipped`);
+      if (result.unattempted) parts.push(`${result.unattempted} not added`);
+      return parts.join(' · ');
+    }
+    if (added > 0 || (replacedCount === 0 && already === 0 && !result.skipped && !result.unattempted)) {
       parts.push(`Added ${countNoun(added, 'photo')}`);
     }
     if (already > 0) parts.push(PROJECT_IMPORT_RESULT_COPY.alreadyInProject(already));

@@ -63,14 +63,19 @@ export async function executeImportUpgradeSelection(input: {
     },
     { isPhotoOpenInCurrentTab },
   );
+  const replacedIds = new Set(runResult.undoReceipt?.entries.map(entry => entry.existingId) ?? []);
+  const replacedPairs = input.selectedPairs.filter(pair => replacedIds.has(pair.existingId));
+  const allLarger = replacedPairs.length > 0 && replacedPairs.every(pair => pair.sizeChange === 'larger');
   return {
     phase: 'replaced',
     replacedCount: runResult.replacedCount,
+    allLarger,
     skipped: runResult.skipped,
     summaryText: PROJECT_IMPORT_UPGRADE_COPY.replacedSummary(
       runResult.replacedCount,
       runResult.skipped,
       runResult.stopped,
+      allLarger,
     ),
     undoReceipt: runResult.undoReceipt,
     undoing: false,
@@ -80,6 +85,7 @@ export async function executeImportUpgradeSelection(input: {
 
 export async function executeImportUpgradeUndo(
   receipt: ProjectImportUpgradeUndoReceipt,
+  allLarger = false,
 ): Promise<
   | { readonly status: 'undone'; readonly state: ProjectImportUpgradeState }
   | { readonly status: 'refused'; readonly reason: string }
@@ -93,6 +99,7 @@ export async function executeImportUpgradeUndo(
         summaryText: PROJECT_IMPORT_UPGRADE_COPY.undoneSummary(
           outcome.restoredCount,
           outcome.skippedTitles,
+          allLarger,
         ),
       },
     };
@@ -242,10 +249,11 @@ export function createImportUpgradeController(host: {
     const report = owner?.reports.find(entry => entry.id === id);
     if (!owner || report?.upgrade?.phase !== 'replaced' || !report.upgrade.undoReceipt || report.upgrade.undoing) return;
     const receipt = report.upgrade.undoReceipt;
+    const allLarger = report.upgrade.allLarger ?? false;
     host.updateReport(owner, id, entry => entry.upgrade?.phase === 'replaced'
       ? { ...entry, upgrade: { ...entry.upgrade, undoing: true, undoError: null } }
       : entry);
-    void executeImportUpgradeUndo(receipt).then(outcome => {
+    void executeImportUpgradeUndo(receipt, allLarger).then(outcome => {
       if (host.current() !== owner) return;
       host.updateReport(owner, id, entry => {
         if (entry.upgrade?.phase !== 'replaced') return entry;

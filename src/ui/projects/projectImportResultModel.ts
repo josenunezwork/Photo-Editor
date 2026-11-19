@@ -39,6 +39,7 @@ export type ProjectImportUpgradeState =
   | {
       readonly phase: 'replaced';
       readonly replacedCount: number;
+      readonly allLarger?: boolean;
       readonly skipped: readonly import('@/lib/library/organization-lazy/projectImportUpgradeActions').ImportUpgradeSkippedPair[];
       readonly summaryText: string;
       readonly undoReceipt: import('@/lib/library/organization-lazy/projectImportUpgradeActions').ProjectImportUpgradeUndoReceipt | null;
