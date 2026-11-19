@@ -20,6 +20,9 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 vi.mock('./generalImageOriginalReferenceIntake', () => ({
@@ -588,5 +591,197 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(actionBar.querySelector('[data-general-image-paid-hold="proceed"]')?.textContent).toBe('1 image · up to $1.50 held');
     expect(actionBar.querySelector('[data-general-image-paid-hold="send"]')?.textContent).toBe('1 image · up to $1.50 held');
     expect(document.querySelector('[data-general-image-result-headline]')?.textContent).toContain('(2 of 3 sent)');
+  });
+
+  it('Start Again and Try Again after $1.30 failed edit + planner rate limit on $2.00 keep the same assignment and are refused by the $0.70 left', async () => {
+    const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+    const taskAssignments = new Map<string, string>();
+    let imageDispatches = 0;
+    let proposeCount = 0;
+    let taskSeq = 0;
+    const liveWorkerStatus: GeneralImageWorkerStatus = {
+      ...geminiWorker,
+      provider: GENERAL_IMAGE_TEST_POLICY.plannerProvider,
+    };
+    const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
+      status: vi.fn(async () => liveWorkerStatus),
+      propose: vi.fn(async req => {
+        if (req.assignmentId) taskAssignments.set(req.taskId, req.assignmentId);
+        proposeCount += 1;
+        if (proposeCount === 1) {
+          const src = req.assets.find(asset => asset.role === 'source')!;
+          const msk = req.assets.find(asset => asset.role === 'mask');
+          return generalImageTestTurn(req, {
+            kind: 'image-edit',
+            sourceAssetId: src.id,
+            ...(msk ? { maskAssetId: msk.id } : {}),
+            prompt: 'Make the locker glass look real.',
+            explanation: 'Paid image edit attempt.',
+          });
+        }
+        throw new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited');
+      }),
+      experiment: vi.fn(async () => { throw new Error('unused'); }),
+      imageEdit: vi.fn(async req => {
+        imageDispatches += 1;
+        const asg = taskAssignments.get(req.taskId) ?? '';
+        const entry = assignments.get(asg);
+        if (entry) entry.settledMicros += 1_300_000;
+        throw new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
+          chargedMicros: 1_300_000,
+          costStatus: 'actual',
+          reservedMicros: 1_500_000,
+        });
+      }),
+      spendLedger: vi.fn(async assignmentId => {
+        const entry = assignmentId ? assignments.get(assignmentId) : undefined;
+        const settledMicros = entry?.settledMicros ?? 0;
+        const allowanceMicros = entry?.allowanceMicros ?? 0;
+        return {
+          version: GENERAL_IMAGE_PROTOCOL,
+          ledgerState: 'ready' as const,
+          assignment: entry && assignmentId ? {
+            assignmentId,
+            allowanceMicros,
+            settledMicros,
+            heldMicros: 0,
+            unconfirmedMicros: 0,
+            unmatchedMicros: 0,
+            remainingMicros: Math.max(0, allowanceMicros - settledMicros),
+            calls: settledMicros > 0 ? [{
+              reservationId: 'res-failed-1',
+              assignmentId,
+              taskId: 'task-1',
+              reservedMicros: 1_500_000,
+              heldAt: 1,
+              status: 'settled' as const,
+              dispatched: true,
+              chargedMicros: settledMicros,
+              costStatus: 'actual' as const,
+              estimated: false,
+              settledAt: 2,
+            }] : [],
+            unmatched: [],
+          } : null,
+          unconfirmed: [],
+        };
+      }),
+      setSpendAllowance: vi.fn(async (assignmentId, allowanceMicros) => {
+        const existing = assignments.get(assignmentId) ?? { allowanceMicros, settledMicros: 0 };
+        existing.allowanceMicros = allowanceMicros;
+        assignments.set(assignmentId, existing);
+        return {
+          version: GENERAL_IMAGE_PROTOCOL,
+          assignment: {
+            assignmentId,
+            allowanceMicros: existing.allowanceMicros,
+            settledMicros: existing.settledMicros,
+            heldMicros: 0,
+            unconfirmedMicros: 0,
+            unmatchedMicros: 0,
+            remainingMicros: Math.max(0, existing.allowanceMicros - existing.settledMicros),
+            calls: [],
+            unmatched: [],
+          },
+          unconfirmed: [],
+        };
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: import('@/lib/automation/generalImage/types').GeneralImageCanvasPort = {
+      capture: vi.fn(async () => captureFixture),
+      publish: vi.fn(async () => ({ status: 'invalid' as const })),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => `task-${++taskSeq}`,
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+
+    const maskPixels = encodeGeneralImagePixels(2, 2, new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0]))!;
+    const areaCapture: GeneralImageCapture = {
+      ...captureFixture,
+      selectionMask: { id: 'mask', name: 'mask.png', role: 'mask', ...maskPixels },
+      areaOrigin: 'person',
+    };
+
+    render(
+      <GeneralImageTaskPanel
+        initialGoal="Make locker glass look real."
+        onClose={vi.fn()}
+        pairWorker={vi.fn(async () => ({ controller, status: liveWorkerStatus }))}
+        readAsset={vi.fn(async () => null)}
+        captureCurrentPhoto={vi.fn(async () => areaCapture)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+
+    await waitFor(() => {
+      const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]');
+      expect(card).toBeTruthy();
+      expect(card?.querySelector('[data-general-image-terminal-spend="true"]')?.textContent).toContain('$1.30');
+    });
+    expect(imageDispatches).toBe(1);
+    expect(assignments.size).toBe(1);
+
+    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
+    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
+    expect(startAgain.disabled).toBe(true);
+    expect(card.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
+
+    // ActionBar Try Again must also be disabled by the $0.70 remaining allowance.
+    const tryAgain = screen.getByRole('button', { name: 'Try Again' }) as HTMLButtonElement;
+    expect(tryAgain.disabled).toBe(true);
+
+    // Even attempting clicks must never create a fresh $2.00 assignment or dispatch another $1.50 hold.
+    fireEvent.click(startAgain);
+    fireEvent.click(tryAgain);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(assignments.size).toBe(1);
+    expect(imageDispatches).toBe(1);
+  });
+
+  it('Start Again preserves the same assignment ID and remaining allowance when $0.40 was spent of $2.00', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView,
+        taskId: 'task-1',
+        assignmentId: 'asg-1',
+        phase: 'failed',
+        terminalReason: 'model-refusal',
+        modelRefusalCause: 'provider-rate-limited',
+        source: sourceAsset,
+        goal: 'Make what you see through the locker glass look real.',
+        canContinue: false,
+        imageCostMicros: 400_000,
+        spendSnapshot: {
+          assignmentId: 'asg-1',
+          allowanceMicros: 2_000_000,
+          settledMicros: 400_000,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: 1_600_000,
+          calls: [],
+          unmatched: [],
+        },
+      });
+    });
+
+    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
+    expect(startAgain.disabled).toBe(false);
+    fireEvent.click(startAgain);
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
+    const retryInput = vi.mocked(task.controller.start).mock.calls[1]![0];
+    expect(retryInput.assignmentId).toBe('asg-1');
+    expect(retryInput.assignmentAllowanceMicros).toBe(2_000_000);
+    expect(retryInput.maxImageCostMicros).toBe(1_600_000);
+    expect(retryInput.candidateCount).toBe(1);
   });
 });

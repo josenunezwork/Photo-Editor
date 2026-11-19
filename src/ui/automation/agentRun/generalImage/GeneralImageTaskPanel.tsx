@@ -369,6 +369,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     [imageService, state.view?.imageReceipts?.length],
   );
   const effectiveAllowance = state.view?.spendSnapshot ? state.view.spendSnapshot.allowanceMicros : allowance;
+  const activeAssignmentId = state.view?.assignmentId ?? null;
+  const activeAssignmentAllowance = activeAssignmentId !== null ? (effectiveAllowance ?? maxCostMicros) : maxCostMicros;
+  const activeRemainingAllowance = activeAssignmentId !== null && state.view
+    ? (state.view.spendSnapshot
+      ? state.view.spendSnapshot.remainingMicros
+      : Math.max(0, activeAssignmentAllowance - state.view.imageCostMicros))
+    : maxCostMicros;
   const syncedSnapshotAllowance = state.view?.spendSnapshot?.allowanceMicros ?? null;
   useEffect(() => {
     if (syncedSnapshotAllowance === null) return;
@@ -429,11 +436,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const questionAnswerHoldSummary = holdSummaryFor('question-answer');
   const followupHoldSummary = holdSummaryFor('followup-chips');
   const canvasCorrectionHoldSummary = holdSummaryFor('canvas-correction');
-  const startDisabledReason = useMemo(() => {
+  const startAllowanceDisabledReason = (requestedCount: 1 | 3): string | null => {
     if (allowImageServices && ledgerBlockedReason) return ledgerBlockedReason;
-    if (allowImageServices && imageService && !generalImageCandidateCostFits(candidateCount, imageService.maxCostMicrosPerCall, maxCostMicros)) {
-      return generalImageAllowanceInsufficientReason(maxCostMicros, maxCostMicros, candidateCount * imageService.maxCostMicrosPerCall, candidateCount);
+    if (allowImageServices && imageService && !generalImageCandidateCostFits(requestedCount, imageService.maxCostMicrosPerCall, activeRemainingAllowance)) {
+      return generalImageAllowanceInsufficientReason(activeRemainingAllowance, activeAssignmentAllowance, requestedCount * imageService.maxCostMicrosPerCall, requestedCount);
     }
+    return null;
+  };
+  const startNonAllowanceDisabledReason = useMemo(() => {
     if (loadingAsset || pairing || starting) return COPY.preparingTask;
     if (!goal.trim()) return COPY.goalRequired;
     if (!source || !sourceCapture) return COPY.noSource;
@@ -442,7 +452,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     const minModel = (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall;
     if (maxModelCostMicros < minModel) return COPY.modelAllowanceRequired(generalImageModelMoney(minModel));
     return null;
-  }, [candidateCount, allowImageServices, imageService, ledgerBlockedReason, maxCostMicros, goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
+  }, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
+  const startDisabledReason = startAllowanceDisabledReason(candidateCount) ?? startNonAllowanceDisabledReason;
 
   useEffect(() => {
     if (sourceSeed) goalInput.current?.focus();
@@ -709,11 +720,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   async function start(overrideCount?: 1 | 3) {
     const controller = state.controller;
     const requestedCount = overrideCount ?? candidateCount;
-    const effectiveStartDisabled = overrideCount !== undefined && allowImageServices && imageService
-      ? (!generalImageCandidateCostFits(requestedCount, imageService.maxCostMicrosPerCall, maxCostMicros)
-        ? generalImageAllowanceInsufficientReason(maxCostMicros, maxCostMicros, requestedCount * imageService.maxCostMicrosPerCall, requestedCount)
-        : null)
-      : startDisabledReason;
+    const effectiveStartDisabled = startAllowanceDisabledReason(requestedCount) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria) : goal;
@@ -759,7 +766,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller || startGeneration.current !== generation
         || currentIntake.source !== source || currentIntake.sourceCapture !== sourceCapture || currentIntake.assets !== assets
         || currentIntake.worker !== state.worker || currentIntake.allowImageServices !== allowImageServices) return;
-      const nextAllowance = allowImageServices ? maxCostMicros : 0;
+      const liveView = controller.getSnapshot();
+      // Retries and continuations keep the active assignment and its remaining allowance; only a fresh form submission starts a new assignment.
+      const retryAssignmentId = liveView.assignmentId;
+      const nextAllowance = allowImageServices ? (retryAssignmentId !== null ? activeAssignmentAllowance : maxCostMicros) : 0;
+      const nextTaskImageAllowance = allowImageServices
+        ? Math.max(0, retryAssignmentId !== null ? activeRemainingAllowance : maxCostMicros)
+        : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
       setAdmittedMethods(methodsForTask);
@@ -773,13 +786,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         : importedMask
           ? 'person'
           : undefined;
-      const taskInput: GeneralImageTaskInput = { candidateCount: requestedCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
+      const taskInput: GeneralImageTaskInput = {
+        ...(retryAssignmentId ? { assignmentId: retryAssignmentId, assignmentAllowanceMicros: nextAllowance } : {}),
+        candidateCount: requestedCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
         ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
         ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
@@ -1489,9 +1504,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   ? null
                   : canContinueStopped
                     ? continuationDisabledReason
-                    : allowImageServices && imageService && !generalImageCandidateCostFits(1, imageService.maxCostMicrosPerCall, maxCostMicros)
-                      ? generalImageAllowanceInsufficientReason(maxCostMicros, maxCostMicros, imageService.maxCostMicrosPerCall, 1)
-                      : startDisabledReason;
+                    : canRetry
+                      ? (startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason)
+                      : null;
                 const startAgainDisabled = settling
                   || loadingAsset
                   || pairing

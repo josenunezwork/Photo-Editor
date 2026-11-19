@@ -4641,11 +4641,21 @@ export function createGeneralImageTaskController(
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
       humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       originalReferenceTask = null; originalReferenceSharing = null;
-      const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
-      assignmentAllowance = chosenAllowance; assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); spendSnapshot = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; clearedReservationIds.clear(); clearOpenImageCalls(true); imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       const nextTaskId = makeTaskId();
       const nextAssignmentId = input.assignmentId ?? makeTaskId();
-      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot: null, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: 0, imageHeldMicros: 0, imageUnconfirmedMicros: 0, unconfirmedHolds: Object.freeze([]), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelAllowanceMicros: modelAllowance }; emit();
+      const reusingCurrentAssignment = input.assignmentId !== undefined && view.assignmentId === input.assignmentId;
+      const priorImageReceipts = reusingCurrentAssignment ? view.imageReceipts : undefined;
+      const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
+      const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
+      assignmentAllowance = chosenAllowance;
+      if (reusingCurrentAssignment) {
+        assignmentTasks += 1;
+      } else {
+        assignmentSettled = 0; imageUnconfirmedMicros = 0; unconfirmedHolds = Object.freeze([]); spendSnapshot = null; clearedReservationIds.clear(); clearOpenImageCalls(true); modelReserved = 0; assignmentTasks = 1;
+      }
+      stoppedTaskId = null; stoppedBatchPriorReservationIds = null; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = input.candidateCount === 3 ? 3 : 1; paidImageCandidateIds.clear(); publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      recomputeAssignmentReserved();
+      view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: nextTaskId, assignmentId: nextAssignmentId, step: assignmentTasks, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}), stopSettlement: null, pendingPaidTurn: Object.freeze({ remainingImages: turnPaidImageCallLimit, pausedProposalImages: null }), modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: priorModelReceipts }; emit();
       if (worker.spendLedger) {
         try {
           const startKey = ledgerKeyFor(nextAssignmentId);
@@ -4729,6 +4739,11 @@ export function createGeneralImageTaskController(
       }
       const initializedTask = view.taskId;
       if (disposed || epoch !== startEpoch || startAbort.signal.aborted || view.taskId !== initializedTask) return;
+      // Never grant a retry task more image allowance than remains on its assignment after prior spend/holds.
+      const remainingAssignmentImageMicros = Math.max(0, assignmentAllowance - assignmentReserved);
+      if (input.maxImageCostMicros > remainingAssignmentImageMicros) {
+        input = Object.freeze({ ...input, maxImageCostMicros: remainingAssignmentImageMicros });
+      }
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       set({ startedAt: now(), deadlineAt: deadline, notice: null });
       const scheduledTaskId = view.taskId!;

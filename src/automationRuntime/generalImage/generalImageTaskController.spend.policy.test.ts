@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from '@/lib/automation/generalImage/imageVariantTypes';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import {
@@ -2169,5 +2169,154 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     // Every single entry point declared in GENERAL_IMAGE_PAID_ENTRY_POINTS MUST be covered!
     const allIds = GENERAL_IMAGE_PAID_ENTRY_POINTS.map(entry => entry.id);
     expect([...covered].sort()).toEqual([...allIds].sort());
+  });
+
+  it('retrying the same assignment via start() after $1.30 usage on $2.00 preserves spent balance and refuses a $1.50 dispatch', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    let proposeCalls = 0;
+    let imageDispatches = 0;
+    const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+    const taskAssignments = new Map<string, string>();
+    f.worker.propose = vi.fn(async req => {
+      if (req.assignmentId) taskAssignments.set(req.taskId, req.assignmentId);
+      proposeCalls += 1;
+      if (proposeCalls === 1) {
+        return generalImageTestTurn(req, {
+          kind: 'image-edit',
+          sourceAssetId: 'source',
+          maskAssetId: 'mask',
+          prompt: 'Edit photo.',
+          explanation: 'First attempt.',
+        });
+      }
+      if (proposeCalls === 2) {
+        throw new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited');
+      }
+      // On retry, the planner tries to dispatch another image edit; the controller must refuse because only $0.70 remains.
+      return generalImageTestTurn(req, {
+        kind: 'image-edit',
+        sourceAssetId: 'source',
+        maskAssetId: 'mask',
+        prompt: 'Retry edit.',
+        explanation: 'Retry attempt.',
+      });
+    });
+    f.worker.imageEdit = vi.fn(async req => {
+      imageDispatches += 1;
+      const asg = taskAssignments.get(req.taskId) ?? '';
+      const entry = assignments.get(asg);
+      if (entry) entry.settledMicros += 1_300_000;
+      throw new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
+        chargedMicros: 1_300_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+      });
+    });
+    f.worker.spendLedger = vi.fn(async assignmentId => {
+      const entry = assignmentId ? assignments.get(assignmentId) : undefined;
+      const settledMicros = entry?.settledMicros ?? 0;
+      const allowanceMicros = entry?.allowanceMicros ?? 0;
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready' as const,
+        assignment: entry && assignmentId ? {
+          assignmentId,
+          allowanceMicros,
+          settledMicros,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: Math.max(0, allowanceMicros - settledMicros),
+          calls: settledMicros > 0 ? [{
+            reservationId: 'res-retry-1',
+            assignmentId,
+            taskId: 'task-1',
+            reservedMicros: 1_500_000,
+            heldAt: 1,
+            status: 'settled' as const,
+            dispatched: true,
+            chargedMicros: settledMicros,
+            costStatus: 'actual' as const,
+            estimated: false,
+            settledAt: 2,
+          }] : [],
+          unmatched: [],
+        } : null,
+        unconfirmed: [],
+      };
+    });
+    f.worker.setSpendAllowance = vi.fn(async (assignmentId, allowanceMicros) => {
+      const existing = assignments.get(assignmentId) ?? { allowanceMicros, settledMicros: 0 };
+      existing.allowanceMicros = allowanceMicros;
+      assignments.set(assignmentId, existing);
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignment: {
+          assignmentId,
+          allowanceMicros: existing.allowanceMicros,
+          settledMicros: existing.settledMicros,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: Math.max(0, existing.allowanceMicros - existing.settledMicros),
+          calls: [],
+          unmatched: [],
+        },
+        unconfirmed: [],
+      };
+    });
+
+    const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+      createTaskId: (() => { let n = 0; return () => `retry-id-${++n}`; })(),
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    });
+    try {
+      await controller.start({
+        goal: 'Edit photo.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      const firstView = controller.getSnapshot();
+      expect(['failed', 'partial']).toContain(firstView.phase);
+      expect(firstView.modelRefusalCause).toBe('provider-rate-limited');
+      expect(firstView.imageCostMicros).toBe(1_300_000);
+      expect(imageDispatches).toBe(1);
+      const originalAssignmentId = firstView.assignmentId!;
+
+      // Retrying the same assignment with the original $2.00 figure must keep the $1.30 spent and refuse a $1.50 dispatch.
+      await controller.start({
+        assignmentId: originalAssignmentId,
+        assignmentAllowanceMicros: 2_000_000,
+        goal: 'Edit photo.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      const retryView = controller.getSnapshot();
+      expect(retryView.assignmentId).toBe(originalAssignmentId);
+      expect(retryView.imageCostMicros).toBe(1_300_000);
+      expect(assignments.size).toBe(1);
+      expect(imageDispatches).toBe(1);
+      // The planner on the retry turn must receive maxImageCostMicros <= $0.70 left, never $2.00.
+      const retryProposeCalls = vi.mocked(f.worker.propose).mock.calls.slice(2);
+      expect(retryProposeCalls.length).toBeGreaterThan(0);
+      for (const [req] of retryProposeCalls) {
+        expect(req.maxImageCostMicros).toBe(700_000);
+        expect(req.assignmentId).toBe(originalAssignmentId);
+      }
+    } finally {
+      controller.dispose();
+    }
   });
 });
