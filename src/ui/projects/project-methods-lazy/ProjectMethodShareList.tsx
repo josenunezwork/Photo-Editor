@@ -70,6 +70,7 @@ export function ProjectMethodImportedBanner({
   name,
   sourceProjectName,
   settingsSummary,
+  maxEnlargementDefaulted,
   canShowActions,
   canTry,
   canTryDirectly,
@@ -79,6 +80,7 @@ export function ProjectMethodImportedBanner({
   readonly name: string;
   readonly sourceProjectName?: string;
   readonly settingsSummary: string;
+  readonly maxEnlargementDefaulted?: boolean;
   readonly canShowActions: boolean;
   readonly canTry: boolean;
   readonly canTryDirectly: boolean;
@@ -89,6 +91,7 @@ export function ProjectMethodImportedBanner({
     <div className="grid min-w-0 gap-0.5">
       <p className="truncate text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
+      {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}
     </div>
     {canShowActions ? <div className="flex flex-wrap gap-2">
       <button className={BUTTON} onClick={onChangeSettings} type="button">{COPY.changeImportedSettings}</button>

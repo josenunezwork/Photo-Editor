@@ -1,5 +1,5 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
   DEFAULT_AUTOMATION_JOBS_POLICY,
@@ -1410,6 +1410,31 @@ export class AutomationJobsDatabase {
     const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
     const expectedJson = canonicalJson(expected);
     return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured);
+  }
+
+  async recordProjectMethodMarkLearning(
+    jobId: string,
+    fence: AutomationJobFence,
+    outcome: Extract<ProjectMethodMarkLearningOutcome, { readonly status: 'ok' }>,
+    discardStaged = false,
+    markSetJson?: string | null,
+  ): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).recordProjectMethodMarkLearning(jobId, fence, outcome, discardStaged, markSetJson);
+  }
+
+  async readProjectMethodMarkSetJson(jobId: string): Promise<string | null> {
+    return (await this.loadMethodStorage()).readProjectMethodMarkSetJson(jobId);
+  }
+
+  async failProjectMethodMarkLearning(
+    jobId: string,
+    fence: AutomationJobFence,
+    photoSetDigest: string,
+    error: string,
+    skipReason: string,
+    methodFailureJson: string,
+  ): Promise<AutomationJobMutationResult> {
+    return (await this.loadMethodStorage()).failProjectMethodMarkLearning(jobId, fence, photoSetDigest, error, skipReason, methodFailureJson);
   }
 
   /** Atomically claims the next pending target and records its durable boundary. */

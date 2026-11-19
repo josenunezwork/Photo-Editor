@@ -7,8 +7,8 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
-  resampleAlphaArea, subjectMaskOverlap, SUBJECT_MATTE_ADMISSION, type SubjectMatteMeasures,
+  admittedMatteConfidence, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
+  resampleAlphaArea, subjectMaskOverlap, SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import type { LocalMethodSource } from './methodLocalRunner';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
@@ -24,7 +24,7 @@ interface MethodSubjectOptions {
   readonly signal?: AbortSignal;
 }
 
-type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>;
+type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
 type Detection = { mask: Uint8Array; score: number };
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 type Attempt = { route: string; reason: string | null; prompt?: string; measures?: SubjectMatteMeasures };
@@ -98,14 +98,59 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const { segmenter, getObjectModel, subjectOverride, signal: runSignal } = options;
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
-  const attempts: Attempt[] = [];
+  const validatedMark = validateLocalMethodMarkEvidence(source, bound.pixelDigest, source.markEvidence);
+  if (!validatedMark.ok) {
+    return {
+      evidence: { ...bound, refusalReason: validatedMark.reason, route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
+  if (validatedMark.overlayText === 'high') {
+    return {
+      evidence: { ...bound, refusalReason: 'overlay-text', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
+  if (validatedMark.overlayText === 'low') {
+    return {
+      evidence: { ...bound, refusalReason: 'possible-overlay-text', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
   const anchorClipped = artifact.helpers.find(h => h.op === 'frame-subject')?.edgeClipped === 'anchor-flush';
-  const classical = deriveClassicalSubject(source, anchorClipped);
+  if (validatedMark.mark && !validatedMark.mark.onPlainBackground) {
+    if (validatedMark.mark.hasUnexplainedInk) {
+      const uncleaned = deriveClassicalSubject(source, anchorClipped);
+      const reason = uncleaned.evidence.reason ?? 'mark-not-on-plain-background';
+      const route = uncleaned.evidence.reason ? uncleaned.evidence.route : 'mark-evidence';
+      return {
+        evidence: { ...bound, refusalReason: reason, route },
+        record: { route, classicalReason: uncleaned.evidence.reason, attempts: [] },
+      };
+    }
+    return {
+      evidence: { ...bound, refusalReason: 'mark-not-on-plain-background', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
+  const cleanSource = validatedMark.mark?.cleanedRgba
+    ? { width: source.width, height: source.height, rgba: validatedMark.mark.cleanedRgba }
+    : source;
+  const attempts: Attempt[] = [];
+  const classical = deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
-  const outcome = (route: string, result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason'>) => ({
-    evidence: { ...bound, ...result, route }, record: { route, classicalReason, attempts },
-  });
+  const outcome = (route: string, result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason'>) => {
+    let alpha = result.alpha;
+    if (alpha && validatedMark.mark?.onPlainBackground) {
+      alpha = alpha.slice();
+      clearMarkFromAlpha(alpha, source.width, validatedMark.mark);
+    }
+    return {
+      evidence: { ...bound, ...result, ...(alpha ? { alpha } : {}), route },
+      record: { route, classicalReason, attempts },
+    };
+  };
   const refuse = (route: string, reason: string) => outcome(route, {
     refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
   });
@@ -118,7 +163,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
-    const object = model && await model[1].resolveLocalObjectSubject(source, classical, model[0], runSignal);
+    const object = model && await model[1].resolveLocalObjectSubject(cleanSource, classical, model[0], runSignal);
     runSignal?.throwIfAborted();
     if (object) {
       attempts.push(object.attempt);
@@ -147,7 +192,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   if (!nouns.length) return tryObject(initial.route);
 
   const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
-  const { raster: model } = downscaleForSam(source);
+  const { raster: model } = downscaleForSam(cleanSource);
   const digest = await sha256Bytes(model.rgba);
   const base = { version: METHOD_SAM_VERSION, requestId: 'method-' + digest.slice(0, 16),
     source: { width: model.width, height: model.height, rgbaBase64: bytesToBase64(model.rgba), sha256: digest } };

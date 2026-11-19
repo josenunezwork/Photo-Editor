@@ -4,6 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeImagePacket, decodeRasterSlice, encodeImagePacket, encodeRasterSlice, ImagePacketCache, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { decodeGeneralImageBytes, encodeGeneralImagePixels, isValidGeneralImageBase64 } from './pixels';
+import { GENERAL_IMAGE_LIMITS } from './types';
 
 const source = () => encodeGeneralImagePixels(512, 512, Uint8Array.from({ length: 512 * 512 * 4 }, (_, index) => index % 256))!;
 describe('versioned binary raster packets', () => {
@@ -27,18 +28,43 @@ describe('versioned binary raster packets', () => {
     const bytes = new Uint8Array(4 + metadata.length); new DataView(bytes.buffer).setUint32(0, metadata.length); bytes.set(metadata, 4);
     await expect(decodeImagePacket(bytes, new ImagePacketCache())).rejects.toThrow('image-transport-mismatch');
   });
-  it('expires memory-only source references and refuses truncated or trailing data', async () => {
+  it('retains cached rasters past 90 seconds through the task lifetime, expires them afterward, and refuses truncated or trailing data', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(100);
     try {
       const cache = new ImagePacketCache(); const body = { source: source() };
       const first = await encodeImagePacket(body); await decodeImagePacket(first.bytes, cache);
       const reference = await encodeImagePacket(body, first.ids);
-      now.mockReturnValue(60_101);
+      now.mockReturnValue(90_100);
+      expect(await decodeImagePacket(reference.bytes, cache)).toEqual(body);
+      now.mockReturnValue(100 + GENERAL_IMAGE_LIMITS.taskTimeoutMs + 1);
       await expect(decodeImagePacket(reference.bytes, cache)).rejects.toThrow('image-cache-miss');
       await expect(decodeImagePacket(first.bytes.subarray(0, first.bytes.length - 1), cache)).rejects.toThrow('invalid-image-packet');
       const extra = new Uint8Array(first.bytes.length + 1); extra.set(first.bytes);
       await expect(decodeImagePacket(extra, cache)).rejects.toThrow('invalid-image-packet');
     } finally { now.mockRestore(); }
+  });
+  it('bounds cached packet memory with LRU eviction and never grows without bound', () => {
+    const cache = new ImagePacketCache({ maxBytes: 400 });
+    const entry = (label: string) => label.repeat(50); // 50 chars = 100 bytes (UTF-16 estimate)
+    for (let i = 0; i < 4; i += 1) cache.set(`id-${String(i)}`, entry(String(i)));
+    expect(cache.byteSize).toBe(400);
+    // Touch id-0 so id-1 becomes least-recently-used.
+    expect(cache.get('id-0')).toBe(entry('0'));
+    cache.set('id-4', entry('4'));
+    expect(cache.byteSize).toBeLessThanOrEqual(400);
+    expect(cache.get('id-1')).toBeUndefined();
+    expect(cache.get('id-0')).toBe(entry('0'));
+    expect(cache.get('id-4')).toBe(entry('4'));
+    // Pushing many more entries never exceeds maxBytes.
+    for (let i = 5; i < 50; i += 1) {
+      cache.set(`id-${String(i)}`, entry('x'));
+      expect(cache.byteSize).toBeLessThanOrEqual(400);
+    }
+    // A single entry larger than maxBytes is rejected without growing the cache or evicting existing live entries.
+    const before = cache.byteSize;
+    cache.set('oversized', 'z'.repeat(250));
+    expect(cache.get('oversized')).toBeUndefined();
+    expect(cache.byteSize).toBe(before);
   });
   it('round-trips both opaque frames and hidden-RGB zero-alpha frames and still decodes legacy PNG slices', async () => {
     const opaqueRaw = Uint8Array.from({ length: 64 * 48 * 4 }, (_, index) => index % 4 === 3 ? 255 : (index * 37) & 255);

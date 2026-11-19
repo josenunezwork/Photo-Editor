@@ -5,7 +5,7 @@ import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automatio
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
-import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, isGeneralImagePersonSegmentationClass, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, readGeneralImageDeliveryGateNotes, readGeneralImageDeliveryGateNumericMetrics, readGeneralImageDeliveryGatePeopleMeta, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 import { GeneralImageImageVariantsReviewHolds, createGeneralImageVariantsBatch, createGeneralImageVariantsRevocation, generalImageVariantsCapacity, generalImageVariantsRevokeRelease, runGeneralImageVariants, type GeneralImageVariantsBatchState, type GeneralImageVariantsRevocation } from './generalImageVariants';
 import { GENERAL_IMAGE_VARIANTS_COPY as VARIANTS_COPY } from './generalImageVariantsCopy';
 import { parseGeneralImageImageVariantsCapability } from '@/lib/automation/generalImage/imageVariantProtocol';
@@ -103,7 +103,7 @@ import {
   isGeneralImageModelCallCap,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
-import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   copyGeneralImagePreviewMemo,
@@ -156,6 +156,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly createPreview?: typeof createGeneralImagePreview;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
+  /** Consecutive revise rounds with no measurable progress before stopping early (default 4; null disables). */
+  readonly maxStalledReviseRounds?: number | null;
   /**
    * 'atlas+rim' gives expert reviews of generative candidates a change atlas and a subject-rim sweep, forwards host collateral
    * facts and withholds one accept per task while a strong collateral box has no finding; absent or 'off' leaves reviews as before.
@@ -376,6 +378,26 @@ export function createGeneralImageTaskController(
   const makePreview = options.createPreview ?? createGeneralImagePreview;
   if (options.maxModelCalls !== undefined && !isGeneralImageModelCallCap(options.maxModelCalls)) throw new RangeError('General Image maxModelCalls must be a safe integer from 8 to 48.');
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
+  const maxStalledReviseRounds = options.maxStalledReviseRounds === undefined ? 4 : options.maxStalledReviseRounds;
+  let reviseStall: {
+    taskId: string | null;
+    revision: number;
+    bestMet: number;
+    bestCritical: number;
+    bestMajor: number;
+    bestOpen: number;
+    bestArea: number;
+    bestGatePass: boolean;
+    bestGateFailures: number;
+    bestPeopleDeP95: number | null;
+    bestProductsDeP95: number | null;
+    bestPeopleSsim: number | null;
+    bestProductsSsim: number | null;
+    anchorPixels: GeneralImagePixels;
+    lastPixels: GeneralImagePixels;
+    cumStepMeanDe: number;
+    stalled: number;
+  } | null = null;
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage feedback per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
@@ -487,6 +509,7 @@ export function createGeneralImageTaskController(
       ? Object.freeze({ kind: 'whole-photo' as const, taskId: wholePhotoFlag.taskId, turnId: wholePhotoFlag.turnId, grantedBy: 'user-click' as const })
       : null
   );
+  const personRegionIds = new Set<string>();
   const candidateRegions = new Map<string, GeneralImageRegionResource>();
   const candidateEffectiveMasks = new Map<string, GeneralImageAsset | null>();
   // Source-pixel boxes an image edit was sent to change; its first review attaches native crops of them.
@@ -610,6 +633,7 @@ export function createGeneralImageTaskController(
   /** Mirrors worker-side eviction or loss so the planner is never offered a handle the worker no longer holds. */
   const retireRegions = (ids: readonly string[]) => {
     const previous = regionState;
+    for (const id of ids) personRegionIds.delete(id);
     regionState = retireGeneralImageTaskRegions(regionState, ids);
     regionPreviews = regionPreviews.filter(preview => regionState.resources.has(preview.assetId));
     if (previous !== regionState) set({ regions: regionState.references, regionPreviews });
@@ -807,6 +831,7 @@ export function createGeneralImageTaskController(
     releaseStagedCompositions();
     if (disposed || epoch !== intentEpoch) return null;
     candidateRegions.clear();
+    personRegionIds.clear();
     candidateEffectiveMasks.clear(); candidateTargetRects.clear();
     regionState = releaseGeneralImageTaskRegions(regionState);
     regionPreviews = [];
@@ -1703,6 +1728,49 @@ export function createGeneralImageTaskController(
     set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds, incumbent.id) });
   };
   /**
+   * Shared unchecked-people check across every delivery path (ordinary acceptance, accepted variants, minor delivery,
+   * relaxed accept, best-effort, and repair results). Never inspects words in the user's request sentence: expects
+   * people only when (a) the source detector found a person, or (b) the candidate targeted a region whose
+   * segmentation tool class output resolved to a person.
+   */
+  const candidateTargetedPersonRegion = (candidate: GeneralImageCandidate): boolean => {
+    const region = candidateRegions.get(candidate.id);
+    return region !== undefined && personRegionIds.has(region.id);
+  };
+  const deliveryGateDisposition = (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult | null): 'pass' | 'hold-people-unchecked' | 'fail' => {
+    if (!deliveryGate || gate === null) return 'pass';
+    const meta = readGeneralImageDeliveryGatePeopleMeta(gate);
+    const peopleUnchecked = meta?.peopleUnchecked === true
+      || gate.failures.includes('people could not be checked')
+      || (gate.pass && !gate.measured.includes('person-identity') && (meta?.sourceDetectedPerson === true || candidateTargetedPersonRegion(candidate)));
+    if (peopleUnchecked && gate.failures.every(failure => failure === 'person-identity' || failure === 'people could not be checked')) {
+      return 'hold-people-unchecked';
+    }
+    return gate.pass ? 'pass' : 'fail';
+  };
+  const holdUncheckedPeople = (candidate: GeneralImageCandidate, options: { endDeadlineTimer?: boolean } = {}): void => {
+    running = false;
+    if (options.endDeadlineTimer) endDeadline();
+    if (view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: candidate.id };
+    const heldCandidate = candidate.reviewSummary === GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY && candidate.review !== 'accepted'
+      ? candidate
+      : Object.freeze({ ...candidate, review: candidate.review === 'accepted' ? 'revise' as const : candidate.review, reviewSummary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY });
+    set({
+      phase: 'partial',
+      terminalReason: 'people-unchecked',
+      candidates: heldCandidate === candidate ? view.candidates : Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? heldCandidate : entry)),
+      selectedCandidateId: candidate.id,
+      summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
+      unmet: Object.freeze([...new Set([...view.unmet, 'People could not be checked.'])]),
+      question: null,
+      activeRequirementIds: [],
+      delivery: null,
+    });
+    journal('review', GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, candidate.id, candidate.measurement);
+    recordTask('partial');
+  };
+
+  /**
    * A task that the budget or the planner ends before any accepted result delivers its best minor-only reviewed result, never the
    * latest candidate. Runs after restoreIncumbent, which leaves the selection alone when there is no incumbent.
    */
@@ -1710,9 +1778,14 @@ export function createGeneralImageTaskController(
     if (variantBatch.active || view.taskId === null) return false;
     const stopReason = view.terminalReason ?? null;
     const incumbent = currentIncumbent();
-    if (incumbent !== null) { set({ delivery: deliveryOf(incumbent, 'accepted', stopReason) }); return false; }
+    if (incumbent !== null) {
+      if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') { holdUncheckedPeople(incumbent); return true; }
+      set({ delivery: deliveryOf(incumbent, 'accepted', stopReason) });
+      return false;
+    }
     const minor = minorDelivery();
     if (minor === null) return settleBestEffort(bestEffortCause(stopReason), stopReason, cause);
+    if (deliveryGateDisposition(minor, settledGate(minor)) === 'hold-people-unchecked') { holdUncheckedPeople(minor); return true; }
     deadlineDelivery = { taskId: view.taskId, candidateId: minor.id };
     set({ selectedCandidateId: minor.id, terminalReason: 'budget-minor', summary: GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, unmet: Object.freeze(view.unmet.includes(cause) ? view.unmet : [...view.unmet, cause]), delivery: deliveryOf(minor, 'minor', stopReason) });
     journal('review', GENERAL_IMAGE_BUDGET_DELIVERY_COPY.minor, minor.id, minor.measurement);
@@ -1746,11 +1819,28 @@ export function createGeneralImageTaskController(
     if (!(result instanceof Promise)) return result;
     pending?.push(result); return GATE_PENDING;
   };
-  const minorDelivery = () => generalImageMinorFindingDelivery(gateVetoesAccept ? view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || settledGate(candidate).pass) : view.candidates, view.intentRevision);
-  const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => Object.freeze({
-    candidateId: candidate.id, basis, source: 'controller' as const, stopReason, gate: pick?.gate ?? (gateVetoesAccept ? settledGate(candidate) : GENERAL_IMAGE_DELIVERY_NO_GATE),
-    rank: Object.freeze([...(pick?.rank ?? generalImageDeliveryRank(candidate, view.intentRevision) ?? [])]),
-  });
+  const minorDelivery = () => {
+    if (!gateVetoesAccept) return generalImageMinorFindingDelivery(view.candidates, view.intentRevision);
+    const passing = generalImageMinorFindingDelivery(
+      view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || deliveryGateDisposition(candidate, settledGate(candidate)) === 'pass'),
+      view.intentRevision,
+    );
+    if (passing !== null) return passing;
+    // Keep unchecked-people candidates eligible so settleWithMinorDelivery holds them with the warning instead of dropping them.
+    return generalImageMinorFindingDelivery(
+      view.candidates.filter(candidate => candidate.hardChecks !== 'passed' || !candidate.qualityEvidence || deliveryGateDisposition(candidate, settledGate(candidate)) !== 'fail'),
+      view.intentRevision,
+    );
+  };
+  const deliveryOf = (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: Readonly<{ rank: readonly number[]; gate: GeneralImageDeliveryGateResult }>): GeneralImageDelivery => {
+    const gate = pick?.gate ?? (gateVetoesAccept ? settledGate(candidate) : GENERAL_IMAGE_DELIVERY_NO_GATE);
+    const notes = readGeneralImageDeliveryGateNotes(gate);
+    return Object.freeze({
+      candidateId: candidate.id, basis, source: 'controller' as const, stopReason, gate,
+      rank: Object.freeze([...(pick?.rank ?? generalImageDeliveryRank(candidate, view.intentRevision) ?? [])]),
+      ...(notes.length > 0 ? { notes: Object.freeze([...notes]) } : {}),
+    });
+  };
   const acceptedDelivery = (stopReason: string | null = null): GeneralImageDelivery | null => {
     const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
     return selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? deliveryOf(selected, 'accepted', stopReason) : null;
@@ -1761,7 +1851,16 @@ export function createGeneralImageTaskController(
     if (!bestEffortOn || variantBatch.active) return null;
     const pending: Promise<unknown>[] = [];
     const pick = generalImageBestEffortPick(view.candidates, view.intentRevision, { gate: deliveryGate ? candidate => settledGate(candidate, pending) : null });
-    return { pick, pending };
+    if (pick !== null || !deliveryGate) return { pick, pending };
+    const uncheckedPick = generalImageBestEffortPick(
+      view.candidates.filter(candidate => deliveryGateDisposition(candidate, settledGate(candidate)) === 'hold-people-unchecked'),
+      view.intentRevision,
+      { gate: GENERAL_IMAGE_DELIVERY_NO_GATE },
+    );
+    return {
+      pick: uncheckedPick ? Object.freeze({ ...uncheckedPick, gate: settledGate(uncheckedPick.candidate) }) : null,
+      pending,
+    };
   };
   const bestEffortFields = (pick: ReturnType<typeof generalImageBestEffortPick>, cause: GeneralImageBestEffortCause, stopReason: string | null) => pick
     ? { selectedCandidateId: pick.candidate.id, summary: GENERAL_IMAGE_BEST_EFFORT_COPY[cause], delivery: deliveryOf(pick.candidate, 'best-effort', stopReason, pick) }
@@ -1777,6 +1876,10 @@ export function createGeneralImageTaskController(
       if (disposed || running || keeping || epoch !== run || view.taskId !== task || (view.delivery ?? null) !== delivered || view.selectedCandidateId !== (delivered?.candidateId ?? null)) return;
       const effort = bestEffortNow();
       if (!effort?.pick || effort.pick.candidate.id === delivered?.candidateId) return;
+      if (deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
+        holdUncheckedPeople(effort.pick.candidate);
+        return;
+      }
       const fields = bestEffortFields(effort.pick, cause, stopReason);
       deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id };
       set({ ...fields, unmet: Object.freeze(view.unmet.includes(fields.summary!) ? view.unmet : [...view.unmet, fields.summary!]) });
@@ -1788,6 +1891,10 @@ export function createGeneralImageTaskController(
   const settleBestEffort = (cause: GeneralImageBestEffortCause, stopReason: string | null, unmetCause: string): boolean => {
     const effort = bestEffortNow();
     if (effort === null || view.taskId === null) return false;
+    if (effort.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
+      holdUncheckedPeople(effort.pick.candidate);
+      return true;
+    }
     const fields = bestEffortFields(effort.pick, cause, stopReason);
     deadlineDelivery = effort.pick ? { taskId: view.taskId, candidateId: effort.pick.candidate.id } : null;
     set({ ...fields, ...(effort.pick ? { unmet: Object.freeze(view.unmet.includes(unmetCause) ? view.unmet : [...view.unmet, unmetCause]) } : {}) });
@@ -1809,7 +1916,10 @@ export function createGeneralImageTaskController(
     const permission = candidateEffectiveMasks.has(candidate.id) ? candidateEffectiveMasks.get(candidate.id) ?? null : maskAsset(input.assets);
     const permissionBounds = permission ? generalImageMaskBounds(permission) : null;
     const boxes = priorBoxes.length > 0 ? priorBoxes : candidateTargetRects.get(candidate.id) ?? (permissionBounds ? [permissionBounds] : []);
-    return generalImageRelaxedAccept(candidate, prior?.pixels ?? source, boxes, view.intentRevision, settledGate(candidate));
+    const gate = settledGate(candidate);
+    const disposition = deliveryGateDisposition(candidate, gate);
+    if (disposition === 'fail') return false;
+    return generalImageRelaxedAccept(candidate, prior?.pixels ?? source, boxes, view.intentRevision, disposition === 'hold-people-unchecked' ? GENERAL_IMAGE_DELIVERY_NO_GATE : gate);
   };
   /** Delivery reads the gate synchronously, so an asynchronous gate is awaited first; false when the run went stale meanwhile. */
   const deliveryGateSettled = async (run: number, candidate: GeneralImageCandidate): Promise<boolean> => {
@@ -1843,12 +1953,23 @@ export function createGeneralImageTaskController(
   };
 
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean, scopeDigest: string | null, expertReceipt: GeneralImageModelReceipt | null, reviewBasis: 'routine' | 'expert' | 'none', quality?: GeneralImageRetainedQualityReview): 'ready' | 'continue' | 'repair' => {
-    if (gateVetoesAccept && verdict.verdict === 'accept' && settledGate(candidate).pass !== true) {
-      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(settledGate(candidate)), issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
+    const gate = gateVetoesAccept ? settledGate(candidate) : null;
+    const gateDisposition = deliveryGateDisposition(candidate, gate);
+    const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
+    const gateFailed = !peopleUncheckedOnAccept && gate !== null && gateDisposition === 'fail';
+    if (gateFailed) {
+      const gateIssue = `Host identity check: ${gate.failures.join(', ')}.`;
+      verdict = verdict.verdict === 'accept'
+        ? { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(gate), issues: [...verdict.issues, gateIssue], metRequirementIds: [] }
+        : { ...verdict, issues: verdict.issues.includes(gateIssue) ? verdict.issues : [...verdict.issues, gateIssue] };
+    } else if (peopleUncheckedOnAccept) {
+      const uncheckedIssue = 'Host identity check: people could not be checked.';
+      verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, issues: [...verdict.issues, uncheckedIssue], metRequirementIds: [] };
     }
     if (verdict.verdict === 'accept') { retireDiagnostics(); syncDiagnostics(); }
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
-    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}) });
+    const gateNotes = readGeneralImageDeliveryGateNotes(gate);
+    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}) });
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     settleCycle();
     if (verdict.verdict === 'uncertain') {
@@ -1872,9 +1993,18 @@ export function createGeneralImageTaskController(
       // candidate, so the phase is 'partial' and the selection is the delivery (cleared when no candidate is eligible).
       const effort = minor === null && currentIncumbent() === null ? bestEffortNow() : null;
       if (effort !== null) {
+        if (effort.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
+          holdUncheckedPeople(effort.pick.candidate);
+          return 'ready';
+        }
         running = false; set({ phase: 'partial', terminalReason: 'uncertain-stopped', ...bestEffortFields(effort.pick, 'uncertain-stopped', 'uncertain-stopped'), unmet: Object.freeze([...view.unmet, verdict.summary]), ...(effort.pick ? {} : { summary: verdict.summary }), question: null });
         if (effort.pick) { deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: effort.pick.candidate.id }; journal('review', GENERAL_IMAGE_BEST_EFFORT_COPY['uncertain-stopped'], effort.pick.candidate.id, effort.pick.candidate.measurement); }
         recordTask('partial'); followPendingGates(effort.pending, 'uncertain-stopped', 'uncertain-stopped');
+        return 'ready';
+      }
+      const fallbackCandidate = minor ?? currentIncumbent();
+      if (fallbackCandidate && deliveryGateDisposition(fallbackCandidate, settledGate(fallbackCandidate)) === 'hold-people-unchecked') {
+        holdUncheckedPeople(fallbackCandidate);
         return 'ready';
       }
       running = false; set({ phase: minor ? 'partial' : 'ready', terminalReason: 'uncertain-stopped', ...(minor ? { selectedCandidateId: minor.id, unmet: Object.freeze([...view.unmet, verdict.summary]) } : {}), summary: verdict.summary, question: null, delivery: minor ? deliveryOf(minor, 'minor', 'uncertain-stopped') : acceptedDelivery('uncertain-stopped') }); recordTask(minor ? 'partial' : 'ready');
@@ -1888,7 +2018,7 @@ export function createGeneralImageTaskController(
     methods.review(view.taskId!, candidate.id, revision, 'model', verdict.verdict === 'accept' && candidate.hardChecks === 'passed', met, scopeDigest ?? undefined, expertReceipt, { summary: verdict.summary, reviewBasis });
     pendingMethod = null; syncMethods();
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
-    if (verdict.verdict === 'revise' && !native) {
+    if (verdict.verdict === 'revise' && !native && !gateFailed) {
       const context = workingContext();
       workingInputs.selectRepair(candidate.id);
       if (context && workingInputs.repairAvailable(revisioned, context)) selectRepairCandidate(candidate.id);
@@ -1901,22 +2031,156 @@ export function createGeneralImageTaskController(
     const family = candidateFamilies.get(candidate.id);
     const visualUnmet = view.requirements.filter(item => unmet.includes(item.id) && (!item.proof || item.proof.kind === 'visual')).map(({ id, text }) => ({ id, text }));
     if (family) progress.record(view.goal, userDirections, family, visualUnmet);
+    if (peopleUncheckedOnAccept) {
+      // Source person detection is fixed for the task; retrying cannot manufacture masks, so hold for human review
+      // with Keep available beside the warning instead of silently accepting or burning retries.
+      holdUncheckedPeople(revisioned);
+      return 'ready';
+    }
     if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
-      const gate = settledGate(relaxed);
+      const relaxedGate = settledGate(relaxed);
+      if (deliveryGateDisposition(relaxed, relaxedGate) === 'hold-people-unchecked') {
+        holdUncheckedPeople(relaxed);
+        return 'ready';
+      }
       deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: relaxed.id };
-      running = false; set({ selectedCandidateId: relaxed.id, phase: 'ready', terminalReason: 'relaxed-accepted', summary: verdict.summary, question: null, delivery: deliveryOf(relaxed, 'relaxed-accept', null, { gate, rank: generalImageDeliveryRank(relaxed, view.intentRevision, gate) ?? [] }) });
+      running = false; set({ selectedCandidateId: relaxed.id, phase: 'ready', terminalReason: 'relaxed-accepted', summary: verdict.summary, question: null, delivery: deliveryOf(relaxed, 'relaxed-accept', null, { gate: relaxedGate, rank: generalImageDeliveryRank(relaxed, view.intentRevision, relaxedGate) ?? [] }) });
       journal('review', GENERAL_IMAGE_TASK_TERMINAL_REASONS['relaxed-accepted'], relaxed.id, relaxed.measurement); recordTask('ready');
       return 'ready';
     }
     if (verdict.verdict !== 'accept') {
       warmGate(view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned);
+      if (verdict.verdict === 'revise' && maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
+        const openFindings = (revisioned.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
+        const hasQuality = revisioned.qualityEvidence !== undefined;
+        const criticalCount = hasQuality ? openFindings.filter(finding => finding.severity === 'critical').length : Number.POSITIVE_INFINITY;
+        const majorCount = hasQuality ? openFindings.filter(finding => finding.severity === 'major').length : Number.POSITIVE_INFINITY;
+        const openCount = hasQuality ? openFindings.length : Number.POSITIVE_INFINITY;
+        const findingArea = hasQuality
+          ? openFindings.reduce((sum, { bbox }) => sum + (Number.isFinite(bbox.width * bbox.height) ? bbox.width * bbox.height : 1), 0)
+          : Number.POSITIVE_INFINITY;
+        const settled = deliveryGate ? settledGate(revisioned) : null;
+        const gateSettled = settled !== null && !settled.failures.includes('gate-pending');
+        const gatePass = gateSettled ? settled.pass : false;
+        const gateFailureCount = gateSettled ? settled.failures.length : Number.POSITIVE_INFINITY;
+        const gateNums = gateSettled ? readGeneralImageDeliveryGateNumericMetrics(settled) : null;
+        const peopleDeP95 = gateNums?.peopleDeP95 ?? null;
+        const productsDeP95 = gateNums?.productsDeP95 ?? null;
+        const peopleSsim = gateNums?.peopleSsim ?? null;
+        const productsSsim = gateNums?.productsSsim ?? null;
+
+        if (reviseStall === null || reviseStall.taskId !== view.taskId || reviseStall.revision !== revision) {
+          reviseStall = {
+            taskId: view.taskId,
+            revision,
+            bestMet: met.length,
+            bestCritical: criticalCount,
+            bestMajor: majorCount,
+            bestOpen: openCount,
+            bestArea: findingArea,
+            bestGatePass: gatePass,
+            bestGateFailures: gateFailureCount,
+            bestPeopleDeP95: peopleDeP95,
+            bestProductsDeP95: productsDeP95,
+            bestPeopleSsim: peopleSsim,
+            bestProductsSsim: productsSsim,
+            anchorPixels: revisioned.pixels,
+            lastPixels: revisioned.pixels,
+            cumStepMeanDe: 0,
+            stalled: 0,
+          };
+        } else {
+          // 1. Critic score progress: more requirements met, fewer critical/major/open findings, or smaller finding area.
+          const criticImproved = met.length > reviseStall.bestMet
+            || (hasQuality && (
+              criticalCount < reviseStall.bestCritical
+              || (criticalCount === reviseStall.bestCritical && majorCount < reviseStall.bestMajor)
+              || (criticalCount === reviseStall.bestCritical && majorCount === reviseStall.bestMajor && openCount < reviseStall.bestOpen)
+              || (criticalCount === reviseStall.bestCritical && majorCount === reviseStall.bestMajor && openCount === reviseStall.bestOpen && findingArea < reviseStall.bestArea - 1e-4)
+            ));
+          // 2. Delivery-gate numeric progress: gate flipped to pass, fewer failures, or dE/SSIM moved in the right direction.
+          const gateImproved = gateSettled && (
+            (gatePass && !reviseStall.bestGatePass)
+            || gateFailureCount < reviseStall.bestGateFailures
+            || (peopleDeP95 !== null && reviseStall.bestPeopleDeP95 !== null && peopleDeP95 <= reviseStall.bestPeopleDeP95 - 0.5)
+            || (productsDeP95 !== null && reviseStall.bestProductsDeP95 !== null && productsDeP95 <= reviseStall.bestProductsDeP95 - 0.5)
+            || (peopleSsim !== null && reviseStall.bestPeopleSsim !== null && peopleSsim >= reviseStall.bestPeopleSsim + 0.01)
+            || (productsSsim !== null && reviseStall.bestProductsSsim !== null && productsSsim >= reviseStall.bestProductsSsim + 0.01)
+          );
+          // 3. Monotonic cited-area visual progress (even when critic wording repeats while pixels measurably improve).
+          const citedBoxes = openFindings.map(({ bbox }) => ({
+            x: bbox.x * revisioned.pixels.width,
+            y: bbox.y * revisioned.pixels.height,
+            width: bbox.width * revisioned.pixels.width,
+            height: bbox.height * revisioned.pixels.height,
+          }));
+          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, citedBoxes);
+          const nextCumStep = reviseStall.cumStepMeanDe + (stepChange?.meanDeltaE ?? 0);
+          const netChange = generalImageCitedAreaChange(reviseStall.anchorPixels, revisioned.pixels, citedBoxes);
+          const monotonicity = netChange && nextCumStep > 1e-6 ? netChange.meanDeltaE / nextCumStep : 0;
+          const visualImproved = netChange !== null
+            && monotonicity >= 0.7
+            && (netChange.meanDeltaE >= 1.5 || (netChange.activePixels > 0 && netChange.activeMeanDeltaE >= 5.0));
+
+          const minOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.min(a, b);
+          const maxOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.max(a, b);
+          if (criticImproved || gateImproved || visualImproved) {
+            reviseStall = {
+              taskId: view.taskId,
+              revision,
+              bestMet: Math.max(reviseStall.bestMet, met.length),
+              bestCritical: Math.min(reviseStall.bestCritical, criticalCount),
+              bestMajor: criticalCount < reviseStall.bestCritical ? majorCount : Math.min(reviseStall.bestMajor, majorCount),
+              bestOpen: (criticalCount < reviseStall.bestCritical || majorCount < reviseStall.bestMajor) ? openCount : Math.min(reviseStall.bestOpen, openCount),
+              bestArea: (criticalCount < reviseStall.bestCritical || majorCount < reviseStall.bestMajor || openCount < reviseStall.bestOpen) ? findingArea : Math.min(reviseStall.bestArea, findingArea),
+              bestGatePass: reviseStall.bestGatePass || gatePass,
+              bestGateFailures: Math.min(reviseStall.bestGateFailures, gateFailureCount),
+              bestPeopleDeP95: minOpt(reviseStall.bestPeopleDeP95, peopleDeP95),
+              bestProductsDeP95: minOpt(reviseStall.bestProductsDeP95, productsDeP95),
+              bestPeopleSsim: maxOpt(reviseStall.bestPeopleSsim, peopleSsim),
+              bestProductsSsim: maxOpt(reviseStall.bestProductsSsim, productsSsim),
+              anchorPixels: revisioned.pixels,
+              lastPixels: revisioned.pixels,
+              cumStepMeanDe: 0,
+              stalled: 0,
+            };
+          } else {
+            reviseStall = {
+              ...reviseStall,
+              lastPixels: revisioned.pixels,
+              cumStepMeanDe: nextCumStep,
+              stalled: reviseStall.stalled + 1,
+            };
+          }
+          if (reviseStall.stalled >= maxStalledReviseRounds) {
+            const unresolved = verdict.issues.filter(Boolean).slice(0, 2).join(' ') || verdict.summary;
+            const explanation = `Stopped after ${reviseStall.stalled} rounds with no measurable progress. Could not resolve: ${unresolved}`;
+            const unmetList = Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]);
+            running = false;
+            restoreIncumbent();
+            const effort = currentIncumbent() === null ? bestEffortNow() : null;
+            if (effort?.pick && deliveryGateDisposition(effort.pick.candidate, effort.pick.gate) === 'hold-people-unchecked') {
+              holdUncheckedPeople(effort.pick.candidate);
+              return 'ready';
+            }
+            const fields = effort ? bestEffortFields(effort.pick, 'stalled-no-progress', 'stalled-no-progress') : {};
+            if (effort?.pick && view.taskId !== null) deadlineDelivery = { taskId: view.taskId, candidateId: effort.pick.candidate.id };
+            set({ phase: 'partial', terminalReason: 'stalled-no-progress', ...fields, summary: explanation, unmet: unmetList, question: null });
+            journal('review', explanation, revisioned.id, revisioned.measurement);
+            recordTask('partial');
+            if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
+            return 'ready';
+          }
+        }
+      }
       routingReason = 'candidate-revision';
       // Model concerns do not retire a browser-valid editable draft; the person can still keep it.
       restoreIncumbent();
       return 'repair';
     }
+    reviseStall = null;
     const incumbent = currentIncumbent();
     const coverage = (item: GeneralImageCandidate) => candidateRequirements(item.metRequirementIds, item.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
     const nextCoverage = coverage(revisioned); const priorCoverage = incumbent === null ? [] : coverage(incumbent);
@@ -1943,12 +2207,17 @@ export function createGeneralImageTaskController(
   const recordVariantReview = (candidate: GeneralImageCandidate, result: Exclude<Awaited<ReturnType<typeof criticCandidate>>, 'stale' | null>): boolean => {
     if (result.proposal.kind !== 'critique' || result.revision !== view.intentRevision || result.reviewBasis !== 'expert' || !result.expertReceipt) return false;
     let verdict = result.proposal;
-    if (gateVetoesAccept && verdict.verdict === 'accept' && settledGate(candidate).pass !== true) {
-      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(settledGate(candidate)), issues: [...verdict.issues, `Host identity check: ${settledGate(candidate).failures.join(', ')}.`], metRequirementIds: [] };
+    const gate = gateVetoesAccept ? settledGate(candidate) : null;
+    const gateDisposition = deliveryGateDisposition(candidate, gate);
+    if (gateVetoesAccept && verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked') {
+      verdict = { ...verdict, verdict: 'revise', summary: GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, issues: [...verdict.issues, 'Host identity check: people could not be checked.'], metRequirementIds: [] };
+    } else if (gateVetoesAccept && verdict.verdict === 'accept' && gate !== null && gateDisposition === 'fail') {
+      verdict = { ...verdict, verdict: 'revise', summary: generalImageDeliveryGateVetoCopy(gate), issues: [...verdict.issues, `Host identity check: ${gate.failures.join(', ')}.`], metRequirementIds: [] };
     }
     const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
     const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
-    const reviewed: GeneralImageCandidate = Object.freeze({ ...candidate, ...(result.quality ?? {}), review: verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : verdict.verdict === 'uncertain' ? 'unreviewed' : 'rejected', reviewSummary: verdict.summary, reviewRevision: result.revision, metRequirementIds: Object.freeze(met) });
+    const gateNotes = readGeneralImageDeliveryGateNotes(gate);
+    const reviewed: GeneralImageCandidate = Object.freeze({ ...candidate, ...(result.quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}), review: verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : verdict.verdict === 'uncertain' ? 'unreviewed' : 'rejected', reviewSummary: verdict.summary, reviewRevision: result.revision, metRequirementIds: Object.freeze(met) });
     set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? reviewed : entry)) });
     if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
     updateAttempt(reviewed); journal('review', verdict.summary, candidate.id, candidate.measurement);
@@ -2041,14 +2310,17 @@ export function createGeneralImageTaskController(
     const copy = cause === 'budget' ? GENERAL_IMAGE_BUDGET_DELIVERY_COPY : GENERAL_IMAGE_DEADLINE_RESERVE_COPY;
     const incumbent = currentIncumbent();
     if (incumbent) {
+      if (deliveryGateDisposition(incumbent, settledGate(incumbent)) === 'hold-people-unchecked') { holdUncheckedPeople(incumbent, { endDeadlineTimer: true }); return; }
       restoreIncumbent(); running = false; endDeadline(); deadlineDelivery = view.taskId === null ? null : { taskId: view.taskId, candidateId: incumbent.id };
       set({ phase: 'ready', terminalReason: cause === 'budget' ? 'accepted' : 'deadline-accepted', summary: copy.accepted, question: null, activeRequirementIds: [], delivery: deliveryOf(incumbent, 'accepted', cause === 'budget' ? 'accepted' : 'deadline-accepted') });
       journal('review', copy.accepted, incumbent.id, incumbent.measurement); recordTask('ready'); return;
     }
     const minor = minorDelivery();
+    if (minor && deliveryGateDisposition(minor, settledGate(minor)) === 'hold-people-unchecked') { releaseHeld(); holdUncheckedPeople(minor, { endDeadlineTimer: true }); return; }
     // Best effort keeps the 'deadline-none' reason (no reviewed result was ready) but hands over the best checked candidate.
     const effort = minor === null ? bestEffortNow() : null;
     const best = effort?.pick ?? null;
+    if (!minor && best && deliveryGateDisposition(best.candidate, best.gate) === 'hold-people-unchecked') { releaseHeld(); holdUncheckedPeople(best.candidate, { endDeadlineTimer: true }); return; }
     const reason = minor ? cause === 'budget' ? 'budget-minor' : 'deadline-minor' : 'deadline-none';
     const summary = minor ? copy.minor : best ? GENERAL_IMAGE_BEST_EFFORT_COPY[cause] : GENERAL_IMAGE_DEADLINE_RESERVE_COPY.none;
     const delivered = minor ?? best?.candidate ?? null;
@@ -2294,7 +2566,12 @@ export function createGeneralImageTaskController(
         }
         const choice = outcome.kind === 'selected' ? outcome.candidate : null;
         const selected = choice ? view.candidates.find(candidate => candidate.id === choice.id && candidate.pixels === choice.pixels) ?? null : null;
-        if (!selected || !workingInputs.available(selected, context)) { const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return; }
+        if (!selected || !workingInputs.available(selected, context)) {
+          const uncheckedVariant = view.candidates.find(candidate => candidate.reviewRevision === view.intentRevision && candidate.reviewSummary === GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY && deliveryGateDisposition(candidate, settledGate(candidate)) === 'hold-people-unchecked');
+          if (uncheckedVariant) { holdUncheckedPeople(uncheckedVariant); return; }
+          const summary = outcome.kind === 'selected' ? VARIANTS_COPY.partial : outcome.summary; running = false; set({ phase: 'partial', terminalReason: 'variants-partial', summary, question: null }); settleWithMinorDelivery(summary); recordTask('partial'); return;
+        }
+        if (deliveryGateDisposition(selected, settledGate(selected)) === 'hold-people-unchecked') { holdUncheckedPeople(selected); return; }
         const incumbent = currentIncumbent();
         const coverage = (candidate: GeneralImageCandidate) => candidateRequirements(candidate.metRequirementIds, candidate.id).filter(requirement => requirement.status === 'met').map(requirement => requirement.id);
         const nextCoverage = coverage(selected), priorCoverage = incumbent ? coverage(incumbent) : [];
@@ -2670,6 +2947,17 @@ export function createGeneralImageTaskController(
           if (routingReason === 'localization-no-progress') routingReason = 'routine';
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions, current?.input);
+          // Record regions whose segmentation class resolved to a person by the segmentation tool's detector output,
+          // and propagate through refine/derive operations. Never inspects user request sentences.
+          const op = proposal.operation;
+          const resolvedPersonClass = op.kind === 'segment'
+            && admittedRegions.some(region => region.provenance === 'model' && region.scoreKind === 'detector-confidence')
+            && isGeneralImagePersonSegmentationClass(op.prompt.kind === 'text' ? op.prompt.text : op.prompt.label);
+          const inheritedPersonClass = (op.kind === 'refine' && personRegionIds.has(op.regionId))
+            || (op.kind === 'derive' && op.regionIds.some(id => personRegionIds.has(id)));
+          if (resolvedPersonClass || inheritedPersonClass) {
+            for (const region of admittedRegions) personRegionIds.add(region.id);
+          }
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
           // Native source/overlay pairs of the first two new regions ride along as host crops, costing no inspection.
@@ -2732,6 +3020,8 @@ export function createGeneralImageTaskController(
           const candidate = await addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: NATIVE_COPY.summary(count), measurements: {} } }, source, mask, claimed, undefined, { stagedId: staged.stagedId, step: staged.step, measurement }, undefined, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
           if (!candidate) { void queueCompositionRelease(staged.stagedId); feedback = NATIVE_COPY.protection; continue; }
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, step: staged.step });
+          const nativePersonRegion = heldRegions.find(region => personRegionIds.has(region.id));
+          if (nativePersonRegion !== undefined) candidateRegions.set(candidate.id, nativePersonRegion);
           candidateEffectiveMasks.set(candidate.id, proposal.base === 'ORIGINAL' ? unionGeneralImageNativeFootprints(heldRegions, mask) : base?.footprint ?? mask);
           candidatePrograms.set(candidate.id, null); candidateLedgerShapes.set(candidate.id, requirementShape()); lastCandidate = candidate;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(proposal.explanation, 'result', requestRevision);
@@ -3326,7 +3616,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       originalReferenceTask = null; originalReferenceSharing = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = 'routine'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0, modelAllowanceMicros: modelAllowance }; emit();
@@ -3474,7 +3764,7 @@ export function createGeneralImageTaskController(
     async keep(review): Promise<GeneralImagePublication> {
       // The result the deadline-delivery path handed over stays keepable after the deadline; Keep spends no paid call.
       const stoppedResult = view.phase === 'stopped' && view.terminalReason === 'stopped' && !running;
-      const delivered = stoppedResult || deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.delivery?.candidateId === deadlineDelivery.candidateId);
+      const delivered = stoppedResult || deadlineDelivery !== null && !running && deadlineDelivery.taskId === view.taskId && deadlineDelivery.candidateId === view.selectedCandidateId && (view.terminalReason === 'deadline-accepted' || view.terminalReason === 'deadline-minor' || view.terminalReason === 'budget-minor' || view.terminalReason === 'people-unchecked' || view.delivery?.candidateId === deadlineDelivery.candidateId);
       if (stopTeardown || publicationUncertain || view.steps.some(step => step.taskId === view.taskId && step.candidateId === view.selectedCandidateId) || (variantBatch.active || view.imageVariantsPending) && !view.humanCandidates || criteriaReconciliation.hasPending() || disposed || modelReceiptInvalid || keeping || transition !== null || input === null || !['ready', 'partial', 'unsupported', 'held', 'reviewing', 'planning', 'experimenting', 'stopped'].includes(view.phase) || view.selectedCandidateId === null || abort === null || !delivered && (abort.signal.aborted || now() >= deadline)) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
@@ -3624,7 +3914,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, originalReferenceSharing: undefined, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder, maxModelCostMicros: modelRemainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         candidateDiagnostics.reset();
         transition = null;
@@ -3654,6 +3944,6 @@ export function createGeneralImageTaskController(
         stopTeardown = false;
       }
     },
-    dispose() { if (disposed) return; wholePhotoFlag = null; pausedScopeReplay = null; releaseGeneralImagePixelStringCache(); gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
+    dispose() { if (disposed) return; wholePhotoFlag = null; pausedScopeReplay = null; releaseGeneralImagePixelStringCache(); gateAbort.abort(); clearVariantRevoke(); criteriaReconciliation.clear(); candidateDiagnostics.retire(); syncCandidateDiagnostics(); retireDiagnostics(); syncDiagnostics(); disposed = true; workingInputs.reset(); continuationReviews.reset(); plannerEvidence.reset(); epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; endDeadline(); listeners.clear(); },
   };
 }

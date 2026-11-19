@@ -470,3 +470,14 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     vi.useRealTimers();
   }
 });
+
+it('shows critic dissatisfaction warning beside Keep without disabling Keep', () => {
+  const warning = 'The engine is not satisfied with this result: The locker tops still had a hard cut-out edge.';
+  show({ criticWarning: warning });
+  const bar = workspace.querySelector('[data-general-image-canvas-result-bar="true"]')!;
+  const keep = within(bar as HTMLElement).getByRole('button', { name: 'Keep This Result' });
+  expect(keep).toHaveProperty('disabled', false);
+  const notice = bar.querySelector('[data-general-image-critic-warning="true"]');
+  expect(notice?.textContent).toBe(warning);
+  expect(notice?.getAttribute('role')).toBe('status');
+});

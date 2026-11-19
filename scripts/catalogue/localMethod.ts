@@ -8,7 +8,9 @@ import { runLocalMethod, type LocalMethodResult, type LocalMethodSource } from '
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
+  type LocalMethodMarkEvidence,
 } from '@/lib/automation/generalImage/methodLocalSubject';
+import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { resolveMethodSubject, type MethodSamPort, type SubjectAdmissionRecord } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
@@ -40,9 +42,11 @@ export interface CatalogueMethodInput {
   readonly colorDecoder?: () => Promise<BrowserColorDecoder>;
   readonly subject?: CatalogueSubjectSupport;
   readonly subjectOverride?: string;
+  readonly markSet?: BrandMarkSet;
+  readonly markEvidence?: LocalMethodMarkEvidence;
 }
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
-type Source = { width: number; height: number; rgba: Uint8Array };
+type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: LocalMethodMarkEvidence };
 
 async function suppliedMatte(directory: string, digest: string, width: number, height: number): Promise<Uint8Array | 'wrong-size' | null> {
   let bytes: Buffer;
@@ -102,11 +106,15 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   }
   if (!decoded.ok) return { status: 'needs-check', receipt: { originalByteDigest, failures: [decoded.reason] } };
   const { source } = decoded;
-  const subject = input.subject ? await resolveCatalogueSubject(input.method, source, originalByteDigest, input.subject, input.subjectOverride) : null;
+  const pixelDigest = await sha256Bytes(source.rgba);
+  const markEvidence = input.markEvidence ?? (input.markSet ? await buildLocalMethodMarkEvidence(source, input.markSet, pixelDigest) : undefined);
+  const sourceWithMark: Source = markEvidence ? { ...source, markEvidence } : source;
+  const subject = input.subject ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride) : null;
   const result = await runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
     revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
     ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
     ...(subject ? { evidence: subject.evidence } : {}),
+    ...(markEvidence ? { markEvidence } : {}),
     decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' }, input.parameters, reportMethodExecutionError);
   // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
   return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as unknown as typeof result : result;

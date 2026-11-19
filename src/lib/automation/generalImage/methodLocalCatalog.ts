@@ -10,6 +10,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, hel
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
   'src/lib/segmentation/localSamIdentity.ts',
@@ -18,6 +19,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalFraming.ts',
   'src/lib/automation/generalImage/methodLocalOperations.ts',
   'src/lib/automation/generalImage/methodRecipeProtocol.ts',
+  'src/lib/automation/project/jobs/projectMethodCandidate.ts',
+  'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
+  'src/lib/automation/project/jobs/projectMethodExecutor.ts',
+  'src/lib/automation/project/jobs/projectMethodResources.ts',
+  'src/lib/automation/project/jobs/projectMethodStorage.ts',
+  'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
@@ -28,12 +35,18 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+  'src/lib/image/pngDecoder.ts',
   'scripts/catalogue/localMethod.ts',
+  'scripts/catalogue/methodRun.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/marketplace/layout.ts',
+  'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/plainBackgroundCutout.ts',
   'src/lib/marketplace/contrastSubjectCutout.ts',
   'src/lib/marketplace/busySceneCutout.ts',
@@ -48,7 +61,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '52b8f28ad3f796dea039ad6311215948c13e03dd99a62e066f4317783f4e5cfe';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

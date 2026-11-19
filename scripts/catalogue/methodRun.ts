@@ -3,11 +3,13 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
-import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, REQUALIFY_METHOD } from './methodSubjectAdmission';
+import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -20,6 +22,8 @@ export interface MethodRunOptions {
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
   readonly subjectMap?: string;
+  /** Set-level brand-mark learning mode: `'auto'` (default, learned across `--in`) or `'off'`. */
+  readonly brandMarks?: 'auto' | 'off';
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
@@ -161,6 +165,52 @@ export function methodContactSheet(rows: readonly MethodRunRow[]) {
 export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
   return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
 }
+function formatPreparationError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const cleaned = raw
+    .replace(/[\r\n\t]+/gu, ' ')
+    .replace(/\b(?:Bearer|Basic)\s+\S+/giu, '[redacted]')
+    .replace(/data:[^,\s]+,\S+/giu, '[redacted]')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  if (!cleaned) return 'Unexpected brand-mark preparation error';
+  return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
+}
+async function resolveRunBrandMarkSet(
+  option: MethodRunOptions['brandMarks'],
+  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
+  input: string,
+  entries: readonly string[],
+): Promise<BrandMarkSet | undefined> {
+  const mode = option ?? 'auto';
+  if (mode === 'off') return undefined;
+  const supportedFiles: string[] = [];
+  for (const name of entries) {
+    if (!isSupportedInput(name)) continue;
+    const sourcePath = join(input, name);
+    if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
+  }
+  if (supportedFiles.length === 0) {
+    return { templates: [], photos: 0, distinctPhotos: 0 };
+  }
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  const learner = createBrandMarkLearner();
+  let unreadablePhotos = 0;
+  try {
+    for (const sourcePath of supportedFiles) {
+      const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
+      if (!bytes) { unreadablePhotos++; continue; }
+      const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
+      if (!decoded?.ok) { unreadablePhotos++; continue; }
+      // Extract only bounded downscaled corner candidates and fingerprint, releasing the full decoded raster immediately.
+      learner.add({ width: decoded.source.width, height: decoded.source.height, rgba: decoded.source.rgba });
+    }
+  } finally {
+    await (await decoder)?.close();
+  }
+  const finished = learner.finish();
+  return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
+}
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
@@ -188,16 +238,65 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
-    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(REQUALIFY_METHOD);
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
   });
   const entries = await sourceEntries(input);
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  }
+  let markSet: BrandMarkSet | undefined;
+  try {
+    markSet = await resolveRunBrandMarkSet(options.brandMarks, invocation, input, entries);
+  } catch (error) {
+    const preparationError = formatPreparationError(error);
+    const failedRows: MethodRunRow[] = entries.map(name => ({
+      source: name,
+      sourceSha256: null,
+      originalUnchanged: null,
+      status: 'needs-check',
+      failures: ['mark-check-failed'],
+      outputs: [],
+    }));
+    const failedReceipt = {
+      schema: 'local-method-files-v1',
+      methodDigest: invocation.methodDigest,
+      parameters: invocation.parameters,
+      brandMarks: { mode: 'auto' as const, status: 'failed' as const, error: preparationError },
+      preparationError,
+      localOnly: true,
+      providerRequests: 0,
+      providerSpend: 0,
+      count: failedRows.length,
+      written: 0,
+      needsCheck: failedRows.length,
+      rows: failedRows,
+    };
+    const exceptions = {
+      schema: 'local-method-exceptions-v1',
+      methodDigest: invocation.methodDigest,
+      count: failedRows.length,
+      exceptions: methodRunExceptions(failedRows),
+    };
+    await directory(destination);
+    const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
+    await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
+    const sheet = new TextEncoder().encode(methodContactSheet(failedRows));
+    await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
+    const receiptBytes = new TextEncoder().encode(JSON.stringify(failedReceipt, null, 2) + '\n');
+    await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+    throw new Error(`Brand-mark preparation failed: ${preparationError}`);
+  }
+  const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
-    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input, ...(subjectMapDigest ? { subjectMapDigest } : {}), subjectAdmission };
+    parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(subjectMapDigest ? { subjectMapDigest } : {}),
+    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
+    subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
@@ -255,7 +354,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
             let result: MethodWorkResult;
             let distance: number | null;
             try {
-              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}) });
+              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}), ...(markSet ? { markSet } : {}) });
               distance = thresholdDistance(result, invocation);
             } catch (error) {
               if (error instanceof MethodSubjectAdmissionError) throw error;
@@ -303,8 +402,22 @@ export async function runMethodFiles(options: MethodRunOptions) {
     await Promise.all(workers.map(worker => worker.close()));
     await journal.close();
   }
+  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
+  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
+  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
+  const brandMarksReceipt = options.brandMarks === 'off'
+    ? 'off' as const
+    : {
+        mode: 'auto' as const,
+        photos: markSet!.photos,
+        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
+        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
+        templates: markSet!.templates.length,
+        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
+      };
   const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
-    localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length, written: rows.filter(row => row.status === 'written').length,
+    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
+    written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
   // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
   const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };

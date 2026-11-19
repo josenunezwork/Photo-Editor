@@ -89,6 +89,8 @@ export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralIm
   'variants-partial': 'None of the image variants gave a usable result.',
   'planner-unsupported': 'The model reported that it cannot make this change.',
   'uncertain-stopped': 'The review could not reach a verdict.',
+  'stalled-no-progress': 'The engine stopped after several attempts made no measurable progress.',
+  'people-unchecked': 'People could not be checked automatically — review faces and skin before keeping.',
   expired: 'The time limit was reached before a result was ready.',
   'source-changed': 'The photo changed after this request started; choose New Request, capture the current photo, then start again.',
   internal: 'An internal check, an unreadable model answer or the local work limit ended the request.',

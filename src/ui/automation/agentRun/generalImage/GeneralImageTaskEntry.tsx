@@ -100,7 +100,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setRequest(next);
     setRevealAddress(address);
     opening.current = true;
-    void import('./GeneralImageTaskHost').then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
+    // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
+    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
   }
   function complete(result: GeneralImageTaskCompletion) {
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;

@@ -1197,7 +1197,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {projectMethodSettingsSummary(settings)}
           </p> : null}
           {importedLook ? <ProjectMethodImportedBanner canShowActions={!keptTrials.length && scopeIds.length >= 3}
-            canTry={Boolean(selection?.canTry)} canTryDirectly={canTryImportedDirectly} name={importedLook.name}
+            canTry={Boolean(selection?.canTry)} canTryDirectly={canTryImportedDirectly}
+            maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
             onChangeSettings={() => { setManualSamples(samples); setImportedLook({ ...importedLook, editedSettings: true }); setView('request'); }}
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
             sourceProjectName={importedLook.sourceProjectName} /> : null}

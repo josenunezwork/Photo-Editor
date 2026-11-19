@@ -1,4 +1,5 @@
 import { deriveClassicalSubject, deriveLocalSubjectEvidence, localObjectModelMayAnswer, type LocalSubjectEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import { detectOverlayText } from '@/lib/marketplace/brandMarks';
 
 import { localMethodClippedEdges, METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -29,6 +30,15 @@ export const UNASSESSED_PROJECT_SAMPLE: ProjectSampleSubject = { subjectConfiden
 
 /** The picker stops where the on-device run would need the object model. */
 export function assessProjectSampleSubject(source: Parameters<typeof deriveClassicalSubject>[0], original = false, anchorClipped = false): ProjectSampleSubject {
+  if (original) {
+    const overlay = detectOverlayText(source, null);
+    if (overlay) {
+      return {
+        subjectConfidence: 0,
+        subjectRefusal: { reason: overlay.confidence === 'high' ? 'overlay-text' : 'possible-overlay-text', route: 'mark-evidence' },
+      };
+    }
+  }
   const classical = deriveClassicalSubject(source, anchorClipped);
   if (localObjectModelMayAnswer(classical)) return UNASSESSED_PROJECT_SAMPLE;
   const initial = classical.evidence;

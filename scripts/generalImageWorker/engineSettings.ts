@@ -15,6 +15,8 @@ import { promisify } from 'node:util';
 
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImagePlannerProvider } from './launcherBackend';
+import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
@@ -118,6 +120,10 @@ export interface EngineDoctorPorts {
   readonly command: (file: string, args: readonly string[]) => Promise<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly defaultCodexExecutable: string;
+  /** Optional session client loader forwarded to `generalImageLauncherCredentials`; omitted in production runs. */
+  readonly loadSessionClient?: () => Promise<unknown>;
+  /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
+  readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
 
 export const engineDoctorPorts = (environment: NodeJS.ProcessEnv, defaultCodexExecutable: string): EngineDoctorPorts => ({
@@ -125,6 +131,89 @@ export const engineDoctorPorts = (environment: NodeJS.ProcessEnv, defaultCodexEx
   command: async (file, args) => (await run(file, [...args], { timeout: 20_000 })).stdout,
   environment, defaultCodexExecutable,
 });
+
+const UNAVAILABLE_DETAIL = new RegExp(`^${launcherCredentialErrors.unavailable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\(failed check: (?:install-metadata|client-import|cache-lookup|response-shape)\\))?$`);
+
+interface CredentialFailure { readonly detail: string; readonly fix: string }
+
+/** Maps launcher credential errors strictly from the closed sanitized set so no arbitrary error text can leak keys. */
+function credentialFailure(error: unknown): CredentialFailure {
+  const message = error instanceof Error ? error.message : '';
+  if (message === launcherCredentialErrors.source) {
+    return { detail: message, fix: 'Set credential-source to environment or photo-editor-session.' };
+  }
+  if (message === launcherCredentialErrors.diagnostics) {
+    return { detail: message, fix: 'Unset NODE_DEBUG, NODE_DEBUG_NATIVE, and NODE_OPTIONS, or use credential-source environment.' };
+  }
+  if (message === launcherCredentialErrors.protocol) {
+    return { detail: message, fix: 'Install or update the ready-only-v1 session cache client for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+  }
+  const detail = UNAVAILABLE_DETAIL.test(message) ? message : launcherCredentialErrors.unavailable;
+  return { detail, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+}
+
+type ImageServiceConfig =
+  | { readonly kind: 'off' }
+  | { readonly kind: 'invalid'; readonly check: EngineCheck }
+  | { readonly kind: 'on'; readonly provider: 'openai' | 'gemini'; readonly ceiling: number };
+
+function parseImageServiceConfig(args: readonly string[], planner: string): ImageServiceConfig {
+  const name = 'Image service';
+  const raw = flag(args, 'image-cost-micros');
+  if (raw === null) return { kind: 'off' };
+  const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
+  if (provider !== 'openai' && provider !== 'gemini') {
+    return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
+  }
+  const minimum = provider === 'gemini' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
+  if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) {
+    return { kind: 'invalid', check: { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` } };
+  }
+  if (provider === 'openai' && planner !== 'openai') {
+    return { kind: 'invalid', check: { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' } };
+  }
+  return { kind: 'on', provider, ceiling };
+}
+
+interface ResolvedDoctorCredentials {
+  readonly source: GeneralImageCredentialSource | null;
+  readonly hasOpenAIKey: boolean;
+  readonly hasGeminiKey: boolean;
+  readonly failure: CredentialFailure | null;
+}
+
+/** Runs the launcher's own credential resolution and retains only boolean presence so secrets never leave this scope. */
+async function resolveDoctorCredentials(
+  args: readonly string[],
+  planner: GeneralImagePlannerProvider | null,
+  imageConfig: ImageServiceConfig,
+  ports: EngineDoctorPorts,
+): Promise<ResolvedDoctorCredentials> {
+  let source: GeneralImageCredentialSource;
+  try {
+    source = generalImageLauncherCredentialSource(args);
+  } catch (error) {
+    return { source: null, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
+  }
+  const configuration: GeneralImageLauncherBackendConfiguration = {
+    plannerProvider: planner ?? 'codex-cli',
+    imageProvider: imageConfig.kind === 'on' ? imageConfig.provider : 'openai',
+    imageCost: imageConfig.kind === 'on' ? imageConfig.ceiling : null,
+    maxRepairCallsPerTask: 24,
+    maxConcurrentModelCalls: 4,
+  };
+  try {
+    const resolved = await generalImageLauncherCredentials(source, configuration, ports.environment, ports.loadSessionClient);
+    return {
+      source,
+      hasOpenAIKey: Boolean(resolved.OPENAI_API_KEY?.trim()),
+      hasGeminiKey: Boolean(resolved.GEMINI_API_KEY?.trim() || resolved.GOOGLE_API_KEY?.trim()),
+      failure: null,
+    };
+  } catch (error) {
+    return { source, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
+  }
+}
 
 /** What a run with these flags needs, checked before anything starts, each with the one thing to do about it. */
 export async function engineDoctor(args: readonly string[], ports: EngineDoctorPorts): Promise<EngineCheck[]> {
@@ -148,55 +237,108 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push(missing.length === 0 ? { name: 'Object detection', ok: true, detail: 'All three paths exist.' }
       : { name: 'Object detection', ok: false, detail: `Missing or not found: ${missing.join(', ')}.`, fix: 'Set all three of sam31-python, sam31-checkpoint and sam31-code-root to absolute paths that exist, or remove all three.' });
   }
-  const provider = flag(args, 'planner-provider') ?? 'openai';
-  if (provider === 'codex-cli' || provider === 'claude-cli') {
-    const executable = flag(args, 'planner-executable') ?? (provider === 'codex-cli' ? ports.defaultCodexExecutable : null);
+  const rawProvider = flag(args, 'planner-provider') ?? 'openai';
+  const planner: GeneralImagePlannerProvider | null = (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawProvider)
+    ? rawProvider as GeneralImagePlannerProvider
+    : null;
+  const imageConfig = parseImageServiceConfig(args, rawProvider);
+  const credentials = await resolveDoctorCredentials(args, planner, imageConfig, ports);
+  let credentialFailureReported = false;
+  if (planner === null) {
+    checks.push({ name: 'Planner', ok: false, detail: `Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`, fix: `Set planner-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.` });
+  } else if (generalImagePlannerUsesCli(planner)) {
+    const executable = flag(args, 'planner-executable') ?? (planner === 'codex-cli' ? ports.defaultCodexExecutable : null);
     if (executable === null || !await ports.exists(executable)) checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
-    else checks.push({ name: 'Planner', ok: true, detail: `${provider} at ${executable}. Sign-in and usage limits are checked by the first request, which names them if they fail.` });
-  } else if (flag(args, 'credential-source') === 'photo-editor-session') {
-    checks.push({ name: 'Planner', ok: true, detail: `${provider} with the session credential source.` });
+    else checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}. Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+  } else if (credentials.failure !== null) {
+    credentialFailureReported = true;
+    checks.push({ name: 'Planner', ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix });
+  } else if (credentials.source === 'photo-editor-session') {
+    const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
+    checks.push(hasKey
+      ? { name: 'Planner', ok: true, detail: `${planner} with the session credential source.` }
+      : { name: 'Planner', ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' });
   } else {
-    const key = provider === 'gemini' ? ports.environment.GEMINI_API_KEY || ports.environment.GOOGLE_API_KEY : ports.environment.OPENAI_API_KEY;
-    checks.push(key ? { name: 'Planner', ok: true, detail: `${provider} with a key in the environment.` }
-      : { name: 'Planner', ok: false, detail: `${provider} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
+    const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
+    checks.push(hasKey ? { name: 'Planner', ok: true, detail: `${planner} with a key in the environment.` }
+      : { name: 'Planner', ok: false, detail: `${planner} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
   }
-  checks.push(imageServiceCheck(args, provider, ports));
+  const imageCheck = imageServiceCheck(imageConfig, credentials, ports.recordedImageChargesMicros);
+  if (imageConfig.kind === 'on' && credentials.failure !== null) credentialFailureReported = true;
+  checks.push(imageCheck);
+  if (credentials.failure !== null && !credentialFailureReported) {
+    checks.push({ name: 'Credentials', ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix });
+  }
   return checks;
 }
 
-/**
- * Whether a run offers an image service, which provider and its per-request ceiling. The problems are exactly the
- * combinations the launcher refuses (`launcherBackend.ts`); a Gemini service with no key is named but not a problem.
- */
-function imageServiceCheck(args: readonly string[], planner: string, ports: EngineDoctorPorts): EngineCheck {
-  const name = 'Image service';
-  const raw = flag(args, 'image-cost-micros');
-  if (raw === null) return { name, ok: true, detail: 'Off: tasks never send the photo to an image service.' };
-  const provider = flag(args, 'image-provider') ?? 'openai', ceiling = Number(raw);
-  if (provider !== 'openai' && provider !== 'gemini') return { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' };
-  const minimum = provider === 'gemini' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
-  if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) return { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` };
-  if (provider === 'openai' && planner !== 'openai') return { name, ok: false, detail: `The OpenAI image service needs the OpenAI planner; this run uses ${planner}.`, fix: 'Set image-provider to gemini, set planner-provider to openai, or remove image-cost-micros.' };
-  const perRequest = `up to ${dollars(ceiling)} per image request`;
-  // The launcher starts without a Gemini key and every image request then fails, so this is said but does not stop the engine.
-  if (provider === 'gemini' && !ports.environment.GEMINI_API_KEY?.trim() && !ports.environment.GOOGLE_API_KEY?.trim() && flag(args, 'credential-source') !== 'photo-editor-session') {
-    return { name, ok: true, detail: `On: gemini, ${perRequest}, but no GEMINI_API_KEY or GOOGLE_API_KEY is in the environment, so every image request will fail. Start the engine through your key session to use it.` };
+function typicalRecordedChargeMicros(charges: readonly number[] | undefined): number | null {
+  if (!charges || charges.length === 0) return null;
+  const valid = charges.filter(value => Number.isSafeInteger(value) && value > 0).sort((a, b) => a - b);
+  if (valid.length === 0) return null;
+  const middle = Math.floor(valid.length / 2);
+  return valid.length % 2 === 1 ? valid[middle]! : Math.round((valid[middle - 1]! + valid[middle]!) / 2);
+}
+
+function imageServiceChargeNote(provider: 'openai' | 'gemini', recorded: readonly number[] | undefined): string {
+  const typical = typicalRecordedChargeMicros(recorded);
+  if (provider === 'gemini') {
+    const minimum = dollars(GEMINI_IMAGE_MIN_RESERVATION_MICROS);
+    return typical !== null
+      ? `Gemini reserves at least ${minimum} per image request; typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`
+      : `Gemini reserves at least ${minimum} per image request; actual charges are typically lower and are taken from the provider’s own report.`;
   }
-  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
+  return typical !== null
+    ? `Typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`
+    : 'Actual charges are typically lower than the reservation and are taken from the provider’s own report.';
+}
+
+/**
+ * Whether a run offers an image service, which provider, its per-request ceiling, and whether its credentials resolve
+ * through the same path the launcher runs (`generalImageLauncherCredentials`).
+ */
+function imageServiceCheck(
+  config: ImageServiceConfig,
+  credentials: ResolvedDoctorCredentials,
+  recordedCharges?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>,
+): EngineCheck {
+  const name = 'Image service';
+  if (config.kind === 'off') return { name, ok: true, detail: 'Off: tasks never send the photo to an image service.' };
+  if (config.kind === 'invalid') return config.check;
+  if (credentials.failure !== null) return { name, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix };
+  const { provider, ceiling } = config;
+  const perRequest = `up to ${dollars(ceiling)} per image request`;
+  const hasKey = provider === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
+  if (!hasKey) {
+    if (credentials.source === 'photo-editor-session') {
+      return { name, ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+    }
+    const envVarNames = provider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
+    return {
+      name,
+      ok: false,
+      detail: `On: ${provider}, ${perRequest}, but no ${envVarNames} is in the environment, so every image request will fail.`,
+      fix: `Start the engine through your key session with ${envVarNames}, set credential-source to photo-editor-session, or remove image-cost-micros.`,
+    };
+  }
+  const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);
+  return { name, ok: true, detail: `On: ${provider}, ${perRequest}. ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
 }
 
 const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(micros / 1_000_000);
+
+const HOST_HELPERS_NOTE = 'Helpers load from host source: restart and re-qualify the engine after helper edits (no sandbox image rebuild required).';
 
 /** Whether a run offers the named helpers (`recolor_to_target`, `add_contact_shadow`, …) to the planner's programs. */
 async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts): Promise<EngineCheck> {
   const name = 'Named helpers';
   if (tools === null) return { name, ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' };
-  if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}.` }
+  if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}. ${HOST_HELPERS_NOTE}` }
     : { name, ok: false, detail: `${tools} was not found.`, fix: `Set qualified-python-tools to ${INSTALLED_PYTHON_TOOLS} (with docker-image), or to the path of a qualification file.` };
   if (image === null) return { name, ok: false, detail: `${INSTALLED_PYTHON_TOOLS} needs docker-image.`, fix: 'Set docker-image to the toolkit image the helpers are installed in, or remove qualified-python-tools.' };
   if (!runtime) return { name, ok: false, detail: 'The container runtime does not answer, so the image cannot be read.', fix: 'Start the container runtime first.' };
   if (imageId === null || !qualificationFor(imageId)) return { name, ok: false, detail: `${image} is not in the container runtime, or has no usable image id.`, fix: 'Build or load that image, or remove qualified-python-tools.' };
-  return { name, ok: true, detail: `Offered for ${image} (${imageId}).` };
+  return { name, ok: true, detail: `Offered for ${image} (${imageId}). ${HOST_HELPERS_NOTE}` };
 }
 
 const qualificationFor = (imageId: string): GeneralImagePythonToolQualification | null => parseGeneralImagePythonToolQualificationJson(JSON.stringify({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));

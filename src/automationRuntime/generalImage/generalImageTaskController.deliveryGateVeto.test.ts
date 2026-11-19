@@ -10,7 +10,7 @@ import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_IMAGE_VARIANTS_REVISION, GENERAL_IMAGE_IMAGE_VARIANTS_SELECTION, GENERAL_IMAGE_IMAGE_VARIANTS_REVOCATION, type GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
-import { GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+import { attachGeneralImageDeliveryGatePeopleMeta, GENERAL_IMAGE_DELIVERY_GATE_UNAVAILABLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY, type GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))! };
 const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]))! };
@@ -26,7 +26,7 @@ const review = (request: GeneralImageModelRequest, verdict: 'accept' | 'revise' 
 const controllers: ReturnType<typeof createGeneralImageTaskController>[] = [];
 afterEach(() => controllers.splice(0).forEach(controller => controller.dispose()));
 type Gate = NonNullable<NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate']>;
-function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
+function fixture(script: { goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = [], contexts: GeneralImageDeliveryGateContext[] = [];
   let notifyCriticStarted!: () => void, notifyGateStarted!: () => void;
   const criticStarted = new Promise<void>(resolve => { notifyCriticStarted = resolve; });
@@ -70,14 +70,14 @@ function fixture(script: { gate?: Gate; flag?: boolean; mask?: boolean; critic?:
     worker.finishImageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['finishImageVariants']>>(async request => ({ ...request, finished: true }));
     worker.revokeImageVariants = vi.fn();
   }
-  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } }));
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } }));
   controllers.push(controller);
   controller.subscribe(() => {
     const view = controller.getSnapshot();
     if (view.delivery) deliveries.push({ candidate: view.candidates.find(c => c.id === view.delivery!.candidateId)!, gate: view.delivery.gate });
   });
   const invariant = () => { for (const { candidate, gate } of deliveries) { expect(passed.has(candidate.pixels)).toBe(true); expect(gate.pass).toBe(true); } };
-  const start = controller.start({ goal: 'Improve appearance', assets: script.mask ? [source, mask] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
+  const start = controller.start({ goal: script.goal ?? 'Improve appearance', assets: script.mask ? [source, mask] : [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
   return { controller, worker, start, planners, critics, contexts, invariant, criticStarted, gateStarted };
 }
 
@@ -169,5 +169,211 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(f.worker.imageVariants).toHaveBeenCalledOnce(); expect(f.critics).toHaveLength(2);
     expect(f.controller.getSnapshot().candidates[0]).toMatchObject({ review: 'revise', metRequirementIds: [], reviewSummary: GENERAL_IMAGE_DELIVERY_GATE_VETO_COPY });
     expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS }); f.invariant();
+  });
+  it('passes plain identity-gate reasons to the planner even when the critic already returned revise', async () => {
+    const SKIN_FAIL: GeneralImageDeliveryGateResult = { pass: false, failures: ['person-identity', 'skin tone shifted', 'edges smeared into the subject'], measured: ['person-identity'] };
+    const f = fixture({
+      relaxed: true,
+      gate: c => c.id === 'candidate-1' ? SKIN_FAIL : PASS,
+      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? 'minor' : undefined),
+    });
+    await f.start;
+    expect(f.planners).toHaveLength(2);
+    expect(f.planners[1]!.feedback).toContain('skin tone shifted');
+    expect(f.planners[1]!.feedback).toContain('edges smeared into the subject');
+    expect(f.controller.getSnapshot().delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: PASS });
+    f.invariant();
+  });
+  it('never falsely holds any of the ten ordinary shop requests based on request words alone', async () => {
+    const EMPTY_DETECTION: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: [] };
+    const shopRequests = [
+      'Whiten the background around the Iron Man mug',
+      'Brighten this model train',
+      'Sharpen the watch face',
+      'Remove glare from the portrait frame',
+      'Center the child safety seat',
+      'Clean up the Old Man Mountain bicycle rack',
+      'Improve lighting on this coffee machine',
+      'Crop this ceramic bowl for the catalog',
+      'Reduce glare on the blue water bottle',
+      'Remove the background from the cordless drill',
+    ];
+    for (const goal of shopRequests) {
+      const f = fixture({ goal, gate: () => EMPTY_DETECTION, critic: request => review(request, 'accept') });
+      await f.start;
+      const view = f.controller.getSnapshot();
+      expect(view.terminalReason, `shop request "${goal}" must not be falsely held`).toBe('accepted');
+      expect(view.delivery, `shop request "${goal}" must deliver`).toMatchObject({ candidateId: 'candidate-1', basis: 'accepted' });
+    }
+  });
+
+  const makeUncheckedSourcePersonGate = (): Gate => () =>
+    attachGeneralImageDeliveryGatePeopleMeta(
+      { pass: false, failures: ['person-identity', 'people could not be checked'], measured: [] },
+      { sourceDetectedPerson: true, peopleUnchecked: true },
+    );
+
+  const expectHeldUncheckedPeople = async (
+    controller: ReturnType<typeof createGeneralImageTaskController>,
+    expectedCandidateId?: string,
+  ) => {
+    const view = controller.getSnapshot();
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('people-unchecked');
+    expect(view.delivery).toBeNull();
+    if (expectedCandidateId) expect(view.selectedCandidateId).toBe(expectedCandidateId);
+    else expect(view.selectedCandidateId).not.toBeNull();
+    expect(view.summary).toBe(GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY);
+    const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+    expect(selected?.reviewSummary).toBe(GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY);
+    const pub = await controller.keep('human');
+    expect(pub.status).toBe('published');
+  };
+
+  it('holds ordinary acceptance with the real worker unchecked-people response and keeps human Keep available', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: makeUncheckedSourcePersonGate(),
+      critic: request => review(request, 'accept'),
+    });
+    await f.start;
+    expect(f.planners).toHaveLength(1);
+    await expectHeldUncheckedPeople(f.controller, 'candidate-1');
+  });
+
+  it('holds repair acceptance with the real worker unchecked-people response and keeps human Keep available', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: makeUncheckedSourcePersonGate(),
+      critic: (request, index) => review(request, index === 1 ? 'revise' : 'accept', index === 1 ? 'major' : undefined),
+    });
+    await f.start;
+    await expectHeldUncheckedPeople(f.controller, 'candidate-2');
+  });
+
+  it('holds accepted variants with the real worker unchecked-people response and keeps human Keep available', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      variants: true,
+      gate: makeUncheckedSourcePersonGate(),
+      planner: () => ({
+        kind: 'image-edit-variants',
+        sourceAssetId: 'source',
+        maskAssetId: null,
+        variants: [{ prompt: 'Option 1', explanation: 'First' }, { prompt: 'Option 2', explanation: 'Second' }],
+        explanation: 'Compare two options',
+      }),
+      critic: request => review(request, 'accept'),
+    });
+    await f.start;
+    await expectHeldUncheckedPeople(f.controller);
+  });
+
+  it('holds minor delivery with the real worker unchecked-people response instead of filtering the candidate out at repair-limit', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: makeUncheckedSourcePersonGate(),
+      critic: request => review(request, 'revise', 'minor'),
+    });
+    await f.start;
+    await expectHeldUncheckedPeople(f.controller);
+  });
+
+  it('holds relaxed accept with the real worker unchecked-people response instead of dropping the candidate at repair-limit', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      relaxed: true,
+      gate: makeUncheckedSourcePersonGate(),
+      critic: request => review(request, 'revise', 'minor'),
+    });
+    await f.start;
+    expect(f.planners).toHaveLength(1);
+    await expectHeldUncheckedPeople(f.controller, 'candidate-1');
+  });
+
+  it('still fails closed on minor delivery when a real product failure accompanies unchecked people', async () => {
+    const f = fixture({
+      goal: 'Improve the light on the workers',
+      gate: () => attachGeneralImageDeliveryGatePeopleMeta(
+        { pass: false, failures: ['product-hue', 'person-identity', 'people could not be checked'], measured: ['product-hue'] },
+        { sourceDetectedPerson: true, peopleUnchecked: true },
+      ),
+      critic: request => review(request, 'revise', 'minor'),
+    });
+    await f.start;
+    const view = f.controller.getSnapshot();
+    expect(view.terminalReason).toBe('repair-limit');
+    expect(view.delivery).toBeNull();
+  });
+
+  it('holds when the plan targeted a region whose segmentation tool class output resolved to a person and person-identity was unmeasured', async () => {
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!);
+    const alphaBytes = new Uint8Array([0, 255]);
+    const maskSha256 = await sha256Bytes(alphaBytes);
+    const region = {
+      id: 'region-1',
+      taskId: 'task-1',
+      intentEpoch: 0,
+      sourceAssetId: 'source',
+      sourceSha256,
+      maskSha256,
+      width: 2,
+      height: 1,
+      version: 1,
+      bounds: { x: 1, y: 0, width: 1, height: 1 },
+      coverage: 0.5,
+      parentIds: [],
+      overlayPreviewId: null,
+      provenance: 'model' as const,
+      modelId: 'sam3.1-multiplex',
+      checkpointSha256: 'a'.repeat(64),
+      score: 0.95,
+      scoreKind: 'detector-confidence' as const,
+      alpha8Base64: Buffer.from(alphaBytes).toString('base64'),
+    };
+    const EMPTY_DETECTION: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: [] };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 1 },
+        imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          const step = request.regions?.length ? 2 : 1;
+          return generalImageTestTurn(
+            request,
+            step === 1
+              ? { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'person', exemplarBox: null } }, explanation: 'Locate subject.' }
+              : { kind: 'image-edit', prompt: 'Balance lighting', sourceAssetId: 'source', maskAssetId: null, targetRegionId: 'region-1', explanation: 'Adjust lighting on region.' },
+          );
+        }
+        return generalImageTestTurn(request, review(request, 'accept'));
+      }),
+      region: vi.fn(async () => ({ regions: [region], outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false } })),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(async () => ({ pixels: resultPixels(1), summary: 'Edited.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(
+      worker,
+      { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'h1', layerId: 'l1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) },
+      { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate: () => EMPTY_DETECTION, gateVetoesAccept: true } },
+    );
+    controllers.push(controller);
+    // Goal deliberately contains NO person words — only the segmentation tool's class output ('person') triggers expectation.
+    await controller.start({ goal: 'Balance the lighting', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10000000 });
+    const view = controller.getSnapshot();
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('people-unchecked');
+    expect(view.delivery).toBeNull();
   });
 });

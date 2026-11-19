@@ -1,4 +1,5 @@
-import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
+import type { GeneralImageMethodLogoCorner, GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
+import { detectOverlayText, verifyBrandMarkTemplateOnSource } from '@/lib/marketplace/brandMarks';
 import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
@@ -92,6 +93,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (!reason && clipped && consolidateSubjectMatte(alpha, width, height).pieces > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
   if (!reason && !hasAlpha && assess({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
+  if (!reason && consolidateSubjectMatte(alpha, width, height).pieces > 1) reason = 'more-than-one-product';
   return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
     : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
   confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact });
@@ -115,9 +117,10 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
+  const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
   const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !anchorClipped ? 'cropped-at-source-frame'
-    : clipped && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
+    : (clipped || !verifiedPair) && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
   return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
 }
 
@@ -184,6 +187,9 @@ export function resampleAlphaArea(src: Uint8Array, sw: number, sh: number, dw: n
 /**
  * Keeps the largest piece of a binary matte, or both significant pieces of a verified pair, and fills pinholes.
  * Returns how many pieces were large enough to count, so a split subject is still refused.
+ *
+ * On-device limit: two touching or overlapping items share one connected silhouette and read as one product here;
+ * the review step is the check for touching multi-item shots, and an engine-written capability is the planned route.
  */
 export function consolidateSubjectMatte(mask: Uint8Array, width: number, height: number, pair = false): { mask: Uint8Array; pieces: number } {
   const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
@@ -306,3 +312,196 @@ export function admittedMatteConfidence(measures: SubjectMatteMeasures): number 
   return 0.95 + 0.04 * Math.max(0, Math.min(1, (measures.edgeAgreement - floor) / (1 - floor)));
 }
 export { estimateStudioSweepField };
+
+export interface LocalMethodMarkFindingInput {
+  readonly template: string;
+  readonly corner: GeneralImageMethodLogoCorner;
+  readonly templateBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly templatePatchRgba: Uint8Array;
+  readonly templatePatchInk: Uint8Array;
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** `box.width * box.height` bytes, positive on the mark's ink and zero elsewhere. */
+  readonly ink: Uint8Array;
+  readonly onPlainBackground: boolean;
+  readonly touchesProduct?: boolean;
+  readonly hasUnexplainedInk?: boolean;
+  readonly confidence: number;
+}
+export type LocalMethodMarkNotCheckedReason = 'too-few-photos';
+
+export interface LocalMethodMarkEvidence {
+  readonly width: number;
+  readonly height: number;
+  readonly pixelDigest: string;
+  readonly mark?: LocalMethodMarkFindingInput | null;
+  readonly overlayText?: { readonly confidence: 'high' | 'low' } | null;
+  readonly notCheckedReason?: LocalMethodMarkNotCheckedReason;
+}
+export interface ValidatedLocalMethodMark {
+  readonly template: string;
+  readonly corner: GeneralImageMethodLogoCorner;
+  readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly ink: Uint8Array;
+  readonly onPlainBackground: boolean;
+  readonly hasUnexplainedInk: boolean;
+  readonly fillRgb: readonly [number, number, number];
+  /** Working copy of `source.rgba` with plain-background mark ink replaced by `fillRgb`, or null when not plain. */
+  readonly cleanedRgba: Uint8Array | null;
+}
+export type ValidatedLocalMethodMarkEvidence =
+  | { readonly ok: false; readonly reason: 'stale-mark-evidence' | 'invalid-mark-evidence' }
+  | {
+      readonly ok: true;
+      readonly overlayText: 'high' | 'low' | null;
+      readonly mark: ValidatedLocalMethodMark | null;
+      readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+    };
+
+const MARK_CORNERS: readonly GeneralImageMethodLogoCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+function mergeOverlayConfidence(a: 'high' | 'low' | null, b: 'high' | 'low' | null): 'high' | 'low' | null {
+  if (a === 'high' || b === 'high') return 'high';
+  if (a === 'low' || b === 'low') return 'low';
+  return null;
+}
+
+/**
+ * Validates untrusted set-level mark evidence and always runs overlay-text detection against the exact `source.rgba`
+ * bytes the runner is about to process. Before allowing any pixel to be masked as backdrop, the runner re-verifies
+ * template correlation (`>= 0.82`) and clears only pixels explained by the template plus a 2-px antialias fringe.
+ */
+export function validateLocalMethodMarkEvidence(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  pixelDigest: string,
+  raw: LocalMethodMarkEvidence | undefined,
+): ValidatedLocalMethodMarkEvidence {
+  if (raw === undefined) {
+    const detected = detectOverlayText(source, null);
+    return { ok: true, overlayText: detected?.confidence ?? null, mark: null };
+  }
+  if (!raw || typeof raw !== 'object' || raw.pixelDigest !== pixelDigest || raw.width !== source.width || raw.height !== source.height) {
+    return { ok: false, reason: 'stale-mark-evidence' };
+  }
+  let suppliedOverlay: 'high' | 'low' | null = null;
+  if (raw.overlayText !== undefined && raw.overlayText !== null) {
+    if (typeof raw.overlayText !== 'object' || (raw.overlayText.confidence !== 'high' && raw.overlayText.confidence !== 'low')) {
+      return { ok: false, reason: 'invalid-mark-evidence' };
+    }
+    suppliedOverlay = raw.overlayText.confidence;
+  }
+  let markNotCheckedReason: LocalMethodMarkNotCheckedReason | undefined;
+  if (raw.notCheckedReason !== undefined) {
+    if (raw.notCheckedReason !== 'too-few-photos') return { ok: false, reason: 'invalid-mark-evidence' };
+    markNotCheckedReason = raw.notCheckedReason;
+  }
+  if (raw.mark === undefined || raw.mark === null) {
+    const detected = detectOverlayText(source, null);
+    return {
+      ok: true,
+      overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+      mark: null,
+      ...(markNotCheckedReason ? { markNotCheckedReason } : {}),
+    };
+  }
+  if (markNotCheckedReason !== undefined) return { ok: false, reason: 'invalid-mark-evidence' };
+  const m = raw.mark;
+  if (typeof m !== 'object' || typeof m.template !== 'string' || m.template.length < 1 || m.template.length > 80
+    || !MARK_CORNERS.includes(m.corner) || typeof m.onPlainBackground !== 'boolean'
+    || (m.touchesProduct !== undefined && typeof m.touchesProduct !== 'boolean')
+    || (m.hasUnexplainedInk !== undefined && typeof m.hasUnexplainedInk !== 'boolean')
+    || typeof m.confidence !== 'number' || !Number.isFinite(m.confidence) || m.confidence < 0.5 || m.confidence > 1
+    || !m.box || typeof m.box !== 'object' || !m.templateBox || typeof m.templateBox !== 'object') {
+    return { ok: false, reason: 'invalid-mark-evidence' };
+  }
+  const { x, y, width: bw, height: bh } = m.box;
+  const { width, height, rgba } = source;
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(bw) || !Number.isSafeInteger(bh)
+    || x < 0 || y < 0 || bw < 4 || bh < 4 || x + bw > width || y + bh > height
+    || bw > width * 0.40 || bh > height * 0.20 || bw * bh > width * height * 0.10
+    || !(m.ink instanceof Uint8Array) || m.ink.length !== bw * bh) {
+    return { ok: false, reason: 'invalid-mark-evidence' };
+  }
+  const isRight = m.corner.endsWith('right'), isBottom = m.corner.startsWith('bottom');
+  const insetX = isRight ? width - (x + bw) : x, insetY = isBottom ? height - (y + bh) : y;
+  if (insetX > width * 0.12 || insetY > height * 0.12) return { ok: false, reason: 'invalid-mark-evidence' };
+  let inkPixels = 0;
+  for (let i = 0; i < m.ink.length; i++) if (m.ink[i]! > 0) inkPixels++;
+  if (inkPixels === 0) return { ok: false, reason: 'invalid-mark-evidence' };
+
+  const verified = verifyBrandMarkTemplateOnSource(source, {
+    corner: m.corner,
+    templateBox: m.templateBox,
+    templatePatchRgba: m.templatePatchRgba,
+    templatePatchInk: m.templatePatchInk,
+  });
+  if (!verified.matched) return { ok: false, reason: 'invalid-mark-evidence' };
+
+  const hasUnexplainedInk = m.hasUnexplainedInk === true || verified.hasUnexplainedInk;
+  const allowClear = m.onPlainBackground && m.touchesProduct !== true && verified.onPlainBackground && !hasUnexplainedInk;
+  if (!allowClear) {
+    const detected = detectOverlayText(source, null);
+    return {
+      ok: true,
+      overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+      mark: {
+        template: m.template,
+        corner: m.corner,
+        box: verified.box,
+        ink: verified.ink,
+        onPlainBackground: false,
+        hasUnexplainedInk,
+        fillRgb: verified.backgroundRgb,
+        cleanedRgba: null,
+      },
+    };
+  }
+
+  // Reject tampered masks that try to clear pixels outside the template's verified stroke and 2-px fringe.
+  const vBox = verified.box;
+  for (let ly = 0; ly < bh; ly++) {
+    const sy = y + ly;
+    for (let lx = 0; lx < bw; lx++) {
+      if (!m.ink[ly * bw + lx]) continue;
+      const sx = x + lx;
+      const inVerified = sx >= vBox.x && sx < vBox.x + vBox.width && sy >= vBox.y && sy < vBox.y + vBox.height
+        && verified.ink[(sy - vBox.y) * vBox.width + (sx - vBox.x)]! > 0;
+      if (!inVerified) return { ok: false, reason: 'invalid-mark-evidence' };
+    }
+  }
+
+  const fillRgb = verified.backgroundRgb;
+  const cleanedRgba = rgba.slice();
+  for (let ly = 0; ly < vBox.height; ly++) {
+    for (let lx = 0; lx < vBox.width; lx++) {
+      if (!verified.ink[ly * vBox.width + lx]) continue;
+      const p = ((vBox.y + ly) * width + (vBox.x + lx)) * 4;
+      cleanedRgba[p] = fillRgb[0];
+      cleanedRgba[p + 1] = fillRgb[1];
+      cleanedRgba[p + 2] = fillRgb[2];
+      cleanedRgba[p + 3] = 255;
+    }
+  }
+  const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
+  return {
+    ok: true,
+    overlayText: mergeOverlayConfidence(suppliedOverlay, detected?.confidence ?? null),
+    mark: {
+      template: m.template,
+      corner: m.corner,
+      box: vBox,
+      ink: verified.ink,
+      onPlainBackground: true,
+      hasUnexplainedInk: false,
+      fillRgb,
+      cleanedRgba,
+    },
+  };
+}
+
+export function clearMarkFromAlpha(alpha: Uint8Array, sourceWidth: number, mark: ValidatedLocalMethodMark | null): void {
+  if (!mark?.onPlainBackground) return;
+  const { x, y, width: bw, height: bh } = mark.box;
+  for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
+    if (mark.ink[ly * bw + lx]) alpha[(y + ly) * sourceWidth + (x + lx)] = 0;
+  }
+}

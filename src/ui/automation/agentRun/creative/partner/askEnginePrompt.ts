@@ -1,4 +1,5 @@
 import { ASK_COPY } from './askCopy';
+import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
 import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 
 export interface AskEnginePromptInput {
@@ -35,6 +36,7 @@ export function isGenerationOnlyRequest(text: string): boolean {
   const normalized = text.trim().replace(/\s+/g, ' ');
   if (!normalized) return false;
   if (imageEngineFallbackKind(normalized)) return true;
+  if (isCompositeIntegrationRequestV1(normalized)) return true;
   if (/\b(?:outpaint|inpaint|uncrop)\b/i.test(normalized)) return true;
   if (/\b(?:extend|expand|widen)\s+(?:the\s+)?(?:photo|image|picture|canvas|frame|background|sky|scene|edges?|sides?|left|right|top|bottom)\b/i.test(normalized)) return true;
   if (/\breplace\b.+\bwith\b/i.test(normalized)) return true;

@@ -322,5 +322,68 @@ class ContactShadowTest(unittest.TestCase):
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
         self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v3")
 
+    def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
+        # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
+        # plus a standing person with staggered feet (rear boot 24 px higher than front boot), plus an off-frame bar.
+        h, w = 260, 360
+        img = np.zeros((h, w, 4), np.uint8)
+        img[..., :3] = (175, 180, 185)
+        img[..., 3] = 255
+        # Subject 1: diagonal locker bank from x=0..150; bottom slopes from y=259 (off-frame at x=0..5) up to y=185 at x=150.
+        lockers = np.zeros((h, w), bool)
+        for x in range(0, 151):
+            by = min(h - 1, int(round(260 - 0.5 * x)))
+            lockers[40:by + 1, x] = True
+        # Subject 2: standing person (x=200..260, top=40) with left boot ending at y=210 and right boot at y=234.
+        person = np.zeros((h, w), bool)
+        person[40:160, 200:260] = True   # torso + outstretched arms
+        person[160:211, 204:222] = True  # rear leg / boot (higher in frame)
+        person[160:235, 236:254] = True  # front leg / boot (lower in frame)
+        # Subject 3: completely off-frame pillar (every column reaches bottom edge).
+        off_pillar = np.zeros((h, w), bool)
+        off_pillar[120:h, 310:340] = True
+        img[lockers | person | off_pillar, :3] = (60, 75, 95)
+
+        # Pass list of subjects (and also verify union mask).
+        r = shadow(img, [lockers, person, off_pillar], contact_strength=0.5)
+        dark = img[..., 0].astype(int) - r["pixels"][..., 0].astype(int)
+        # Locker bank's interior diagonal base (e.g. x=100, base y=210) MUST be grounded!
+        self.assertGreater(dark[211:218, 90:120].mean(), 8, "diagonal locker base must receive contact shadow")
+        # Both staggered feet of the person MUST be grounded, while mid-air gap between legs stays unshadowed!
+        self.assertGreater(dark[212:218, 206:220].mean(), 8, "higher rear boot must receive contact shadow")
+        self.assertGreater(dark[236:242, 238:252].mean(), 8, "lower front boot must receive contact shadow")
+        self.assertEqual(int(dark[165:175, 224:234].max()), 0, "mid-air gap between thighs must not get ground shadow")
+        # Off-frame pillar is reported in ungrounded.
+        self.assertIn("subjects", r)
+        self.assertIn("ungrounded", r)
+        self.assertEqual(len(r["subjects"]), 3)
+        self.assertEqual(len(r["ungrounded"]), 1)
+        self.assertEqual(r["ungrounded"][0]["reason"], "off-frame")
+        self.assertEqual(r["measurements"]["componentsGrounded"], 2)
+        self.assertEqual(r["measurements"]["componentsOffFrame"], 1)
+
+    def test_r_mixed_contact_and_cast_shadows_across_subjects_never_stack_beyond_darkest_single(self):
+        # Two subjects whose contact and cast shadows overlap: where subject A's contact meets subject B's cast,
+        # combining across subjects by maximum ensures the overlap never darkens past the darkest single shadow.
+        img = np.zeros((180, 220, 4), np.uint8)
+        img[..., :3] = (175, 170, 165)
+        img[..., 3] = 255
+        a = np.zeros((180, 220), bool)
+        a[40:121, 50:80] = True
+        b = np.zeros_like(a)
+        b[40:121, 86:116] = True
+        img[a | b, :3] = (60, 90, 160)
+        kw = dict(contact_strength=0.20, cast_strength=0.20, light_dir_deg=0.0, cast_length_px=45, softness_px=8)
+        alone_a = shadow(img, a, **kw)["shadow"]
+        alone_b = shadow(img, b, **kw)["shadow"]
+        both = shadow(img, [a, b], **kw)
+        # Exclude subject pixels from alone checks (each subject masks itself, so union excludes both).
+        scene_both = ~(a | b)
+        max_single = np.maximum(alone_a, alone_b)
+        overlap = scene_both & (alone_a > 0.05) & (alone_b > 0.05)
+        self.assertTrue(overlap.any(), "test setup must produce an overlapping contact/cast region")
+        self.assertLessEqual(float(both["shadow"][overlap].max()), float(max_single[overlap].max()) + 1e-6)
+        self.assertTrue((both["shadow"][scene_both] <= max_single[scene_both] + 1e-6).all(), "multi-subject shadows must combine by max, not sum")
+
 if __name__ == "__main__":
     unittest.main()

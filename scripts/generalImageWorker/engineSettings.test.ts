@@ -6,10 +6,22 @@ import {
   INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
   mergeEngineSettings, parseEngineSettings, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
+import { launcherCredentialErrors } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
 
+const readySessionClient = (credentials: Record<string, string>) => async () => ({
+  SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+  getCachedSessionCredentials: async ({ aliases }: { profile: string; aliases: readonly string[] }) =>
+    Object.fromEntries(aliases.map(alias => [alias, credentials[alias]])),
+});
+
 const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts => ({
-  exists: async () => true, command: async () => 'ok', environment: {}, defaultCodexExecutable: '/opt/codex', ...overrides,
+  exists: async () => true,
+  command: async () => 'ok',
+  environment: {},
+  defaultCodexExecutable: '/opt/codex',
+  loadSessionClient: async () => { throw new Error('uninjected-session-client'); },
+  ...overrides,
 });
 
 describe('engine settings', () => {
@@ -88,28 +100,155 @@ describe('engine startup check', () => {
     expect(dead.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', true], ['Planner', true], ['Image service', true]]);
     const noImage = await engineDoctor(['--docker-image', 'toolkit:1', '--planner-provider', 'claude-cli'], ports({ command: async (_file, args) => { if (args.includes('image')) throw new Error('absent'); return 'ok'; } }));
     expect(noImage.map(check => [check.name, check.ok])).toEqual([['Container runtime', true], ['Sandbox image', false], ['Named helpers', true], ['Object detection', true], ['Planner', false], ['Image service', true]]);
-    const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports());
+    const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports({ loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeSessionPlannerKey0001' }) }));
     expect(session.find(check => check.name === 'Planner')).toMatchObject({ name: 'Planner', ok: true });
+    expect(engineDoctorReport(session)).not.toContain('AIzaSyFakeSessionPlannerKey0001');
   });
 });
 
 describe('image service line', () => {
-  const imageService = async (args: readonly string[], environment: NodeJS.ProcessEnv = {}) => (await engineDoctor(args, ports({ environment }))).find(check => check.name === 'Image service');
+  const imageService = async (args: readonly string[], overrides: Partial<EngineDoctorPorts> = {}) =>
+    (await engineDoctor(args, ports(overrides))).find(check => check.name === 'Image service');
   it('says the image service is off when no per-request ceiling is set', async () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
   });
 
-  it('names the provider and its per-request ceiling when it is on', async () => {
-    expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'], { GEMINI_API_KEY: 'present' }))
-      .toEqual({ name: 'Image service', ok: true, detail: 'On: gemini, up to $2.00 per image request. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' });
-    expect((await imageService(['--image-cost-micros', '250000'], { OPENAI_API_KEY: 'present' }))?.detail).toContain('On: openai, up to $0.25 per image request.');
-    expect((await imageService(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000']))?.ok).toBe(true);
+  it('names the provider, minimum reservation, and lower typical charge wording without inventing a price', async () => {
+    const gemini = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'],
+      { environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' } },
+    );
+    expect(gemini).toEqual({
+      name: 'Image service',
+      ok: true,
+      detail: 'On: gemini, up to $2.00 per image request. Gemini reserves at least $1.50 per image request; actual charges are typically lower and are taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+    });
+    expect(gemini?.detail).not.toMatch(/cents|\$0\./i);
+
+    const geminiWithReceipts = await imageService(
+      ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
+      {
+        environment: { GEMINI_API_KEY: 'AIzaSyFakeEnvKey123456' },
+        recordedImageChargesMicros: { gemini: [44_471, 50_403, 47_684] },
+      },
+    );
+    expect(geminiWithReceipts).toEqual({
+      name: 'Image service',
+      ok: true,
+      detail: 'On: gemini, up to $1.50 per image request. Gemini reserves at least $1.50 per image request; typical recorded charge is $0.047684 and is taken from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
+    });
+
+    const openai = await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
+    expect(openai?.detail).toContain('On: openai, up to $0.25 per image request.');
+    expect(openai?.detail).toContain('Actual charges are typically lower than the reservation and are taken from the provider’s own report.');
+
+    expect((await imageService(
+      ['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
+      { loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeSessionKey987654' }) },
+    ))?.ok).toBe(true);
   });
 
-  it('names a Gemini service with no key without stopping the engine, as the launcher starts anyway', async () => {
-    const check = await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000']);
-    expect(check).toMatchObject({ ok: true });
-    expect(check?.detail).toContain('no GEMINI_API_KEY or GOOGLE_API_KEY');
+  it('reports missing environment keys as a problem with a fix for both Gemini and OpenAI', async () => {
+    const gemini = await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000']);
+    expect(gemini).toMatchObject({ ok: false });
+    expect(gemini?.detail).toContain('no GEMINI_API_KEY or GOOGLE_API_KEY');
+    expect(gemini?.fix).toBeTruthy();
+
+    const openai = await imageService(['--planner-provider', 'openai', '--image-provider', 'openai', '--image-cost-micros', '250000']);
+    expect(openai).toMatchObject({ ok: false });
+    expect(openai?.detail).toContain('no OPENAI_API_KEY');
+    expect(openai?.fix).toBeTruthy();
+  });
+
+  it('runs the launcher session credential resolution and reports refusals with the launcher message and a fix', async () => {
+    const args = ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--credential-source', 'photo-editor-session'];
+
+    const legacy = await imageService(args, { loadSessionClient: async () => ({ getSessionCredentials: async () => ({ gemini: 'AIzaSyFakeLegacyKey' }) }) });
+    expect(legacy).toMatchObject({ ok: false, detail: launcherCredentialErrors.protocol });
+    expect(legacy?.fix).toBeTruthy();
+
+    const cold = await imageService(args, {
+      loadSessionClient: async () => ({
+        SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
+        getCachedSessionCredentials: async () => { throw new Error('cache cold for AIzaSyFakeColdSecret'); },
+      }),
+    });
+    expect(cold).toMatchObject({ ok: false });
+    expect(cold?.detail).toContain(launcherCredentialErrors.unavailable);
+    expect(cold?.detail).toContain('failed check: cache-lookup');
+    expect(cold?.detail).not.toContain('AIzaSyFakeColdSecret');
+    expect(cold?.fix).toBeTruthy();
+
+    const diagnostics = await imageService(args, {
+      environment: { NODE_OPTIONS: '--inspect' },
+      loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeDiagKey' }),
+    });
+    expect(diagnostics).toMatchObject({ ok: false, detail: launcherCredentialErrors.diagnostics });
+    expect(diagnostics?.fix).toBeTruthy();
+
+    const plannerSessionRefused = (await engineDoctor(
+      ['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'],
+      ports({ loadSessionClient: async () => ({}) }),
+    )).find(check => check.name === 'Planner');
+    expect(plannerSessionRefused).toMatchObject({ ok: false, detail: launcherCredentialErrors.protocol });
+    expect(plannerSessionRefused?.fix).toBeTruthy();
+
+    const invalidSource = await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--credential-source', 'shared']);
+    expect(invalidSource).toMatchObject({ ok: false, detail: launcherCredentialErrors.source });
+    expect(invalidSource?.fix).toBeTruthy();
+
+    // Session refusal never falls back to an inherited environment key.
+    const noFallback = await imageService(args, {
+      environment: { GEMINI_API_KEY: 'AIzaSyFakeInheritedKeyNeverUsed' },
+      loadSessionClient: async () => ({}),
+    });
+    expect(noFallback).toMatchObject({ ok: false, detail: launcherCredentialErrors.protocol });
+    expect(noFallback?.detail).not.toContain('AIzaSyFakeInheritedKeyNeverUsed');
+
+    // Invalid credential-source or diagnostics env fails even when CLI planner is used with image service off.
+    const cliInvalidSource = await engineDoctor(['--planner-provider', 'codex-cli', '--credential-source', 'shared'], ports());
+    expect(cliInvalidSource.some(check => !check.ok && check.detail === launcherCredentialErrors.source)).toBe(true);
+  });
+
+  it('never prints, logs, or returns a credential value in doctor output or errors', async () => {
+    const fakeEnvGemini = 'AIzaSyFakeEnvSecretValue987654321';
+    const fakeEnvOpenAI = 'sk-fake-env-secret-value-987654321';
+    const fakeSessionGemini = 'AIzaSyFakeSessionSecretValue123456';
+    const fakeThrownKey = 'sk-fake-thrown-secret-555555';
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const envChecks = await engineDoctor(
+        ['--planner-provider', 'openai', '--image-provider', 'gemini', '--image-cost-micros', '1500000'],
+        ports({ environment: { OPENAI_API_KEY: fakeEnvOpenAI, GEMINI_API_KEY: fakeEnvGemini } }),
+      );
+      const sessionChecks = await engineDoctor(
+        ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--credential-source', 'photo-editor-session'],
+        ports({ loadSessionClient: readySessionClient({ gemini: fakeSessionGemini }) }),
+      );
+      const refusedChecks = await engineDoctor(
+        ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--credential-source', 'photo-editor-session'],
+        ports({ loadSessionClient: async () => { throw new Error(`import failed with ${fakeThrownKey}`); } }),
+      );
+      const serialized = JSON.stringify([envChecks, sessionChecks, refusedChecks])
+        + engineDoctorReport(envChecks)
+        + engineDoctorReport(sessionChecks)
+        + engineDoctorReport(refusedChecks);
+      for (const secret of [fakeEnvGemini, fakeEnvOpenAI, fakeSessionGemini, fakeThrownKey]) {
+        expect(serialized).not.toContain(secret);
+      }
+      expect(stdoutSpy).not.toHaveBeenCalled();
+      expect(stderrSpy).not.toHaveBeenCalled();
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   it('names each combination the launcher refuses as a problem with a fix', async () => {
@@ -121,7 +260,7 @@ describe('image service line', () => {
       [['--image-cost-micros', '100000001'], 'not a per-request ceiling'],
       [['--image-provider', 'dalle', '--image-cost-micros', '250000'], 'not an image provider'],
     ] as const) {
-      const check = await imageService(args, { OPENAI_API_KEY: 'present' });
+      const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present' } });
       expect(check, args.join(' ')).toMatchObject({ ok: false });
       expect(check?.detail, args.join(' ')).toContain(detail);
       expect(check?.fix).toBeTruthy();
@@ -142,10 +281,13 @@ describe('named helpers', () => {
     expect(checks.find(check => check.name === 'Named helpers')).toEqual({ name: 'Named helpers', ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' });
   });
 
-  it('offers the helpers for the image id the runtime reports', async () => {
+  it('offers the helpers for the image id the runtime reports and notes host-source loading without sandbox rebuild', async () => {
     const checks = await engineDoctor(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS], ports({ ...runtime(), environment: { OPENAI_API_KEY: 'present' } }));
     expect(checks.every(check => check.ok)).toBe(true);
-    expect(checks.find(check => check.name === 'Named helpers')?.detail).toBe(`Offered for toolkit:1 (${IMAGE_ID}).`);
+    const detail = checks.find(check => check.name === 'Named helpers')?.detail ?? '';
+    expect(detail).toContain(`Offered for toolkit:1 (${IMAGE_ID}).`);
+    expect(detail).toContain('host source');
+    expect(detail).toContain('no sandbox image rebuild');
   });
 
   it('names installed without docker-image, a missing image and an unreadable id as problems with a fix', async () => {

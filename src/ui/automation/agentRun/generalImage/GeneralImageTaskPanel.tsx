@@ -36,7 +36,7 @@ import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
-import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
+import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -184,6 +184,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const focusNewGoal = useRef(false);
   const mounted = useRef(true);
   const goalInput = useRef<HTMLTextAreaElement>(null);
+  const directionInputRef = useRef<HTMLInputElement>(null);
+  const focusedRejectedCandidate = useRef<string | null>(null);
   const candidateStage = useRef<HTMLElement>(null);
   const revealedCandidate = useRef<string | null>(null);
   const id = useId();
@@ -293,7 +295,24 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   useEffect(() => { if (engineImageShown) { quickRequest.current?.abort(); setQuickVersion(null); } }, [engineImageShown]);
   const quickVersionShown = quickVersion !== null && sent && !engineImageShown && (state.view === null || state.view.phase === 'idle' || ACTIVE.has(state.view.phase));
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
-  const resultAdvice = selected ? selected.localFallback ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback : selected.review === 'pending' ? RESULT_COPY.checkingDraft : selected.review === 'unreviewed' && selected.reviewRevision === null ? null : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback)) : null;
+  const criticRejected = selected !== null && (selected.review === 'revise' || selected.review === 'rejected');
+  const selectedHeadline = selected ? generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback) : '';
+  const criticWarning = criticRejected && state.view && !['published', 'stopped', 'expired', 'failed'].includes(state.view.phase)
+    ? RESULT_COPY.criticNotSatisfied(selectedHeadline)
+    : null;
+  // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
+  const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
+  const resultAdvice = selected
+    ? selected.localFallback
+      ? state.view && ['ready', 'partial'].includes(state.view.phase) ? null : RESULT_COPY.localFallback
+      : selected.review === 'pending'
+        ? RESULT_COPY.checkingDraft
+        : selected.review === 'unreviewed' && selected.reviewRevision === null
+          ? null
+          : headlineShowsReview
+            ? null
+            : RESULT_COPY.checked(generalImageResultHeadline(selected.reviewSummary, selected.summary, selected.localFallback))
+    : null;
   useEffect(() => { setRetryOpen(false); }, [selected?.id]);
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
@@ -331,7 +350,21 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const costDisclosure = [allowanceDisclosure, ...(state.view?.imageReceipts ?? []).map(generalImageSpendCopy)].join(' ');
   const startDisabledReason = useMemo(() => candidateCount === 3 && allowImageServices && state.worker?.imageService && !generalImageCandidateCostFits(3, state.worker.imageService.maxCostMicrosPerCall, maxCostMicros) ? CANDIDATE_COPY.insufficient : loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : state.worker && !state.worker.providerReady ? ENGINE_CONNECTION_COPY.modelMissing : !state.worker || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectionMode === 'manual' && selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [candidateCount, allowImageServices, maxCostMicros, goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
 
-  useEffect(() => { if (sourceSeed) goalInput.current?.focus(); }, [sourceSeed]);
+  useEffect(() => {
+    if (sourceSeed) goalInput.current?.focus();
+  }, [sourceSeed]);
+  // When the critic rejected the arrived result, default focus lands on the conversation input rather than Keep.
+  useEffect(() => {
+    if (!criticRejected || selectedCandidateId === null || liveTaskId === null || !['ready', 'partial'].includes(livePhase)) return;
+    const key = `${liveTaskId}:${selectedCandidateId}:${String(focusIntentRevision)}`;
+    if (focusedRejectedCandidate.current === key) return;
+    const input = directionInputRef.current;
+    if (!input || input.disabled) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    focusedRejectedCandidate.current = key;
+    input.focus({ preventScroll: true });
+  }, [criticRejected, focusIntentRevision, livePhase, liveTaskId, selectedCandidateId]);
   useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
   useEffect(() => {
     if (projectId && !projects.some(project => project.id === projectId)) setProjectId(null);
@@ -981,6 +1014,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       && !selected.stagedCompositionId
       && selected.measurement.changedPixels > 0,
   );
+  const rawGateNotes = (view?.delivery?.candidateId === selected?.id ? view?.delivery?.notes : undefined)
+    ?? selected?.deliveryGateNotes
+    ?? [];
+  const deliveryGateNotes = rawGateNotes
+    .filter(note => !(view?.terminalReason === 'people-unchecked' && note.trim().toLowerCase() === 'people could not be checked'))
+    .map(generalImageDeliveryGateNoteCopy)
+    .filter(Boolean);
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
@@ -1118,6 +1158,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {resultAdvice && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -1242,6 +1283,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onPresentedChange={setResultLayerId}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
+        criticWarning={criticWarning}
         keepBlockedReason={canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
@@ -1250,6 +1292,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
       {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+        criticWarning={criticWarning} directionInputRef={directionInputRef}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}

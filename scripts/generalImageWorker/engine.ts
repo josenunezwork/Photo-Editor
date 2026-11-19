@@ -6,6 +6,8 @@
  *   npm run engine:doctor                  check what a start would need, then exit
  *
  * The raw `automation:image-worker` script is unchanged and reads no settings file.
+ * Named Python helpers (`harmonizeSubject.py`, `defringeSubjectEdges.py`, `contactShadow.py`, …) load from host source
+ * at startup, so after changing a helper restart and re-qualify the engine (no sandbox image rebuild is needed).
  */
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

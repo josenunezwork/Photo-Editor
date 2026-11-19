@@ -3,13 +3,33 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { GeneralImageMethodParameter } from './methodTypes';
-import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT, type GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
+import {
+  GENERAL_IMAGE_METHOD_MARK_LIMITS as MARK_LIMIT,
+  GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT,
+  type GeneralImageMethodRecipeArtifact,
+} from './methodRecipeTypes';
 
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const revision = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(v);
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 const integer = (v: unknown, max: number): v is number => number(v, 1, max) && Number.isSafeInteger(v);
 const oneOf = (v: unknown, values: readonly string[]): v is string => typeof v === 'string' && values.includes(v);
+const LOGO_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+
+function validLogos(value: unknown): boolean {
+  const logos = readExactDataRecord(value, { required: ['policy'], optional: ['mark'] });
+  if (!logos || !oneOf(logos.policy, ['keep', 'remove', 'replace'])) return false;
+  if (logos.policy !== 'replace') return !Object.hasOwn(logos, 'mark');
+  const mark = readExactDataRecord(logos.mark, { required: ['pngBase64', 'sha256', 'width', 'height', 'corner', 'size'], optional: ['inset'] });
+  if (!mark || typeof mark.pngBase64 !== 'string' || mark.pngBase64.length < 44 || mark.pngBase64.length > MARK_LIMIT.maxPngBase64Length
+    || mark.pngBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(mark.pngBase64)) return false;
+  const padding = mark.pngBase64.endsWith('==') ? 2 : mark.pngBase64.endsWith('=') ? 1 : 0;
+  const decodedBytes = (mark.pngBase64.length * 3) / 4 - padding;
+  return decodedBytes >= 33 && decodedBytes <= MARK_LIMIT.maxPngBytes && hash(mark.sha256)
+    && integer(mark.width, MARK_LIMIT.maxDimension) && integer(mark.height, MARK_LIMIT.maxDimension)
+    && oneOf(mark.corner, LOGO_CORNERS) && number(mark.size, MARK_LIMIT.minSizeFraction, MARK_LIMIT.maxSizeFraction)
+    && (mark.inset === undefined || number(mark.inset, 0, MARK_LIMIT.maxInsetFraction));
+}
 /** Nouns that name people or animals: those subjects are never cut out as products. */
 const NON_PRODUCT_NOUN = /\b(person|people|persons|human|humans|man|men|woman|women|boy|boys|girl|girls|child|children|kid|kids|baby|babies|face|faces|portrait|model|models|selfie|dog|dogs|puppy|puppies|cat|cats|kitten|kittens|pet|pets|animal|animals|bird|birds|horse|horses)\b/i;
 /** One short product noun phrase in plain letters; null and absent both mean "no prompt". */
@@ -59,8 +79,16 @@ export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters
 }
 
 function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
-  const v = readExactDataRecord(value, { required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'], optional: ['subjectPrompt'] });
-  if (!v || (v.subjectPrompt !== undefined && v.subjectPrompt !== null && !isProductSubjectPrompt(v.subjectPrompt)) || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check' || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
+  const v = readExactDataRecord(value, {
+    required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'],
+    optional: ['subjectPrompt', 'logos', 'maxEnlargement', 'whenTooSmall'],
+  });
+  if (!v || (v.subjectPrompt !== undefined && v.subjectPrompt !== null && !isProductSubjectPrompt(v.subjectPrompt))
+    || (v.logos !== undefined && !validLogos(v.logos))
+    || (v.maxEnlargement !== undefined && !number(v.maxEnlargement, MARK_LIMIT.minEnlargement, MARK_LIMIT.maxEnlargement))
+    || (v.whenTooSmall !== undefined && !oneOf(v.whenTooSmall, ['needs-check', 'keep-size']))
+    || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check'
+    || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });
   if (!limits || !integer(limits.steps, LIMIT.steps) || !integer(limits.pixels, LIMIT.pixels) || !integer(limits.bytes, LIMIT.bytes) || !integer(limits.memoryBytes, LIMIT.memoryBytes) || !integer(limits.checks, LIMIT.checks) || !integer(limits.milliseconds, LIMIT.milliseconds)) return null;
   const target = readExactDataRecord(v.targetProfile, { required: ['width', 'height', 'background', 'tone', 'shadow'] });

@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryGateEvaluateRequest, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
-import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
-export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, maxArea: 0.6, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
+export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, maxPersonArea: 1.0, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
 export class DeliveryGateUnavailableError extends Error {
   constructor() { super('The local identity check is unavailable.'); this.name = 'DeliveryGateUnavailableError'; }
 }
@@ -57,6 +57,9 @@ export class GeneralImageDeliveryGateCache {
       try {
         const instances: Instance[] = [];
         const { width, height, rgbaBase64 } = request.source;
+        // Person detection runs on the source image independently of product prompts and plan target masks.
+        // Edits outside every detected instance are outside the person check's scope (handled by collateral checks
+        // when collateral regions are supplied, not here).
         for (const kind of ['product', 'person'] as const) {
           const admitted: Mask[] = [];
           for (const text of kind === 'product' ? products : ['person']) {
@@ -76,7 +79,11 @@ export class GeneralImageDeliveryGateCache {
               const mask = Uint8Array.from(cleanSamMask(decoded, width, height).alpha);
               let area = 0;
               for (let i = 0; i < mask.length; i++) { mask[i] = mask[i]! > 127 ? 1 : 0; area += mask[i]!; }
-              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < DELIVERY_GATE_ADMISSION.minArea * mask.length || area > DELIVERY_GATE_ADMISSION.maxArea * mask.length) continue;
+              const minRequiredArea = kind === 'person'
+                ? Math.min(DELIVERY_GATE_ADMISSION.minArea * mask.length, DELIVERY_GATE_ADMISSION.minPersonPx)
+                : DELIVERY_GATE_ADMISSION.minArea * mask.length;
+              const maxAllowedArea = (kind === 'person' ? DELIVERY_GATE_ADMISSION.maxPersonArea : DELIVERY_GATE_ADMISSION.maxArea) * mask.length;
+              if (m.score < DELIVERY_GATE_ADMISSION.minScore || area < minRequiredArea || area > maxAllowedArea) continue;
               admitted.push({ mask, area, score: m.score });
             }
           }
@@ -106,6 +113,12 @@ export class GeneralImageDeliveryGateCache {
     return promise;
   }
 
+  /**
+   * Evaluates a candidate against the prepared source instances. Protects people the detector finds from being changed
+   * differently from their surroundings and from local damage; a person the detector misses (for example when only a
+   * product mask is detected) is not checked, a one-pixel change is below what it detects, and it cannot judge
+   * likeness or expression changes produced by a generative model beyond pixel and structure measures.
+   */
   evaluate(request: GeneralImageDeliveryGateEvaluateRequest): GeneralImageDeliveryGateEvaluateResult | 'unprepared' {
     const key = keyOf(request), entry = this.entries.get(key);
     if (!entry) return 'unprepared';
@@ -115,19 +128,39 @@ export class GeneralImageDeliveryGateCache {
     const dimensionsMatch = request.candidate.width === entry.width && request.candidate.height === entry.height;
     const target = request.targetAlpha8Base64 === null ? null : decodeGeneralImageBytes(request.targetAlpha8Base64, request.candidate.width * request.candidate.height);
     if (request.targetAlpha8Base64 !== null && !target) throw new DeliveryGateUnavailableError();
+    const personInstances = entry.instances.filter(instance => instance.kind === 'person');
     const instances: IdentityInstance[] = entry.instances.map(instance => {
       let overlap = 0;
-      if (dimensionsMatch && target) for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
-      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: overlap >= instance.area * 0.5 ? 'target' : 'protected' };
+      // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them,
+      // and a product mask overlapping a detected person (>= 30%) is never exempted as a target either.
+      let overlapsPerson = false;
+      if (instance.kind === 'product' && dimensionsMatch && target) {
+        for (const person of personInstances) {
+          let pOverlap = 0;
+          for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && person.mask[i]) pOverlap++;
+          if (pOverlap >= instance.area * 0.3) { overlapsPerson = true; break; }
+        }
+        if (!overlapsPerson) {
+          for (let i = 0; i < instance.mask.length; i++) if (instance.mask[i] && target[i]! > 0) overlap++;
+        }
+      }
+      return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && !overlapsPerson && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
-    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances });
+    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances, targetMask: dimensionsMatch ? target : null });
     const unmeasured: Partial<Record<GeneralImageDeliveryGateCheck, string>> = {};
     for (const check of ['product-hue', 'product-lettering', 'person-identity'] as const) {
       const reason = result.metrics.unmeasured[check];
       if (reason !== undefined) unmeasured[check] = reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxUnmeasuredCharacters);
     }
-    const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: SCHEMA, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, measured: result.measured, unmeasured,
+    const isV2 = request.version === SCHEMA_V2;
+    const failureReasons = isV2 && !result.pass && result.reasons.length > 0
+      ? [...new Set(result.reasons.map(reason => reason.slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasonCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxFailureReasons)
+      : undefined;
+    const notes = isV2 && result.notes && result.notes.length > 0
+      ? [...new Set(result.notes.map(note => note.trim().slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNoteCharacters)).filter(Boolean))].slice(0, GENERAL_IMAGE_DELIVERY_GATE_LIMITS.maxNotes)
+      : undefined;
+    const parsed = parseGeneralImageDeliveryGateEvaluateResult({ version: request.version, gateVersion: IDENTITY_GATE_VERSION, pass: result.pass, failures: result.failures, ...(failureReasons && failureReasons.length > 0 ? { failureReasons } : {}), ...(notes && notes.length > 0 ? { notes } : {}), measured: result.measured, unmeasured,
       targetInstanceIds: instances.filter(i => i.role === 'target').map(i => i.id!),
       products: result.metrics.products ? { dePixelP95: result.metrics.products.de_p95, ssim: result.metrics.products.ssim, edgeF1: result.metrics.lettering?.edge_f1 ?? null } : null,
       people: result.metrics.people ? { dePixelP95: result.metrics.people.de_p95, ssim: result.metrics.people.ssim } : null });
