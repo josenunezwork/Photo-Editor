@@ -8,8 +8,9 @@ export const IMAGE_PACKET_TYPE = 'application/vnd.gimpshop.image-packet-v1';
 export const IMAGE_PACKET_VERSION = 'binary-rgba-cache-v1';
 export const IMAGE_PACKET_HEADER = 'X-Gimpshop-Image-Transport';
 export const IMAGE_PACKET_RASTERS_HEADER = 'X-Gimpshop-Image-Rasters';
-const MAX_CACHE_BYTES = 96 * 1024 * 1024;
-const TTL_MS = 60_000;
+export const IMAGE_PACKET_CACHE_MAX_BYTES = 96 * 1024 * 1024;
+/** Tied to `GENERAL_IMAGE_LIMITS.taskTimeoutMs` so slow model or image-service turns do not evict active rasters mid-request. */
+export const IMAGE_PACKET_CACHE_TTL_MS = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
 const SG01_B0 = 0x53; // 'S'
 const SG01_B1 = 0x47; // 'G'
 const SG01_B2 = 0x30; // '0'
@@ -17,24 +18,61 @@ const SG01_B3 = 0x31; // '1'
 const SG01_HEADER_BYTES = 13;
 const INFLATE_SLICE_BYTES = 16 * 1024;
 
+export interface ImagePacketCacheOptions {
+  readonly maxBytes?: number;
+  readonly ttlMs?: number;
+}
+
 /** Cached rasters are memory-only, bounded, and rechecked by the normal request parser after expansion. */
 export class ImagePacketCache {
   private readonly entries = new Map<string, { value: string; bytes: number; at: number }>();
+  private readonly maxBytes: number;
+  private readonly ttlMs: number;
   private size = 0;
+
+  constructor(options: ImagePacketCacheOptions = {}) {
+    this.maxBytes = options.maxBytes ?? IMAGE_PACKET_CACHE_MAX_BYTES;
+    this.ttlMs = options.ttlMs ?? IMAGE_PACKET_CACHE_TTL_MS;
+  }
+
+  get byteSize(): number { return this.size; }
+
+  prune(now = Date.now()): void {
+    for (const [key, entry] of this.entries) {
+      if (now - entry.at > this.ttlMs) {
+        this.entries.delete(key);
+        this.size -= entry.bytes;
+      }
+    }
+  }
+
   get(id: string): string | undefined {
     const entry = this.entries.get(id);
     if (!entry) return undefined;
-    if (Date.now() - entry.at > TTL_MS) { this.entries.delete(id); this.size -= entry.bytes; return undefined; }
+    if (Date.now() - entry.at > this.ttlMs) { this.entries.delete(id); this.size -= entry.bytes; return undefined; }
+    // Keep active rasters (such as the original photo) ahead of stale intermediates under LRU eviction without extending TTL.
+    this.entries.delete(id);
+    this.entries.set(id, entry);
     return entry.value;
   }
+
   set(id: string, value: string): void {
-    if (this.entries.has(id)) return;
-    this.entries.set(id, { value, bytes: value.length * 2, at: Date.now() }); this.size += value.length * 2;
-    while (this.size > MAX_CACHE_BYTES && this.entries.size) {
+    const now = Date.now();
+    const bytes = value.length * 2;
+    const existing = this.entries.get(id);
+    if (existing) {
+      this.entries.delete(id);
+      this.size -= existing.bytes;
+    }
+    if (bytes > this.maxBytes) return;
+    this.prune(now);
+    this.entries.set(id, { value, bytes, at: now }); this.size += bytes;
+    while (this.size > this.maxBytes && this.entries.size) {
       const [key, entry] = this.entries.entries().next().value!;
       this.entries.delete(key); this.size -= entry.bytes;
     }
   }
+
   clear(): void { this.entries.clear(); this.size = 0; }
 }
 

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "80521934e41b61860049fa9601dca68c2fc36c66",
-  "editorRevision": "80521934e41b61860049fa9601dca68c2fc36c66",
+  "qualifiedBase": "9052ea82a6779857f78271e19dfee8da6017bc1a",
+  "editorRevision": "9052ea82a6779857f78271e19dfee8da6017bc1a",
   "files": [
     {
       "path": "index.html",
@@ -1516,8 +1516,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "370a35b047b834faf88c9eed7ebbefbab7c8eb8e86500d9743836512aab32f53",
-      "bytes": 16802
+      "sha256": "115a39eb6628535e7ce5bcfd8f66909a1e3cfd7992c84b4a9de3c80b6d542185",
+      "bytes": 24667
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1881,8 +1881,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "6313ae267d888b380d2416d81fe410a90f8649110f67705c7fdcb54874c8adea",
-      "bytes": 199965
+      "sha256": "49b20452c7865def3059a9f5fdc1cface07cf3adcd426a9de3a53901937c4a9a",
+      "bytes": 199988
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -4761,8 +4761,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/binaryTransport.ts",
-      "sha256": "4a7bde0c893d268bb8760e9f6a4782331533f15ba6322d15f969e7b2940bf26c",
-      "bytes": 18266
+      "sha256": "f6537478daf5bc312185f1d1ed6556c3337ca3003273e4161907c621366a161a",
+      "bytes": 19471
     },
     {
       "path": "src/lib/automation/generalImage/candidateChangeRects.ts",
@@ -4821,8 +4821,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "8ad4062faac45330a926c5ae18eca4b50669c6343d334dd3790029f03b95c0f6",
-      "bytes": 42075
+      "sha256": "763ef0ec1fd2c390f2f64e48bf06f3438d61cc63520480d4bd4c5491529f8ad5",
+      "bytes": 42976
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",

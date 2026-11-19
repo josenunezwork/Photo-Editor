@@ -3,6 +3,7 @@ import { createGeneralImageWorkerTransport } from './client';
 import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { digestGeneralImagePixels } from './pixelDigest';
 import { encodeGeneralImagePixels } from './pixels';
+import { GENERAL_IMAGE_LIMITS } from './types';
 import { GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE, GeneralImageUnsentModelRequestError } from './errors';
 
 vi.mock('./pixelPreparationClient', async () => {
@@ -109,5 +110,37 @@ describe('negotiated raster transport', () => {
     expect(error).not.toBeInstanceOf(GeneralImageUnsentModelRequestError);
     expect(posts).toBe(2);
     expect(onTransportFailure).toHaveBeenCalledOnce();
+  });
+  it('reuses cached rasters after 90 seconds without a 409 retry and stops referencing them after the task lifetime', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      const cache = new ImagePacketCache();
+      const sent: number[] = [];
+      let cacheMisses = 0;
+      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+        if (!init.body) return new Response('{}', { headers: { [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION } });
+        const bytes = new Uint8Array(await (init.body as Blob).arrayBuffer());
+        sent.push(bytes.length);
+        try { await decodeImagePacket(bytes, cache); return new Response('{}'); }
+        catch { cacheMisses += 1; return new Response(JSON.stringify({ code: 'image-cache-miss' }), { status: 409 }); }
+      });
+      const transport = createGeneralImageWorkerTransport(uri), signal = new AbortController().signal;
+      const body = { taskId: 'task', source: encodeGeneralImagePixels(512, 512, new Uint8Array(512 * 512 * 4).fill(9)) };
+      await transport.request('status', null, signal);
+      await transport.request('experiment', body, signal);
+      // After 90 s (longer than a slow model/image turn), the cached raster is reused with zero 409 retries.
+      now.mockReturnValue(91_000);
+      await transport.request('experiment', body, signal);
+      expect(cacheMisses).toBe(0);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toBeLessThan(sent[0]! / 5);
+      // Past the task lifetime, client expiry matches worker expiry so it sends full bytes directly with zero 409.
+      now.mockReturnValue(1_000 + GENERAL_IMAGE_LIMITS.taskTimeoutMs + 1);
+      await transport.request('experiment', body, signal);
+      expect(cacheMisses).toBe(0);
+      expect(sent).toHaveLength(3);
+      expect(sent[2]).toBe(sent[0]);
+    } finally { now.mockRestore(); }
   });
 });

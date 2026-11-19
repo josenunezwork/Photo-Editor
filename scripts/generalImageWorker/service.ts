@@ -294,9 +294,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const variantsScopeNegotiable=(grant:TaskGrant):boolean=>grant.images&&grant.sharing&&!grant.assets.some(asset=>asset.role==='reference')&&!!grant.workingContext&&!grant.workingContext.loadedMethod&&!grant.workingContext.planRequired&&!grant.workingContext.criteriaRevision&&!grant.workingContext.browserCompositionEvidence&&!grant.workingContext.requirements.some(requirement=>requirement.proof&&requirement.proof.kind!=='visual')&&typeof options.backend.selectImageVariant==='function'&&typeof options.backend.imageEdit==='function';
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
+  const imageCache = new ImagePacketCache();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;grant.variants?.revoke();grant.variants=undefined;for(const record of grant.variantRequests?.values()??[])record.controller.abort();grant.diagnosticCandidateEnded=true;grant.diagnosticCandidate?.retire();grant.diagnosticBudget?.retire();grant.diagnosticRasters?.retire();grant.diagnosticRetired=true; grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
-  const sweepExpired = (): void => { const now = Date.now(); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
+  const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
@@ -487,7 +488,6 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const pairing = createEnginePairing();
   const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
-  const imageCache = new ImagePacketCache();
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
     if (!digest) return;

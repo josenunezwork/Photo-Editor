@@ -5,6 +5,7 @@ import {
   encodeEmptyImagePacket,
   hasRgbaBase64,
   ImagePacketCache,
+  IMAGE_PACKET_CACHE_TTL_MS,
   IMAGE_PACKET_HEADER,
   IMAGE_PACKET_RASTERS_HEADER,
   IMAGE_PACKET_TYPE,
@@ -71,11 +72,35 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   let binaryTransport = false;
-  const knownRasters = new Set<string>();
+  const knownRasters = new Map<string, number>();
+  const currentKnownRasters = (): string[] => {
+    const now = Date.now();
+    for (const [id, at] of knownRasters) {
+      if (now - at > IMAGE_PACKET_CACHE_TTL_MS) knownRasters.delete(id);
+    }
+    return [...knownRasters.keys()];
+  };
   const rememberRasters = (response: Response, ids: readonly string[] = []) => {
+    const now = Date.now();
+    for (const [id, at] of knownRasters) {
+      if (now - at > IMAGE_PACKET_CACHE_TTL_MS) knownRasters.delete(id);
+    }
+    // Sent ids that were already known went as references and did not reset the worker's TTL; only newly sent or worker-announced ids refresh `at`.
+    for (const id of ids) {
+      const trimmed = id.trim();
+      if (/^[a-f0-9]{64}$/.test(trimmed) && !knownRasters.has(trimmed)) {
+        knownRasters.set(trimmed, now);
+      }
+    }
     const announced = response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? [];
-    for (const id of [...ids, ...announced]) if (/^[a-f0-9]{64}$/.test(id.trim())) knownRasters.add(id.trim());
-    if (knownRasters.size > 32) knownRasters.clear();
+    for (const id of announced) {
+      const trimmed = id.trim();
+      if (/^[a-f0-9]{64}$/.test(trimmed)) {
+        knownRasters.delete(trimmed);
+        knownRasters.set(trimmed, now);
+      }
+    }
+    while (knownRasters.size > 32) knownRasters.delete(knownRasters.keys().next().value!);
   };
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
@@ -150,7 +175,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>): Promise<unknown> {
     const packetInput = body !== null && binaryTransport ? clonePacketInput(body) : body;
-    let packet = await prepareOutgoingPacket(packetInput, [...knownRasters]);
+    let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
     if (payload && (typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
@@ -242,7 +267,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
     if (!onPartial) return request(path, body, signal);
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
-    let packet = await prepareOutgoingPacket(packetInput, [...knownRasters]);
+    let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
     if ((typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.size) > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(LONG_REQUEST_TIMEOUT_MS)]);
