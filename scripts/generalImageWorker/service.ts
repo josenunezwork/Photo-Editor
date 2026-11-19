@@ -17,6 +17,7 @@ import {
   serializeGeneralImageResetUnreadableLedgerResponse,
   serializeGeneralImageSetAllowanceResponse,
   serializeGeneralImageWorkerSpendLedgerResponse,
+  type GeneralImageSpendLedgerSnapshot,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -153,7 +154,7 @@ class PersonCheckFailedError extends Error {
 }
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -962,7 +963,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           ledgerState: ledgerHealth,
           ...(ledgerMessage ? { ledgerMessage } : {}),
           ...(reservationLedger.priorSpendUnknown() ? { priorSpendUnknown: true } : {}),
-          assignment: assignmentParam !== null && ledgerHealth === 'ready' ? reservationLedger.assignmentSnapshot(assignmentParam) : null,
+          assignment: assignmentParam !== null && ledgerHealth === 'ready' && reservationLedger.hasAssignment(assignmentParam)
+            ? reservationLedger.assignmentSnapshot(assignmentParam)
+            : null,
           unconfirmed: ledgerHealth === 'ready' ? reservationLedger.allUnconfirmed() : [],
         }), origin);
         return;
@@ -1115,14 +1118,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       if (path === '/v1/spend/allowance') {
-        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'allowanceMicros'] });
+        const record = readExactDataRecord(value, { required: ['version', 'assignmentId', 'allowanceMicros'], optional: ['createOnly'] });
         const assignmentId = record?.assignmentId;
         const allowanceMicros = record?.allowanceMicros;
+        const createOnly = record?.createOnly;
         if (
           !record
           || record.version !== GENERAL_IMAGE_PROTOCOL
           || typeof assignmentId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(assignmentId)
           || typeof allowanceMicros !== 'number' || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS
+          || (createOnly !== undefined && typeof createOnly !== 'boolean')
         ) {
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
@@ -1134,11 +1139,33 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }, origin);
           return;
         }
-        const updated = await reservationLedger.setAllowance(assignmentId, allowanceMicros);
+        let updated: GeneralImageSpendLedgerSnapshot | null = null;
+        if (createOnly === true) {
+          const checked = await reservationLedger.checkOrCreateAssignment(assignmentId, allowanceMicros);
+          if (!checked.ok) {
+            if (checked.reason === 'allowance-mismatch') {
+              send(response, 409, {
+                code: 'allowance-mismatch',
+                assignment: checked.snapshot,
+                unconfirmed: reservationLedger.allUnconfirmed(),
+              }, origin);
+              return;
+            }
+            send(response, 409, {
+              code: checked.reason ?? 'spend-allowance-unavailable',
+              message: reservationLedger.healthMessage() ?? undefined,
+            }, origin);
+            return;
+          }
+          updated = checked.snapshot;
+        } else {
+          updated = await reservationLedger.setAllowance(assignmentId, allowanceMicros);
+        }
         if (!updated) { send(response, 409, { code: 'spend-allowance-unavailable' }, origin); return; }
+        // Assignment allowance and a task's own ceiling stay separate: lowering the assignment allowance
+        // limits new dispatches via the ledger without invalidating an already-admitted task grant.
         for (const [taskKey, live] of grants) {
           if (live.assignmentId === assignmentId) {
-            live.maxCost = updated.allowanceMicros;
             syncGrantCost(live, taskKey);
           }
         }

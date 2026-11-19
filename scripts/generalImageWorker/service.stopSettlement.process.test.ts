@@ -121,7 +121,7 @@ async function startFixture(options?: Readonly<{
       modelRouting: policy,
       imageService: descriptor,
     }),
-    propose: async request => ({
+    propose: vi.fn(async request => ({
       proposal: { kind: 'question', question: 'Ready?', options: [] },
       receipt: {
         taskId: request.taskId,
@@ -132,7 +132,7 @@ async function startFixture(options?: Readonly<{
         reservedMicros: 10,
         usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 },
       },
-    }),
+    })),
     imageEdit: vi.fn(),
     selectImageVariant: vi.fn(),
   };
@@ -891,6 +891,162 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         freshCtrl.dispose();
       }
     } finally {
+      vi.unstubAllGlobals();
+      (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = prevAgentic;
+    }
+  });
+
+  it('Fresh Start registers chosen allowance, unknown assignment returns null, stale tab Start refuses with refreshed amount, and live allowance keeps task ceiling separate', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-item-a-'));
+    const ledgerPath = join(tempDir, 'image-reservations.json');
+    const f = await startFixture({ ledgerPath, allowanceMicros: 4_000_000, skipInitialTask: true });
+
+    // 1. Unknown assignment returns assignment: null (never a synthetic $0.00 snapshot).
+    const unknownSnap = parseGeneralImageWorkerSpendLedgerResponse(
+      await (await f.call('spend/ledger?assignmentId=does-not-exist')).json(),
+    );
+    expect(unknownSnap).not.toBeNull();
+    expect(unknownSnap?.ledgerState).toBe('ready');
+    expect(unknownSnap?.assignment).toBeNull();
+
+    // 2. Lowering assignment allowance ($4.00 -> $3.00) does NOT break an already-admitted task whose own ceiling is $2.00.
+    await f.admitTask('task-sep', 'asg-sep', 2_000_000, 4_000_000);
+    expect((await f.call('spend/allowance', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      assignmentId: 'asg-sep',
+      allowanceMicros: 3_000_000,
+    })).status).toBe(200);
+    const followTurn = await f.call('turn', makeContext('task-sep', 'asg-sep', 2_000_000, 3_000_000));
+    expect(followTurn.status).toBe(200);
+
+    // 3. Fresh controller + fresh worker over real HTTP: $2.00 chosen -> Start -> registers $2.00 and dispatches 1 image with $1.50 held.
+    const activeWorkerOrigin = new URL(f.service.pairUri).origin;
+    const realFetch = globalThis.fetch;
+    const prevAgentic = (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__;
+    (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = true;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const routedUrl = rawUrl.startsWith(GENERAL_IMAGE_WORKER_ORIGIN)
+        ? `${activeWorkerOrigin}${rawUrl.slice(GENERAL_IMAGE_WORKER_ORIGIN.length)}`
+        : rawUrl;
+      const headers = new Headers(init?.headers);
+      if (!headers.has('Origin')) headers.set('Origin', origin);
+      return realFetch(routedUrl, { ...init, headers });
+    });
+
+    const maskPixels = new Uint8Array([0, 0, 0, 255]);
+    const maskAsset: GeneralImageAsset = {
+      id: 'mask',
+      name: 'Mask',
+      role: 'mask',
+      width: 1,
+      height: 1,
+      rgbaBase64: Buffer.from(maskPixels).toString('base64'),
+    };
+    const canvas = {
+      capture: vi.fn(async () => ({ binding: { documentId: 'doc-a', revision: 1, generation: 1 }, sourceKey: 'src-a', asset: source })),
+      publish: vi.fn(async () => ({ status: 'cancelled' as const })),
+    };
+
+    let dispatched = 0;
+    let resolveInFlight!: (result: GeneralImageServiceResult) => void;
+    let notifyDispatched!: () => void;
+    const imageDispatched = new Promise<void>(resolve => { notifyDispatched = resolve; });
+    vi.mocked(f.backend.propose).mockImplementation(async req => ({
+      proposal: {
+        kind: 'image-edit' as const,
+        sourceAssetId: 'source',
+        maskAssetId: 'mask',
+        prompt: 'Make it warmer',
+        explanation: 'Warm the selected area.',
+      },
+      receipt: {
+        taskId: req.taskId,
+        intentEpoch: req.intentEpoch,
+        policyId: policy.policyId,
+        route: req.routing.route,
+        model: policy[req.routing.route].model,
+        reservedMicros: 10,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 },
+      },
+    }));
+    vi.mocked(f.backend.imageEdit).mockImplementation(async () => {
+      dispatched += 1;
+      notifyDispatched();
+      return await new Promise<GeneralImageServiceResult>(resolve => { resolveInFlight = resolve; });
+    });
+
+    const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
+    const ctrl1 = createGeneralImageTaskController(client, canvas, {
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      spendLedgerPollMs: 25,
+    });
+    const ctrl2 = createGeneralImageTaskController(client, canvas, {
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      spendLedgerPollMs: 25,
+    });
+    try {
+      const start1 = ctrl1.start({
+        assignmentId: 'asg-fresh-start',
+        assignmentAllowanceMicros: 2_000_000,
+        goal: 'Make it warmer',
+        assets: [source, maskAsset],
+        binding: { documentId: 'doc-a', revision: 1, generation: 1 },
+        sourceKey: 'src-a',
+        areaEdit: true,
+        areaOrigin: 'person',
+        sharePreviews: true,
+        maxImageCostMicros: 2_000_000,
+        maxModelCostMicros: 200,
+      });
+      await Promise.race([
+        imageDispatched,
+        start1.then(() => { throw new Error(`start1 exited early: phase=${ctrl1.getSnapshot().phase} error=${String(ctrl1.getSnapshot().error)} summary=${ctrl1.getSnapshot().summary}`); }),
+      ]);
+      expect(dispatched).toBe(1);
+
+      const duringSnap = await client.spendLedger!('asg-fresh-start', new AbortController().signal);
+      expect(duringSnap.assignment).toMatchObject({
+        assignmentId: 'asg-fresh-start',
+        allowanceMicros: 2_000_000,
+        heldMicros: 1_500_000,
+        remainingMicros: 500_000,
+      });
+
+      // 4. Stale tab tries to Start on the same assignment with $4.00 instead of $2.00 -> refused, zero extra dispatches, refreshed $2.00 shown.
+      await ctrl2.start({
+        assignmentId: 'asg-fresh-start',
+        assignmentAllowanceMicros: 4_000_000,
+        goal: 'Make it warmer',
+        assets: [source, maskAsset],
+        binding: { documentId: 'doc-a', revision: 1, generation: 1 },
+        sourceKey: 'src-a',
+        areaEdit: true,
+        areaOrigin: 'person',
+        sharePreviews: true,
+        maxImageCostMicros: 4_000_000,
+        maxModelCostMicros: 200,
+      });
+      expect(dispatched).toBe(1);
+      expect(ctrl2.getSnapshot().phase).toBe('failed');
+      expect(ctrl2.getSnapshot().spendSnapshot?.allowanceMicros).toBe(2_000_000);
+      expect(ctrl2.getSnapshot().error).toContain('$2.00');
+
+      const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
+      ctrl1.stop();
+      resolveInFlight({
+        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
+        summary: 'Warm',
+        measurements: {},
+        chargedMicros: 47_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage,
+      });
+      await start1;
+    } finally {
+      ctrl1.dispose();
+      ctrl2.dispose();
       vi.unstubAllGlobals();
       (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__ = prevAgentic;
     }

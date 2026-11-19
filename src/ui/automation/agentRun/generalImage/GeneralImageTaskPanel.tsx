@@ -356,6 +356,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     [imageService, state.view?.imageReceipts?.length],
   );
   const effectiveAllowance = state.view?.spendSnapshot ? state.view.spendSnapshot.allowanceMicros : allowance;
+  const syncedSnapshotAllowance = state.view?.spendSnapshot?.allowanceMicros ?? null;
+  useEffect(() => {
+    if (syncedSnapshotAllowance === null) return;
+    setAllowance(syncedSnapshotAllowance);
+    setMaxCostMicros(syncedSnapshotAllowance);
+  }, [syncedSnapshotAllowance]);
   const ledgerBlockedReason = state.view?.ledgerState === 'unreadable'
     ? (state.view.ledgerMessage ?? COPY.spendLedgerUnreadable)
     : state.view?.ledgerState === 'locked'

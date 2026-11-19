@@ -19,7 +19,7 @@ import { createGeneralImageStatusRequest } from './statusRequest';
 import { parseGeneralImagePairing } from './discovery';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
 export { parseGeneralImagePairing } from './discovery';
-import { GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
+import { GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
 import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { createGeneralImageDiagnosticCandidateClient } from './diagnosticCandidateClient';
@@ -38,7 +38,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -125,6 +125,16 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     // The worker refuses the packet version while parsing the body, before any model or image work starts.
     if (status === 415 && readExactDataRecord(value, { required: ['code'] })?.code === 'image-transport-mismatch') throw new GeneralImageUnsentModelRequestError('transport-mismatch');
     if (isExactDataRecord(value) && value.code === 'people-check-failed') throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'people-check-failed');
+    if (status === 409 && isExactDataRecord(value) && value.code === 'allowance-mismatch') {
+      const assignment = value.assignment === null || value.assignment === undefined
+        ? null
+        : parseGeneralImageSpendLedgerSnapshot(value.assignment);
+      const rawUnconfirmed = Array.isArray(value.unconfirmed) ? value.unconfirmed : [];
+      const unconfirmed = rawUnconfirmed
+        .map(parseGeneralImageSpendCallEntry)
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      throw new GeneralImageAllowanceMismatchError(assignment, Object.freeze(unconfirmed));
+    }
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
     throw new Error(`The local image worker refused the request${code}.`);
@@ -573,9 +583,14 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const body = { version: GENERAL_IMAGE_PROTOCOL, reservationId, assignmentId };
       return admitted(parseGeneralImageClearUnconfirmedHoldResponse(await request('spend/clear-unconfirmed', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
     },
-    async setSpendAllowance(assignmentId, allowanceMicros, signal) {
+    async setSpendAllowance(assignmentId, allowanceMicros, signal, options) {
       if (!assignmentId.trim() || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0) throw new Error('Valid assignment id and allowance are required.');
-      const body = { version: GENERAL_IMAGE_PROTOCOL, assignmentId, allowanceMicros };
+      const body = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignmentId,
+        allowanceMicros,
+        ...(options?.createOnly ? { createOnly: true } : {}),
+      };
       return admitted(parseGeneralImageSetAllowanceResponse(await request('spend/allowance', body, signal, SHORT_REQUEST_TIMEOUT_MS)));
     },
     async resetUnreadableSpendLedger(signal) {

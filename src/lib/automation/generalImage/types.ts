@@ -372,7 +372,7 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   regionChain?(request: GeneralImageRegionChainRequest, signal: AbortSignal): Promise<GeneralImageRegionChainResult>;
   spendLedger?(assignmentId: string | null, signal: AbortSignal): Promise<GeneralImageWorkerSpendLedgerResponse>;
   clearUnconfirmedHold?(reservationId: string, assignmentId: string, signal: AbortSignal): Promise<GeneralImageClearUnconfirmedHoldResponse>;
-  setSpendAllowance?(assignmentId: string, allowanceMicros: number, signal: AbortSignal): Promise<GeneralImageSetAllowanceResponse>;
+  setSpendAllowance?(assignmentId: string, allowanceMicros: number, signal: AbortSignal, options?: Readonly<{ createOnly?: boolean }>): Promise<GeneralImageSetAllowanceResponse>;
   resetUnreadableSpendLedger?(signal: AbortSignal): Promise<GeneralImageResetUnreadableLedgerResponse>;
   cancel(taskId: string): Promise<void>;
 }
