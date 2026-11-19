@@ -4689,7 +4689,9 @@ export function createGeneralImageTaskController(
                     set({ phase: 'failed', terminalReason: 'internal', error: error.message });
                     return;
                   }
-                  set({ phase: 'failed', terminalReason: 'internal', error: error instanceof Error ? error.message : (ledgerMessage ?? SPEND_LEDGER_UNREADABLE_MESSAGE) });
+                  const refusalMessage = error instanceof Error && error.message ? error.message : (ledgerMessage ?? SPEND_LEDGER_UNREADABLE_MESSAGE);
+                  ledgerMessage = refusalMessage;
+                  set({ phase: 'failed', terminalReason: 'internal', ledgerState, ledgerMessage, error: refusalMessage });
                   return;
                 }
               } else {

@@ -382,11 +382,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setAllowance(syncedSnapshotAllowance);
     setMaxCostMicros(syncedSnapshotAllowance);
   }, [syncedSnapshotAllowance]);
-  const ledgerBlockedReason = state.view?.ledgerState === 'unreadable'
+  const ledgerUnreadableReason = state.view?.ledgerState === 'unreadable'
     ? (state.view.ledgerMessage ?? COPY.spendLedgerUnreadable)
-    : state.view?.ledgerState === 'locked'
+    : null;
+  const ledgerBlockedReason = ledgerUnreadableReason
+    ?? (state.view?.ledgerState === 'locked'
       ? (state.view.ledgerMessage ?? COPY.unavailable)
-      : null;
+      : null);
   const allowanceDisclosure = state.view && effectiveAllowance !== null
     ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, effectiveAllowance, imageService, typicalImageMicros)
     : generalImageCostDisclosure(maxCostMicros, imageService, typicalImageMicros);
@@ -437,7 +439,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const followupHoldSummary = holdSummaryFor('followup-chips');
   const canvasCorrectionHoldSummary = holdSummaryFor('canvas-correction');
   const startAllowanceDisabledReason = (requestedCount: 1 | 3): string | null => {
-    if (allowImageServices && ledgerBlockedReason) return ledgerBlockedReason;
+    // Only an unreadable ledger disables Start; a launch-time lock lets the disclosed Start reach the worker's lock retry.
+    if (allowImageServices && ledgerUnreadableReason) return ledgerUnreadableReason;
     if (allowImageServices && imageService && !generalImageCandidateCostFits(requestedCount, imageService.maxCostMicrosPerCall, activeRemainingAllowance)) {
       return generalImageAllowanceInsufficientReason(activeRemainingAllowance, activeAssignmentAllowance, requestedCount * imageService.maxCostMicrosPerCall, requestedCount);
     }
@@ -1471,7 +1474,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
               {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
-                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
+                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.phase === 'failed' && view.ledgerState === 'locked' && (view.ledgerMessage ?? taskError) ? (view.ledgerMessage ?? taskError) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
                 {failureHelp && !actionBarOwnsRetry ? (
                   failureHelp.action === 'try-again' ? (
                     <div className="flex flex-wrap items-center gap-2">

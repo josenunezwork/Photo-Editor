@@ -20,6 +20,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
+import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -783,5 +784,133 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(retryInput.assignmentAllowanceMicros).toBe(2_000_000);
     expect(retryInput.maxImageCostMicros).toBe(1_600_000);
     expect(retryInput.candidateCount).toBe(1);
+  });
+
+  it('does not disable Start on a launch lock refusal: clears when contention ends, and refuses with the worker message when contention persists', async () => {
+    const runScenario = async (contentionClearsBeforeStart: boolean) => {
+      let locked = true;
+      let retryLockCalls = 0;
+      let proposeCalls = 0;
+      let taskSeq = 0;
+      const liveWorkerStatus: GeneralImageWorkerStatus = {
+        ...geminiWorker,
+        provider: GENERAL_IMAGE_TEST_POLICY.plannerProvider,
+      };
+      const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
+        status: vi.fn(async () => liveWorkerStatus),
+        propose: vi.fn(async req => {
+          proposeCalls += 1;
+          return generalImageTestTurn(req, {
+            kind: 'ask',
+            question: 'Which area should change?',
+            options: ['Whole photo'],
+          });
+        }),
+        experiment: vi.fn(async () => { throw new Error('unused'); }),
+        imageEdit: vi.fn(async () => { throw new Error('unused'); }),
+        spendLedger: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL,
+          ledgerState: locked ? 'locked' as const : 'ready' as const,
+          ...(locked ? { ledgerMessage: SPEND_LEDGER_LOCKED_MESSAGE } : {}),
+          assignment: null,
+          unconfirmed: [],
+        })),
+        setSpendAllowance: vi.fn(async (assignmentId, allowanceMicros) => {
+          retryLockCalls += 1;
+          if (locked) {
+            throw new Error(SPEND_LEDGER_LOCKED_MESSAGE);
+          }
+          return {
+            version: GENERAL_IMAGE_PROTOCOL,
+            assignment: {
+              assignmentId,
+              allowanceMicros,
+              settledMicros: 0,
+              heldMicros: 0,
+              unconfirmedMicros: 0,
+              unmatchedMicros: 0,
+              remainingMicros: allowanceMicros,
+              calls: [],
+              unmatched: [],
+            },
+            unconfirmed: [],
+          };
+        }),
+        cancel: vi.fn(async () => undefined),
+      };
+      const canvas: import('@/lib/automation/generalImage/types').GeneralImageCanvasPort = {
+        capture: vi.fn(async () => captureFixture),
+        publish: vi.fn(async () => ({ status: 'invalid' as const })),
+      };
+      const controller = createGeneralImageTaskController(worker, canvas, {
+        createTaskId: () => `lock-task-${++taskSeq}`,
+        createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      });
+
+      try {
+        render(
+          <GeneralImageTaskPanel
+            initialGoal="Make locker glass look real."
+            onClose={vi.fn()}
+            pairWorker={vi.fn(async () => ({ controller, status: liveWorkerStatus }))}
+            readAsset={vi.fn(async () => null)}
+            captureCurrentPhoto={vi.fn(async () => captureFixture)}
+          />,
+        );
+        fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
+        fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+        await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
+        // Pairing observed the launch lock refusal in Details.
+        await waitFor(() => expect(document.querySelector('[data-general-image-ledger-locked="true"]')?.textContent).toContain(SPEND_LEDGER_LOCKED_MESSAGE));
+
+        fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+        fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
+
+        // Disclosed Start at $2.00 must NOT be disabled by the launch lock refusal.
+        await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));
+        const startButton = screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement;
+        expect(startButton.disabled).toBe(false);
+
+        if (contentionClearsBeforeStart) {
+          // Simulate port becoming free before the user clicks Start (the worker's spendLedger still reports locked until retryLock runs on /v1/spend/allowance).
+          let firstLedgerRead = true;
+          worker.spendLedger = vi.fn(async () => {
+            const reportLocked = firstLedgerRead;
+            firstLedgerRead = false;
+            return {
+              version: GENERAL_IMAGE_PROTOCOL,
+              ledgerState: reportLocked ? 'locked' as const : 'ready' as const,
+              ...(reportLocked ? { ledgerMessage: SPEND_LEDGER_LOCKED_MESSAGE } : {}),
+              assignment: null,
+              unconfirmed: [],
+            };
+          });
+          locked = false;
+        }
+
+        fireEvent.click(startButton);
+
+        if (contentionClearsBeforeStart) {
+          await waitFor(() => expect(proposeCalls).toBe(1));
+          expect(retryLockCalls).toBe(1);
+          expect(controller.getSnapshot().ledgerState).toBe('ready');
+        } else {
+          await waitFor(() => expect(retryLockCalls).toBe(1));
+          await waitFor(() => expect(controller.getSnapshot().phase).toBe('failed'));
+          expect(proposeCalls).toBe(0);
+          expect(controller.getSnapshot().error).toBe(SPEND_LEDGER_LOCKED_MESSAGE);
+          expect(document.querySelector('[data-general-image-attention="true"]')?.textContent).toContain(SPEND_LEDGER_LOCKED_MESSAGE);
+        }
+      } finally {
+        controller.dispose();
+        cleanup();
+        generalImageSessionSetup.clear();
+      }
+    };
+
+    // Outcome 1: contention clears before Start -> Start reaches worker retryLock and succeeds.
+    await runScenario(true);
+    // Outcome 2: contention persists -> Start reaches worker retryLock, refuses with the worker's message, zero dispatches.
+    await runScenario(false);
   });
 });
