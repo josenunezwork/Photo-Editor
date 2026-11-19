@@ -8,6 +8,7 @@ import {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   learnBrandMarks,
+  matchReplacementMarkOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
 
@@ -946,5 +947,73 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(hit!.hasUnexplainedInk).toBe(false);
       expect(hit!.onPlainBackground).toBe(true);
     }
+  });
+
+  it('matches a look replacement logo already in the target corner and refuses touching or mismatched marks', () => {
+    const makeWordmark = (w: number, h: number, transparentBg: boolean) => {
+      const rgba = new Uint8Array(w * h * 4);
+      if (!transparentBg) rgba.fill(255);
+      const fill = (x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+        for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) {
+          rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * w + x) * 4);
+        }
+      };
+      // Bold wordmark row + horizontal rule + lighter sub-line (same structure as the LOCKERS wordmark).
+      for (let k = 0; k < 7; k++) fill(6 + k * 24, 5, 17, 18, [44, 62, 82]);
+      fill(6, 27, w - 12, 3, [44, 62, 82]);
+      for (let k = 0; k < 14; k++) fill(6 + k * 12, 34, 8, 8, [160, 162, 166]);
+      return { width: w, height: h, rgba };
+    };
+
+    const logoCrop = makeWordmark(180, 46, false);
+    const logoTrans = makeWordmark(180, 46, true);
+    const photo = canvas(800, 800);
+    paintRect(photo, 220, 40, 360, 720, [52, 54, 58]);
+    // Place the wordmark in the bottom-right corner at 12 px right / 16 px bottom.
+    const ox = 800 - 12 - logoCrop.width, oy = 800 - 16 - logoCrop.height;
+    for (let y = 0; y < logoCrop.height; y++) {
+      for (let x = 0; x < logoCrop.width; x++) {
+        const sp = (y * logoCrop.width + x) * 4;
+        const dp = ((oy + y) * 800 + (ox + x)) * 4;
+        photo.rgba.set(logoCrop.rgba.subarray(sp, sp + 4), dp);
+      }
+    }
+
+    for (const art of [logoCrop, logoTrans]) {
+      const hit = matchReplacementMarkOnSource(photo, {
+        ...art, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+      });
+      expect(hit).not.toBeNull();
+      expect(hit!.onPlainBackground).toBe(true);
+      expect(hit!.hasUnexplainedInk).toBe(false);
+      expect(hit!.touchesProduct).toBe(false);
+    }
+
+    // Wrong corner or unrelated badge does not match.
+    expect(matchReplacementMarkOnSource(photo, {
+      ...logoCrop, corner: 'bottom-left', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    const otherPhoto = canvas(800, 800);
+    paintRect(otherPhoto, 220, 40, 360, 720, [52, 54, 58]);
+    paintPillBadge(otherPhoto, 600, 720, 184, 62);
+    expect(matchReplacementMarkOnSource(otherPhoto, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    // Solid-colour rectangle lacks graphic contrast and never becomes a match template.
+    const solid = new Uint8Array(120 * 32 * 4);
+    for (let i = 0; i < 120 * 32; i++) solid.set([30, 50, 80, 255], i * 4);
+    expect(matchReplacementMarkOnSource(photo, {
+      width: 120, height: 32, rgba: solid, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    })).toBeNull();
+
+    // Touching product blocks clearing (onPlainBackground = false).
+    const touching = { width: photo.width, height: photo.height, rgba: photo.rgba.slice() };
+    paintRect(touching, 560, 700, 70, 80, [52, 54, 58]);
+    const touchHit = matchReplacementMarkOnSource(touching, {
+      ...logoCrop, corner: 'bottom-right', size: 0.225, insetX: 0.015, insetY: 0.02,
+    });
+    expect(touchHit === null || touchHit.onPlainBackground === false).toBe(true);
   });
 });

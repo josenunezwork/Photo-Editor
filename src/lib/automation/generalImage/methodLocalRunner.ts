@@ -1,8 +1,7 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
-import { detectEdgeTextOrMarks, findRenderedDetachedIslands } from '@/lib/marketplace/brandMarks';
+import { detectEdgeTextOrMarks, findRenderedDetachedIslands, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -17,14 +16,13 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
-  resolveReplacementMarkInsets,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
-  type GeneralImageMethodReplacementMark,
 } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
   clearMarkFromAlpha,
+  decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   localMethodProductBounds,
@@ -49,7 +47,6 @@ import {
 } from './methodLocalFraming';
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
-import { decodeGeneralImageBytes } from './pixels';
 
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
 
@@ -179,7 +176,9 @@ function cloneMarkEvidence(raw: LocalMethodMarkEvidence | undefined): LocalMetho
         ink: raw.mark.ink instanceof Uint8Array ? raw.mark.ink.slice() : raw.mark.ink,
       }
     : raw.mark;
-  const overlayText = raw.overlayText && typeof raw.overlayText === 'object' ? { ...raw.overlayText } : raw.overlayText;
+  const overlayText = raw.overlayText && typeof raw.overlayText === 'object'
+    ? { ...raw.overlayText, ...(Array.isArray(raw.overlayText.kinds) ? { kinds: [...raw.overlayText.kinds] } : {}) }
+    : raw.overlayText;
   return { ...raw, ...(raw.mark !== undefined ? { mark } : {}), ...(raw.overlayText !== undefined ? { overlayText } : {}) };
 }
 
@@ -226,33 +225,20 @@ function resampleStraightRgbaLinear(src: Uint8Array, sw: number, sh: number, dw:
   return out;
 }
 
-async function prepareReplacementLogoLayer(
-  spec: GeneralImageMethodReplacementMark,
+function prepareReplacementLogoLayer(
+  decoded: ReplacementMarkMatchInput,
   target: Size,
-): Promise<LocalMethodLogoLayer | null> {
-  const padding = spec.pngBase64.endsWith('==') ? 2 : spec.pngBase64.endsWith('=') ? 1 : 0;
-  const byteLength = (spec.pngBase64.length * 3) / 4 - padding;
-  if (!Number.isSafeInteger(byteLength) || byteLength < 33 || byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) return null;
-  const pngBytes = decodeGeneralImageBytes(spec.pngBase64, byteLength);
-  if (!pngBytes || await sha256Bytes(pngBytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(pngBytes)) return null;
-  let decoded: Awaited<ReturnType<typeof decodePngPixels>>;
-  try {
-    decoded = await decodePngPixels(pngBytes);
-  } catch {
-    return null;
-  }
-  if (decoded.width !== spec.width || decoded.height !== spec.height) return null;
-  const placedWidth = Math.max(4, Math.round(target.width * spec.size));
-  const placedHeight = Math.max(4, Math.round(placedWidth * (spec.height / spec.width)));
+): LocalMethodLogoLayer | null {
+  const placedWidth = Math.max(4, Math.round(target.width * decoded.size));
+  const placedHeight = Math.max(4, Math.round(placedWidth * (decoded.height / decoded.width)));
   if (placedWidth > Math.round(target.width * 0.40) || placedHeight > Math.round(target.height * 0.25)) return null;
-  const { insetX: insetXFraction, insetY: insetYFraction } = resolveReplacementMarkInsets(spec);
   const shortEdge = Math.min(target.width, target.height);
-  const insetX = Math.round(shortEdge * insetXFraction);
-  const insetY = Math.round(shortEdge * insetYFraction);
-  const x = spec.corner.endsWith('right') ? target.width - insetX - placedWidth : insetX;
-  const y = spec.corner.startsWith('bottom') ? target.height - insetY - placedHeight : insetY;
+  const insetX = Math.round(shortEdge * decoded.insetX);
+  const insetY = Math.round(shortEdge * decoded.insetY);
+  const x = decoded.corner.endsWith('right') ? target.width - insetX - placedWidth : insetX;
+  const y = decoded.corner.startsWith('bottom') ? target.height - insetY - placedHeight : insetY;
   if (x < 0 || y < 0 || x + placedWidth > target.width || y + placedHeight > target.height) return null;
-  const rgba = resampleStraightRgbaLinear(decoded.data, decoded.width, decoded.height, placedWidth, placedHeight);
+  const rgba = resampleStraightRgbaLinear(decoded.rgba, decoded.width, decoded.height, placedWidth, placedHeight);
   let visiblePixels = 0;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! >= 32) visiblePixels++;
   if (visiblePixels < 4) return null;
@@ -460,19 +446,21 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const source: LocalMethodSource = { ...sourceWitness, rgba: input.rgba };
     const pixelDigest = await sha256Bytes(source.rgba);
     receipt = { ...receipt, pixelDigest };
-    const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot);
+    const target = artifact.targetProfile;
+    const logosPolicy = artifact.logos?.policy ?? 'keep';
+    const decodedReplacementMark = artifact.logos?.policy === 'replace'
+      ? await decodeReplacementMarkSpec(artifact.logos.mark)
+      : null;
+    const replacementLogo = decodedReplacementMark
+      ? prepareReplacementLogoLayer(decodedReplacementMark, target)
+      : null;
+    const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot, decodedReplacementMark);
     if (!validatedMark.ok) return refuse(validatedMark.reason);
     if (validatedMark.overlayText === 'high') return refuse('overlay-text');
     if (validatedMark.overlayText === 'low') return refuse('possible-overlay-text');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
     }
-
-    const target = artifact.targetProfile;
-    const logosPolicy = artifact.logos?.policy ?? 'keep';
-    const replacementLogo = artifact.logos?.policy === 'replace'
-      ? await prepareReplacementLogoLayer(artifact.logos.mark, target)
-      : null;
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
     const keptMarkBox = logosPolicy === 'keep' && verifiedPlainMark ? keptMarkTargetBox(verifiedPlainMark, source, target) : null;

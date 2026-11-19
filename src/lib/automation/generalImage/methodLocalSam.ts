@@ -7,8 +7,9 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer,
-  resampleAlphaArea, subjectMaskOverlap, SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
+  admittedMatteConfidence, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeReplacementMarkSpec,
+  deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
+  SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
 import type { LocalMethodSource } from './methodLocalRunner';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
@@ -98,7 +99,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const { segmenter, getObjectModel, subjectOverride, signal: runSignal } = options;
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
-  const validatedMark = validateLocalMethodMarkEvidence(source, bound.pixelDigest, source.markEvidence);
+  const decodedReplacementMark = artifact.logos?.policy === 'replace'
+    ? await decodeReplacementMarkSpec(artifact.logos.mark)
+    : null;
+  const validatedMark = validateLocalMethodMarkEvidence(source, bound.pixelDigest, source.markEvidence, decodedReplacementMark);
   if (!validatedMark.ok) {
     return {
       evidence: { ...bound, refusalReason: validatedMark.reason, route: 'mark-evidence' },

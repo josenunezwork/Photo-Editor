@@ -1,3 +1,4 @@
+import { encodeLinear, SRGB8_TO_LINEAR } from './color';
 import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents } from './morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackgroundCutout';
@@ -1996,6 +1997,196 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
     confidence: Math.max(0.5, Math.min(1, 0.5 + 0.5 * (effectiveCorrelation - BRAND_MARK_RULES.matchCorrelation) / (1 - BRAND_MARK_RULES.matchCorrelation))),
     backgroundRgb: verified.backgroundRgb,
   };
+}
+
+export interface ReplacementMarkMatchInput {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly corner: BrandMarkCorner;
+  /** Placed mark width as a share of the output width (`0.05..0.35`). */
+  readonly size: number;
+  /** Horizontal corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetX: number;
+  /** Vertical corner inset as a share of `min(outputWidth, outputHeight)` (`0..0.15`). */
+  readonly insetY: number;
+}
+
+/**
+ * Matches a look's own replacement logo against `image` at the configured corner, scale, and inset tolerance
+ * using the same correlation, colour-match, and product-protection checks as learned marks. Returns null when
+ * the corner does not carry the logo or when the logo artwork lacks graphic contrast (for example a solid block).
+ */
+export function matchReplacementMarkOnSource(
+  image: BrandMarkRaster,
+  mark: ReplacementMarkMatchInput,
+): VerifiedBrandMarkTemplate | null {
+  const R = BRAND_MARK_RULES;
+  if (image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
+  if (!CORNERS.includes(mark.corner) || mark.width < 4 || mark.height < 4
+    || mark.rgba.length !== mark.width * mark.height * 4
+    || !Number.isFinite(mark.size) || !Number.isFinite(mark.insetX) || !Number.isFinite(mark.insetY)) {
+    return null;
+  }
+  let transparent = 0;
+  const stride = Math.max(1, Math.floor(image.width * image.height / 4096));
+  for (let i = 0; i < image.width * image.height; i += stride) if (image.rgba[i * 4 + 3]! < 240) transparent++;
+  if (transparent > 20) return null;
+
+  const win = cornerWindow(image.width, image.height, mark.corner);
+  const { rgb: cornerRgb, plain } = cornerBackdrop(image, win, mark.corner);
+  if (!plain) return null;
+
+  const mw = mark.width, mh = mark.height;
+  const bgLin = [SRGB8_TO_LINEAR[cornerRgb[0]]!, SRGB8_TO_LINEAR[cornerRgb[1]]!, SRGB8_TO_LINEAR[cornerRgb[2]]!] as const;
+  const composited = new Uint8Array(mw * mh * 4);
+  let hasTransparentMargin = false;
+  for (let i = 0; i < mw * mh; i++) {
+    const p = i * 4;
+    const aByte = mark.rgba[p + 3]!;
+    if (aByte < 128) hasTransparentMargin = true;
+    if (aByte === 255) {
+      composited[p] = mark.rgba[p]!;
+      composited[p + 1] = mark.rgba[p + 1]!;
+      composited[p + 2] = mark.rgba[p + 2]!;
+      composited[p + 3] = 255;
+    } else if (aByte === 0) {
+      composited[p] = cornerRgb[0];
+      composited[p + 1] = cornerRgb[1];
+      composited[p + 2] = cornerRgb[2];
+      composited[p + 3] = 255;
+    } else {
+      const a = aByte / 255;
+      for (let c = 0; c < 3; c++) {
+        composited[p + c] = encodeLinear(SRGB8_TO_LINEAR[mark.rgba[p + c]!]! * a + bgLin[c]! * (1 - a));
+      }
+      composited[p + 3] = 255;
+    }
+  }
+
+  let markBg: readonly [number, number, number] = cornerRgb;
+  if (!hasTransparentMargin) {
+    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+    const pushBorder = (x: number, y: number) => {
+      const p = (y * mw + x) * 4;
+      rs.push(composited[p]!); gs.push(composited[p + 1]!); bs.push(composited[p + 2]!);
+    };
+    for (let x = 0; x < mw; x++) { pushBorder(x, 0); if (mh > 1) pushBorder(x, mh - 1); }
+    for (let y = 1; y < mh - 1; y++) { pushBorder(0, y); if (mw > 1) pushBorder(mw - 1, y); }
+    if (rs.length) markBg = [median(rs), median(gs), median(bs)];
+  }
+
+  let ix0 = mw, iy0 = mh, ix1 = -1, iy1 = -1;
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      const p = (y * mw + x) * 4;
+      if (hasTransparentMargin && mark.rgba[p + 3]! < 32) continue;
+      if (channelDistance(composited, p, markBg) > R.inkDistance) {
+        if (x < ix0) ix0 = x;
+        if (x > ix1) ix1 = x;
+        if (y < iy0) iy0 = y;
+        if (y > iy1) iy1 = y;
+      }
+    }
+  }
+  if (ix1 < ix0 || iy1 < iy0) return null;
+  const inkW = ix1 - ix0 + 1, inkH = iy1 - iy0 + 1;
+  if (inkW < 8 || inkH < 4) return null;
+
+  const patchRgba = canonicalPatch({ width: mw, height: mh, rgba: composited }, { x: ix0, y: iy0, width: inkW, height: inkH });
+  const derived = deriveBrandMarkTemplateInk(patchRgba);
+  if (!derived.ok) return null;
+  const patchInk = derived.derivedInk;
+  for (let p = 0; p < PW * PH; p++) {
+    if (!patchInk[p]) {
+      patchRgba[p * 4 + 3] = 0;
+      continue;
+    }
+    const difference = channelDistance(patchRgba, p * 4, derived.patchBg);
+    patchRgba[p * 4 + 3] = Math.min(255, Math.max(1, Math.round((difference - 8) * 255 / 48)));
+  }
+  if (!validateBrandMarkTemplatePatch(patchRgba, patchInk).ok) return null;
+
+  const fullW = image.width * mark.size;
+  const fullH = fullW * (mh / mw);
+  const expInkW = fullW * (inkW / mw);
+  const expInkH = fullH * (inkH / mh);
+  const expWF = expInkW / image.width;
+  const expHF = expInkH / image.height;
+  const shortEdge = Math.min(image.width, image.height);
+  const padOuterX = right(mark.corner) ? (mw - 1 - ix1) : ix0;
+  const padOuterY = bottom(mark.corner) ? (mh - 1 - iy1) : iy0;
+  const rawInsetX = shortEdge * mark.insetX;
+  const rawInsetY = shortEdge * mark.insetY;
+  const paddedInsetX = rawInsetX + fullW * (padOuterX / mw);
+  const paddedInsetY = rawInsetY + fullH * (padOuterY / mh);
+  const posTol = 0.04;
+  const inPositionTolerance = (insetXFrac: number, insetYFrac: number) =>
+    (Math.abs(insetXFrac - paddedInsetX / image.width) <= posTol || Math.abs(insetXFrac - rawInsetX / image.width) <= posTol)
+    && (Math.abs(insetYFrac - paddedInsetY / image.height) <= posTol || Math.abs(insetYFrac - rawInsetY / image.height) <= posTol);
+  const inScaleTolerance = (wf: number, hf: number) =>
+    wf >= expWF * 0.80 && wf <= expWF * 1.25 && hf >= expHF * 0.80 && hf <= expHF * 1.25;
+
+  type Match = { box: BrandMarkBox; correlation: number; difference: number };
+  let best: Match | null = null;
+  const consider = (box: BrandMarkBox, agreement: { correlation: number; difference: number }) => {
+    if (agreement.correlation >= R.matchCorrelation && agreement.difference <= R.matchDifference && (!best || agreement.correlation > best.correlation)) {
+      best = { box, ...agreement };
+    }
+  };
+
+  const direct = detachedCornerCandidate(image, 0, mark.corner);
+  if (direct && inScaleTolerance(direct.widthFraction, direct.heightFraction) && inPositionTolerance(direct.insetXFraction, direct.insetYFraction)) {
+    const directAgreement = patchAgreement(patchRgba, direct.patch, 0, 0);
+    consider(direct.box, directAgreement);
+    if (directAgreement.correlation < 0.90) {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        if (!dx && !dy) continue;
+        const box = { ...direct.box, x: direct.box.x + dx, y: direct.box.y + dy };
+        if (box.x < 0 || box.y < 0 || box.x + box.width > image.width || box.y + box.height > image.height) continue;
+        const next = patchAgreement(patchRgba, canonicalPatch(image, box), 0, 0);
+        if (next.correlation > directAgreement.correlation + 0.01) consider(box, next);
+      }
+    }
+  }
+
+  if (!best || (best as Match).correlation < 0.92) {
+    const insetPairs: readonly (readonly [number, number])[] =
+      Math.abs(paddedInsetX - rawInsetX) > 1 || Math.abs(paddedInsetY - rawInsetY) > 1
+        ? [[paddedInsetX, paddedInsetY], [rawInsetX, rawInsetY]]
+        : [[rawInsetX, rawInsetY]];
+    const stepX = Math.max(1, Math.round(image.width * 0.003));
+    const stepY = Math.max(1, Math.round(image.height * 0.003));
+    for (const [sx, sy] of [[1, 1], [1.05, 1.05], [0.95, 0.95], [1.10, 1.10], [0.90, 0.90]] as const) {
+      const bw = Math.max(16, Math.round(expInkW * sx));
+      const bh = Math.max(8, Math.round(expInkH * sy));
+      if (bw > image.width * 0.40 || bh > image.height * 0.20) continue;
+      for (const [baseIX, baseIY] of insetPairs) {
+        const baseX = right(mark.corner) ? Math.round(image.width - bw - baseIX) : Math.round(baseIX);
+        const baseY = bottom(mark.corner) ? Math.round(image.height - bh - baseIY) : Math.round(baseIY);
+        for (let ky = -4; ky <= 4; ky++) {
+          const y = baseY + ky * stepY;
+          if (y < 0 || y + bh > image.height) continue;
+          for (let kx = -4; kx <= 4; kx++) {
+            const x = baseX + kx * stepX;
+            if (x < 0 || x + bw > image.width) continue;
+            const box = { x, y, width: bw, height: bh };
+            consider(box, patchAgreement(patchRgba, canonicalPatch(image, box), 0, 0));
+          }
+        }
+      }
+    }
+  }
+
+  const match = best as Match | null;
+  if (!match) return null;
+  const verified = verifyBrandMarkTemplateOnSource(image, {
+    corner: mark.corner,
+    templateBox: match.box,
+    templatePatchRgba: patchRgba,
+    templatePatchInk: patchInk,
+  });
+  return verified.matched ? verified : null;
 }
 
 // ── 6. Single-Photo Text, Edge and Fragment Checks ───────────────────────────
