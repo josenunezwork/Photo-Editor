@@ -244,7 +244,7 @@ describe('project method proof and Save', () => {
     const read = vi.fn(async () => sources[0]!);
     const subjectEvidence = vi.fn(async () => { controller.abort(); return undefined; });
     expect(await tryProjectMethodOnSamples(project, version, {}, sources.map(s => s.identity),
-      read, onProgress, controller.signal, subjectEvidence)).toEqual([]);
+      read, onProgress, controller.signal, subjectEvidence, null)).toEqual([]);
     expect(subjectEvidence).toHaveBeenCalledExactlyOnceWith(version.definition, sources[0], controller.signal);
     expect(read).toHaveBeenCalledOnce();
     expect(onProgress).not.toHaveBeenCalled();
@@ -651,7 +651,7 @@ it('learns brand marks once before any sample, fails closed across all samples o
     learnSpy.mockRestore();
   }
 
-  // 2) Caching works even when an AbortSignal is supplied, and unreadable photos are counted so < 3 distinct records not-checked.
+  // 2) Unreadable photos are counted so < 3 distinct records not-checked, and partly unreadable/empty results are never cached.
   const partialReader = vi.fn(async (_project: LibraryProject, id: string) => {
     if (id === sources[2]!.identity || id === sources[3]!.identity) throw new Error('disk read error');
     return sources.find(s => s.identity === id)!;
@@ -664,10 +664,10 @@ it('learns brand marks once before any sample, fails closed across all samples o
   expect(first.templates).toHaveLength(0);
   expect(partialReader).toHaveBeenCalledTimes(4);
 
-  // Second call with same digest and a fresh AbortSignal hits the cache without re-reading any photo.
+  // Second call with same digest must NOT reuse the partly unreadable empty result.
   const second = await brandMarksMod.learnProjectBrandMarks(project, partialReader, new AbortController().signal, digest);
   expect(second).toEqual(first);
-  expect(partialReader).toHaveBeenCalledTimes(4);
+  expect(partialReader).toHaveBeenCalledTimes(8);
 
   // Running samples against that partially-unreadable set records markAction 'not-checked' / 'too-few-photos'.
   const trials = await tryProjectMethodOnSamples(

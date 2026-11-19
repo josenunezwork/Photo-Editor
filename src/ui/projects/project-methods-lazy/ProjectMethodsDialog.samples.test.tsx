@@ -543,8 +543,23 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
     thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: id },
   }));
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
-  await screen.findByText(COPY.detectedLogoCount(43));
+  const foundBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(foundBanner.textContent).toContain('in this project');
   expect(screen.getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
+
+  cleanup();
+  mocks.learnBrandMarks.mockResolvedValueOnce({ ...foundSet, photos: 3, distinctPhotos: 3, templates: [{ ...foundSet.templates[0]!, members: 3 }] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={ids.slice(0, 3)} /></TooltipProvider>);
+  const selectedBanner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(selectedBanner.textContent).toContain('selected');
 
   cleanup();
   mocks.learnBrandMarks.mockResolvedValueOnce({ photos: 3, distinctPhotos: 2, templates: [] });

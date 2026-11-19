@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRAND_MARK_LEARN_MAX_EDGE, type BrandMarkRaster } from '@/lib/automation/generalImage/methodBrandMarks';
 import * as projectDocuments from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
-import { learnProjectBrandMarks } from './projectMethodBrandMarks';
+import { clearLearnedBrandMarkCache, learnProjectBrandMarks } from './projectMethodBrandMarks';
 
 const LOCKERS_DIR = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
@@ -206,5 +206,80 @@ describe('projectMethodBrandMarks shared learner', () => {
 
     expect(markUiSrc).not.toContain('createBrandMarkLearner');
     expect(markUiSrc).not.toContain('learnProjectThumbnailBrandMarks');
+  });
+
+  it('never caches an empty or partly unreadable result, and invalidates cache when the photo set or content versions change', async () => {
+    clearLearnedBrandMarkCache();
+    const photos = Array.from({ length: 4 }, (_, i) => makeSyntheticCornerLogoPhoto(320, 320, i));
+    const byTile = new Map(photos.map((photo, i) => [`tile-${i}`, photo]));
+    let unreadableTiles = new Set<string>(['tile-2', 'tile-3']);
+
+    const fittedSpy = vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockImplementation(async (tileId) => {
+      if (unreadableTiles.has(tileId)) return null;
+      const photo = byTile.get(tileId);
+      if (!photo) return null;
+      return {
+        pixels: { width: photo.width, height: photo.height, data: new Uint8Array(photo.rgba) },
+        sourceWidth: photo.width,
+        sourceHeight: photo.height,
+      };
+    });
+
+    const project: LibraryProject = {
+      id: 'proj-cache-guards',
+      name: 'Cache Guards',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: photos.map((photo, i) => ({
+        id: `doc-${i}`,
+        title: `Photo ${i}`,
+        width: photo.width,
+        height: photo.height,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 1,
+        revisionAtAdd: 1,
+        source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}` },
+      })),
+    };
+
+    const sameDigest = '5'.repeat(64);
+    // 1) Partly unreadable & empty result must NOT be cached.
+    const first = await learnProjectBrandMarks(project, undefined, undefined, sameDigest);
+    expect(first.unreadablePhotos).toBe(2);
+    expect(first.templates).toHaveLength(0);
+    expect(fittedSpy).toHaveBeenCalledTimes(4);
+
+    // Once the remaining sources become readable under the exact same digest, the next call must re-read and learn the logo.
+    unreadableTiles = new Set();
+    const second = await learnProjectBrandMarks(project, undefined, undefined, sameDigest);
+    expect(second.unreadablePhotos).toBeUndefined();
+    expect(second.templates.length).toBeGreaterThanOrEqual(1);
+    expect(fittedSpy).toHaveBeenCalledTimes(8);
+
+    // 2) Complete non-empty result IS cached for the exact same photo set and content versions.
+    const cached = await learnProjectBrandMarks(project, undefined, undefined, sameDigest);
+    expect(cached).toEqual(second);
+    expect(fittedSpy).toHaveBeenCalledTimes(8);
+
+    // 3) Changing one photo's content version (tileDocumentId or revisionAtAdd) invalidates cache even under the same digest.
+    byTile.set('tile-0-v2', photos[0]!);
+    const updatedVersionProject: LibraryProject = {
+      ...project,
+      documents: project.documents.map((doc, i) => i === 0
+        ? { ...doc, revisionAtAdd: 2, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-0-v2' } }
+        : doc),
+    };
+    const afterVersionChange = await learnProjectBrandMarks(updatedVersionProject, undefined, undefined, sameDigest);
+    expect(afterVersionChange.templates.length).toBeGreaterThanOrEqual(1);
+    expect(fittedSpy).toHaveBeenCalledTimes(12);
+
+    // 4) Changing the photo set (subset of 3 vs 4 photos) invalidates cache even under the same digest.
+    const subsetProject: LibraryProject = {
+      ...project,
+      documents: project.documents.slice(0, 3),
+    };
+    await learnProjectBrandMarks(subsetProject, undefined, undefined, sameDigest);
+    expect(fittedSpy).toHaveBeenCalledTimes(15);
   });
 });

@@ -42,8 +42,18 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
-  detectedLogoCount: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
-  detectedLogosCount: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} these logos.`,
+  detectedLogoScopeProject: (total: number) => `${countNoun(total, 'photo')} in this project`,
+  detectedLogoScopeSelection: (total: number) => countNoun(total, 'selected photo'),
+  detectedLogoScopeSizeGroup: (total: number, width: number, height: number) =>
+    `${countNoun(total, 'photo')} at ${dimensionText(width, height)}`,
+  detectedLogoCount: (count: number, scope?: string) =>
+    scope
+      ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} this logo.`
+      : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
+  detectedLogosCount: (count: number, scope?: string) =>
+    scope
+      ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} these logos.`
+      : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} these logos.`,
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',

@@ -9,6 +9,8 @@ export interface SavedProjectMethodVersion {
   readonly stale: boolean;
   readonly sourceProjectName?: string;
   readonly samplePreviewDataUrl?: string;
+  readonly markLearningDocumentIds?: readonly string[];
+  readonly provedWithLearnedMarks?: true;
 }
 
 export interface SavedProjectMethod {
@@ -38,6 +40,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
       stale: !localMethodCapabilitiesMatch(version.definition.artifact, catalog),
       ...(meta?.sourceProjectName ? { sourceProjectName: meta.sourceProjectName } : {}),
       ...(meta?.samplePreviewDataUrl ? { samplePreviewDataUrl: meta.samplePreviewDataUrl } : {}),
+      ...(meta?.markLearningDocumentIds?.length ? { markLearningDocumentIds: meta.markLearningDocumentIds } : {}),
+      ...(meta?.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
     };
     const group = groups.get(version.methodId);
     if (group) group.push(entry);

@@ -22,10 +22,52 @@ import {
 
 const CACHE_LIMIT = 4;
 const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
-const learnedMarkCache = new Map<string, Promise<BrandMarkSet>>();
+const learnedMarkCache = new Map<string, BrandMarkSet>();
 
-function projectCacheKey(project: LibraryProject): string {
-  return `${project.id}:${project.updatedAt}:${project.documents.map(doc => `${doc.id}@${doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : (doc.revisionAtAdd ?? 0)}`).join(',')}`;
+/** Stable content-version key for one project photo reference (covers snapshot head, revisions, versions, replacement, size, and thumbnail). */
+export function documentContentVersionKey(doc: LibraryDocumentRef): string {
+  const sourcePart = doc.source.kind === 'snapshot'
+    ? `s:${doc.source.tileDocumentId}`
+    : doc.source.kind === 'handle'
+      ? `h:${doc.source.handle.name}`
+      : 'p';
+  return `${doc.id}@${sourcePart}@r${doc.revisionAtAdd ?? ''}@v${doc.versions?.length ?? 0}@rep${doc.replacedSource?.tileDocumentId ?? ''}@${doc.width}x${doc.height}@t${doc.thumbnail ?? ''}`;
+}
+
+export function photoSetCacheKey(projectId: string, docs: readonly LibraryDocumentRef[]): string {
+  return `${projectId}:${docs.length}:${docs.map(documentContentVersionKey).join('|')}`;
+}
+
+/** Never cache an empty or partly unreadable mark set so newly readable sources can be learned cleanly on the next call. */
+function isCacheableBrandMarkSet(markSet: BrandMarkSet): boolean {
+  return markSet.photos > 0
+    && (markSet.unreadablePhotos ?? 0) === 0
+    && markSet.templates.length > 0;
+}
+
+async function resolveCacheKeyWithHandleVersions(
+  projectId: string,
+  docs: readonly LibraryDocumentRef[],
+  photoSetDigest?: string,
+): Promise<string> {
+  const parts: string[] = [];
+  for (const doc of docs) {
+    let entry = documentContentVersionKey(doc);
+    if (doc.source.kind === 'handle') {
+      try {
+        const granted = await doc.source.handle.queryPermission?.({ mode: 'read' }) === 'granted';
+        if (granted) {
+          const file = await doc.source.handle.getFile();
+          entry += `@f${file.size}:${file.lastModified}`;
+        }
+      } catch {
+        // Unreadable handles will be counted as unreadable and never cached.
+      }
+    }
+    parts.push(entry);
+  }
+  const setKey = `${projectId}:${docs.length}:${parts.join('|')}`;
+  return photoSetDigest ? `${photoSetDigest}:${setKey}` : setKey;
 }
 
 async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<BrandMarkRaster | null> {
@@ -114,60 +156,44 @@ export async function learnProjectBrandMarks(
   if (docs.length === 0) {
     return { templates: [], photos: 0, distinctPhotos: 0 };
   }
-  const key = photoSetDigest ?? projectCacheKey(project);
+  const key = await resolveCacheKeyWithHandleVersions(project.id, docs, photoSetDigest);
+  signal?.throwIfAborted();
   const existing = learnedMarkCache.get(key);
   if (existing) {
-    const resolved = await existing;
-    signal?.throwIfAborted();
-    return resolved;
+    return existing;
   }
 
-  const compute = async (): Promise<BrandMarkSet> => {
-    const learner = createBrandMarkLearner();
-    let unreadablePhotos = 0;
-    for (let i = 0; i < docs.length; i++) {
-      signal?.throwIfAborted();
-      const ref = docs[i]!;
-      const fitted = await decodeProjectPhotoForBrandMarks(ref);
-      signal?.throwIfAborted();
-      if (fitted) {
-        learner.add(fitted);
-      } else if (readSource) {
-        const full = await readSource(project, ref.id).catch(() => null);
-        signal?.throwIfAborted();
-        if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
-        else unreadablePhotos++;
-      } else {
-        unreadablePhotos++;
-      }
-      if ((i + 1) % 8 === 0) await yieldPixelSlice();
-    }
+  const learner = createBrandMarkLearner();
+  let unreadablePhotos = 0;
+  for (let i = 0; i < docs.length; i++) {
     signal?.throwIfAborted();
-    const finished = learner.finish();
-    return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
-  };
+    const ref = docs[i]!;
+    const fitted = await decodeProjectPhotoForBrandMarks(ref);
+    signal?.throwIfAborted();
+    if (fitted) {
+      learner.add(fitted);
+    } else if (readSource) {
+      const full = await readSource(project, ref.id).catch(() => null);
+      signal?.throwIfAborted();
+      if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
+      else unreadablePhotos++;
+    } else {
+      unreadablePhotos++;
+    }
+    if ((i + 1) % 8 === 0) await yieldPixelSlice();
+  }
+  signal?.throwIfAborted();
+  const finished = learner.finish();
+  const result: BrandMarkSet = unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
 
-  const remember = (promise: Promise<BrandMarkSet>) => {
+  if (isCacheableBrandMarkSet(result)) {
     if (learnedMarkCache.size >= CACHE_LIMIT) {
       const oldest = learnedMarkCache.keys().next().value;
       if (oldest !== undefined) learnedMarkCache.delete(oldest);
     }
-    learnedMarkCache.set(key, promise);
-  };
-
-  if (signal) {
-    // Only cache completed non-aborted runs so a cancelled signal never poisons later runs for the same photo set.
-    const result = await compute();
-    signal.throwIfAborted();
-    remember(Promise.resolve(result));
-    return result;
+    learnedMarkCache.set(key, result);
   }
-  const promise = compute().catch(error => {
-    learnedMarkCache.delete(key);
-    throw error;
-  });
-  remember(promise);
-  return promise;
+  return result;
 }
 
 /** Produces per-photo mark and overlay-text evidence for every on-device v6 look unless explicitly disabled (`null`). */
