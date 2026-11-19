@@ -22,6 +22,18 @@ import { estimateStudioSweepField, sampleStudioSweepAt } from './plainBackground
  * engine-written capability is the planned route.
  */
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Contracts and Rules                         — Public raster, template, finding types and shared detection rules.
+//   2. Corner Windows and Patch Comparison         — Corner backdrop sampling, canonical patch agreement, and detached candidates.
+//   3. Repeated Frame Overlays                     — Frame-relative repeated overlay learning across distinct product silhouettes.
+//   4. Streaming Learner and Corner Lookup         — Order-independent streaming corner mark clustering and single-photo matching.
+//   5. Template Verification and Mask Derivation   — Source-pixel template verification, ink derivation, and product protection.
+//   6. Single-Photo Text, Edge and Fragment Checks — Overlay text, frame-edge captions, and rendered detached fragment checks.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Contracts and Rules ───────────────────────────────────────────────────
+
 export type BrandMarkCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 export interface BrandMarkRaster {
@@ -162,6 +174,8 @@ export const BRAND_MARK_RULES = Object.freeze({
   /** A gap to other ink at or below this many pixels (adjacent or overlapping, with no background pixel between) counts as touching. */
   touchingGap: 1,
 });
+
+// ── 2. Corner Windows and Patch Comparison ───────────────────────────────────
 
 const PW = BRAND_MARK_PATCH.width, PH = BRAND_MARK_PATCH.height;
 const CORNERS: readonly BrandMarkCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
@@ -420,6 +434,8 @@ function cropOpaqueSample(image: BrandMarkRaster, box: BrandMarkBox): BrandMarkR
   }
   return { width: box.width, height: box.height, rgba: sample };
 }
+
+// ── 3. Repeated Frame Overlays ───────────────────────────────────────────────
 
 const OVERLAY_GRID = 84;
 const SILHOUETTE_NORM = 24;
@@ -1086,6 +1102,8 @@ export function findRepeatedOverlay(
   return boxes.length ? { confidence: 'high', kinds: ['repeated-overlay'], boxes } : null;
 }
 
+// ── 4. Streaming Learner and Corner Lookup ───────────────────────────────────
+
 export interface BrandMarkLearner {
   /** Processes one decoded photo, extracts only compact corner candidates and centre fingerprint, and drops the source raster. */
   add(image: BrandMarkRaster): void;
@@ -1403,6 +1421,8 @@ export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandM
   if (!match) return null;
   return describeFinding(image, match.template, match.box, match.correlation);
 }
+
+// ── 5. Template Verification and Mask Derivation ─────────────────────────────
 
 export interface VerifiedBrandMarkTemplate {
   readonly matched: true;
@@ -1977,6 +1997,8 @@ function describeFinding(image: BrandMarkRaster, template: BrandMarkTemplate, bo
     backgroundRgb: verified.backgroundRgb,
   };
 }
+
+// ── 6. Single-Photo Text, Edge and Fragment Checks ───────────────────────────
 
 /**
  * Cheap, model-free single-photo checks for text laid over a photo. Thin crimson strokes that cross outside the

@@ -476,7 +476,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const cleanSource = verifiedPlainMark?.cleanedRgba ? { ...source, rgba: verifiedPlainMark.cleanedRgba } : source;
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
-      let admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
+      const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
       if (admittedAlpha && verifiedPlainMark) clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark);
       admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     }

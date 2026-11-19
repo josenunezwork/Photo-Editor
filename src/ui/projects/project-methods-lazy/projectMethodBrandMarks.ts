@@ -1,6 +1,5 @@
 import {
   analyzePhotoForBrandMarks,
-  BRAND_MARK_RULES,
   buildLocalMethodMarkEvidence,
   createBrandMarkLearner,
   type BrandMarkRaster,
