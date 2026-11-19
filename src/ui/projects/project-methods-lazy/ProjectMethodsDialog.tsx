@@ -23,14 +23,15 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives/Dialog';
 import type { ProjectMethodNewPhotoScope, ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
-import { projectWaitingMethod } from '@/ui/projects/projectWaitingModel';
+import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUrls, deleteProjectMethodVersion, projectMethodRunStart,
   projectMethodRunSubmission, projectSampleOption, proveProjectMethod, readSavedProjectMethods, saveProvenProjectMethod,
   startProjectMethodRun, subscribeProjectMethodRunStarts, successorProjectMethod, suggestProjectSamples, tryProjectMethodOnSamples,
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
+import { removeApprovedMarginMarkFromLook } from './projectMethodReviewResolve';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -50,8 +51,15 @@ import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './project
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Props, limits and helpers — Dialog props, sample-read limits, notices and settings comparisons.
+//   2. Looks dialog — The Make These Consistent dialog: looks, samples, runs and review.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Props, limits and helpers ────────────────────────────────────────
 
 export interface ProjectMethodsDialogProps {
   readonly project: LibraryProject;
@@ -138,7 +146,7 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill'>;
+type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill' | 'marginText'>;
 
 function sameLogoSettings(left: HandBuiltMethodSettings['logos'], right: HandBuiltMethodSettings['logos']): boolean {
   const leftPolicy = left?.policy ?? 'keep';
@@ -154,6 +162,11 @@ function sameLogoSettings(left: HandBuiltMethodSettings['logos'], right: HandBui
     && leftInsets.insetY === rightInsets.insetY;
 }
 
+function marginTextKey(value: HandControls['marginText']): string {
+  const effective = value ?? HAND_BUILT_MARGIN_TEXT_DEFAULT;
+  return typeof effective === 'object' ? effective.leaveOut : effective;
+}
+
 function sameHandSettings(left: HandControls, right: HandControls): boolean {
   const leftSize = left.size ?? HAND_BUILT_DEFAULTS.size;
   const rightSize = right.size ?? HAND_BUILT_DEFAULTS.size;
@@ -165,7 +178,8 @@ function sameHandSettings(left: HandControls, right: HandControls): boolean {
     && sameLogoSettings(left.logos, right.logos)
     && (left.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT) === (right.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT)
     && leftSmall === rightSmall
-    && (leftSmall !== 'keep-size' || (left.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL) === (right.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL));
+    && (leftSmall !== 'keep-size' || (left.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL) === (right.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL))
+    && marginTextKey(left.marginText) === marginTextKey(right.marginText);
 }
 
 function withAuthoredSettings(current: HandBuiltMethodSettings, authored: GeneralImageMethodVersion): HandBuiltMethodSettings {
@@ -194,6 +208,8 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
   }
   return picked;
 }
+
+// ── 2. Looks dialog ────────────────────────────────────────
 
 export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
@@ -350,7 +366,43 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runMatchingGroupIds, selectedRunIds, documentById]);
   const runProgress = start?.state === 'reading' ? start : null;
   const [jobId, setJobId] = useState<string | null>(reviewJobId);
-  const recentReviewId = useAutomationJobsStore(state => projectWaitingMethod(projectMethodJobs(state.jobs, project))?.id);
+  const allJobs = useAutomationJobsStore(state => state.jobs);
+  const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
+  const methodJobsKey = methodJobs.map(job => `${job.id}:${job.status}:${job.updatedAt}`).join('|');
+  const projectHeadsKey = useMemo(() => project.documents.map(ref => `${ref.id}:${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : 'h'}:${ref.revisionAtAdd ?? ''}:${ref.versions?.length ?? 0}`).join('|'), [project.documents]);
+  const reviewSelectionKey = `${methodJobsKey}#${projectHeadsKey}`;
+  const [reviewLookupAttempt, setReviewLookupAttempt] = useState(0);
+  const [resolvedReview, setResolvedReview] = useState<
+    | { readonly key: string; readonly attempt: number; readonly status: 'ready'; readonly jobId: string | undefined }
+    | { readonly key: string; readonly attempt: number; readonly status: 'failed' }
+    | null
+  >(null);
+  useEffect(() => {
+    if (!methodJobs.length) {
+      setResolvedReview(null);
+      return;
+    }
+    let current = true;
+    void resolveProjectWaitingReview(
+      methodJobs,
+      id => automationJobsDatabase.listItems(id),
+      undefined,
+      project,
+    ).then(resolved => {
+      if (current) setResolvedReview({ key: reviewSelectionKey, attempt: reviewLookupAttempt, status: 'ready', jobId: resolved.job?.id });
+    }).catch(() => {
+      // Leave selection unresolved on a failed ledger read so Review Results stays disabled instead of opening a fallback run.
+      if (current) setResolvedReview({ key: reviewSelectionKey, attempt: reviewLookupAttempt, status: 'failed' });
+    });
+    return () => { current = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by reviewSelectionKey and reviewLookupAttempt so equivalent job/head lists do not re-trigger reads.
+  }, [reviewSelectionKey, reviewLookupAttempt]);
+  const currentReviewLookup = resolvedReview?.key === reviewSelectionKey && resolvedReview.attempt === reviewLookupAttempt
+    ? resolvedReview
+    : null;
+  const reviewSelectionReady = currentReviewLookup?.status === 'ready';
+  const reviewSelectionFailed = currentReviewLookup?.status === 'failed';
+  const recentReviewId = reviewSelectionReady ? currentReviewLookup.jobId : undefined;
   const reviewedPlan = useAutomationJobsStore(state => state.jobs.find(job => job.id === jobId)?.plan);
   const scoped = newPhotos || fixedScope || scopedRunIds || (view === 'review' && reviewedPlan?.projectMethod?.browserOnly);
   const reviewedMethod = saved?.find(method => method.methodId === reviewedPlan?.recipeId);
@@ -424,6 +476,34 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     return result;
   }, [project.id]);
+  const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
+  const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
+  const removeSavedApprovedMarginMark = async (method: SavedProjectMethod, markSha256: string) => {
+    if (removingMarginMark) return;
+    setRemovingMarginMark({ methodId: method.methodId, sha256: markSha256 });
+    setRemoveMarginMarkError(current => current?.methodId === method.methodId ? null : current);
+    try {
+      const outcome = await removeApprovedMarginMarkFromLook({
+        project,
+        savedMethod: method,
+        markSha256,
+        readSource,
+        subjectEvidence: browserProjectMethodSubjectEvidence,
+      });
+      if (!live.current) return;
+      if (outcome.status === 'saved' || outcome.status === 'already-set') {
+        await rereadSaved(true);
+      } else {
+        setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
+      }
+    } catch {
+      if (live.current) {
+        setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
+      }
+    } finally {
+      if (live.current) setRemovingMarginMark(null);
+    }
+  };
   const reload = async () => {
     const result = await rereadSaved();
     if (result === undefined) return;
@@ -1017,6 +1097,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         ...(previous.maxEnlargement !== undefined ? { maxEnlargement: previous.maxEnlargement } : {}),
         ...(previous.whenTooSmall !== undefined ? { whenTooSmall: previous.whenTooSmall } : {}),
         ...(previous.keepSizeMinFill !== undefined ? { keepSizeMinFill: previous.keepSizeMinFill } : {}),
+        ...(previous.marginText !== undefined ? { marginText: previous.marginText } : {}),
       } : {}),
       name: '',
       size: undefined,
@@ -1101,6 +1182,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       ...(donor.maxEnlargement !== undefined ? { maxEnlargement: donor.maxEnlargement } : {}),
       ...(donor.whenTooSmall !== undefined ? { whenTooSmall: donor.whenTooSmall } : {}),
       ...(donor.keepSizeMinFill !== undefined ? { keepSizeMinFill: donor.keepSizeMinFill } : {}),
+      ...(donor.marginText !== undefined ? { marginText: donor.marginText } : {}),
       size: group.size,
     });
     setInventory(null);
@@ -1194,7 +1276,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[13px] font-semibold text-primary" id="project-methods-saved">{COPY.savedTitle}</h3>
           {!newPhotoLimit ? <div className="flex flex-wrap gap-2">
-            {recentReviewId && !fixedScope ? <button className={BUTTON} onClick={() => {
+            {methodJobs.length > 0 && !fixedScope ? <button className={BUTTON} disabled={!reviewSelectionReady || !recentReviewId} onClick={() => {
+              if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
             <button className={BUTTON} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
@@ -1203,6 +1286,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           </div> : null}
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
+        {methodJobs.length > 0 && !fixedScope && reviewSelectionFailed ? (
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-method-review-lookup-failed="true" role="status">
+            <span>{COPY.reviewLookupFailed}</span>
+            <button className={BUTTON} onClick={() => setReviewLookupAttempt(count => count + 1)} type="button">
+              {COPY.retryReviewLookup}
+            </button>
+          </div>
+        ) : null}
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
         {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
@@ -1290,6 +1381,50 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
+              {latest.version.definition.schema === 'general-image-method-v6'
+                && typeof latest.version.definition.artifact.marginText === 'object'
+                && latest.version.definition.artifact.marginText.marks.length > 0 ? (
+                <div className="grid gap-1.5 border-t border-border pt-2 text-[11px] text-secondary" data-project-method-saved-margin-marks={method.methodId}>
+                  <p className="font-medium text-primary">
+                    {COPY.approvedMarginMarksSummary(latest.version.definition.artifact.marginText.marks.length)}
+                  </p>
+                  <ul className="flex flex-wrap gap-2">
+                    {latest.version.definition.artifact.marginText.marks.map((mark, index) => {
+                      const isRemoving = removingMarginMark?.methodId === method.methodId && removingMarginMark.sha256 === mark.sha256;
+                      return (
+                        <li
+                          className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1"
+                          data-project-method-approved-margin-mark={mark.sha256}
+                          key={mark.sha256}
+                        >
+                          <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                            <img
+                              alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
+                              className="max-h-full max-w-full object-contain"
+                              src={`data:image/png;base64,${mark.pngBase64}`}
+                              style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
+                            />
+                          </span>
+                          {!latest.stale ? (
+                            <button
+                              aria-label={COPY.removeApprovedMarginMarkLabel(index)}
+                              className={BUTTON}
+                              disabled={Boolean(removingMarginMark)}
+                              onClick={() => void removeSavedApprovedMarginMark(method, mark.sha256)}
+                              type="button"
+                            >
+                              {isRemoving ? COPY.removingApprovedMarginMark : COPY.removeApprovedMarginMark}
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {removeMarginMarkError?.methodId === method.methodId ? (
+                    <p className="text-secondary" role="status">{removeMarginMarkError.message}</p>
+                  ) : null}
+                </div>
+              ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {expanded === method.methodId ? <ul className="grid gap-1">
                 {method.versions.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-primary" key={entry.version.contentDigest}>
@@ -1468,7 +1603,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
         onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+        onLookSaved={() => { onLooksChanged?.(); void rereadSaved(true); }}
         onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
+        savedMethod={reviewedMethod ?? null}
         staleLookUnavailable={saved !== null && !reviewedVersion}
         onSelectInProject={selectSmaller}
         onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}

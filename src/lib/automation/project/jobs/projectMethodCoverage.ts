@@ -71,12 +71,15 @@ function itemKeptCoversPhoto(
 function itemMatchesTargetCurrent(
   target: ProjectMethodTarget | undefined,
   ref: LibraryDocumentRef,
+  item?: Pick<AutomationJobItem, 'methodResult' | 'methodFailureSourceHead'>,
 ): boolean {
   if (!target) return false;
-  return matchesProjectPhotoHead(ref, {
-    tileDocumentId: target.headTileDocumentId,
-    revisionAtAdd: target.revisionAtAdd,
-  }) && (target.versionCount === undefined || (ref.versions?.length ?? 0) === target.versionCount);
+  const head = item?.methodResult?.sourceHead ?? item?.methodFailureSourceHead;
+  const tileDocumentId = head ? head.headTileDocumentId : target.headTileDocumentId;
+  const revisionAtAdd = head ? head.revisionAtAdd : target.revisionAtAdd;
+  const versionCount = head ? head.versionCount : target.versionCount;
+  return matchesProjectPhotoHead(ref, { tileDocumentId, revisionAtAdd })
+    && (versionCount === undefined || (ref.versions?.length ?? 0) === versionCount);
 }
 
 function itemCoverage(
@@ -88,7 +91,7 @@ function itemCoverage(
 ): number {
   const keep = item.methodKeep;
   if (itemKeptCoversPhoto(keep, target, ref, lineage)) return KEPT;
-  if (!itemMatchesTargetCurrent(target, ref)) return 0;
+  if (!itemMatchesTargetCurrent(target, ref, item)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
   // An unfinished run already owns its queued targets. A stopped run can leave untouched items in the ledger.
@@ -182,7 +185,7 @@ function itemLookStateRank(
   if (itemKeptCoversPhoto(keep, target, ref, lineage)) {
     return LOOK_STATE_RANK.kept;
   }
-  if (!itemMatchesTargetCurrent(target, ref)) return LOOK_STATE_RANK.none;
+  if (!itemMatchesTargetCurrent(target, ref, item)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
   if (!active && (item.status === 'skipped' || item.status === 'uncertain'

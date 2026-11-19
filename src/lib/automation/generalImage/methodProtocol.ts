@@ -4,6 +4,7 @@ import { digestGeneralImageMethodReferenceWitness } from './methodReferenceWitne
 import { parseGeneralImageMethodRegionPreparation, parseGeneralImageMethodRegionPreparationReceipt, summarizeGeneralImageMethodRegionPreparation, matchesGeneralImageMethodPreparedReferenceCapability } from './methodRegionPreparationProtocol';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET } from './methodJsonBudgets';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { parseGeneralImageCompositionPlan } from './compositionProtocol';
 import { GENERAL_IMAGE_METHOD_LIMITS as LIMIT, GENERAL_IMAGE_METHOD_SCHEMA as SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_METHOD_SCHEMA_V3 as SCHEMA_V3, GENERAL_IMAGE_METHOD_SCHEMA_V4 as SCHEMA_V4, GENERAL_IMAGE_METHOD_SCHEMA_V5 as SCHEMA_V5, GENERAL_IMAGE_METHOD_SCHEMA_V6 as SCHEMA_V6, type GeneralImageMethodCompositionField, type GeneralImageMethodDefinition, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodParameter, type GeneralImageMethodReferenceSlot, type GeneralImageMethodScalar, type GeneralImageMethodVersion } from './methodTypes';
@@ -180,7 +181,7 @@ export function instantiateGeneralImageMethodComposition(definition: GeneralImag
   return parseGeneralImageCompositionPlan(plan);
 }
 const budget = { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
-const recipeBudget = { ...budget, maxDepth: 16, maxNodes: 4000 };
+const recipeBudget = GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET;
 export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, definition.schema === SCHEMA_V6 ? recipeBudget : budget), { domain: definition.schema }); }
 export function digestGeneralImageMethodInvocation(invocation: GeneralImageMethodInvocation): Promise<string> { return sha256Text(canonicalStableJson(invocation, budget), { domain: 'general-image-method-invocation-v1' }); }
 export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodExecution | null {

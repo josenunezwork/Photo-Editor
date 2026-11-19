@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
+import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
@@ -86,4 +88,29 @@ it('stores keepSizeMinFill in keep-size looks and leaves default looks without i
 
   const customKeepSize = await handBuiltMethodVersion({ ...settings, whenTooSmall: 'keep-size', keepSizeMinFill: 0.65 });
   expect(handBuiltSettingsOf(customKeepSize)?.keepSizeMinFill).toBe(0.65);
+});
+
+it('stores approved marginText templates in looks, leaves default looks without them, and rejects legacy leave-out strings', async () => {
+  const defaultLook = await handBuiltMethodVersion(settings);
+  expect(defaultLook.definition.schema).toBe('general-image-method-v6');
+  if (defaultLook.definition.schema === 'general-image-method-v6') {
+    expect(defaultLook.definition.artifact.marginText).toBeUndefined();
+    expect(parseStoredGeneralImageMethodDefinition({
+      ...defaultLook.definition,
+      artifact: { ...defaultLook.definition.artifact, marginText: 'leave-out' },
+    })).toBeNull();
+  }
+  expect(handBuiltSettingsOf(defaultLook)?.marginText).toBeUndefined();
+
+  const rgba = new Uint8Array(12 * 10 * 4);
+  for (let i = 0; i < 12 * 10; i++) rgba.set([40, 40, 40, 255], i * 4);
+  const encoded = await encodeApprovedMarginMarkPng({ width: 12, height: 10, rgba });
+  const approved = await buildApprovedMarginTextSetting([encoded]);
+
+  const approvedLook = await handBuiltMethodVersion({ ...settings, marginText: approved });
+  expect(approvedLook.definition.schema).toBe('general-image-method-v6');
+  if (approvedLook.definition.schema === 'general-image-method-v6') {
+    expect(approvedLook.definition.artifact.marginText).toEqual(approved);
+  }
+  expect(handBuiltSettingsOf(approvedLook)?.marginText).toEqual(approved);
 });

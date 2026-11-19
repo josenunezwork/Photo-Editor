@@ -1,0 +1,425 @@
+import { describe, expect, it } from 'vitest';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
+import { localMethodPlanPayload, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { AUTOMATION_JOB_ITEMS_STORE } from '@/lib/automation/project/jobs/database';
+import { createMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { readProjectMethodCoverage, readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
+import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
+import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
+import { eligibleMarginTextOrdinals, resolveNeedCheckGroupInReview, scanMarginTextGroupMarks } from './projectMethodReviewResolve';
+
+function paintRect(rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) {
+  for (let y = y0; y < y0 + rh; y++) {
+    for (let x = x0; x < x0 + rw; x++) {
+      const p = (y * w + x) * 4;
+      rgba[p] = rgb[0]; rgba[p + 1] = rgb[1]; rgba[p + 2] = rgb[2]; rgba[p + 3] = 255;
+    }
+  }
+}
+
+async function makeMarginTextSource(identity: string): Promise<LocalMethodSource> {
+  const w = 400, h = 400;
+  const rgba = new Uint8Array(w * h * 4).fill(255);
+  // Off-centre product on right half
+  paintRect(rgba, w, 210, 40, 145, 320, [68, 76, 88]);
+  // 2 thin-stroke lines with varied glyph shapes (E/H/L) on left plain margin (gap > 1.5% = 6 px)
+  for (const y0 of [120, 150]) {
+    for (let i = 0; i < 7; i++) {
+      const gx = 20 + i * 14;
+      paintRect(rgba, w, gx, y0, 2, 14, [90, 90, 90]);
+      if (i % 3 === 0) {
+        paintRect(rgba, w, gx, y0, 8, 2, [90, 90, 90]);
+        paintRect(rgba, w, gx, y0 + 6, 6, 2, [90, 90, 90]);
+        paintRect(rgba, w, gx, y0 + 12, 8, 2, [90, 90, 90]);
+      } else if (i % 3 === 1) {
+        paintRect(rgba, w, gx + 6, y0, 2, 14, [90, 90, 90]);
+        paintRect(rgba, w, gx, y0 + 6, 8, 2, [90, 90, 90]);
+      } else {
+        paintRect(rgba, w, gx, y0 + 12, 8, 2, [90, 90, 90]);
+      }
+    }
+  }
+  const digest = await sha256Bytes(rgba);
+  return {
+    width: w, height: h, rgba, identity, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    originalByteDigest: digest, originalByteLength: rgba.byteLength,
+  };
+}
+
+async function makeSmallEligibleSource(identity: string, productHeight: number): Promise<LocalMethodSource> {
+  // sampleTestVersion targets 32x32 with margin 0.1 -> subject band = 25.6x25.6 px, maxEnlargement 1.25.
+  // An 18 px product needs 1.42x enlargement (> 1.25x), native fill = 18/25.6 = 0.70 >= 0.50 -> eligible for keep-size.
+  // A 10 px product needs 2.56x enlargement, native fill = 10/25.6 = 0.39 < 0.50 -> stays held even under keep-size.
+  const w = 32, h = 32;
+  const rgba = new Uint8Array(w * h * 4);
+  const pw = Math.max(8, Math.round(productHeight * 0.75));
+  const x0 = Math.floor((w - pw) / 2), y0 = Math.floor((h - productHeight) / 2);
+  paintRect(rgba, w, x0, y0, pw, productHeight, [72, 84, 98]);
+  const digest = await sha256Bytes(rgba);
+  return {
+    width: w, height: h, rgba, identity, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    originalByteDigest: digest, originalByteLength: rgba.byteLength,
+  };
+}
+
+describe('resolveNeedCheckGroupInReview', () => {
+  it('promotes margin-text rows to Ready without touching Library or History until Keep, and supports exact Undo', async () => {
+    const marginSource = await makeMarginTextSource('margin-1');
+    const s = await methodJobTestSetup(undefined, false, [marginSource]);
+    const beforeProject = structuredClone(s.project);
+
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const marginOrdinal = initialItems.findIndex(item => item.documentRefId === 'margin-1');
+    expect(marginOrdinal).toBeGreaterThanOrEqual(0);
+    expect(initialItems[marginOrdinal]!.status).toBe('skipped');
+    expect(JSON.parse(initialItems[marginOrdinal]!.methodFailureJson!).failures).toEqual(['margin-text']);
+
+    // Scan proposed detached marks first, approve the grouped mark, then re-run just the margin-text group.
+    const scanned = await scanMarginTextGroupMarks({
+      jobId: 'method-job',
+      ordinals: [marginOrdinal],
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(scanned.overflow).toBe(false);
+    expect(scanned.marks).toHaveLength(1);
+    expect(eligibleMarginTextOrdinals(scanned, new Set())).toEqual([]);
+    const ticked = new Set([scanned.marks[0]!.id]);
+    expect(eligibleMarginTextOrdinals(scanned, ticked)).toEqual([marginOrdinal]);
+    const marginText = await buildApprovedMarginTextSetting([scanned.marks[0]!.mark]);
+
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [marginOrdinal],
+      override: { kind: 'margin-text-leave-out', marginText },
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    expect(s.project).toEqual(beforeProject);
+    expect(s.commands()).toBe(0);
+
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[marginOrdinal]!.status).toBe('succeeded');
+    expect(JSON.parse(afterItems[marginOrdinal]!.methodResult!.executionJson).derived.marginTextLeftOut).toBe(true);
+
+    // Keep publishes exactly one History command; Undo restores the exact prior photo state.
+    expect(await keepProjectMethodResults('method-job', [marginOrdinal], { database: s.database, ...s.publication })).toEqual(['kept']);
+    expect(s.commands()).toBe(1);
+    expect(await undoProjectMethodResult('method-job', marginOrdinal, { database: s.database, ...s.publication })).toBe('undone');
+    expect(s.project.documents[marginOrdinal]).toEqual(beforeProject.documents[marginOrdinal]);
+  });
+
+  it('promotes keep-size eligible rows (>=50% fill) to Ready while leaving undersized rows (<50% fill) held', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-eligible', 18);
+    const tinyIneligible = await makeSmallEligibleSource('small-tiny', 10);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall, tinyIneligible]);
+
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const eligibleOrd = initialItems.findIndex(item => item.documentRefId === 'small-eligible');
+    const tinyOrd = initialItems.findIndex(item => item.documentRefId === 'small-tiny');
+    expect(JSON.parse(initialItems[eligibleOrd]!.methodFailureJson!).keepSizeEligible).toBe(true);
+    expect(JSON.parse(initialItems[tinyOrd]!.methodFailureJson!).keepSizeEligible).toBe(false);
+
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [eligibleOrd, tinyOrd],
+      override: 'keep-size',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 1, stillNeedsCheck: 1, total: 2 });
+
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[eligibleOrd]!.status).toBe('succeeded');
+    expect(JSON.parse(afterItems[eligibleOrd]!.methodResult!.executionJson).derived.marginAdjusted).toBe(true);
+    expect(JSON.parse(afterItems[eligibleOrd]!.methodResult!.executionJson).derived.transform.scale).toBe(1);
+    expect(afterItems[tinyOrd]!.status).toBe('skipped');
+  });
+
+  it('R6 storage refuses a keep-size candidate whose recorded scale is not 1', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-scale-check', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-scale-check');
+    const failureJson = initialItems[ord]!.methodFailureJson!;
+
+    // First promote legitimately to grab a valid candidate record shape, then build a forged 1.14x candidate on a fresh job.
+    const s2 = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s2.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    expect(await resolveNeedCheckGroupInReview({
+      jobId: 'method-job', ordinals: [ord], override: 'keep-size',
+      project: s.project, database: s.database, readSource: s.publication.readSource,
+    })).toMatchObject({ promoted: 1 });
+    const valid = await s.database.readMethodCandidate('method-job', ord);
+    expect(valid).not.toBeNull();
+
+    const upscaledTransform = { ...valid!.candidate.transform, scale: 1.14 };
+    const upscaledDerived = { ...valid!.receipt.derived!, transform: upscaledTransform, enlargement: 1.14 };
+    const upscaledPlanDigest = await sha256Text(methodJobJson(localMethodPlanPayload({
+      methodDigest: valid!.receipt.methodDigest,
+      invocationDigest: valid!.receipt.invocationDigest,
+      pixelDigest: valid!.receipt.pixelDigest,
+      maskDigest: valid!.receipt.maskDigest,
+      transform: upscaledTransform,
+      background: valid!.candidate.background,
+      shadow: valid!.candidate.shadow,
+      effects: valid!.candidate.effects,
+      derived: upscaledDerived,
+    })));
+    const upscaledRecord = await createMethodCandidateRecord('method-job', ord, {
+      status: 'checks-passed',
+      candidate: { ...valid!.candidate, transform: upscaledTransform },
+      receipt: { ...valid!.receipt, derived: upscaledDerived, planDigest: upscaledPlanDigest },
+    }, 'keep-size');
+
+    expect(await s2.database.stageReviewedMethodCandidate('method-job', failureJson, upscaledRecord)).toEqual({ status: 'invalid-transition' });
+
+    // A downscaled candidate (scale 0.95 — e.g. when 1.0 did not fit with logo clear) is also refused by storage.
+    const downscaledTransform = { ...valid!.candidate.transform, scale: 0.95 };
+    const downscaledDerived = { ...valid!.receipt.derived!, transform: downscaledTransform, enlargement: 1 };
+    const downscaledPlanDigest = await sha256Text(methodJobJson(localMethodPlanPayload({
+      methodDigest: valid!.receipt.methodDigest,
+      invocationDigest: valid!.receipt.invocationDigest,
+      pixelDigest: valid!.receipt.pixelDigest,
+      maskDigest: valid!.receipt.maskDigest,
+      transform: downscaledTransform,
+      background: valid!.candidate.background,
+      shadow: valid!.candidate.shadow,
+      effects: valid!.candidate.effects,
+      derived: downscaledDerived,
+    })));
+    const downscaledRecord = await createMethodCandidateRecord('method-job', ord, {
+      status: 'checks-passed',
+      candidate: { ...valid!.candidate, transform: downscaledTransform },
+      receipt: { ...valid!.receipt, derived: downscaledDerived, planDigest: downscaledPlanDigest },
+    }, 'keep-size');
+    expect(await s2.database.stageReviewedMethodCandidate('method-job', failureJson, downscaledRecord)).toEqual({ status: 'invalid-transition' });
+
+    const s2Items = (await s2.database.listItems('method-job')).items;
+    expect(s2Items[ord]!.status).toBe('skipped');
+    expect(s2Items[ord]!.methodFailureJson).toBe(failureJson);
+  });
+
+  it('R5 refuses promotion when a second failure is present on the receipt (enforced directly in storage)', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-two-fail', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-two-fail');
+    const origFailureJson = initialItems[ord]!.methodFailureJson!;
+
+    // Compute a valid keep-size candidate first on a sibling setup so we can test direct storage rejection too.
+    const sValid = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await sValid.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    expect(await resolveNeedCheckGroupInReview({
+      jobId: 'method-job', ordinals: [ord], override: 'keep-size',
+      project: sValid.project, database: sValid.database, readSource: sValid.publication.readSource,
+    })).toMatchObject({ promoted: 1 });
+    const validCandidate = (await sValid.database.readMethodCandidate('method-job', ord))!;
+
+    // Seed a stored receipt with two failures directly in IDB (simulating a multi-failure run receipt).
+    const parsedFailure = JSON.parse(origFailureJson) as { failures: string[] };
+    const twoFailureJson = methodJobJson({
+      ...parsedFailure,
+      failures: [...parsedFailure.failures, 'source-preservation:outside-method-threshold'],
+    });
+    await new Promise<void>((resolve, reject) => {
+      const req = s.indexedDb.open(s.databaseName);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
+        const store = tx.objectStore(AUTOMATION_JOB_ITEMS_STORE);
+        const getReq = store.get(['method-job', ord]);
+        getReq.onsuccess = () => {
+          store.put({ ...getReq.result, methodFailureJson: twoFailureJson });
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(tx.error); };
+      };
+    });
+
+    // Direct storage call must refuse promoting a two-failure receipt.
+    expect(await s.database.stageReviewedMethodCandidate('method-job', twoFailureJson, validCandidate)).toEqual({ status: 'invalid-transition' });
+
+    // Resolver must also refuse promoting it.
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]!.status).toBe('skipped');
+    expect(afterItems[ord]!.methodFailureJson).toBe(twoFailureJson);
+  });
+
+  it('R5 refuses staging when the photo head is replaced during the asynchronous source read (enforced in storage)', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-race-head', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-race-head');
+    const origFailureJson = initialItems[ord]!.methodFailureJson!;
+
+    // Pass a stale snapshot of `project` to the resolver while replacing the live photo head during async readSource.
+    const staleProjectSnapshot = structuredClone(s.project);
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: staleProjectSnapshot,
+      database: s.database,
+      readSource: async (proj, id) => {
+        const src = await s.publication.readSource(proj, id);
+        // Simulate replacing the live photo head in Library while readSource was awaiting.
+        const liveRef = s.project.documents.find(d => d.id === id)!;
+        liveRef.source = { kind: 'snapshot', tileDocumentId: 'replaced-head-during-read', fidelity: 'editable' };
+        return src;
+      },
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]!.status).toBe('skipped');
+    expect(afterItems[ord]!.methodFailureJson).toBe(origFailureJson);
+  });
+
+  it('R5 writes nothing at all (no receipt rewrite or digest change) when an action is applied to a row it does not fit', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-wrong-action', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const beforeJob = (await s.database.load('method-job')).job!;
+    const beforeItems = (await s.database.listItems('method-job')).items;
+    const ord = beforeItems.findIndex(item => item.documentRefId === 'small-wrong-action');
+    const beforeItem = structuredClone(beforeItems[ord]!);
+
+    const dummyRgba = new Uint8Array(12 * 10 * 4);
+    for (let i = 0; i < 12 * 10; i++) dummyRgba.set([40, 40, 40, 255], i * 4);
+    const dummyMark = await encodeApprovedMarginMarkPng({ width: 12, height: 10, rgba: dummyRgba });
+    const dummyMarginOverride = {
+      kind: 'margin-text-leave-out' as const,
+      marginText: await buildApprovedMarginTextSetting([dummyMark]),
+    };
+
+    // Direct storage call to rewrite a too-small row via margin-text-leave-out or keep-size must be refused without writes.
+    expect(await s.database.updateReviewedMethodFailure(
+      'method-job', ord, dummyMarginOverride, beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
+    )).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.updateReviewedMethodFailure(
+      'method-job', ord, 'keep-size', beforeItem.methodFailureJson!, beforeItem.methodFailureJson!, 'Failed',
+    )).toEqual({ status: 'invalid-transition' });
+
+    // Apply margin-text-leave-out to a too-small row via resolver: must refuse AND write nothing at all.
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: dummyMarginOverride,
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(outcome).toEqual({ promoted: 0, stillNeedsCheck: 1, total: 1 });
+    const afterJob = (await s.database.load('method-job')).job!;
+    const afterItems = (await s.database.listItems('method-job')).items;
+    expect(afterItems[ord]).toEqual(beforeItem);
+    expect(afterJob.updatedAt).toBe(beforeJob.updatedAt);
+  });
+
+  it('D3 records sourceHead on staged candidates and derives staleness across Review, waiting line, coverage, badges, and Keep even after a post-stage head mutation', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-derived-stale', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-derived-stale');
+    expect(ord).toBeGreaterThanOrEqual(0);
+
+    // Promote via keep-size while head matches; verify sourceHead is recorded on both item receipt and candidate record.
+    const promoted = await resolveNeedCheckGroupInReview({
+      jobId: 'method-job',
+      ordinals: [ord],
+      override: 'keep-size',
+      project: s.project,
+      database: s.database,
+      readSource: s.publication.readSource,
+    });
+    expect(promoted).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    const stagedItem = (await s.database.listItems('method-job')).items[ord]!;
+    const stagedCandidate = await s.database.readMethodCandidate('method-job', ord);
+    expect(stagedItem.methodResult?.sourceHead).toBeDefined();
+    expect(stagedCandidate?.sourceHead).toEqual(stagedItem.methodResult?.sourceHead);
+
+    // Mutate the photo's Library head after staging (simulating a write race or later edit).
+    const job = (await s.database.load('method-job')).job!;
+    const ref = s.project.documents.find(d => d.id === 'small-derived-stale')!;
+    ref.source = { kind: 'snapshot', tileDocumentId: 'mutated-after-stage', fidelity: 'editable' };
+
+    const rows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(rows[ord]!.state).toBe('stale');
+    expect(rows[ord]!.reason).toBe(PROJECT_METHODS_COPY.stalePhoto);
+    expect(passingOrdinals(rows)).not.toContain(ord);
+
+    const waiting = projectMethodWaiting(job, (await s.database.listItems('method-job')).items, undefined, s.project);
+    expect(waiting?.label).not.toBe(`${rows.length} ready to keep`);
+    const states = await readProjectPhotoLookStates(s.project, s.database);
+    expect(states.get('small-derived-stale')).toBeUndefined();
+    const coverage = await readProjectMethodCoverage(s.project, [s.version.methodId], s.database);
+    expect(coverage.get(s.version.methodId)?.newPhotoIds).toContain('small-derived-stale');
+
+    // Keep refuses the stale staged candidate without mutating the photo.
+    expect(await keepProjectMethodResults('method-job', [ord], { database: s.database, ...s.publication })).toEqual(['stale-source']);
+    expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'mutated-after-stage', fidelity: 'editable' });
+  });
+
+  it('records sourceHead on failure receipts and treats them as stale on read when the photo head differs', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-failure-stale', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-failure-stale');
+    expect(ord).toBeGreaterThanOrEqual(0);
+    const failedItem = initialItems[ord]!;
+    expect(failedItem.status).toBe('skipped');
+    expect(failedItem.needsCheck).toBe(true);
+    expect(failedItem.methodFailureSourceHead).toBeDefined();
+
+    const job = (await s.database.load('method-job')).job!;
+    // While head matches, the failure receipt stays in needs-check under its original reason.
+    const freshRows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(freshRows[ord]!.state).toBe('needs-check');
+
+    // After the photo's Library head changes, the failure receipt is treated as stale on read.
+    const ref = s.project.documents.find(d => d.id === 'small-failure-stale')!;
+    ref.source = { kind: 'snapshot', tileDocumentId: 'mutated-after-failure', fidelity: 'editable' };
+
+    const staleRows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(staleRows[ord]!.state).toBe('stale');
+    expect(staleRows[ord]!.reason).toBe(PROJECT_METHODS_COPY.stalePhoto);
+  });
+});

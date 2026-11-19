@@ -185,8 +185,9 @@ export async function learnProjectBrandMarks(
     } else if (readSource) {
       const full = await readSource(project, ref.id).catch(() => null);
       signal?.throwIfAborted();
-      if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
-      else unreadablePhotos++;
+      if (full) {
+        learner.add({ width: full.width, height: full.height, rgba: full.rgba });
+      } else unreadablePhotos++;
     } else {
       unreadablePhotos++;
     }

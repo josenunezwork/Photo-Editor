@@ -5,6 +5,11 @@
  * proved this project's photos, and a look file contains only the look's schema version, name,
  * and recipe settings—never thumbnails, filenames, paths, or sample witnesses.
  */
+import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import {
+  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
+  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+} from '@/lib/automation/generalImage/methodJsonBudgets';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
@@ -19,7 +24,7 @@ import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { projectMethodSettingsSummary } from './ProjectMethodRequest';
 
 export { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
-export const MAX_PROJECT_LOOK_FILE_BYTES = 200_000;
+export const MAX_PROJECT_LOOK_FILE_BYTES = GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES;
 const OTHER_PROJECT_READ_CONCURRENCY = 3;
 
 const clip = (value: string, max: number) => value.replace(/\s+/g, ' ').trim().slice(0, max);
@@ -292,6 +297,7 @@ export async function serializeProjectLookFile(
           maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
           ...(artifact.whenTooSmall !== undefined ? { whenTooSmall: artifact.whenTooSmall } : {}),
           ...(artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: artifact.keepSizeMinFill } : {}),
+          ...(artifact.marginText !== undefined ? { marginText: artifact.marginText } : {}),
         },
       });
       const validated = sanitized ? await resolveLocalMethodInvocation(sanitized).catch(() => null) : null;
@@ -314,6 +320,7 @@ export type OpenProjectLookFileResult =
 
 export async function parseProjectLookFileText(text: string): Promise<OpenProjectLookFileResult> {
   if (new TextEncoder().encode(text).byteLength > MAX_PROJECT_LOOK_FILE_BYTES) return { status: 'too-large' };
+  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) return { status: 'invalid' };
   let raw: unknown;
   try {
     raw = JSON.parse(text);

@@ -14,7 +14,7 @@ import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
-import { readProjectMethodPlan, projectMethodTargetCurrent, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
+import { readProjectMethodPlan, projectMethodTargetCurrent, projectMethodTargetHead, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
@@ -215,7 +215,19 @@ async function computePhotoSetDigest(
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
   ports: ProjectMethodExecutionPorts, getProject: (id: string) => Promise<LibraryProject | null>, guard: AutomationRunGuard): Promise<void> {
   const { scope, version, proof, projectId } = await readProjectMethodPlan(job.plan);
-  await requireCurrentProjectLook(version);
+  try {
+    await requireCurrentProjectLook(version);
+  } catch (error) {
+    // A run with any prior attempt under an earlier editor version cannot resume with mismatched capabilities,
+    // even if interrupted before the first photo settled, while already-kept photos stay untouched.
+    const hadPriorAttempt = job.attempts.some(
+      attempt => attempt.fencingEpoch !== fence.fencingEpoch || attempt.endedAt !== null,
+    );
+    if (hadPriorAttempt && error instanceof Error && error.message === COPY.staleLook) {
+      throw new Error(COPY.staleRun);
+    }
+    throw error;
+  }
   // The browser port may download model weights. Offline jobs use the installed runner's own subject finder.
   const subjectEvidence = scope.offlineOnly ? undefined : scope.browserOnly ? ports.browserSubjectEvidence : ports.subjectEvidence;
   let fresh = (await database.load(job.id)).job;
@@ -413,7 +425,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       continue;
     }
     let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-    try { record = await createMethodCandidateRecord(job.id, ordinal, result); }
+    try { record = await createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target)); }
     catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
     try {
       const stored = await database.stageMethodCandidate(job.id, fence, record);

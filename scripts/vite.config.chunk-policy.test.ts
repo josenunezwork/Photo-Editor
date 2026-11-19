@@ -991,6 +991,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrary.ts': ['project-methods', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-methods', 'agent-image-task'],

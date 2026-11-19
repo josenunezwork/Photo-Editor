@@ -2,7 +2,16 @@ import { expect, it } from 'vitest';
 import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectCullWaiting, projectMethodWaiting, projectNewLookPhotos, projectStaleLookWaiting, projectWaitingMethod, projectWaitingMethodsFlow } from './projectWaitingModel';
+import {
+  projectCullWaiting,
+  projectMethodWaiting,
+  projectNewLookPhotos,
+  projectStaleLookWaiting,
+  projectWaitingMethod,
+  projectWaitingMethodsFlow,
+  resolveProjectWaitingReview,
+  selectProjectWaitingReview,
+} from './projectWaitingModel';
 
 function application(status: AutomationJobStatus, createdAt = 2): AutomationJobRecord {
   return { id: 'a', status, createdAt, plan: { projectMethod: { targets: Array.from({ length: 5 }, (_, ordinal) => ({ documentRefId: String(ordinal) })) } },
@@ -153,4 +162,51 @@ it('stops counting ready or needs-check items as waiting once their photo head o
         : doc),
   };
   expect(projectMethodWaiting(job, items, undefined, allEditedOrRestored)).toBeNull();
+
+  // Removing a Ready photo from the project must not count it as Ready (3 -> 2 on replace, stays 2 on remove).
+  const threeReadyItems = rows('changed', 'changed', 'changed');
+  expect(projectMethodWaiting(job, threeReadyItems, undefined, initialProject)).toEqual({
+    label: COPY.ready(3),
+    destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
+  });
+  const removedOne = {
+    documents: initialProject.documents.filter(doc => doc.id !== '1'),
+  };
+  expect(projectMethodWaiting(job, threeReadyItems, undefined, removedOne)).toEqual({
+    label: COPY.ready(2),
+    destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
+  });
+  expect(projectMethodWaiting(job, threeReadyItems, undefined, { documents: [] })).toBeNull();
+});
+
+it('R7 selects the newest run that still has unkept Ready results ahead of newer finished runs without Ready photos', async () => {
+  const oldestReady = { ...application('succeeded', 10), id: 'run-10' };
+  const middleReady = { ...application('succeeded', 20), id: 'run-20' };
+  const newestChecks = { ...application('succeeded', 30), id: 'run-30' };
+  const newestKept = { ...application('succeeded', 40), id: 'run-40' };
+
+  const itemsByJobId = new Map<string, readonly AutomationJobItem[]>([
+    ['run-10', rows('changed', 'kept', 'kept', 'kept', 'kept')],
+    ['run-20', rows('changed', 'changed', 'kept', 'kept', 'kept')],
+    ['run-30', rows('skipped', 'kept', 'kept', 'kept', 'kept')],
+    ['run-40', rows('kept', 'kept', 'kept', 'kept', 'kept')],
+  ]);
+
+  // Among [run-10 (ready), run-20 (ready), run-30 (checks), run-40 (all kept)], newest Ready run (run-20) wins.
+  const picked = selectProjectWaitingReview([oldestReady, middleReady, newestChecks, newestKept], itemsByJobId);
+  expect(picked.job?.id).toBe('run-20');
+  expect(picked.waiting).toEqual({ label: COPY.ready(2), destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
+
+  // Same behavior through async resolveProjectWaitingReview (stops once it finds the newest Ready run).
+  const loaded: string[] = [];
+  const resolved = await resolveProjectWaitingReview(
+    [oldestReady, middleReady, newestChecks, newestKept],
+    async id => {
+      loaded.push(id);
+      return { items: itemsByJobId.get(id) ?? [], corruptCount: 0 };
+    },
+  );
+  expect(resolved.job?.id).toBe('run-20');
+  expect(resolved.waiting?.destination).toEqual({ kind: 'review', jobId: 'run-20', section: 'ready' });
+  expect(loaded).toEqual(['run-40', 'run-30', 'run-20']);
 });

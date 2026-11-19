@@ -2,6 +2,7 @@ import { isIssuedMethodSampleProof, parseStoredMethodSampleProof, verifyMethodSa
 import { readUnavailableMethodRow, verifyUnavailableMethodRow, type GeneralImageUnavailableMethod, type GeneralImageUnavailableMethodRow } from './methodUnavailable';
 import { isRecord } from '@/lib/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
@@ -305,7 +306,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     || version.definition.artifact.kind === 'image-service' && !evidence.serviceContextDigest
     || version.definition.artifact.kind !== 'image-service' && evidence.serviceContextDigest !== undefined) return { status: 'invalid' };
   try {
-    const recipeContextBytes = recipeContext ? canonicalStableJson(recipeContext, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }) : null;
+    const recipeContextBytes = recipeContext ? canonicalStableJson(recipeContext, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) : null;
     if (localRecipe && (!evidence.sampleProof || !recipeContextBytes
       || !await verifyMethodSampleProof(version, evidence.sampleProof, JSON.parse(recipeContextBytes) as MethodProofContext))) return { status: 'invalid' };
     if (await digestGeneralImageMethodDefinition(version.definition) !== version.contentDigest) return { status: 'invalid' };
@@ -323,7 +324,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     const result = await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodSave => {
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
-      if (recipeContext && canonicalStableJson(recipeContext, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 }) !== recipeContextBytes) return { status: 'stale' };
+      if (recipeContext && canonicalStableJson(recipeContext, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) !== recipeContextBytes) return { status: 'stale' };
       const retained = methodRows(rows, projectId).map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
       if (retained.map(row => row.bytes).sort().join('\n') !== (unavailableSnapshots.get(snapshot) ?? []).map(row => row.bytes).sort().join('\n')) return { status: 'stale' };
       const current = methodRows(rows, projectId).filter(row => !retained.some(item => item.record.id === (row as { id?: unknown }).id)).map(row => parseRow(row, projectId));
@@ -335,7 +336,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if (methods.map(item => JSON.stringify(item)).sort().join('\n') !== snapshotBytes) return { status: 'corrupt' };
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
       if (existing) {
-        if (localRecipe) return { status: canonicalStableJson(existing.version, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24 }) === canonicalStableJson(version, { ...EVIDENCE_CANONICAL_BUDGET, maxDepth: 24 }) ? 'existing' : 'invalid' };
+        if (localRecipe) return { status: canonicalStableJson(existing.version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) === canonicalStableJson(version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) ? 'existing' : 'invalid' };
         // A stored version keeps its metadata when only accepted evidence changes.
         store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
         return { status: 'existing' };

@@ -112,10 +112,11 @@ function placeSubjectInBand(
   clipped: ClippedEdges | undefined,
   maxEnlargement: number,
   keepSize: boolean,
+  forceNative = false,
 ): { readonly transform: LayoutTransform; readonly band: Rect; readonly clampedToNative: boolean } | null {
   if (band.width <= 1 || band.height <= 1) return null;
   const idealScale = Math.min(band.width / box.width, band.height / box.height);
-  const clampedToNative = keepSize && idealScale > maxEnlargement + 1e-6;
+  const clampedToNative = keepSize && (idealScale > maxEnlargement + 1e-6 || (forceNative && idealScale > 1 + 1e-6));
   const scale = clampedToNative ? 1 : idealScale;
   const width = box.width * scale, height = box.height * scale;
   if (width > band.width + 1e-5 || height > band.height + 1e-5) return null;
@@ -163,7 +164,7 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
     const vBand: Rect = isBottom
       ? { x: fullBand.x, y: fullBand.y, width: fullBand.width, height: zone.top - fullBand.y }
       : { x: fullBand.x, y: zone.bottom, width: fullBand.width, height: fullBand.y + fullBand.height - zone.bottom };
-    const placed = placeSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize);
+    const placed = placeSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize, full.clampedToNative);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
       vPlaced = placed;
     }
@@ -172,7 +173,7 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
     const hBand: Rect = isRight
       ? { x: fullBand.x, y: fullBand.y, width: zone.left - fullBand.x, height: fullBand.height }
       : { x: zone.right, y: fullBand.y, width: fullBand.x + fullBand.width - zone.right, height: fullBand.height };
-    const placed = placeSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize);
+    const placed = placeSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize, full.clampedToNative);
     if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !overlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
       hPlaced = placed;
     }

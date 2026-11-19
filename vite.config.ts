@@ -1134,6 +1134,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodJsonBudgets.ts' },
   // The agentic image engine reads this grammar with its other protocols. In the local builds,
   // keep it independent of Ask's pixel code and the method executor.
   ...([

@@ -2,7 +2,11 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
-import { RETRY_STALE_PROJECT_LOOK_LABEL, STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import {
+  RETRY_STALE_PROJECT_LOOK_LABEL,
+  STALE_PROJECT_LOOK_MESSAGE,
+  STALE_PROJECT_RUN_MESSAGE,
+} from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
@@ -17,6 +21,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
+  staleRun: STALE_PROJECT_RUN_MESSAGE,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
   retryUnavailable: 'This version of the look is no longer in Saved Looks.',
@@ -140,14 +145,21 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
-  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+  handSummary: (background: string, margin: number, shadow: 'keep' | 'remove', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null) =>
+    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : 'removed'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
+  marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
   resultSizeLabel: 'Result size',
   whenTooSmallTitle: 'If a photo is too small',
   whenTooSmallAsk: 'Ask me (needs a check)',
   whenTooSmallKeepSize: 'Keep the product at its own size',
+  approvedMarginMarksSummary: (count: number) => `Leaves out ${countNoun(count, 'approved mark')}`,
+  approvedMarginMarkAlt: (index: number, width: number, height: number) => `Approved mark ${index + 1} (${dimensionText(width, height)})`,
+  removeApprovedMarginMark: 'Remove',
+  removeApprovedMarginMarkLabel: (index: number) => `Remove approved mark ${index + 1}`,
+  removingApprovedMarginMark: 'Updating the look…',
+  removeApprovedMarginMarkFailed: 'Couldn’t update the look right now.',
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -253,6 +265,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
   keptOriginalSize: 'Kept at its own size',
+  marginTextLeftOut: 'Text beside the product was left out',
   logoKept: 'Logo kept',
   logoRemoved: 'Logo removed',
   logoReplaced: 'New logo added',
@@ -292,6 +305,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',
+  reviewLookupFailed: 'Couldn’t read recent results right now.',
+  retryReviewLookup: 'Try Again',
   resultSize: (width: number, height: number) => `Results are ${dimensionText(width, height)}`,
   reviewNoSharedLogoLearned: 'Logos can be removed or replaced only when at least 3 photos share the same logo.',
   readySection: (count: number) => `Ready to keep (${count})`,
@@ -304,6 +319,42 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
   selectGroupInProject: (count: number) => count === 1 ? 'Select This Photo in the Project' : `Select These ${count} in the Project`,
   tryGroupTooFew: 'Trying other settings needs at least 3 photos. Select in the project or open in the editor instead.',
+  scanningMarginMarks: 'Checking marks beside the product…',
+  marginMarksHeading: 'Marks found beside the product',
+  tickAllMarginMarks: 'Tick All',
+  clearMarginMarks: 'Clear',
+  tooManyMarginMarks: 'Too many different marks to review here',
+  noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
+  marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
+  cantSeparateMarginMark: 'Can’t separate this mark',
+  marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
+  marginMarkCheckboxLabel: (index: number, count: number) => `Leave out mark ${index + 1}, on ${countNoun(count, 'photo')}`,
+  leaveOutTickedMarks: (count: number) => `Leave Out the Ticked Marks (${countNoun(count, 'photo')})`,
+  leavingOutMarginText: (done: number, total: number) => `Leaving out the ticked marks… ${done} of ${total}`,
+  marginTextResolvedSummary: (promoted: number, total: number) => promoted === total
+    ? `Left out the ticked marks in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
+    : promoted > 0
+      ? `Left out the ticked marks in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
+      : 'None of these photos could safely leave out the ticked marks.',
+  useMarginTextForLook: 'Use this for the look from now on',
+  savingMarginTextForLook: 'Saving to the look…',
+  savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out the approved marks.`,
+  saveMarginTextForLookFailed: 'Couldn’t save these marks to the look right now. You can still keep the results above.',
+  findLargerOriginals: 'Find Larger Originals…',
+  findLargerOriginalsTitle: 'Find Larger Originals',
+  findLargerOriginalsBody: 'Drop larger versions of these files on the project and they replace the small ones; this look then runs on them.',
+  copyList: 'Copy List',
+  saveAsCsv: 'Save as .csv',
+  largerOriginalsCopied: (count: number) => `Copied ${countNoun(count, 'file name')}.`,
+  largerOriginalsCopyFailed: 'Couldn’t copy to the clipboard. Use Save as .csv instead.',
+  largerOriginalsSavedCsv: (fileName: string) => `Saved ${fileName}.`,
+  keepOwnSize: (count: number) => count === 1 ? 'Keep at Its Own Size (1)' : `Keep at Their Own Size (${count})`,
+  keepingOwnSize: (done: number, total: number) => `Preparing at their own size… ${done} of ${total}`,
+  keepOwnSizeSummary: (promoted: number, total: number) => promoted === total
+    ? `Prepared ${countNoun(promoted, 'photo')} at their own size. Nothing changes until you keep them.`
+    : promoted > 0
+      ? `Prepared ${promoted} of ${countNoun(total, 'photo')} at their own size. Nothing changes until you keep them.`
+      : 'None of these photos could be kept at their own size.',
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
@@ -332,7 +383,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   previewUnavailable: 'The result preview couldn’t be loaded.',
   openInAsk: 'Ask about this photo',
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
-  stalePhoto: 'This photo changed since this result was made.',
+  stalePhoto: 'This photo changed. Run the look again.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
   peerBusy: 'Being changed in another tab…',
   redoneCanKeep: 'This result is redone in the editor but not saved. Keep it here to save it, or undo it in the editor.',
@@ -446,6 +497,7 @@ export function formatMethodResultCardMarks(notes: {
   readonly enlargementLabel?: string | null;
   readonly marginAdjusted?: boolean;
   readonly effectiveMargin?: number | null;
+  readonly marginTextLeftOut?: boolean;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
@@ -465,6 +517,7 @@ export function formatMethodResultCardMarks(notes: {
     marks.push(PROJECT_METHODS_COPY.logoNotChecked);
     details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   }
+  if (notes.marginTextLeftOut) marks.push(PROJECT_METHODS_COPY.marginTextLeftOut);
   if (notes.enlargementLabel) {
     marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));
   }
@@ -609,7 +662,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'margin-text': {
     title: 'Text beside the product',
-    fix: 'Open in the editor to clean up text beside the product, or select in the project to set aside.',
+    fix: 'Tick the text to leave out. Anything you don’t tick stays, and its photo stays here.',
   },
   'possible-overlay-text': {
     title: 'Possible text over the product',

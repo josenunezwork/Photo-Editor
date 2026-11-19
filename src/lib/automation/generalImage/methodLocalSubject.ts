@@ -1,17 +1,22 @@
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   resolveReplacementMarkInsets,
   type GeneralImageMethodLogoCorner,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodRecipeArtifact,
   type GeneralImageMethodReplacementMark,
 } from './methodRecipeTypes';
 import {
+  cleanApprovedDetachedMarginMarks,
   detectOverlayText,
   matchReplacementMarkOnSource,
   verifyBrandMarkTemplateOnSource,
+  type BrandMarkRaster,
   type OverlayTextFinding,
   type OverlayTextKind,
   type ReplacementMarkMatchInput,
@@ -693,6 +698,21 @@ export function validateLocalMethodMarkEvidence(
   });
   if (!verified.matched) return { ok: false, reason: 'invalid-mark-evidence' };
 
+  const maskWithinVerified = (target: { readonly box: LocalMethodMarkBox; readonly ink: Uint8Array }): boolean => {
+    const vb = target.box;
+    for (let ly = 0; ly < bh; ly++) {
+      const sy = y + ly;
+      for (let lx = 0; lx < bw; lx++) {
+        if (!m.ink[ly * bw + lx]) continue;
+        const sx = x + lx;
+        const inVerified = sx >= vb.x && sx < vb.x + vb.width && sy >= vb.y && sy < vb.y + vb.height
+          && target.ink[(sy - vb.y) * vb.width + (sx - vb.x)]! > 0;
+        if (!inVerified) return false;
+      }
+    }
+    return true;
+  };
+
   const hasUnexplainedInk = m.hasUnexplainedInk === true || verified.hasUnexplainedInk;
   const allowClear = m.onPlainBackground && m.touchesProduct !== true && verified.onPlainBackground && !hasUnexplainedInk;
   if (!allowClear) {
@@ -715,18 +735,11 @@ export function validateLocalMethodMarkEvidence(
   }
 
   // Reject tampered masks that try to clear pixels outside the template's verified stroke and 2-px fringe.
-  const vBox = verified.box;
-  for (let ly = 0; ly < bh; ly++) {
-    const sy = y + ly;
-    for (let lx = 0; lx < bw; lx++) {
-      if (!m.ink[ly * bw + lx]) continue;
-      const sx = x + lx;
-      const inVerified = sx >= vBox.x && sx < vBox.x + vBox.width && sy >= vBox.y && sy < vBox.y + vBox.height
-        && verified.ink[(sy - vBox.y) * vBox.width + (sx - vBox.x)]! > 0;
-      if (!inVerified) return { ok: false, reason: 'invalid-mark-evidence' };
-    }
+  if (!maskWithinVerified(verified)) {
+    return { ok: false, reason: 'invalid-mark-evidence' };
   }
 
+  const vBox = verified.box;
   const fillRgb = verified.backgroundRgb;
   const cleanedRgba = cleanVerifiedMarkPixels(source, vBox, verified.ink, fillRgb);
   const detected = detectOverlayText(source, { box: vBox, ink: verified.ink });
@@ -852,4 +865,122 @@ export function clearMarkFromAlpha(
     }
   }
   return { ok: true };
+}
+
+export type DecodedApprovedMarginMarks =
+  | { readonly status: 'none' }
+  | { readonly status: 'invalid' }
+  | { readonly status: 'approved'; readonly marks: readonly BrandMarkRaster[] };
+
+/**
+ * Validates, digests, and decodes a look's human-approved detached margin-mark templates using the exact same
+ * plain-PNG, credential-safety, SHA-256, and colour-conversion-free PNG decode checks used for stored logos.
+ */
+export async function decodeApprovedMarginMarkSpecs(
+  marginText: GeneralImageMethodMarginText | undefined,
+): Promise<DecodedApprovedMarginMarks> {
+  if (!marginText || marginText === 'check') return { status: 'none' };
+  const { leaveOut, marks } = marginText;
+  if (!Array.isArray(marks) || marks.length < 1 || marks.length > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarks) {
+    return { status: 'invalid' };
+  }
+  const canonical = [...marks]
+    .sort((a, b) => a.sha256.localeCompare(b.sha256))
+    .map(m => ({ sha256: m.sha256, width: m.width, height: m.height }));
+  const expectedDigest = await sha256Text(canonicalStableJson(canonical, {
+    maxDepth: 6,
+    maxNodes: 256,
+    maxStringCodeUnits: 4096,
+    maxUtf8Bytes: 16384,
+  }), { domain: 'general-image-approved-margin-marks-v1' });
+  if (expectedDigest !== leaveOut) return { status: 'invalid' };
+
+  const decoded: BrandMarkRaster[] = [];
+  let totalBytes = 0;
+  let prevSha = '';
+  for (const spec of marks) {
+    if (prevSha && spec.sha256 <= prevSha) return { status: 'invalid' };
+    prevSha = spec.sha256;
+    const plainPng = inspectCredentialSafePlainPngBase64(spec.pngBase64);
+    if (!plainPng || plainPng.width !== spec.width || plainPng.height !== spec.height) return { status: 'invalid' };
+    totalBytes += plainPng.byteLength;
+    if (totalBytes > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarkTotalBytes) return { status: 'invalid' };
+    if (await sha256Bytes(plainPng.bytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(plainPng.bytes)) {
+      return { status: 'invalid' };
+    }
+    let pixels: Awaited<ReturnType<typeof decodePngPixels>>;
+    try {
+      pixels = await decodePngPixels(plainPng.bytes);
+    } catch {
+      return { status: 'invalid' };
+    }
+    if (pixels.width !== spec.width || pixels.height !== spec.height) return { status: 'invalid' };
+    decoded.push({ width: pixels.width, height: pixels.height, rgba: pixels.data });
+  }
+  return { status: 'approved', marks: decoded };
+}
+
+export interface MarginTextLeaveOutOutcome {
+  readonly overlayText: 'high' | 'low' | null;
+  readonly overlayTextPlacement?: 'over' | 'beside';
+  readonly cleanedRgba: Uint8Array | null;
+  readonly marginTextLeftOut: boolean;
+}
+
+/**
+ * Leaves out ONLY detached margin marks that match a human-approved template at their place. When no approved
+ * templates are supplied, or when any proposed mark on the photo is unseen/unapproved, nothing is erased and the
+ * photo stays fail-closed as `'margin-text'` ("Text beside the product"). After template erasure, `detectOverlayText`
+ * re-verifies the cleaned pixels so partial removal or text touching the product/shadow stays fail-closed.
+ */
+export function applyApprovedMarginMarks(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  validatedMark: Extract<ValidatedLocalMethodMarkEvidence, { readonly ok: true }>,
+  approvedMarks: readonly BrandMarkRaster[],
+): MarginTextLeaveOutOutcome {
+  const baseCleaned = validatedMark.mark?.cleanedRgba ?? null;
+  if (approvedMarks.length === 0) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  if (validatedMark.overlayText === 'low' || (validatedMark.overlayText === 'high' && validatedMark.overlayTextPlacement !== 'beside')) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  const workingRgba = baseCleaned ?? source.rgba;
+  const mt = cleanApprovedDetachedMarginMarks({ width: source.width, height: source.height, rgba: workingRgba }, approvedMarks);
+  if (!mt.cleaned || !mt.cleanedRgba) {
+    return {
+      overlayText: validatedMark.overlayText,
+      overlayTextPlacement: validatedMark.overlayTextPlacement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  const remaining = detectOverlayText({ width: source.width, height: source.height, rgba: mt.cleanedRgba }, null);
+  if (remaining) {
+    const placement = remaining.confidence === 'high'
+      ? (remaining.kinds.length > 0 && remaining.kinds.every(k => k === 'margin-text') ? 'beside' : 'over')
+      : undefined;
+    return {
+      overlayText: remaining.confidence,
+      overlayTextPlacement: placement,
+      cleanedRgba: baseCleaned,
+      marginTextLeftOut: false,
+    };
+  }
+  return {
+    overlayText: null,
+    overlayTextPlacement: undefined,
+    cleanedRgba: mt.cleanedRgba,
+    marginTextLeftOut: true,
+  };
 }

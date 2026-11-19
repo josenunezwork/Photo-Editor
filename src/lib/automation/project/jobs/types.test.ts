@@ -846,4 +846,51 @@ describe('project-method-v1 replacement-logo metadata safety', () => {
     expect(loaded.corrupt).toBe(false);
     expect(loaded.job?.plan.projectMethod?.versionJson).toBe(versionJson);
   });
+
+  it('applies the exact same plain-PNG, dimension, size-cap, and credential checks to approved marginText.marks', async () => {
+    const validPng = makePlainLogoPng(64, 24);
+    const validBase64 = bytesToBase64(validPng);
+    const makeMarginVersion = (marks: unknown[]) => ({
+      methodId: 'method-margin-1',
+      version: 1,
+      definition: {
+        schema: 'general-image-method-v6',
+        name: 'Lockers 2026',
+        purpose: 'White background',
+        artifact: {
+          logos: { policy: 'keep' },
+          marginText: { leaveOut: 'a'.repeat(64), marks },
+        },
+      },
+    });
+
+    // Valid plain PNG approved mark is accepted.
+    const validPlan = projectMethodPlan(makeMarginVersion([
+      { pngBase64: validBase64, sha256: 'b'.repeat(64), width: 64, height: 24 },
+    ]));
+    expect(decodeAutomationJobPlan(validPlan)).not.toBeNull();
+
+    // Ancillary tEXt chunk inside an approved margin mark is refused.
+    const textChunk = makePngChunk('tEXt', new TextEncoder().encode('Comment\0secret'));
+    const withText = concatBytes(validPng.subarray(0, 33), textChunk, validPng.subarray(33));
+    expect(decodeAutomationJobPlan(projectMethodPlan(makeMarginVersion([
+      { pngBase64: bytesToBase64(withText), sha256: 'b'.repeat(64), width: 64, height: 24 },
+    ])))).toBeNull();
+
+    // Dimension mismatch and credential strings inside marginText.marks are refused.
+    expect(decodeAutomationJobPlan(projectMethodPlan(makeMarginVersion([
+      { pngBase64: validBase64, sha256: 'b'.repeat(64), width: 32, height: 24 },
+    ])))).toBeNull();
+    expect(decodeAutomationJobPlan(projectMethodPlan(makeMarginVersion([
+      { pngBase64: 'Bearer secret-token-123456', sha256: 'b'.repeat(64), width: 64, height: 24 },
+    ])))).toBeNull();
+    // More than 24 approved marks is refused.
+    const twentyFive = Array.from({ length: 25 }, (_, i) => ({
+      pngBase64: validBase64,
+      sha256: String(i).padStart(64, '0'),
+      width: 64,
+      height: 24,
+    }));
+    expect(decodeAutomationJobPlan(projectMethodPlan(makeMarginVersion(twentyFive)))).toBeNull();
+  });
 });

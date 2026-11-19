@@ -1,4 +1,31 @@
+import type { CSSProperties } from 'react';
+
 export const BUTTON = 'focus-ring inline-flex min-h-8 items-center rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const PRIMARY = 'focus-ring inline-flex min-h-8 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const SECTION = 'grid gap-3 rounded border border-border bg-panel p-3';
 export const TOGGLE = `${BUTTON} aria-pressed:border-accent aria-pressed:bg-accent-surface`;
+
+export const MARGIN_MARK_PREVIEW_MIN_HEIGHT_PX = 28;
+export const MARGIN_MARK_PREVIEW_MAX_SCALE = 3;
+
+/**
+ * Computes smooth display dimensions for a margin-mark crop so small marks enlarge to a readable height
+ * (at least 28 px, capped at 3x and bounded by the preview box) with nearest-neighbour scaling disabled.
+ */
+export function marginMarkPreviewStyle(
+  width: number,
+  height: number,
+  maxBoxWidth: number,
+  maxBoxHeight: number,
+): CSSProperties {
+  if (!(width > 0) || !(height > 0)) return { imageRendering: 'auto' };
+  const fitScale = Math.min(maxBoxWidth / width, maxBoxHeight / height);
+  const scale = height < MARGIN_MARK_PREVIEW_MIN_HEIGHT_PX
+    ? Math.min(MARGIN_MARK_PREVIEW_MAX_SCALE, Math.max(1, MARGIN_MARK_PREVIEW_MIN_HEIGHT_PX / height), fitScale)
+    : Math.min(1, fitScale);
+  return {
+    width: `${Math.max(1, Math.round(width * scale))}px`,
+    height: `${Math.max(1, Math.round(height * scale))}px`,
+    imageRendering: 'auto',
+  };
+}

@@ -358,3 +358,33 @@ it('renders a crop and photo count for every learned template including second s
     expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
   }
 });
+
+it('has no blanket margin-text radio and shows approved marks with crops and per-mark Remove when saved on the look', async () => {
+  const withoutMarks = render(<Request />);
+  expect(withoutMarks.queryByText(/Leave it out/i)).toBeNull();
+  expect(withoutMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
+  withoutMarks.unmount();
+
+  const mark1Rgba = new Uint8Array(12 * 10 * 4);
+  for (let i = 0; i < 12 * 10; i++) mark1Rgba.set([40, 40, 40, 255], i * 4);
+  const mark2Rgba = new Uint8Array(14 * 10 * 4);
+  for (let i = 0; i < 14 * 10; i++) mark2Rgba.set([80, 60, 40, 255], i * 4);
+  const { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng } = await import('@/lib/automation/generalImage/methodBrandMarks');
+  const m1 = await encodeApprovedMarginMarkPng({ width: 12, height: 10, rgba: mark1Rgba });
+  const m2 = await encodeApprovedMarginMarkPng({ width: 14, height: 10, rgba: mark2Rgba });
+  const approved = await buildApprovedMarginTextSetting([m1, m2]);
+
+  let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Approved marks', request: '', marginText: approved };
+  const withMarks = render(<Request initialSettings={latest} onSettingsCapture={next => { latest = next; }} />);
+  expect(withMarks.getByText(COPY.approvedMarginMarksSummary(2))).toBeTruthy();
+  expect(withMarks.getAllByRole('button', { name: /Remove approved mark/i })).toHaveLength(2);
+
+  fireEvent.click(withMarks.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
+  await waitFor(() => expect(withMarks.getByText(COPY.approvedMarginMarksSummary(1))).toBeTruthy());
+  expect(typeof latest.marginText).toBe('object');
+  if (typeof latest.marginText === 'object') expect(latest.marginText.marks).toHaveLength(1);
+
+  fireEvent.click(withMarks.getByRole('button', { name: COPY.removeApprovedMarginMarkLabel(0) }));
+  await waitFor(() => expect(latest.marginText).toBe('check'));
+  expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
+});

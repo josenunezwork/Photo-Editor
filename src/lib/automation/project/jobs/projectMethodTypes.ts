@@ -2,6 +2,7 @@ import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { GeneralImageMethodApprovedMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 
 export const PROJECT_METHOD_JOB_KIND = 'project-method-v1' as const;
@@ -12,6 +13,29 @@ export function methodProductPointDigest(receipt: string | undefined): string | 
   try {
     const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
     return Array.isArray(failures) && failures.length === 1 && failures[0] === 'more-than-one-product'
+      && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
+  } catch { return null; }
+}
+
+/** Bounded scoped review-resolution modes allowed when promoting a held Need a check row into Ready to keep. */
+export type ProjectMethodReviewOverride =
+  | 'keep-size'
+  | Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }>;
+
+export function isMarginTextReviewOverride(
+  override: ProjectMethodReviewOverride | undefined,
+): override is Readonly<{ readonly kind: 'margin-text-leave-out'; readonly marginText: GeneralImageMethodApprovedMarginText }> {
+  return typeof override === 'object' && override !== null && override.kind === 'margin-text-leave-out';
+}
+
+export function methodReviewFailureDigest(
+  receipt: string | undefined,
+  expectedToken: 'margin-text' | 'source-enlargement-required',
+): string | null {
+  if (!receipt) return null;
+  try {
+    const { failures, pixelDigest } = JSON.parse(receipt) as { failures: unknown; pixelDigest: unknown };
+    return Array.isArray(failures) && failures.length === 1 && failures[0] === expectedToken
       && typeof pixelDigest === 'string' && /^[0-9a-f]{64}$/.test(pixelDigest) ? pixelDigest : null;
   } catch { return null; }
 }
@@ -50,11 +74,18 @@ export interface ProjectMethodScope {
   /** Present when at least one shared corner logo was learned while proving this look. */
   readonly provedWithLearnedMarks?: true;
 }
+export interface ProjectMethodSourceHead {
+  readonly headTileDocumentId: string | null;
+  readonly revisionAtAdd: number | null;
+  readonly versionCount: number;
+}
 export interface ProjectMethodResultReceipt {
   readonly candidateId: string;
   readonly payloadDigest: string;
   readonly storageBytes: number;
   readonly executionJson: string;
+  /** Photo head this staged result was computed from; readiness is derived against the live photo head on every read. */
+  readonly sourceHead?: ProjectMethodSourceHead;
 }
 export interface ProjectMethodPublicationReceipt {
   readonly operationId: string;
@@ -93,6 +124,10 @@ export interface ProjectMethodCandidateRecord {
   readonly nativePixels: ProjectMethodNativePixels;
   readonly receipt: LocalMethodReceipt;
   readonly payloadDigest: string;
+  /** Exact photo head this candidate was computed from; readiness is derived from this head on every read. */
+  readonly sourceHead?: ProjectMethodSourceHead;
+  /** Present only when promoted from Need a check via a bounded review group action. */
+  readonly reviewOverride?: ProjectMethodReviewOverride;
 }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -108,7 +143,7 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     optional: ['browserOnly', 'offlineOnly', 'markLearningDocumentIds', 'provedWithLearnedMarks'],
   });
   const targets = v && readDenseDataArray(v.targets, MAX_PROJECT_METHOD_TARGETS);
-  if (!v || !jsonText(v.versionJson, 65536) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
+  if (!v || !jsonText(v.versionJson, 200_000) || !jsonText(v.proofJson, 65536) || !integer(v.projectCreatedAt) || !targets?.length
     || (v.browserOnly !== undefined && v.browserOnly !== true)
     || (v.offlineOnly !== undefined && (v.offlineOnly !== true || v.browserOnly !== true))
     || (v.provedWithLearnedMarks !== undefined && v.provedWithLearnedMarks !== true)) return null;
@@ -146,9 +181,29 @@ export function decodeProjectMethodScope(value: unknown): ProjectMethodScope | n
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(v.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}) };
 }
+export function decodeProjectMethodSourceHead(value: unknown): ProjectMethodSourceHead | null {
+  const h = readExactDataRecord(value, { required: ['headTileDocumentId', 'revisionAtAdd', 'versionCount'] });
+  return h
+    && (h.headTileDocumentId === null || id(h.headTileDocumentId))
+    && (h.revisionAtAdd === null || integer(h.revisionAtAdd))
+    && integer(h.versionCount)
+    ? { headTileDocumentId: h.headTileDocumentId, revisionAtAdd: h.revisionAtAdd, versionCount: h.versionCount }
+    : null;
+}
 export function decodeProjectMethodResult(value: unknown): ProjectMethodResultReceipt | null {
-  const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'] });
-  return v && id(v.candidateId) && hash(v.payloadDigest) && integer(v.storageBytes) && v.storageBytes <= 1024 * 1024 * 1024 && jsonText(v.executionJson, 32768) ? v as unknown as ProjectMethodResultReceipt : null;
+  const v = readExactDataRecord(value, { required: ['candidateId', 'payloadDigest', 'storageBytes', 'executionJson'], optional: ['sourceHead'] });
+  if (!v || !id(v.candidateId) || !hash(v.payloadDigest) || !integer(v.storageBytes) || v.storageBytes > 1024 * 1024 * 1024 || !jsonText(v.executionJson, 32768)) {
+    return null;
+  }
+  const sourceHead = v.sourceHead === undefined ? undefined : decodeProjectMethodSourceHead(v.sourceHead);
+  if (v.sourceHead !== undefined && !sourceHead) return null;
+  return {
+    candidateId: v.candidateId,
+    payloadDigest: v.payloadDigest,
+    storageBytes: v.storageBytes,
+    executionJson: v.executionJson,
+    ...(sourceHead ? { sourceHead } : {}),
+  };
 }
 function decodeProjectMethodPublication(value: unknown): ProjectMethodPublicationReceipt | null {
   const p = readExactDataRecord(value, {

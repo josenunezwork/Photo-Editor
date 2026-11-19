@@ -8,6 +8,8 @@ import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalS
 import { catalogueSubjectPhoto, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { AUTOMATION_JOBS_STORE } from './database';
+import { keepProjectMethodResults } from './projectMethodKeep';
 import { AutomationJobCoordinator } from './coordinator';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
@@ -38,6 +40,143 @@ it('refuses new stale jobs and stops a persisted stale job before source intake 
   expect(s.publication.readSource).not.toHaveBeenCalled();
   expect(subjectEvidence).not.toHaveBeenCalled();
   expect(browserSubjectEvidence).not.toHaveBeenCalled();
+});
+
+it('D4 refuses resuming an interrupted run from an earlier editor version with an honest message while leaving already-kept photos untouched', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const stale = await staleSampleTestLook(s.version, s.proof);
+
+  // Run photo 0 only, pause before photo 1, and Keep photo 0.
+  let reads = 0;
+  const controlledRead = async (project: typeof s.project, id: string) => {
+    reads++;
+    const result = await s.publication.readSource(project, id);
+    if (reads === 1) await s.database.requestControl('method-job', 'pause', 'tab');
+    return result;
+  };
+  const firstRun = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: controlledRead },
+  });
+  await firstRun.runNext();
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused', batchSummary: { completed: 1, nextOrdinal: 1 } });
+  expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  const keptDocSnapshot = structuredClone(s.project.documents[0]);
+  const keptItemSnapshot = structuredClone((await s.database.listItems('method-job')).items[0]);
+
+  // Simulate upgrading the editor: the persisted job's look now carries an earlier catalog digest.
+  await new Promise<void>((resolve, reject) => {
+    const req = s.indexedDb.open(s.databaseName);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+      const store = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const getReq = store.get('method-job');
+      getReq.onsuccess = () => {
+        const record = getReq.result;
+        store.put({
+          ...record,
+          plan: {
+            ...record.plan,
+            projectMethod: {
+              ...scope,
+              versionJson: methodJobJson(stale.version),
+              proofJson: methodJobJson(stale.proof),
+            },
+          },
+        });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  // Resuming the job after the editor upgrade must refuse honestly without reading any photo or touching kept photo 0.
+  await s.database.requestControl('method-job', 'resume', 'tab');
+  const afterUpgradeRead = vi.fn(s.publication.readSource);
+  const resumed = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab-2', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: afterUpgradeRead },
+  });
+  await resumed.runNext();
+
+  expect((await s.database.load('method-job')).job).toMatchObject({
+    status: 'failed',
+    outcome: { error: COPY.staleRun },
+  });
+  expect(afterUpgradeRead).not.toHaveBeenCalled();
+  expect(s.project.documents[0]).toEqual(keptDocSnapshot);
+  const afterItems = (await s.database.listItems('method-job')).items;
+  expect(afterItems[0]).toEqual(keptItemSnapshot);
+  expect(afterItems.slice(1).every(item => item.status === 'pending' && item.startedAt === null)).toBe(true);
+});
+
+it('chooses the older-run message from prior attempt history even when interrupted before photo 0 settles', async () => {
+  const s = await methodJobTestSetup();
+  const scope = s.submission.plan.projectMethod!;
+  const stale = await staleSampleTestLook(s.version, s.proof);
+
+  // Start the run and pause before photo 0 settles so completed and nextOrdinal remain 0.
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+    readSource: s.publication.readSource,
+  }, async () => s.project, {
+    assertActive() {},
+    async checkpoint() {
+      await s.database.requestControl('method-job', 'pause', 'tab');
+    },
+  });
+  const pausedJob = (await s.database.load('method-job')).job;
+  expect(pausedJob).toMatchObject({
+    status: 'paused',
+    batchSummary: { completed: 0, nextOrdinal: 0 },
+  });
+  expect(pausedJob?.attempts.length).toBe(1);
+
+  // Simulate upgrading the editor so the persisted run carries an earlier catalog digest.
+  await new Promise<void>((resolve, reject) => {
+    const req = s.indexedDb.open(s.databaseName);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+      const store = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const getReq = store.get('method-job');
+      getReq.onsuccess = () => {
+        const record = getReq.result;
+        store.put({
+          ...record,
+          plan: {
+            ...record.plan,
+            projectMethod: {
+              ...scope,
+              versionJson: methodJobJson(stale.version),
+              proofJson: methodJobJson(stale.proof),
+            },
+          },
+        });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+
+  await s.database.requestControl('method-job', 'resume', 'tab');
+  const afterUpgradeRead = vi.fn(s.publication.readSource);
+  const resumed = new AutomationJobCoordinator({
+    database: s.database, ownerId: 'tab-2', getRuntime: () => null, getProject: async () => s.project,
+    projectMethod: { readSource: afterUpgradeRead },
+  });
+  await resumed.runNext();
+
+  expect((await s.database.load('method-job')).job).toMatchObject({
+    status: 'failed',
+    outcome: { error: COPY.staleRun },
+  });
+  expect(afterUpgradeRead).not.toHaveBeenCalled();
 });
 
 it('resolves a scoped run from durable browser-only metadata without calling the paired engine port', async () => {
@@ -982,3 +1121,200 @@ it('enforces a hard 2.5 MB cap directly at detached mark-set storage', async () 
   expect(accepted.status).toBe('updated');
   expect(await s.database.readProjectMethodMarkSetJson(claimed.job.id)).toBe(atCap);
 });
+
+it('R4 cold-resumes a main-era run with the exact same learned-set digest when detached mark-set payload is unavailable', async () => {
+  const { sha256Bytes, sha256Text } = await import('@/lib/automation/core/digest');
+  const { downsamplePixelBuffer } = await import('@/lib/library/projectDocuments');
+  const { BRAND_MARK_LEARN_MAX_EDGE, createBrandMarkLearner, serializeBrandMarkSet } = methodBrandMarks;
+
+  // Build 3 distinct 1000x1000 studio product photos with a shared corner mark (non-integer 1000 -> 768 downscale).
+  const paintBox = (rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) => {
+    for (let y = y0; y < y0 + rh; y++) {
+      for (let x = x0; x < x0 + rw; x++) {
+        const p = (y * w + x) * 4;
+        rgba[p] = rgb[0]; rgba[p + 1] = rgb[1]; rgba[p + 2] = rgb[2]; rgba[p + 3] = 255;
+      }
+    }
+  };
+  const productShapes = [
+    { x: 240, y: 80, w: 320, h: 720, rgb: [52, 74, 118] as const },
+    { x: 220, y: 140, w: 660, h: 520, rgb: [148, 86, 54] as const },
+    { x: 390, y: 120, w: 280, h: 660, rgb: [44, 128, 82] as const },
+  ];
+  const makePhoto = async (idx: number): Promise<LocalMethodSource> => {
+    const w = 1000, h = 1000;
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    const sh = productShapes[idx]!;
+    paintBox(rgba, w, sh.x, sh.y, sh.w, sh.h, sh.rgb);
+    // Shared corner wordmark with fine 3-px strokes on white (sensitive to 1000->768 resampling filter choice).
+    for (let k = 0; k < 8; k++) {
+      paintBox(rgba, w, 30 + k * 24, 902, 14, 24, [28, 46, 84]);
+      paintBox(rgba, w, 34 + k * 24, 907, 6, 14, [255, 255, 255]);
+    }
+    paintBox(rgba, w, 30, 932, 186, 4, [28, 46, 84]);
+    for (let k = 0; k < 14; k++) {
+      paintBox(rgba, w, 30 + k * 13, 942, 7, 10, [110, 118, 130]);
+    }
+    const digest = await sha256Bytes(rgba);
+    return {
+      width: w, height: h, rgba, identity: `cold-${idx}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      originalByteDigest: digest, originalByteLength: rgba.byteLength,
+    };
+  };
+  const mainPushBin = (src: { width: number; height: number; data: Uint8Array }, maxEdge: number) => {
+    const scale = maxEdge / Math.max(src.width, src.height);
+    const dstW = Math.round(src.width * scale), dstH = Math.round(src.height * scale);
+    const dstCount = dstW * dstH;
+    const accR = new Uint32Array(dstCount), accG = new Uint32Array(dstCount), accB = new Uint32Array(dstCount), accA = new Uint32Array(dstCount), accN = new Uint32Array(dstCount);
+    for (let sy = 0; sy < src.height; sy++) {
+      const dyOff = Math.min(dstH - 1, Math.floor((sy * dstH) / src.height)) * dstW;
+      for (let sx = 0; sx < src.width; sx++) {
+        const dx = Math.min(dstW - 1, Math.floor((sx * dstW) / src.width));
+        const sp = (sy * src.width + sx) * 4, d = dyOff + dx, a = src.data[sp + 3]!;
+        if (a > 0) { accR[d] = accR[d]! + src.data[sp]! * a; accG[d] = accG[d]! + src.data[sp + 1]! * a; accB[d] = accB[d]! + src.data[sp + 2]! * a; accA[d] = accA[d]! + a; }
+        accN[d] = accN[d]! + 1;
+      }
+    }
+    const out = new Uint8Array(dstCount * 4);
+    for (let i = 0; i < dstCount; i++) {
+      const ta = accA[i]!, n = accN[i]!;
+      if (!ta || !n) continue;
+      out[i * 4] = Math.round(accR[i]! / ta); out[i * 4 + 1] = Math.round(accG[i]! / ta);
+      out[i * 4 + 2] = Math.round(accB[i]! / ta); out[i * 4 + 3] = Math.round(ta / n);
+    }
+    return { width: dstW, height: dstH, rgba: out };
+  };
+
+  const photos = await Promise.all([0, 1, 2].map(makePhoto));
+  const s = await methodJobTestSetup();
+  const { handBuiltMethodVersion } = await import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt');
+  const { acceptMethodSampleTrial, createMethodSampleProof, runMethodSampleTrial } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const base = await handBuiltMethodVersion({
+    name: 'Cold Resume 1000', request: 'White square 1000', margin: 0.05, background: '#ffffff', shadow: 'keep',
+    size: { width: 1000, height: 1000 }, maxEnlargement: 1.5, logos: { policy: 'remove' },
+  });
+
+  // Compute the exact main-era learned-set digest from main's 768 px push-binning downsampler.
+  const mainLearner = createBrandMarkLearner();
+  for (const p of photos) mainLearner.add(mainPushBin({ width: p.width, height: p.height, data: p.rgba }, BRAND_MARK_LEARN_MAX_EDGE));
+  const mainSet = mainLearner.finish();
+  expect(mainSet.templates.length).toBeGreaterThanOrEqual(1);
+  const mainSetDigest = await sha256Text(serializeBrandMarkSet(mainSet));
+
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const witnesses = await Promise.all(photos.map(async p => (await methodSampleWitness(p.identity, p))!));
+  const proofTrials = await Promise.all(photos.map(async (p, idx) => {
+    const ev = await methodBrandMarks.buildLocalMethodMarkEvidence(p, mainSet);
+    const trial = await runMethodSampleTrial(base, witnesses[idx]!, { ...p, markEvidence: ev }, {});
+    if (!trial || !await acceptMethodSampleTrial(trial)) {
+      throw new Error(`Unexpected proof trial failure for ${p.identity}: ${trial?.result.receipt.failures.join(',')}`);
+    }
+    return trial;
+  }));
+  const removeProof = await createMethodSampleProof(
+    { version: base, parameters: {}, samples: witnesses },
+    proofTrials,
+  );
+  if (!removeProof) throw new Error('Expected proof');
+  const targets = witnesses.map(witness => ({ documentRefId: witness.id, source: witness }));
+  const proj = {
+    ...s.project,
+    documents: photos.map((p, idx) => ({
+      thumbnail: null, id: p.identity, title: `Photo ${idx}`, addedAt: 1, width: p.width, height: p.height, layerCount: 1,
+      revisionAtAdd: 1, source: { kind: 'snapshot' as const, tileDocumentId: `cold-tile-${idx}`, fidelity: 'editable' as const }, versions: [],
+    })),
+  };
+  const sub = await createProjectMethodSubmission({
+    id: 'cold-resume-job', dedupeKey: 'cold-resume', project: proj, version: base, proof: removeProof, targets,
+  });
+  await s.database.submit(sub);
+
+  const firstClaim = await s.database.claim('cold-resume-job', 'tab-1', 100_000);
+  if (firstClaim.status !== 'claimed') throw new Error('Expected claim');
+  let learnedCalls = 0;
+  let capturedPhotoSetDigest = '';
+  const readPhoto = async (_p: typeof s.project, id: string) => photos.find(p => p.identity === id)!;
+  let pausedOnce = false;
+  await runProjectMethodJob(firstClaim.job, firstClaim.fence, s.database, {
+    readSource: readPhoto,
+    learnBrandMarks: async (_p, _d, photoSetDigest) => {
+      learnedCalls++;
+      capturedPhotoSetDigest = photoSetDigest;
+      const learner = createBrandMarkLearner();
+      for (const p of photos) {
+        const fitted = downsamplePixelBuffer({ width: p.width, height: p.height, data: p.rgba }, BRAND_MARK_LEARN_MAX_EDGE);
+        learner.add({ width: fitted.width, height: fitted.height, rgba: fitted.data });
+      }
+      return learner.finish();
+    },
+  }, async () => proj, {
+    assertActive() {},
+    checkpoint: async () => {
+      if (!pausedOnce) {
+        const cur = (await s.database.load('cold-resume-job')).job;
+        if ((cur?.batchSummary?.nextOrdinal ?? 0) >= 1) {
+          pausedOnce = true;
+          await s.database.requestControl('cold-resume-job', 'pause', 'tab-1');
+        }
+      }
+    },
+  });
+  expect(learnedCalls).toBe(1);
+  const pausedJob = (await s.database.load('cold-resume-job')).job!;
+  expect(pausedJob.status).toBe('paused');
+  expect(pausedJob.methodMarkLearning).toEqual({ status: 'ok', photoSetDigest: capturedPhotoSetDigest, markSetDigest: mainSetDigest });
+  expect((await s.database.listItems('cold-resume-job')).items[0]!.status).toBe('succeeded');
+
+  // Now simulate a true cold resume of a job stored on main: main's markSetDigest is recorded on the job,
+  // detached markSet payload is unavailable, and item 0 is already staged from before the reload.
+  const coldDb = new Proxy(s.database, {
+    get(target, prop, receiver) {
+      if (prop === 'readProjectMethodMarkSetJson') return async () => null;
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  // Evict any in-memory entry by using a fresh job with mainSetDigest recorded directly and no detached payload.
+  const coldSub = await createProjectMethodSubmission({
+    id: 'cold-resume-job-2', dedupeKey: 'cold-resume-2', project: proj, version: base, proof: removeProof, targets,
+  });
+  await s.database.submit(coldSub);
+  const coldClaim = await s.database.claim('cold-resume-job-2', 'tab-cold', 100_000);
+  if (coldClaim.status !== 'claimed') throw new Error('Expected cold claim');
+  expect(await s.database.recordProjectMethodMarkLearning(
+    'cold-resume-job-2',
+    coldClaim.fence,
+    { status: 'ok', photoSetDigest: capturedPhotoSetDigest, markSetDigest: mainSetDigest },
+    false,
+    null,
+  )).toMatchObject({ status: 'updated' });
+  // Stage item 0 before cold resume so we verify it is NOT withdrawn on resume.
+  await s.database.beginItem('cold-resume-job-2', coldClaim.fence, 0);
+  const ev0 = await methodBrandMarks.buildLocalMethodMarkEvidence(photos[0]!, mainSet);
+  const res0 = await runLocalMethod(base.definition, { ...photos[0]!, markEvidence: ev0 }, removeProof.parameters);
+  if (res0.status !== 'checks-passed') throw new Error(`Expected photo 0 checks-passed, got ${res0.receipt.failures.join(',')}`);
+  const rec0 = await createMethodCandidateRecord('cold-resume-job-2', 0, res0);
+  expect(await s.database.stageMethodCandidate('cold-resume-job-2', coldClaim.fence, rec0)).toMatchObject({ status: 'updated' });
+
+  let coldLearnCalls = 0;
+  const refreshedCold = (await s.database.load('cold-resume-job-2')).job!;
+  await runProjectMethodJob(refreshedCold, coldClaim.fence, coldDb, {
+    readSource: readPhoto,
+    learnBrandMarks: async () => {
+      coldLearnCalls++;
+      const learner = createBrandMarkLearner();
+      for (const p of photos) {
+        const fitted = downsamplePixelBuffer({ width: p.width, height: p.height, data: p.rgba }, BRAND_MARK_LEARN_MAX_EDGE);
+        learner.add({ width: fitted.width, height: fitted.height, rgba: fitted.data });
+      }
+      return learner.finish();
+    },
+  }, async () => proj, { assertActive() {} });
+
+  expect(coldLearnCalls).toBe(1);
+  const finalJob = (await s.database.load('cold-resume-job-2')).job!;
+  expect(finalJob.methodMarkLearning).toEqual({ status: 'ok', photoSetDigest: capturedPhotoSetDigest, markSetDigest: mainSetDigest });
+  const finalItems = (await s.database.listItems('cold-resume-job-2')).items;
+  expect(finalItems.map(item => item.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
+  expect(await s.database.readMethodCandidate('cold-resume-job-2', 0)).not.toBeNull();
+}, 30_000);

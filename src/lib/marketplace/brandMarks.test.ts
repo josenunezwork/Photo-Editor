@@ -6,16 +6,23 @@ import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import {
+  APPROVED_MARGIN_MARK_RULES,
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
+  cleanApprovedDetachedMarginMarks,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
+  groupProposedMarginMarks,
   learnBrandMarks,
+  matchApprovedMarginMark,
   matchReplacementMarkOnSource,
+  proposeDetachedMarginMarks,
+  verifyBrandMarkTemplateOnSource,
   type BrandMarkRaster,
 } from './brandMarks';
 
@@ -1411,4 +1418,745 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       })?.status, `${logo.name} altered`).toBe('differs');
     }
   }, 60_000);
+});
+
+/** Paints thin-stroke block letters (E/H/L/I-like 2 px stems) in a horizontal line on a plain margin. */
+function paintThinGlyphLine(
+  image: BrandMarkRaster,
+  x0: number,
+  y0: number,
+  count: number,
+  glyphW: number,
+  glyphH: number,
+  stepX: number,
+  rgb: readonly [number, number, number] = [95, 95, 95],
+  stroke = 2,
+) {
+  for (let i = 0; i < count; i++) {
+    const gx = x0 + i * stepX;
+    // Left vertical stem
+    paintRect(image, gx, y0, stroke, glyphH, rgb);
+    if (i % 3 === 0) {
+      // E-shape thin bars
+      paintRect(image, gx, y0, glyphW, stroke, rgb);
+      paintRect(image, gx, y0 + Math.floor(glyphH / 2), Math.max(2, glyphW - 2), stroke, rgb);
+      paintRect(image, gx, y0 + glyphH - stroke, glyphW, stroke, rgb);
+    } else if (i % 3 === 1) {
+      // H-shape thin bars
+      paintRect(image, gx + glyphW - stroke, y0, stroke, glyphH, rgb);
+      paintRect(image, gx, y0 + Math.floor(glyphH / 2), glyphW, stroke, rgb);
+    } else {
+      // L-shape + i-dot above
+      paintRect(image, gx, y0 + glyphH - stroke, glyphW, stroke, rgb);
+      paintRect(image, gx + Math.floor(glyphW / 2), y0 - 4, stroke, stroke, rgb);
+    }
+  }
+}
+
+describe('findAndCleanDetachedMarginText and wrong-result guards', () => {
+  it('cleans multi-line detached thin-stroke captions on plain margins (including short sibling lines and i-dots)', () => {
+    const img = canvas(600, 600, [255, 255, 255]);
+    // Main product on the right half
+    paintRect(img, 320, 70, 220, 460, [68, 76, 88]);
+    // Grounded soft floor shadow beneath product
+    paintRect(img, 310, 530, 240, 12, [232, 232, 232]);
+    // 3 stacked thin-stroke lines on the left plain margin (gap >= 100 px)
+    paintThinGlyphLine(img, 36, 160, 8, 10, 18, 15);
+    paintThinGlyphLine(img, 42, 192, 6, 10, 18, 15);
+    // Short sibling line (3 glyphs, like "order")
+    paintThinGlyphLine(img, 54, 224, 3, 10, 18, 15);
+
+    const res = proposeDetachedMarginMarks(img);
+    expect(res.found).toBe(true);
+    expect(res.lineCount).toBe(3);
+    expect(res.glyphCount).toBeGreaterThanOrEqual(17);
+    expect(res.openedFraction).toBeLessThanOrEqual(DETACHED_MARGIN_TEXT_RULES.maxOpenedFraction);
+    expect(res.surroundPlainShare).toBeGreaterThanOrEqual(DETACHED_MARGIN_TEXT_RULES.minSurroundPlainShare);
+    expect(res.marks.length).toBeGreaterThanOrEqual(1);
+    // Without approval, nothing is cleaned; with explicit approval of the proposed crop, detectOverlayText finds nothing and product pixels stay untouched.
+    expect(cleanApprovedDetachedMarginMarks(img, []).cleaned).toBe(false);
+    const cleaned = cleanApprovedDetachedMarginMarks(img, res.marks.map(m => m.crop));
+    expect(cleaned.cleaned).toBe(true);
+    expect(cleaned.cleanedRgba).toBeInstanceOf(Uint8Array);
+    expect(detectOverlayText({ width: img.width, height: img.height, rgba: cleaned.cleanedRgba! }, null)).toBeNull();
+    const productPixel = (300 * 600 + 420) * 4;
+    expect([cleaned.cleanedRgba![productPixel], cleaned.cleanedRgba![productPixel + 1], cleaned.cleanedRgba![productPixel + 2]]).toEqual([68, 76, 88]);
+  });
+
+  it('never removes a real accessory beside the product (bench, lock, key, or a row of solid hardware)', () => {
+    // 1. Bench + lock + key beside a locker
+    const withAccessories = canvas(600, 600, [255, 255, 255]);
+    paintRect(withAccessories, 330, 60, 220, 470, [60, 72, 90]);
+    // Bench
+    paintRect(withAccessories, 40, 390, 210, 32, [155, 118, 82]);
+    paintRect(withAccessories, 55, 422, 16, 70, [70, 74, 80]);
+    paintRect(withAccessories, 215, 422, 16, 70, [70, 74, 80]);
+    // Solid padlock + key
+    paintRect(withAccessories, 80, 220, 36, 42, [55, 62, 70]);
+    paintRect(withAccessories, 140, 232, 20, 20, [145, 140, 128]);
+    paintRect(withAccessories, 160, 239, 26, 6, [145, 140, 128]);
+    expect(proposeDetachedMarginMarks(withAccessories).found).toBe(false);
+
+    // 2. Row of 6 small solid hardware locks/bolts aligned horizontally (tests morphological opening guard)
+    const solidRow = canvas(600, 600, [255, 255, 255]);
+    paintRect(solidRow, 340, 60, 210, 470, [65, 74, 88]);
+    for (let i = 0; i < 6; i++) {
+      paintRect(solidRow, 36 + i * 32, 240, 22, 24, [72, 76, 84]);
+    }
+    const solidRes = proposeDetachedMarginMarks(solidRow);
+    expect(solidRes.found).toBe(false);
+  });
+
+  it('never treats a thin-stroke product (wire shelf / wire rack) as margin text', () => {
+    const wireRack = canvas(600, 600, [255, 255, 255]);
+    // Outer frame and horizontal/vertical 2 px wire grid
+    paintRect(wireRack, 150, 80, 300, 3, [80, 84, 90]);
+    paintRect(wireRack, 150, 520, 300, 3, [80, 84, 90]);
+    paintRect(wireRack, 150, 80, 3, 443, [80, 84, 90]);
+    paintRect(wireRack, 447, 80, 3, 443, [80, 84, 90]);
+    for (let y = 140; y < 520; y += 60) paintRect(wireRack, 150, y, 300, 2, [88, 92, 98]);
+    for (let x = 180; x < 450; x += 24) paintRect(wireRack, x, 80, 2, 440, [96, 100, 106]);
+    expect(proposeDetachedMarginMarks(wireRack).found).toBe(false);
+  });
+
+  it('leaves the product’s own label on the product completely untouched', () => {
+    const labeled = canvas(600, 600, [255, 255, 255]);
+    paintRect(labeled, 140, 80, 320, 440, [225, 228, 232]);
+    // Label painted directly on the front face of the product
+    paintThinGlyphLine(labeled, 200, 220, 8, 10, 18, 15, [40, 44, 52]);
+    expect(proposeDetachedMarginMarks(labeled).found).toBe(false);
+  });
+
+  it('holds a caption that touches the product’s shadow or sits closer than 1.5% of the photo', () => {
+    const touchesShadow = canvas(600, 600, [255, 255, 255]);
+    paintRect(touchesShadow, 320, 70, 220, 450, [68, 76, 88]);
+    // Continuous soft studio floor shadow extending left under the caption
+    paintRect(touchesShadow, 120, 505, 420, 28, [238, 238, 238]);
+    // Caption touching the soft shadow
+    paintThinGlyphLine(touchesShadow, 125, 494, 8, 10, 18, 15);
+    expect(proposeDetachedMarginMarks(touchesShadow).found).toBe(false);
+
+    // Caption separated by only 4 px (< 1.5% of 600 = 9 px)
+    const tooClose = canvas(600, 600, [255, 255, 255]);
+    paintRect(tooClose, 320, 70, 220, 450, [68, 76, 88]);
+    paintThinGlyphLine(tooClose, 198, 220, 8, 10, 18, 15); // ends at 198 + 7*15 + 10 = 313 -> 7 px gap (< 9 px)
+    expect(proposeDetachedMarginMarks(tooClose).found).toBe(false);
+  });
+
+  it('rejects text over a non-plain background', () => {
+    const busy = canvas(600, 600, [215, 210, 200]);
+    for (let y = 0; y < 600; y++) {
+      for (let x = 0; x < 600; x++) {
+        const v = ((x * 13 + y * 29) % 55) - 27;
+        const p = (y * 600 + x) * 4;
+        busy.rgba[p] = Math.max(0, Math.min(255, 195 + v));
+        busy.rgba[p + 1] = Math.max(0, Math.min(255, 190 + v));
+        busy.rgba[p + 2] = Math.max(0, Math.min(255, 180 + v));
+      }
+    }
+    paintRect(busy, 320, 70, 220, 460, [48, 56, 68]);
+    paintThinGlyphLine(busy, 36, 180, 8, 10, 18, 15, [30, 30, 30]);
+    expect(proposeDetachedMarginMarks(busy).found).toBe(false);
+  });
+
+  it('rejects repeated hardware shapes (five wire hooks, row of identical pegs) that lack text shape diversity', () => {
+    // 1. Five detached wire hooks (thin J-strokes, 208 px from product — exact review Finding #1 construction).
+    const hooks = canvas(600, 600, [255, 255, 255]);
+    paintRect(hooks, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 5; i++) {
+      const hx = 36 + i * 24;
+      paintRect(hooks, hx + 6, 220, 2, 22, [70, 74, 82]);
+      paintRect(hooks, hx, 240, 8, 2, [70, 74, 82]);
+      paintRect(hooks, hx, 234, 2, 8, [70, 74, 82]);
+    }
+    expect(proposeDetachedMarginMarks(hooks).found).toBe(false);
+
+    // 2. Row of 8 identical thin-stroke pegs / vents (>= 6 glyphs, thin stroke, plain surround, only 1 shape).
+    const pegs = canvas(600, 600, [255, 255, 255]);
+    paintRect(pegs, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 8; i++) {
+      const px = 30 + i * 20;
+      paintRect(pegs, px, 220, 2, 20, [75, 78, 84]);
+      paintRect(pegs, px, 220, 10, 2, [75, 78, 84]);
+      paintRect(pegs, px + 8, 220, 2, 20, [75, 78, 84]);
+    }
+    expect(proposeDetachedMarginMarks(pegs).found).toBe(false);
+  });
+
+  it('rejects a handle next to a real caption without erasing the handle or caption', () => {
+    const withHandle = canvas(600, 600, [255, 255, 255]);
+    paintRect(withHandle, 340, 70, 200, 460, [68, 76, 88]);
+    paintThinGlyphLine(withHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
+    // 66-pixel solid handle (6x11) immediately beside the genuine caption inside its padded box.
+    paintRect(withHandle, 168, 224, 6, 11, [70, 74, 82]);
+    expect(proposeDetachedMarginMarks(withHandle).found).toBe(false);
+
+    // Also test a thicker-stroke solid pull-tab handle (11x6 = 66 px) sitting right below/beside a caption.
+    const withWideHandle = canvas(600, 600, [255, 255, 255]);
+    paintRect(withWideHandle, 340, 70, 200, 460, [68, 76, 88]);
+    paintThinGlyphLine(withWideHandle, 36, 220, 8, 10, 18, 15, [85, 85, 85]);
+    paintRect(withWideHandle, 172, 226, 11, 6, [70, 74, 82]);
+    expect(proposeDetachedMarginMarks(withWideHandle).found).toBe(false);
+  });
+
+  it('never erases lettering sitting on a pale detached lid, shelf, or panel', () => {
+    const paleLid = canvas(600, 600, [255, 255, 255]);
+    paintRect(paleLid, 340, 70, 200, 460, [68, 76, 88]);
+    // Pale detached lid (RGB 240,240,240 — below inkThreshold=22 on white backdrop) with genuine thin lettering on top.
+    paintRect(paleLid, 24, 190, 210, 84, [240, 240, 240]);
+    paintThinGlyphLine(paleLid, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
+    expect(proposeDetachedMarginMarks(paleLid).found).toBe(false);
+
+    // Even paler detached panel (RGB 245,245,245 — delta 10 from white) with lettering on top.
+    const palerPanel = canvas(600, 600, [255, 255, 255]);
+    paintRect(palerPanel, 340, 70, 200, 460, [68, 76, 88]);
+    paintRect(palerPanel, 24, 190, 210, 84, [245, 245, 245]);
+    paintThinGlyphLine(palerPanel, 44, 220, 8, 10, 18, 15, [70, 70, 70]);
+    expect(proposeDetachedMarginMarks(palerPanel).found).toBe(false);
+  });
+
+  it('rejects a dotted leader line and a dimension line with arrowheads and numbers', () => {
+    // 1. Standalone dotted leader line
+    const dots = canvas(600, 600, [255, 255, 255]);
+    paintRect(dots, 360, 70, 200, 460, [68, 76, 88]);
+    for (let i = 0; i < 12; i++) {
+      paintRect(dots, 36 + i * 16, 228, 4, 4, [90, 90, 90]);
+    }
+    expect(proposeDetachedMarginMarks(dots).found).toBe(false);
+
+    // 2. Dimension line with arrowheads and numbers:  <----- 36" x 18" ----->
+    const dimLine = canvas(600, 600, [255, 255, 255]);
+    paintRect(dimLine, 360, 70, 200, 460, [68, 76, 88]);
+    // Left arrowhead + left shaft
+    for (let k = 0; k < 6; k++) paintRect(dimLine, 24 + k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    paintRect(dimLine, 30, 228, 34, 2, [70, 70, 70]);
+    // 6-glyph varied label in the middle
+    paintThinGlyphLine(dimLine, 70, 220, 6, 10, 18, 15, [70, 70, 70]);
+    // Right shaft + right arrowhead
+    paintRect(dimLine, 166, 228, 34, 2, [70, 70, 70]);
+    for (let k = 0; k < 6; k++) paintRect(dimLine, 200 - k, 229 - k, 2, 1 + 2 * k, [70, 70, 70]);
+    expect(proposeDetachedMarginMarks(dimLine).found).toBe(false);
+  });
+
+  it('rejects detached captions exceeding total removed area or component-count caps', () => {
+    // Dense block of many genuine thin-stroke varied lines exceeding the count/area cap.
+    const hugeCaption = canvas(600, 600, [255, 255, 255]);
+    paintRect(hugeCaption, 420, 50, 150, 500, [68, 76, 88]);
+    for (let row = 0; row < 14; row++) {
+      paintThinGlyphLine(hugeCaption, 24, 40 + row * 34, 16, 10, 18, 18, [85, 85, 85]);
+    }
+    const res = proposeDetachedMarginMarks(hugeCaption);
+    expect(res.found).toBe(false);
+  });
+});
+
+describe('universal bounded logo alignment search', () => {
+  const paintCornerLogo = (
+    image: BrandMarkRaster,
+    x0: number,
+    y0: number,
+    primaryRgb: readonly [number, number, number] = [28, 64, 124],
+    secondaryRgb: readonly [number, number, number] = [68, 76, 88],
+    letterVariant = false,
+  ) => {
+    paintRect(image, x0, y0, 12, 24, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 2, 14, 4, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 10, 10, 4, primaryRgb);
+    paintRect(image, x0 + 18, y0 + 18, 14, 4, primaryRgb);
+    if (letterVariant) {
+      paintRect(image, x0 + 40, y0 + 2, 4, 20, secondaryRgb);
+      paintRect(image, x0 + 40, y0 + 2, 24, 4, secondaryRgb);
+      paintRect(image, x0 + 60, y0 + 2, 4, 20, secondaryRgb);
+    } else {
+      paintRect(image, x0 + 40, y0 + 4, 26, 4, secondaryRgb);
+      paintRect(image, x0 + 50, y0 + 4, 4, 18, secondaryRgb);
+      paintRect(image, x0 + 72, y0 + 4, 12, 18, secondaryRgb);
+    }
+  };
+
+  const learnLogo = () => {
+    const photos = [0, 1, 2].map(i => {
+      const img = canvas(400, 400);
+      paintRect(img, 80 + i * 14, 50 + i * 10, 160, 220, [90 + i * 25, 108, 124]);
+      paintCornerLogo(img, 296, 356);
+      return img;
+    });
+    return learnBrandMarks(photos);
+  };
+
+  it('exposes the ±1 px alignment search radius and resolves 1-px offset universally while rejecting 2-px shift, second logo, foreign patch, recoloured, and re-lettered marks', () => {
+    expect(BRAND_MARK_RULES.alignmentSearchRadiusPx).toBe(1);
+    const set = learnLogo();
+    const tmpl = set.templates[0]!;
+    expect(tmpl).toBeDefined();
+
+    // Base photo with exact logo placement
+    const basePhoto = canvas(400, 400);
+    paintRect(basePhoto, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(basePhoto, 296, 356);
+    const exactHit = findBrandMark(basePhoto, set);
+    expect(exactHit).not.toBeNull();
+    expect(exactHit!.onPlainBackground).toBe(true);
+    const baseBox = exactHit!.templateBox;
+
+    // 1) A 1-px offset templateBox matches cleanly on ALL paths (no leave-out option needed).
+    const shifted1 = verifyBrandMarkTemplateOnSource(basePhoto, {
+      corner: tmpl.corner,
+      templateBox: { ...baseBox, x: baseBox.x + 1 },
+      templatePatchRgba: tmpl.patchRgba,
+      templatePatchInk: tmpl.patchInk,
+    });
+    expect(shifted1.matched).toBe(true);
+    if (shifted1.matched) {
+      expect(shifted1.onPlainBackground).toBe(true);
+      expect(shifted1.hasUnexplainedInk).toBe(false);
+    }
+
+    // 2) A logo shifted by 2 px or more from templateBox stays held (unmatched or unexplained ink).
+    for (const shift of [2, -2, 3]) {
+      const shifted2 = verifyBrandMarkTemplateOnSource(basePhoto, {
+        corner: tmpl.corner,
+        templateBox: { ...baseBox, x: baseBox.x + shift },
+        templatePatchRgba: tmpl.patchRgba,
+        templatePatchInk: tmpl.patchInk,
+      });
+      if (shifted2.matched) {
+        expect(shifted2.onPlainBackground, `shift ${shift} must not clear`).toBe(false);
+        expect(shifted2.hasUnexplainedInk, `shift ${shift} must keep unexplained ink`).toBe(true);
+      }
+    }
+
+    // 3) A second logo placed beside the learned logo in the corner -> held.
+    const withSecondLogo = canvas(400, 400);
+    paintRect(withSecondLogo, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(withSecondLogo, 296, 356);
+    paintRect(withSecondLogo, 274, 360, 16, 16, [150, 32, 36]);
+    const secondHit = verifyBrandMarkTemplateOnSource(withSecondLogo, {
+      corner: tmpl.corner,
+      templateBox: { x: baseBox.x - 16, y: baseBox.y, width: baseBox.width + 16, height: baseBox.height },
+      templatePatchRgba: tmpl.patchRgba,
+      templatePatchInk: tmpl.patchInk,
+    });
+    if (secondHit.matched) expect(secondHit.onPlainBackground).toBe(false);
+
+    // 4) A foreign patch inside the old logo -> held.
+    const withForeignPatch = canvas(400, 400);
+    paintRect(withForeignPatch, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(withForeignPatch, 296, 356);
+    paintRect(withForeignPatch, 330, 368, 6, 6, [180, 36, 36]);
+    const patchHit = findBrandMark(withForeignPatch, set);
+    if (patchHit) {
+      expect(patchHit.onPlainBackground).toBe(false);
+      expect(patchHit.hasUnexplainedInk).toBe(true);
+    }
+
+    // 5) A recoloured logo -> held.
+    const recoloured = canvas(400, 400);
+    paintRect(recoloured, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(recoloured, 296, 356, [180, 28, 36], [160, 40, 40]);
+    const recolourHit = findBrandMark(recoloured, set);
+    if (recolourHit) expect(recolourHit.onPlainBackground).toBe(false);
+
+    // 6) A re-lettered logo -> held.
+    const relettered = canvas(400, 400);
+    paintRect(relettered, 92, 60, 160, 220, [102, 118, 130]);
+    paintCornerLogo(relettered, 296, 356, [28, 64, 124], [68, 76, 88], true);
+    const reletterHit = findBrandMark(relettered, set);
+    if (reletterHit) expect(reletterHit.onPlainBackground).toBe(false);
+
+    // 7) Positive expected-ink coverage at every candidate offset: painting over the first letter of a two-tone
+    //    badge with its neighboring blue pill background (reviewer locker-81 attack) must stay held even at ±1 px offset.
+    expect(BRAND_MARK_RULES.minExpectedInkCoverage).toBeGreaterThanOrEqual(0.9);
+    const paintBluePillBadge = (img: BrandMarkRaster, x: number, y: number, w: number, h: number, paintOutFirstLetter = false) => {
+      const pillH = Math.round(h * 0.62);
+      const border = Math.max(2, Math.round(h * 0.07));
+      paintRect(img, x + border, y, w - border * 2, pillH, [24, 24, 24]);
+      paintRect(img, x, y + border, w, pillH - border * 2, [24, 24, 24]);
+      paintRect(img, x + border, y + border, w - border * 2, pillH - border * 2, [190, 198, 222]);
+      const letterY = y + Math.round(pillH * 0.22);
+      const letterH = Math.max(4, Math.round(pillH * 0.56));
+      const letterW = Math.max(4, Math.round(w * 0.085));
+      for (let k = 0; k < 7; k++) {
+        if (paintOutFirstLetter && k === 0) continue;
+        paintRect(img, x + Math.round(w * (0.09 + k * 0.12)), letterY, letterW, letterH, [22, 22, 24]);
+      }
+      const tagY = y + Math.round(h * 0.88);
+      for (let k = 0; k < 12; k++) {
+        paintRect(img, x + Math.round(w * (0.08 + k * 0.072)), tagY, Math.max(2, Math.round(w * 0.03)), Math.max(2, Math.round(h * 0.08)), [44, 44, 44]);
+      }
+    };
+    const pillSamples = [0, 1, 2, 3].map(i => {
+      const img = canvas(600, 600);
+      paintRect(img, 140 + i * 35, 30 + i * 25, 220 + (i % 2) * 80, 360 - i * 20, [60 + i * 50, 90 + ((i + 1) % 3) * 45, 170 - i * 35]);
+      paintBluePillBadge(img, 24, 520, 160, 56, false);
+      return img;
+    });
+    const pillSet = learnBrandMarks(pillSamples);
+    expect(pillSet.templates).toHaveLength(1);
+    const pillTmpl = pillSet.templates[0]!;
+
+    const intactPill = canvas(600, 600);
+    paintRect(intactPill, 220, 50, 260, 420, [112, 118, 128]);
+    paintBluePillBadge(intactPill, 24, 520, 160, 56, false);
+    const intactHit = findBrandMark(intactPill, pillSet);
+    expect(intactHit).not.toBeNull();
+    expect(intactHit!.onPlainBackground).toBe(true);
+
+    // Paint over the first letter with the neighboring blue pill colour: must stay held in BOTH finder and offset search.
+    const erasedFirstLetter = canvas(600, 600);
+    paintRect(erasedFirstLetter, 220, 50, 260, 420, [112, 118, 128]);
+    paintBluePillBadge(erasedFirstLetter, 24, 520, 160, 56, true);
+    const erasedFinderHit = findBrandMark(erasedFirstLetter, pillSet);
+    expect(erasedFinderHit === null || !erasedFinderHit.onPlainBackground).toBe(true);
+    for (const dx of [-1, 0, 1]) {
+      const erasedVerify = verifyBrandMarkTemplateOnSource(erasedFirstLetter, {
+        corner: pillTmpl.corner,
+        templateBox: { ...intactHit!.templateBox, x: intactHit!.templateBox.x + dx },
+        templatePatchRgba: pillTmpl.patchRgba,
+        templatePatchInk: pillTmpl.patchInk,
+      });
+      expect(!erasedVerify.matched || !erasedVerify.onPlainBackground).toBe(true);
+    }
+  });
+});
+
+describe('D1 human-approved detached margin marks (proposer, template grouping, and exact erasure)', () => {
+  const paintThinVariedGlyphs = (img: BrandMarkRaster, x0: number, y0: number, count: number, rgb: readonly [number, number, number] = [80, 80, 80]) => {
+    for (let i = 0; i < count; i++) {
+      const gx = x0 + i * 16;
+      paintRect(img, gx, y0, 2, 18, rgb);
+      if (i % 3 === 0) {
+        paintRect(img, gx, y0, 10, 2, rgb);
+        paintRect(img, gx, y0 + 8, 8, 2, rgb);
+        paintRect(img, gx, y0 + 16, 10, 2, rgb);
+      } else if (i % 3 === 1) {
+        paintRect(img, gx + 8, y0, 2, 18, rgb);
+        paintRect(img, gx, y0 + 8, 10, 2, rgb);
+      } else {
+        paintRect(img, gx, y0 + 16, 10, 2, rgb);
+      }
+    }
+  };
+
+  const paintMixedThinHardwareRow = (img: BrandMarkRaster, x0: number, y0: number, count = 6) => {
+    // Wire hook, knob, key, hinge, latch, label holder — 6 distinct thin silhouettes on one baseline.
+    const rgb: readonly [number, number, number] = [78, 82, 88];
+    const parts: (() => void)[] = [
+      // 1. Wire hook
+      () => { paintRect(img, x0 + 4, y0, 2, 14, rgb); paintRect(img, x0 + 4, y0 + 14, 7, 2, rgb); paintRect(img, x0 + 9, y0 + 10, 2, 6, rgb); },
+      // 2. Knob outline
+      () => { paintRect(img, x0 + 22, y0 + 4, 10, 2, rgb); paintRect(img, x0 + 22, y0 + 14, 10, 2, rgb); paintRect(img, x0 + 22, y0 + 4, 2, 12, rgb); paintRect(img, x0 + 30, y0 + 4, 2, 12, rgb); },
+      // 3. Key
+      () => { paintRect(img, x0 + 40, y0 + 2, 8, 2, rgb); paintRect(img, x0 + 40, y0 + 2, 2, 14, rgb); paintRect(img, x0 + 40, y0 + 10, 10, 2, rgb); paintRect(img, x0 + 48, y0 + 10, 2, 6, rgb); },
+      // 4. Hinge
+      () => { paintRect(img, x0 + 58, y0, 2, 18, rgb); paintRect(img, x0 + 60, y0 + 4, 6, 2, rgb); paintRect(img, x0 + 60, y0 + 12, 6, 2, rgb); paintRect(img, x0 + 66, y0, 2, 18, rgb); },
+      // 5. Latch
+      () => { paintRect(img, x0 + 76, y0 + 2, 10, 2, rgb); paintRect(img, x0 + 84, y0 + 2, 2, 14, rgb); paintRect(img, x0 + 76, y0 + 14, 6, 2, rgb); },
+      // 6. Label holder
+      () => { paintRect(img, x0 + 94, y0 + 3, 12, 2, rgb); paintRect(img, x0 + 94, y0 + 13, 12, 2, rgb); paintRect(img, x0 + 94, y0 + 3, 2, 12, rgb); paintRect(img, x0 + 104, y0 + 3, 2, 12, rgb); },
+    ];
+    for (let i = 0; i < Math.min(count, parts.length); i++) parts[i]!();
+  };
+
+  it('never erases anything when nothing is approved, exposes separate hardware as its own crop, and holds when hardware remains unapproved', () => {
+    // Construct a photo with a genuine caption AND a separate 3-part thin hardware row below it.
+    const photo = canvas(600, 600, [255, 255, 255]);
+    paintRect(photo, 350, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(photo, 36, 160, 8);
+    paintMixedThinHardwareRow(photo, 36, 210, 3);
+
+    const proposal = proposeDetachedMarginMarks(photo);
+    // 1) With nothing approved: zero pixels changed!
+    const noneCleaned = cleanApprovedDetachedMarginMarks(photo, []);
+    expect(noneCleaned.cleaned).toBe(false);
+    expect(noneCleaned.cleanedRgba).toBeNull();
+
+    // 2) Hardware row is proposed as its own separate crop from the caption.
+    expect(proposal.found).toBe(true);
+    expect(proposal.marks.length).toBe(2);
+
+    // 3) Approving ONLY the caption crop leaves the photo held (zero pixels changed) while the hardware crop remains unticked.
+    const onlyCaption = cleanApprovedDetachedMarginMarks(photo, [proposal.marks[0]!.crop]);
+    expect(onlyCaption.cleaned).toBe(false);
+    expect(onlyCaption.cleanedRgba).toBeNull();
+
+    // 4) Approving a clean caption template does NOT match a caption with an extra short arrow at its end.
+    const withArrow = canvas(600, 600, [255, 255, 255]);
+    paintRect(withArrow, 350, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(withArrow, 36, 160, 8);
+    // Short arrow at the end of the caption line aimed at the product.
+    paintRect(withArrow, 174, 168, 12, 2, [80, 80, 80]);
+    paintRect(withArrow, 182, 165, 2, 8, [80, 80, 80]);
+    const arrowAttempt = cleanApprovedDetachedMarginMarks(withArrow, [proposal.marks[0]!.crop]);
+    expect(arrowAttempt.cleaned).toBe(false);
+    expect(arrowAttempt.cleanedRgba).toBeNull();
+  });
+
+  it('holds every review construction with zero pixels changed when unticked, groups identical captions across photos, and enforces the 24-mark cap', () => {
+    const makeBase = () => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      return img;
+    };
+
+    // 1. Mixed 6-part thin hardware row
+    const mixedHardware = makeBase();
+    paintMixedThinHardwareRow(mixedHardware, 36, 240, 6);
+
+    // 2. Five wire hooks
+    const hooks = makeBase();
+    for (let i = 0; i < 5; i++) {
+      paintRect(hooks, 36 + i * 24, 240, 2, 14, [75, 75, 75]);
+      paintRect(hooks, 36 + i * 24, 254, 8, 2, [75, 75, 75]);
+      paintRect(hooks, 42 + i * 24, 248, 2, 8, [75, 75, 75]);
+    }
+
+    // 3. Thin handle beside caption
+    const handleBeside = makeBase();
+    paintThinVariedGlyphs(handleBeside, 36, 220, 7);
+    paintRect(handleBeside, 162, 220, 2, 18, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 8, 2, [80, 80, 80]);
+    paintRect(handleBeside, 162, 236, 8, 2, [80, 80, 80]);
+
+    // 4. Digits 1-6 on near-white tags (RGB 250, 250, 250)
+    const nearWhiteTags = makeBase();
+    paintRect(nearWhiteTags, 28, 210, 150, 36, [250, 250, 250]);
+    paintThinVariedGlyphs(nearWhiteTags, 36, 220, 6);
+
+    // 5. Open-stencil digits 1-6
+    const stencilDigits = makeBase();
+    paintThinVariedGlyphs(stencilDigits, 36, 220, 6);
+
+    // 6. Two side-by-side distinct caption columns
+    const twoCols = makeBase();
+    paintThinVariedGlyphs(twoCols, 24, 160, 6);
+    paintThinVariedGlyphs(twoCols, 170, 160, 7);
+
+    // 7. Short arrow at end of caption
+    const shortArrow = makeBase();
+    paintThinVariedGlyphs(shortArrow, 36, 220, 7);
+    paintRect(shortArrow, 160, 228, 12, 2, [80, 80, 80]);
+    paintRect(shortArrow, 168, 225, 2, 8, [80, 80, 80]);
+
+    for (const [name, img] of [
+      ['mixedHardware', mixedHardware],
+      ['hooks', hooks],
+      ['handleBeside', handleBeside],
+      ['nearWhiteTags', nearWhiteTags],
+      ['stencilDigits', stencilDigits],
+      ['twoCols', twoCols],
+      ['shortArrow', shortArrow],
+    ] as const) {
+      const before = img.rgba.slice();
+      const res = cleanApprovedDetachedMarginMarks(img, []);
+      expect(res.cleaned, `${name} must stay held with nothing approved`).toBe(false);
+      expect(res.cleanedRgba, `${name} must not produce cleaned pixels`).toBeNull();
+      expect(img.rgba, `${name} source bytes must stay untouched`).toEqual(before);
+    }
+
+    // Two side-by-side caption columns produce two separate crops; approving only column 1 keeps the photo held.
+    const twoColProp = proposeDetachedMarginMarks(twoCols);
+    expect(twoColProp.found).toBe(true);
+    expect(twoColProp.marks.length).toBe(2);
+    expect(cleanApprovedDetachedMarginMarks(twoCols, [twoColProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    // Grouping identical captions across 3 photos produces 1 group (on 3 photos), not 3.
+    const sharedPhotos = [0, 1, 2].map(i => {
+      const p = canvas(600, 600, [255, 255, 255]);
+      paintRect(p, 350 + i * 8, 60, 180, 460, [60 + i * 20, 76, 88]);
+      paintThinVariedGlyphs(p, 36 + i * 2, 200, 7);
+      return { photoId: `p-${i}`, image: p };
+    });
+    const grouped = groupProposedMarginMarks(sharedPhotos);
+    expect(grouped.overflow).toBe(false);
+    expect(grouped.groups).toHaveLength(1);
+    expect(grouped.groups[0]!.photoIds).toEqual(['p-0', 'p-1', 'p-2']);
+
+    // Exceeding the distinct-mark cap returns overflow: true.
+    expect(APPROVED_MARGIN_MARK_RULES.maxReviewableMarks).toBe(24);
+    const overflowPhotos = [0, 1, 2].map(i => {
+      const p = makeBase();
+      paintThinVariedGlyphs(p, 36, 180, 6 + i);
+      return { photoId: `o-${i}`, image: p };
+    });
+    const overflowed = groupProposedMarginMarks(overflowPhotos, 2);
+    expect(overflowed.overflow).toBe(true);
+    expect(overflowed.groups).toHaveLength(0);
+
+    // Direct matchApprovedMarginMark rejects a colour-shifted mark.
+    const tinted = makeBase();
+    paintThinVariedGlyphs(tinted, 36, 200, 7, [180, 30, 30]);
+    const tintedProp = proposeDetachedMarginMarks(tinted);
+    expect(tintedProp.found).toBe(true);
+    expect(matchApprovedMarginMark(tinted, tintedProp.marks[0]!, grouped.groups[0]!.crop)).toBeNull();
+  });
+
+  it('erases only the approved crop visible ink support plus a <= 2 px adjacent anti-alias fringe and holds when a light fitting sits between caption lines', () => {
+    expect(APPROVED_MARGIN_MARK_RULES.eraseFringePx).toBe(2);
+
+    const makeTwoLineBase = () => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      paintThinVariedGlyphs(img, 36, 170, 8, [80, 80, 80]);
+      paintThinVariedGlyphs(img, 36, 204, 8, [80, 80, 80]);
+      return img;
+    };
+
+    const cleanTwoLine = makeTwoLineBase();
+    const cleanProp = proposeDetachedMarginMarks(cleanTwoLine);
+    expect(cleanProp.found).toBe(true);
+    expect(cleanProp.marks).toHaveLength(1);
+    const approvedCrop = cleanProp.marks[0]!.crop;
+
+    // 1) Reviewer construction: a separate 23x5 light fitting at (74, 192) in RGB (244, 244, 244) between the two lines.
+    const withFitting = makeTwoLineBase();
+    paintRect(withFitting, 74, 192, 23, 5, [244, 244, 244]);
+    const fittingBefore = withFitting.rgba.slice();
+
+    const fittingProp = proposeDetachedMarginMarks(withFitting);
+    if (fittingProp.found && fittingProp.marks.length > 0) {
+      const m = fittingProp.marks[0]!;
+      // Crop rendered from visible support must have alpha=0 over the detached fitting.
+      for (let y = 192; y < 197; y++) {
+        for (let x = 74; x < 97; x++) {
+          const lx = x - m.box.x;
+          const ly = y - m.box.y;
+          if (lx >= 0 && lx < m.crop.width && ly >= 0 && ly < m.crop.height) {
+            expect(m.crop.rgba[(ly * m.crop.width + lx) * 4 + 3]).toBe(0);
+          }
+        }
+      }
+      // Approving either the clean crop or the fitting photo's own crop must hold and erase 0 fitting pixels.
+      expect(matchApprovedMarginMark(withFitting, m, approvedCrop)).toBeNull();
+      expect(matchApprovedMarginMark(withFitting, m, m.crop)).toBeNull();
+      expect(cleanApprovedDetachedMarginMarks(withFitting, [m.crop]).cleaned).toBe(false);
+    }
+
+    const cleanedWithFitting = cleanApprovedDetachedMarginMarks(withFitting, [approvedCrop]);
+    expect(cleanedWithFitting.cleaned).toBe(false);
+    expect(cleanedWithFitting.cleanedRgba).toBeNull();
+    expect(withFitting.rgba).toEqual(fittingBefore);
+
+    // 2) Clean two-line caption cleans cleanly with 0 pixels changed more than 2 px from visible approved ink.
+    const cleaned = cleanApprovedDetachedMarginMarks(cleanTwoLine, [approvedCrop]);
+    expect(cleaned.cleaned).toBe(true);
+    expect(cleaned.cleanedRgba).not.toBeNull();
+    const box = cleanProp.marks[0]!.box;
+    const out = cleaned.cleanedRgba!;
+    const fringeSq = APPROVED_MARGIN_MARK_RULES.eraseFringePx * APPROVED_MARGIN_MARK_RULES.eraseFringePx;
+    let changedBeyond2Px = 0;
+    for (let y = 0; y < cleanTwoLine.height; y++) {
+      for (let x = 0; x < cleanTwoLine.width; x++) {
+        const p = (y * cleanTwoLine.width + x) * 4;
+        if (out[p] === cleanTwoLine.rgba[p] && out[p + 1] === cleanTwoLine.rgba[p + 1] && out[p + 2] === cleanTwoLine.rgba[p + 2]) {
+          continue;
+        }
+        let nearVisible = false;
+        const lx = x - box.x;
+        const ly = y - box.y;
+        for (let dy = -2; dy <= 2 && !nearVisible; dy++) {
+          const cy = ly + dy;
+          if (cy < 0 || cy >= approvedCrop.height) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dy * dy > fringeSq) continue;
+            const cx = lx + dx;
+            if (cx >= 0 && cx < approvedCrop.width && approvedCrop.rgba[(cy * approvedCrop.width + cx) * 4 + 3]! > 0) {
+              nearVisible = true;
+              break;
+            }
+          }
+        }
+        if (!nearVisible) changedBeyond2Px++;
+      }
+    }
+    expect(changedBeyond2Px).toBe(0);
+  });
+
+  it('requires bidirectional foreground support agreement (O->Q 1 px tail fails in both directions), splits baseline-adjacent objects, and marks unsplittable marks ambiguous', () => {
+    expect(APPROVED_MARGIN_MARK_RULES.supportMaxUncoveredRadius1Px).toBe(0);
+
+    // Paint a caption whose 4th glyph is a clean hollow 'O' (10x18).
+    const makeCaptionWithO = (withQTail: boolean) => {
+      const img = canvas(600, 600, [255, 255, 255]);
+      paintRect(img, 360, 60, 200, 480, [68, 76, 88]);
+      paintThinVariedGlyphs(img, 36, 200, 7, [80, 80, 80]);
+      // Replace glyph index 3 (x = 36 + 3*16 = 84) with a clean hollow 'O' (10x18).
+      paintRect(img, 84, 200, 10, 18, [255, 255, 255]);
+      paintRect(img, 84, 200, 10, 2, [80, 80, 80]);
+      paintRect(img, 84, 216, 10, 2, [80, 80, 80]);
+      paintRect(img, 84, 200, 2, 18, [80, 80, 80]);
+      paintRect(img, 92, 200, 2, 18, [80, 80, 80]);
+      if (withQTail) {
+        // Reviewer construction: 1-px diagonal tail turning 'O' into 'Q'.
+        for (let k = 0; k < 5; k++) {
+          paintRect(img, 90 + k, 214 + k, 1, 1, [80, 80, 80]);
+        }
+      }
+      return img;
+    };
+
+    const photoO = makeCaptionWithO(false);
+    const photoQ = makeCaptionWithO(true);
+    const propO = proposeDetachedMarginMarks(photoO);
+    const propQ = proposeDetachedMarginMarks(photoQ);
+    expect(propO.found).toBe(true);
+    expect(propQ.found).toBe(true);
+    expect(propO.marks).toHaveLength(1);
+    expect(propQ.marks).toHaveLength(1);
+
+    // 1) Grouping must NOT merge O and Q into one checkbox.
+    const groupedOQ = groupProposedMarginMarks([
+      { photoId: 'photo-o', image: photoO, proposal: propO },
+      { photoId: 'photo-q', image: photoQ, proposal: propQ },
+    ]);
+    expect(groupedOQ.overflow).toBe(false);
+    expect(groupedOQ.groups).toHaveLength(2);
+
+    // 2) Template reuse must fail in BOTH directions (O template cannot match/erase Q; Q template cannot match/erase O).
+    expect(matchApprovedMarginMark(photoQ, propQ.marks[0]!, propO.marks[0]!.crop)).toBeNull();
+    expect(matchApprovedMarginMark(photoO, propO.marks[0]!, propQ.marks[0]!.crop)).toBeNull();
+    expect(cleanApprovedDetachedMarginMarks(photoQ, [propO.marks[0]!.crop]).cleaned).toBe(false);
+    expect(cleanApprovedDetachedMarginMarks(photoO, [propQ.marks[0]!.crop]).cleaned).toBe(false);
+
+    // 3) Baseline-adjacent separate handle or short arrow splits into its own proposal so caption and object have independent approvals.
+    const handleBeside = canvas(600, 600, [255, 255, 255]);
+    paintRect(handleBeside, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(handleBeside, 36, 220, 7, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 2, 18, [80, 80, 80]);
+    paintRect(handleBeside, 162, 220, 8, 2, [80, 80, 80]);
+    paintRect(handleBeside, 162, 236, 8, 2, [80, 80, 80]);
+    const handleProp = proposeDetachedMarginMarks(handleBeside);
+    expect(handleProp.found).toBe(true);
+    expect(handleProp.marks).toHaveLength(2);
+    expect(handleProp.marks.every(m => !m.ambiguous)).toBe(true);
+    // Approving ONLY the caption crop keeps handleBeside held.
+    expect(cleanApprovedDetachedMarginMarks(handleBeside, [handleProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    const shortArrowBeside = canvas(600, 600, [255, 255, 255]);
+    paintRect(shortArrowBeside, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(shortArrowBeside, 36, 220, 7, [80, 80, 80]);
+    paintRect(shortArrowBeside, 160, 228, 12, 2, [80, 80, 80]);
+    paintRect(shortArrowBeside, 168, 225, 2, 8, [80, 80, 80]);
+    const arrowProp = proposeDetachedMarginMarks(shortArrowBeside);
+    expect(arrowProp.found).toBe(true);
+    expect(arrowProp.marks).toHaveLength(2);
+    expect(arrowProp.marks.every(m => !m.ambiguous)).toBe(true);
+    expect(cleanApprovedDetachedMarginMarks(shortArrowBeside, [arrowProp.marks[0]!.crop]).cleaned).toBe(false);
+
+    // 4) Connected (unsplittable) short arrow fused to the last glyph is marked ambiguous and its photo stays held.
+    const fusedArrow = canvas(600, 600, [255, 255, 255]);
+    paintRect(fusedArrow, 360, 60, 200, 480, [68, 76, 88]);
+    paintThinVariedGlyphs(fusedArrow, 36, 220, 7, [80, 80, 80]);
+    // Arrow shaft directly connected to the last glyph (x=132..142) with zero gap.
+    paintRect(fusedArrow, 142, 228, 16, 2, [80, 80, 80]);
+    paintRect(fusedArrow, 154, 224, 2, 10, [80, 80, 80]);
+    const fusedProp = proposeDetachedMarginMarks(fusedArrow);
+    expect(fusedProp.found).toBe(true);
+    expect(fusedProp.marks.some(m => m.ambiguous === true)).toBe(true);
+    const fusedGrouped = groupProposedMarginMarks([{ photoId: 'fused', image: fusedArrow, proposal: fusedProp }]);
+    expect(fusedGrouped.overflow).toBe(false);
+    expect(fusedGrouped.groups.some(g => g.ambiguous === true)).toBe(true);
+    expect(fusedGrouped.photoMarkIds.get('fused')).toBeNull();
+    expect(cleanApprovedDetachedMarginMarks(fusedArrow, fusedProp.marks.map(m => m.crop)).cleaned).toBe(false);
+  });
 });

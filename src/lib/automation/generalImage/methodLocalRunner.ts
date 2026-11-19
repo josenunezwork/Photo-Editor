@@ -22,7 +22,9 @@ import {
 } from './methodRecipeTypes';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
+  applyApprovedMarginMarks,
   clearMarkFromAlpha,
+  decodeApprovedMarginMarkSpecs,
   decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
@@ -114,6 +116,7 @@ export interface LocalMethodDerivedSummary {
   readonly enlargement: number;
   readonly marginAdjusted: boolean;
   readonly effectiveMargin?: number;
+  readonly marginTextLeftOut?: true;
   readonly markAction: 'kept' | 'removed' | 'replaced' | 'not-checked' | 'none';
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
 }
@@ -126,7 +129,7 @@ export function localMethodPlanPayload(input: {
   readonly background: readonly [number, number, number] | null;
   readonly shadow: 'keep' | 'none';
   readonly effects: readonly AdjustmentNode[];
-  readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'markAction' | 'markNotCheckedReason'>;
+  readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'marginTextLeftOut' | 'markAction' | 'markNotCheckedReason'>;
   readonly logo?: { readonly width: number; readonly height: number; readonly box: Rect; readonly rgbaDigest: string };
 }) {
   const { derived, logo, ...base } = input;
@@ -135,6 +138,7 @@ export function localMethodPlanPayload(input: {
     enlargement: derived.enlargement,
     marginAdjusted: derived.marginAdjusted,
     ...(derived.effectiveMargin !== undefined ? { effectiveMargin: derived.effectiveMargin } : {}),
+    ...(derived.marginTextLeftOut ? { marginTextLeftOut: true as const } : {}),
     markAction: derived.markAction,
     ...(derived.markNotCheckedReason !== undefined ? { markNotCheckedReason: derived.markNotCheckedReason } : {}),
     ...(logo ? { logo } : {}),
@@ -150,6 +154,8 @@ export interface LocalMethodReceipt {
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+  /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
+  readonly keepSizeEligible?: boolean;
   readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
@@ -461,15 +467,27 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const replacementLogo = decodedReplacementMark
       ? prepareReplacementLogoLayer(decodedReplacementMark, target)
       : null;
-    const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidenceSnapshot, decodedReplacementMark);
+    const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+    if (approvedMarginMarks.status === 'invalid') return refuse('invalid-margin-marks');
+    const validatedMark = validateLocalMethodMarkEvidence(
+      source,
+      pixelDigest,
+      markEvidenceSnapshot,
+      decodedReplacementMark,
+    );
     if (!validatedMark.ok) return refuse(validatedMark.reason);
     if (validatedMark.markNotCheckedReason) {
       receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
     }
-    if (validatedMark.overlayText === 'high') {
-      return refuse(validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
+    const marginTextOutcome = applyApprovedMarginMarks(
+      source,
+      validatedMark,
+      approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
+    );
+    if (marginTextOutcome.overlayText === 'high') {
+      return refuse(marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }
-    if (validatedMark.overlayText === 'low') return refuse('possible-overlay-text');
+    if (marginTextOutcome.overlayText === 'low') return refuse('possible-overlay-text');
     if (validatedMark.replacementMarkDiffers) return refuse('logo-differs');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
@@ -485,7 +503,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
-    const cleanSource = verifiedPlainMark?.cleanedRgba ? { ...source, rgba: verifiedPlainMark.cleanedRgba } : source;
+    const cleanSource = marginTextOutcome.cleanedRgba ? { ...source, rgba: marginTextOutcome.cleanedRgba } : source;
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
       const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
@@ -513,7 +531,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if ((logosPolicy === 'remove' || logosPolicy === 'replace') && !verifiedPlainMark) {
       // Corner-emptiness excuses a non-matching photo only when the set actually learned at least one shared logo.
       if (validatedMark.setLearnedLogos !== true) return refuse('logo-uncertain');
-      const corners = checkSourceCornerZonesEmpty(source, mask);
+      const corners = checkSourceCornerZonesEmpty(marginTextOutcome.marginTextLeftOut ? cleanSource : source, mask);
       if (!corners.empty) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
@@ -534,11 +552,15 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : planLocalMethodLayout(box, source, target, margin, clippedEdges);
     if (!transform) return refuse('cropped-at-source-frame');
     if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
-    if (transform.scale > maxEnlargement + 0.000001) return refuse('source-enlargement-required');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
+    if (transform.scale > maxEnlargement + 0.000001) {
+      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
+      return refuse('source-enlargement-required');
+    }
     if (whenTooSmall === 'keep-size' && framingOptions
       && isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions)
       && !keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill)) {
+      receipt = { ...receipt, keepSizeEligible: false };
       return refuse('source-enlargement-required');
     }
 
@@ -666,6 +688,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       enlargement,
       marginAdjusted,
       ...(marginAdjusted ? { effectiveMargin } : {}),
+      ...(marginTextOutcome.marginTextLeftOut ? { marginTextLeftOut: true as const } : {}),
       markAction,
       ...(validatedMark.markNotCheckedReason
         ? { markNotCheckedReason: validatedMark.markNotCheckedReason }

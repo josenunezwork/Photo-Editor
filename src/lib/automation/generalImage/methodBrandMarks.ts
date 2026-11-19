@@ -1,12 +1,15 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import {
+  APPROVED_MARGIN_MARK_RULES,
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
+  cleanApprovedDetachedMarginMarks,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -14,9 +17,13 @@ import {
   findBrandMark,
   findRenderedDetachedIslands,
   findRepeatedOverlay,
+  groupProposedMarginMarks,
   learnBrandMarks,
+  matchApprovedMarginMark,
   matchReplacementMarkOnSource,
+  proposeDetachedMarginMarks,
   REPLACEMENT_MARK_PIXEL_RULES,
+  type ApprovedMarginMarkMatch,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -25,11 +32,16 @@ import {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CleanApprovedMarginMarksResult,
   type CornerZonesEmptyResult,
+  type DetachedMarginMarkProposal,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
+  type GroupedProposedMarginMark,
+  type GroupedProposedMarginMarksResult,
   type OverlayTextFinding,
   type OverlayTextKind,
+  type ProposedDetachedMarginMark,
   type RenderedDetachedIslandsFinding,
   type ReplacementMarkMatchInput,
   type ReplacementMarkMatchResult,
@@ -39,11 +51,15 @@ import {
 import type { LocalMethodDerivedSummary } from './methodLocalRunner';
 import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from './methodLocalSubject';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
+import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
+  type GeneralImageMethodApprovedMarginMark,
+  type GeneralImageMethodApprovedMarginText,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
 } from './methodRecipeTypes';
@@ -51,10 +67,13 @@ import type { GeneralImageMethodVersion } from './methodTypes';
 import { bytesToBase64 } from './pixels';
 
 export {
+  APPROVED_MARGIN_MARK_RULES,
   BRAND_MARK_LEARN_MAX_EDGE,
   BRAND_MARK_PATCH,
   BRAND_MARK_RULES,
+  DETACHED_MARGIN_TEXT_RULES,
   checkSourceCornerZonesEmpty,
+  cleanApprovedDetachedMarginMarks,
   createBrandMarkLearner,
   detectEdgeTextOrMarks,
   detectOverlayText,
@@ -63,10 +82,14 @@ export {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  groupProposedMarginMarks,
   KEEP_SIZE_MIN_FILL,
   learnBrandMarks,
+  matchApprovedMarginMark,
   matchReplacementMarkOnSource,
+  proposeDetachedMarginMarks,
   REPLACEMENT_MARK_PIXEL_RULES,
+  type ApprovedMarginMarkMatch,
   type BrandMarkBox,
   type BrandMarkCorner,
   type BrandMarkFinding,
@@ -75,15 +98,23 @@ export {
   type BrandMarkScaleAnchor,
   type BrandMarkSet,
   type BrandMarkTemplate,
+  type CleanApprovedMarginMarksResult,
   type CornerZonesEmptyResult,
+  type DetachedMarginMarkProposal,
   type EdgeTextOrMarksFinding,
   type FrameEdgeSide,
+  type GeneralImageMethodApprovedMarginMark,
+  type GeneralImageMethodApprovedMarginText,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
+  type GroupedProposedMarginMark,
+  type GroupedProposedMarginMarksResult,
   type OverlayTextFinding,
   type OverlayTextKind,
+  type ProposedDetachedMarginMark,
   type RenderedDetachedIslandsFinding,
   type ReplacementMarkMatchInput,
   type ReplacementMarkMatchResult,
@@ -220,6 +251,84 @@ export async function encodeReplacementMarkPng(input: {
     ...(insetX !== undefined ? { insetX } : {}),
     ...(insetY !== undefined ? { insetY } : {}),
   };
+}
+
+/** Encodes a straight-alpha detached margin-mark crop into a bounded, plain-PNG, credential-scanned payload. */
+export async function encodeApprovedMarginMarkPng(
+  crop: BrandMarkRaster,
+): Promise<GeneralImageMethodApprovedMarginMark> {
+  const { width, height, rgba } = crop;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width < 4 || height < 4
+    || width > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension
+    || height > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension
+    || rgba.length !== width * height * 4) {
+    throw new Error('Approved margin mark dimensions or pixel buffer are invalid.');
+  }
+  let visible = 0;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! >= 32) visible++;
+  if (visible < 4) throw new Error('Approved margin mark has too few visible pixels.');
+  const pngBytes = encodeRgba8Png({ width, height, data: rgba });
+  if (pngBytes.byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) {
+    throw new Error(`Approved margin mark PNG exceeds the ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes}-byte limit.`);
+  }
+  const pngBase64 = bytesToBase64(pngBytes);
+  const verified = inspectCredentialSafePlainPngBase64(pngBase64);
+  if (!verified || verified.width !== width || verified.height !== height) {
+    throw new Error('Approved margin mark PNG failed plain-PNG or credential-safety verification.');
+  }
+  const sha256 = await sha256Bytes(pngBytes);
+  return { pngBase64, sha256, width, height };
+}
+
+/** Canonical digest of a human-approved detached margin-mark set. */
+export async function approvedMarginMarkSetDigest(
+  marks: readonly Pick<GeneralImageMethodApprovedMarginMark, 'sha256' | 'width' | 'height'>[],
+): Promise<string> {
+  const canonical = [...marks]
+    .sort((a, b) => a.sha256.localeCompare(b.sha256))
+    .map(m => ({ sha256: m.sha256, width: m.width, height: m.height }));
+  return sha256Text(canonicalStableJson(canonical, {
+    maxDepth: 6,
+    maxNodes: 256,
+    maxStringCodeUnits: 4096,
+    maxUtf8Bytes: 16384,
+  }), { domain: 'general-image-approved-margin-marks-v1' });
+}
+
+/** Deduplicates, sorts, bounds-checks, and digests a non-empty list of approved detached margin marks. */
+export async function buildApprovedMarginTextSetting(
+  marks: readonly GeneralImageMethodApprovedMarginMark[],
+): Promise<GeneralImageMethodApprovedMarginText> {
+  const bySha = new Map<string, GeneralImageMethodApprovedMarginMark>();
+  let totalBytes = 0;
+  for (const mark of marks) {
+    if (bySha.has(mark.sha256)) continue;
+    const verified = inspectCredentialSafePlainPngBase64(mark.pngBase64);
+    if (!verified || verified.width !== mark.width || verified.height !== mark.height) {
+      throw new Error('Approved margin mark failed plain-PNG or credential-safety verification.');
+    }
+    if (await sha256Bytes(verified.bytes) !== mark.sha256) {
+      throw new Error('Approved margin mark digest mismatch.');
+    }
+    totalBytes += verified.byteLength;
+    if (totalBytes > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarkTotalBytes) {
+      throw new Error('Approved margin marks exceed the look storage limit.');
+    }
+    bySha.set(mark.sha256, {
+      pngBase64: mark.pngBase64,
+      sha256: mark.sha256,
+      width: mark.width,
+      height: mark.height,
+    });
+  }
+  const ordered = [...bySha.values()].sort((a, b) => a.sha256.localeCompare(b.sha256));
+  if (ordered.length === 0) throw new Error('At least one approved margin mark is required.');
+  if (ordered.length > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarks) {
+    throw new Error(`Too many approved margin marks (limit ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxApprovedMarginMarks}).`);
+  }
+  const leaveOut = await approvedMarginMarkSetDigest(ordered);
+  return { leaveOut, marks: ordered };
 }
 
 /** Converts a learned set template into a portable replacement-mark PNG for `logos: { policy: 'replace' }`. */
@@ -435,11 +544,12 @@ export interface MethodResultCardNotes {
   readonly enlargementLabel: string | null;
   readonly marginAdjusted: boolean;
   readonly effectiveMargin: number | null;
+  readonly marginTextLeftOut: boolean;
   readonly markAction: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotCheckedReason: LocalMethodMarkNotCheckedReason | null;
 }
 
-/** Extracts display-ready enlargement, native-size margin, and logo-treatment facts from a method receipt. */
+/** Extracts display-ready enlargement, native-size margin, margin-text, and logo-treatment facts from a method receipt. */
 export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | undefined): MethodResultCardNotes {
   const enlargement = typeof derived?.enlargement === 'number' && derived.enlargement > 1.000001 ? derived.enlargement : null;
   const markAction = derived?.markAction && derived.markAction !== 'none' ? derived.markAction : null;
@@ -450,12 +560,13 @@ export function describeMethodResultNotes(derived: LocalMethodDerivedSummary | u
     enlargementLabel: enlargement ? formatEnlargementFactor(enlargement) : null,
     marginAdjusted: derived?.marginAdjusted === true,
     effectiveMargin: typeof derived?.effectiveMargin === 'number' ? derived.effectiveMargin : null,
+    marginTextLeftOut: derived?.marginTextLeftOut === true,
     markAction,
     markNotCheckedReason,
   };
 }
 
-/** Updates a look version's optional logo, enlargement, and small-photo fields and recomputes its content digest. */
+/** Updates a look version's optional logo, enlargement, small-photo, and margin-text fields and recomputes its content digest. */
 export async function withLookPresentation(
   version: GeneralImageMethodVersion,
   options: {
@@ -463,6 +574,7 @@ export async function withLookPresentation(
     readonly maxEnlargement?: number | null;
     readonly whenTooSmall?: GeneralImageMethodWhenTooSmall | null;
     readonly keepSizeMinFill?: number | null;
+    readonly marginText?: GeneralImageMethodMarginText | null;
   },
 ): Promise<GeneralImageMethodVersion> {
   if (version.definition.schema !== 'general-image-method-v6') {
@@ -473,6 +585,7 @@ export async function withLookPresentation(
     maxEnlargement: prevMax,
     whenTooSmall: prevSmall,
     keepSizeMinFill: prevKeepSizeMinFill,
+    marginText: prevMarginText,
     ...artifactBase
   } = version.definition.artifact;
   const nextLogos = options.logos === undefined ? prevLogos : options.logos ?? undefined;
@@ -483,6 +596,7 @@ export async function withLookPresentation(
     : nextSmall === 'keep-size'
       ? (prevKeepSizeMinFill ?? KEEP_SIZE_MIN_FILL)
       : undefined;
+  const nextMarginText = options.marginText === undefined ? prevMarginText : options.marginText ?? undefined;
   const definition = parseStoredGeneralImageMethodDefinition({
     ...version.definition,
     artifact: {
@@ -491,6 +605,7 @@ export async function withLookPresentation(
       ...(nextMax !== undefined ? { maxEnlargement: nextMax } : {}),
       ...(nextSmall !== undefined ? { whenTooSmall: nextSmall } : {}),
       ...(nextKeepSizeMinFill !== undefined ? { keepSizeMinFill: nextKeepSizeMinFill } : {}),
+      ...(nextMarginText !== undefined ? { marginText: nextMarginText } : {}),
     },
   });
   if (!definition) throw new Error('The updated look settings are invalid.');

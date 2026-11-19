@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   BRAND_MARK_RULES,
+  buildApprovedMarginTextSetting,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -13,7 +14,7 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DE
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
 
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice'> {
   readonly settings: HandBuiltMethodSettings;
@@ -51,6 +52,11 @@ function logoPolicySummary(logos: HandBuiltMethodSettings['logos']): string | nu
   return COPY.logoSummaryReplaced(COPY.logoCornersLower[logos.mark.corner]);
 }
 
+function marginTextSummary(marginText: HandBuiltMethodSettings['marginText']): string | null {
+  if (typeof marginText !== 'object' || marginText.marks.length === 0) return null;
+  return COPY.marginTextSummaryApproved(marginText.marks.length);
+}
+
 export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
   return COPY.handSummary(
@@ -61,6 +67,7 @@ export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings):
     width,
     height,
     logoPolicySummary(settings.logos),
+    marginTextSummary(settings.marginText),
   );
 }
 
@@ -109,6 +116,17 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const maxEnlargement = settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT;
   const whenTooSmall = settings.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
+  const approvedMarginMarks = typeof settings.marginText === 'object' ? settings.marginText.marks : [];
+  const removeApprovedMarginMark = (sha256: string) => {
+    const remaining = approvedMarginMarks.filter(mark => mark.sha256 !== sha256);
+    if (remaining.length === 0) {
+      onSettingsChange({ ...settings, marginText: 'check' });
+      return;
+    }
+    void buildApprovedMarginTextSetting(remaining)
+      .then(next => onSettingsChange({ ...settings, marginText: next }))
+      .catch(() => undefined);
+  };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
@@ -265,6 +283,38 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           tooFewPhotos={tooFewPhotosForLogos}
           whenTooSmall={whenTooSmall}
         />
+      ) : null}
+      {approvedMarginMarks.length > 0 ? (
+        <div className="grid gap-1.5 text-[12px] text-primary" data-project-method-approved-margin-marks="true">
+          <p className="font-medium text-primary">{COPY.approvedMarginMarksSummary(approvedMarginMarks.length)}</p>
+          <ul className="flex flex-wrap gap-2">
+            {approvedMarginMarks.map((mark, index) => (
+              <li
+                className="flex items-center gap-2 rounded border border-border bg-panel-raised px-2 py-1.5"
+                data-project-method-approved-margin-mark={mark.sha256}
+                key={mark.sha256}
+              >
+                <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                  <img
+                    alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
+                    className="max-h-full max-w-full object-contain"
+                    src={`data:image/png;base64,${mark.pngBase64}`}
+                    style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
+                  />
+                </span>
+                <button
+                  aria-label={COPY.removeApprovedMarginMarkLabel(index)}
+                  className={BUTTON}
+                  disabled={engineBusy}
+                  onClick={() => removeApprovedMarginMark(mark.sha256)}
+                  type="button"
+                >
+                  {COPY.removeApprovedMarginMark}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <div className="grid gap-1">
         <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">

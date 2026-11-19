@@ -1,4 +1,4 @@
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, decodeProjectMethodMarkLearningOutcome, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, decodeProjectMethodMarkLearningOutcome, decodeProjectMethodSourceHead, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodSourceHead } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
@@ -27,6 +27,15 @@ import {
  * must never become a convenient cache for pixels, blobs, provider credentials,
  * or raw model responses.
  */
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Job, plan and item shapes — Job status, targets, plans, items, receipts, rollout and lease types.
+//   2. Submissions, events and policy — Submission, fence, event and jobs-policy shapes and defaults.
+//   3. Metadata safety — Credential, opaque-value and approved-mark checks on stored job metadata.
+//   4. Decoders — Strict decoders for attachments, plans, recipes, provenance and receipts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Job, plan and item shapes ────────────────────────────────────────
 
 export type AutomationJobStatus =
   | 'queued'
@@ -257,6 +266,8 @@ export interface AutomationJobItem {
   needsCheck?: true;
   methodResult?: ProjectMethodResultReceipt;
   methodFailureJson?: string;
+  /** Photo head from which `methodFailureJson` was computed so stale failures are detected on read. */
+  methodFailureSourceHead?: ProjectMethodSourceHead;
   methodKeep?: ProjectMethodKeepJournal;
   /** Immutable local measurement/decision receipt written before target execution. */
   resolvedDecision?: AutomationJobResolvedDecision;
@@ -501,6 +512,8 @@ export type AutomationJobRecord =
       outcome: AutomationJobOutcome;
     });
 
+// ── 2. Submissions, events and policy ────────────────────────────────────────
+
 export interface AutomationJobSubmission {
   id?: string;
   dedupeKey: string;
@@ -550,6 +563,8 @@ export const DEFAULT_AUTOMATION_JOBS_POLICY: Readonly<AutomationJobsPolicy> = Ob
   maxArtifactsPerJob: 1_000,
   maxInteractiveRunJobs: 100,
 });
+
+// ── 3. Metadata safety ────────────────────────────────────────
 
 const STATUS_VALUES = new Set<AutomationJobStatus>([
   'queued', 'running', 'paused', 'interrupted', 'succeeded', 'failed', 'cancelled',
@@ -650,12 +665,41 @@ function assertParsedJsonStringValuesCredentialSafe(value: unknown, path: string
   }
 }
 
+const MAX_APPROVED_MARGIN_MARKS = 24;
+const MAX_APPROVED_MARGIN_MARK_TOTAL_BYTES = 98_304;
+
+function stripVerifiedPlainPngBase64(
+  entry: unknown,
+  maxBytes: number,
+): { bytes: number; rest: Record<string, unknown> } | null {
+  if (!isObject(entry) || !Object.prototype.hasOwnProperty.call(entry, 'pngBase64') || typeof entry.pngBase64 !== 'string') {
+    return null;
+  }
+  const plainPng = inspectPlainPngBase64(entry.pngBase64, {
+    maxBytes,
+    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
+  });
+  if (!plainPng) return null;
+  if (entry.width !== plainPng.width || entry.height !== plainPng.height) return null;
+  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
+  // and on its decoded bytes read as Latin-1.
+  const latin1 = bytesToLatin1(plainPng.bytes);
+  if (hasPortableCredentialOrToken(entry.pngBase64)
+    || DURABLE_BEARER_VALUE.test(entry.pngBase64)
+    || hasPortableCredentialOrToken(latin1)
+    || DURABLE_BEARER_VALUE.test(latin1)) {
+    return null;
+  }
+  const { pngBase64: _boundedPng, ...rest } = entry;
+  return { bytes: plainPng.bytes.byteLength, rest };
+}
+
 /**
- * Exempts ONLY the generic opaque/long-payload rule for a structurally plain, bounded PNG `pngBase64`
- * inside a canonical `project-method-v1` look's `replace` mark. Every credential-pattern rule still runs
- * on every parsed string value of `versionJson` (and `proofJson`), on the base64 text, and on its decoded
- * bytes read as Latin-1; non-canonical `versionJson` (duplicate keys, odd whitespace, or anything whose
- * re-serialization differs from the stored bytes) fails closed.
+ * Exempts ONLY the generic opaque/long-payload rule for structurally plain, bounded PNG `pngBase64`
+ * templates inside a canonical `project-method-v1` look's `replace` mark and approved `marginText` marks.
+ * Every credential-pattern rule still runs on every parsed string value of `versionJson` (and `proofJson`),
+ * on the base64 text, and on its decoded bytes read as Latin-1; non-canonical `versionJson` (duplicate keys,
+ * odd whitespace, or anything whose re-serialization differs from the stored bytes) fails closed.
  */
 function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   if (plan.kind !== PROJECT_METHOD_JOB_KIND || !plan.projectMethod) return plan;
@@ -679,30 +723,44 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
   const def = parsed.definition;
   if (!isObject(def) || def.schema !== 'general-image-method-v6' || !Object.prototype.hasOwnProperty.call(def, 'artifact')) return plan;
   const artifact = def.artifact;
-  if (!isObject(artifact) || !Object.prototype.hasOwnProperty.call(artifact, 'logos')) return plan;
-  const logos = artifact.logos;
-  if (!isObject(logos) || logos.policy !== 'replace' || !Object.prototype.hasOwnProperty.call(logos, 'mark')) return plan;
-  const mark = logos.mark;
-  if (!isObject(mark) || !Object.prototype.hasOwnProperty.call(mark, 'pngBase64') || typeof mark.pngBase64 !== 'string') return plan;
+  if (!isObject(artifact)) return plan;
 
-  const plainPng = inspectPlainPngBase64(mark.pngBase64, {
-    maxBytes: PLAIN_PNG_DEFAULT_MAX_BYTES,
-    maxDimension: PLAIN_PNG_DEFAULT_MAX_DIMENSION,
-  });
-  if (!plainPng) return plan;
-  if (mark.width !== plainPng.width || mark.height !== plainPng.height) return plan;
+  let nextArtifact: Record<string, unknown> = artifact;
+  let strippedAny = false;
 
-  // The exemption excuses only the opaque/long-payload rule; every credential rule still runs on the base64 text
-  // and on its decoded bytes read as Latin-1.
-  const latin1 = bytesToLatin1(plainPng.bytes);
-  if (hasPortableCredentialOrToken(mark.pngBase64)
-    || DURABLE_BEARER_VALUE.test(mark.pngBase64)
-    || hasPortableCredentialOrToken(latin1)
-    || DURABLE_BEARER_VALUE.test(latin1)) {
-    return plan;
+  if (Object.prototype.hasOwnProperty.call(artifact, 'logos')) {
+    const logos = artifact.logos;
+    if (isObject(logos) && logos.policy === 'replace' && Object.prototype.hasOwnProperty.call(logos, 'mark')) {
+      const strippedLogo = stripVerifiedPlainPngBase64(logos.mark, PLAIN_PNG_DEFAULT_MAX_BYTES);
+      if (!strippedLogo) return plan;
+      nextArtifact = { ...nextArtifact, logos: { ...logos, mark: strippedLogo.rest } };
+      strippedAny = true;
+    }
   }
 
-  const { pngBase64: _boundedLogoPng, ...markRest } = mark;
+  if (Object.prototype.hasOwnProperty.call(artifact, 'marginText')) {
+    const marginText = artifact.marginText;
+    if (isObject(marginText) && Object.prototype.hasOwnProperty.call(marginText, 'marks')) {
+      if (!Array.isArray(marginText.marks)
+        || marginText.marks.length < 1
+        || marginText.marks.length > MAX_APPROVED_MARGIN_MARKS) {
+        return plan;
+      }
+      let totalBytes = 0;
+      const strippedMarks: Record<string, unknown>[] = [];
+      for (const entry of marginText.marks) {
+        const stripped = stripVerifiedPlainPngBase64(entry, PLAIN_PNG_DEFAULT_MAX_BYTES);
+        if (!stripped) return plan;
+        totalBytes += stripped.bytes;
+        if (totalBytes > MAX_APPROVED_MARGIN_MARK_TOTAL_BYTES) return plan;
+        strippedMarks.push(stripped.rest);
+      }
+      nextArtifact = { ...nextArtifact, marginText: { ...marginText, marks: strippedMarks } };
+      strippedAny = true;
+    }
+  }
+
+  if (!strippedAny) return plan;
   return {
     ...plan,
     projectMethod: {
@@ -711,10 +769,7 @@ function projectMethodMetadataForSafetyCheck(plan: AutomationJobPlan): unknown {
         ...parsed,
         definition: {
           ...def,
-          artifact: {
-            ...artifact,
-            logos: { ...logos, mark: markRest },
-          },
+          artifact: nextArtifact,
         },
       }),
     },
@@ -738,6 +793,8 @@ export function assertDurableAutomationMetadataSafe(value: unknown, path = 'valu
 export function utf8AutomationBytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
+
+// ── 4. Decoders ────────────────────────────────────────
 
 export function decodeAutomationJobAttachment(value: unknown): AutomationJobAttachmentMeta | null {
   if (!isObject(value) || !isNonEmptyString(value.kind, 40)) return null;
@@ -1287,7 +1344,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal', 'methodResult', 'methodKeep', 'methodFailureJson'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal', 'methodResult', 'methodKeep', 'methodFailureJson', 'methodFailureSourceHead'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -1298,8 +1355,10 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   try {
     if (value.methodResult !== undefined) assertDurableAutomationMetadataSafe(value.methodResult);
     if (value.methodFailureJson !== undefined) assertDurableAutomationMetadataSafe(value.methodFailureJson);
+    if (value.methodFailureSourceHead !== undefined) assertDurableAutomationMetadataSafe(value.methodFailureSourceHead);
   } catch { return null; }
   if (value.methodFailureJson !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !isNonEmptyString(value.methodFailureJson, 32768))) return null;
+  if (value.methodFailureSourceHead !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !decodeProjectMethodSourceHead(value.methodFailureSourceHead))) return null;
   if (value.methodResult !== undefined && (!decodeProjectMethodResult(value.methodResult) || value.status !== 'succeeded' || value.exportCount !== 0)) return null;
   if (value.methodKeep !== undefined && (!decodeProjectMethodKeep(value.methodKeep) || !value.methodResult)) return null;
   const resolvedDecision = value.resolvedDecision === undefined ? undefined : decodeResolvedDecision(value.resolvedDecision);

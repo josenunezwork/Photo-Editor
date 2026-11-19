@@ -7,7 +7,7 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeReplacementMarkSpec,
+  admittedMatteConfidence, applyApprovedMarginMarks, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
@@ -102,20 +102,37 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const decodedReplacementMark = artifact.logos?.policy === 'replace'
     ? await decodeReplacementMarkSpec(artifact.logos.mark)
     : null;
-  const validatedMark = validateLocalMethodMarkEvidence(source, bound.pixelDigest, source.markEvidence, decodedReplacementMark);
+  const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
+  if (approvedMarginMarks.status === 'invalid') {
+    return {
+      evidence: { ...bound, refusalReason: 'invalid-margin-marks', route: 'mark-evidence' },
+      record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
+    };
+  }
+  const validatedMark = validateLocalMethodMarkEvidence(
+    source,
+    bound.pixelDigest,
+    source.markEvidence,
+    decodedReplacementMark,
+  );
   if (!validatedMark.ok) {
     return {
       evidence: { ...bound, refusalReason: validatedMark.reason, route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  if (validatedMark.overlayText === 'high') {
+  const marginTextOutcome = applyApprovedMarginMarks(
+    source,
+    validatedMark,
+    approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
+  );
+  if (marginTextOutcome.overlayText === 'high') {
     return {
-      evidence: { ...bound, refusalReason: validatedMark.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
+      evidence: { ...bound, refusalReason: marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  if (validatedMark.overlayText === 'low') {
+  if (marginTextOutcome.overlayText === 'low') {
     return {
       evidence: { ...bound, refusalReason: 'possible-overlay-text', route: 'mark-evidence' },
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
@@ -143,8 +160,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
-  const cleanSource = validatedMark.mark?.cleanedRgba
-    ? { width: source.width, height: source.height, rgba: validatedMark.mark.cleanedRgba }
+  const cleanSource = marginTextOutcome.cleanedRgba
+    ? { width: source.width, height: source.height, rgba: marginTextOutcome.cleanedRgba }
     : source;
   const attempts: Attempt[] = [];
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);

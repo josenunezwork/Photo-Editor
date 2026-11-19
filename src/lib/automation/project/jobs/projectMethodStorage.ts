@@ -1,5 +1,8 @@
 import { sha256Text } from '@/lib/automation/core/digest';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
+import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
+import type { LibraryProject } from '@/lib/library/types';
 import {
   AUTOMATION_JOBS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
@@ -10,14 +13,18 @@ import {
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
+import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { projectMethodPublicationId } from './projectMethodTypes';
 import {
   decodeProjectMethodMarkLearningOutcome,
+  isMarginTextReviewOverride,
   methodProductPointDigest,
+  methodReviewFailureDigest,
   PROJECT_METHOD_JOB_KIND,
   type ProjectMethodCandidateRecord,
   type ProjectMethodKeepJournal,
   type ProjectMethodMarkLearningOutcome,
+  type ProjectMethodReviewOverride,
 } from './projectMethodTypes';
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
@@ -40,11 +47,24 @@ interface ProjectMethodStoragePorts {
   bumpedTime(record: AutomationJobRecord, now: number): number;
   isLeaseCurrent(record: AutomationJobRecord, fence: AutomationJobFence, now: number): boolean;
   validateRecord(record: AutomationJobRecord): AutomationJobRecord;
+  readProject?: (projectId: string) => Promise<LibraryProject | null>;
+}
+
+function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPixelDigest: string): boolean {
+  try {
+    const parsed = JSON.parse(nextFailureJson) as { failures?: unknown; pixelDigest?: unknown };
+    if (!Array.isArray(parsed.failures) || parsed.failures.length === 0) return false;
+    if (parsed.pixelDigest !== expectedPixelDigest) return false;
+    return parsed.failures.every(entry => typeof entry === 'string' && entry.length > 0 && !entry.split('; ').includes('margin-text'));
+  } catch {
+    return false;
+  }
 }
 
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
+  const readProject = ports.readProject ?? loadProjectStrict;
   return {
     /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
     async writeMethodPublicationData(data: ProjectMethodPublicationData): Promise<boolean> {
@@ -83,30 +103,50 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const bytes = methodCandidateByteLength(candidate);
       if (bytes > 1024 * 1024 * 1024) return { status: 'invalid-transition' };
       const planJson = canonicalJson(checked.job.plan);
-      return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const reviewing = 'reviewFailure' in authority;
+      const runCommit = () => ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
         const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
         const now = ports.now();
-        const reviewing = 'reviewFailure' in authority;
-        if (!record || (reviewing ? record.lease || record.status !== 'succeeded' : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
+        if (!record || (reviewing ? record.lease || !['succeeded', 'interrupted', 'cancelled'].includes(record.status) : !isLeaseCurrent(record, authority, now))) return { status: 'fenced' };
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
-        if (canonicalJson(record.plan) !== planJson || !summary || !item
+        const liveTarget = record.plan.projectMethod?.targets[candidate.ordinal];
+        if (canonicalJson(record.plan) !== planJson || !summary || !item || !liveTarget
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
+        const recordedHead = projectMethodTargetHead(liveTarget);
+        if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, recordedHead)) {
+          return { status: 'invalid-transition' };
+        }
         if (reviewing) {
-          // The user can settle only the same ambiguous row they saw. A competing click or rerun cannot replace it.
+          // The user can settle only the same held row they saw. A competing click or rerun cannot replace it.
           if (item.status !== 'skipped' || !item.needsCheck || item.methodFailureJson !== authority.reviewFailure
-            || summary.activeOrdinal !== null || summary.completed !== summary.total || summary.skipped < 1 || !summary.needsCheck
-            || candidate.receipt.subject?.route !== 'product-click') return { status: 'invalid-transition' };
-          if (methodProductPointDigest(authority.reviewFailure) !== candidate.receipt.pixelDigest) return { status: 'invalid-transition' };
+            || summary.activeOrdinal !== null || summary.skipped < 1 || !summary.needsCheck) return { status: 'invalid-transition' };
+          const allowedReviewPromotion = isMarginTextReviewOverride(candidate.reviewOverride)
+            ? methodReviewFailureDigest(authority.reviewFailure, 'margin-text') === candidate.receipt.pixelDigest
+              && candidate.receipt.derived?.marginTextLeftOut === true
+            : candidate.reviewOverride === 'keep-size'
+              ? methodReviewFailureDigest(authority.reviewFailure, 'source-enlargement-required') === candidate.receipt.pixelDigest
+                && candidate.candidate.transform.scale === 1
+                && candidate.receipt.derived?.transform.scale === 1
+                && candidate.receipt.derived?.enlargement === 1
+              : candidate.receipt.subject?.route === 'product-click'
+                && methodProductPointDigest(authority.reviewFailure) === candidate.receipt.pixelDigest;
+          if (!allowedReviewPromotion) return { status: 'invalid-transition' };
         } else if (summary.activeOrdinal !== candidate.ordinal || item.status !== 'running') return { status: 'invalid-transition' };
         const ledgerRows = await requestResult(items.getAll()) as AutomationJobItem[];
         const storedBytes = ledgerRows.reduce((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
         if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > 4 * 1024 * 1024 * 1024) return { status: 'invalid-transition' };
-        const methodResult = { candidateId: candidate.id, payloadDigest: candidate.payloadDigest, storageBytes: bytes, executionJson: canonicalJson(candidate.receipt) };
-        const { methodFailureJson: _failure, needsCheck: _needsCheck, ...previous } = item;
+        const methodResult = {
+          candidateId: candidate.id,
+          payloadDigest: candidate.payloadDigest,
+          storageBytes: bytes,
+          executionJson: canonicalJson(candidate.receipt),
+          sourceHead: candidate.sourceHead ?? recordedHead,
+        };
+        const { methodFailureJson: _failure, methodFailureSourceHead: _failureHead, needsCheck: _needsCheck, ...previous } = item;
         const nextItem = { ...previous, status: 'succeeded' as const, endedAt: now, skipReason: null, methodResult };
         if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
         const nextSummary = reviewing
@@ -122,6 +162,85 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(jobs.put(next));
         return { status: 'updated', job: next };
       });
+      let result: AutomationJobMutationResult;
+      if (reviewing) {
+        const scope = checked.job.plan.projectMethod;
+        const target = scope?.targets[candidate.ordinal];
+        const projectId = checked.job.plan.target.kind === 'project' ? checked.job.plan.target.projectId : null;
+        if (!scope || !target || !projectId) return { status: 'invalid-transition' };
+        // Serialize against photo replacement/Keep and re-read the live photo head before committing.
+        const locked = await withProjectPhotoWrite<AutomationJobMutationResult>(projectId, target.documentRefId, async () => {
+          const currentProject = await readProject(projectId);
+          if (!projectMethodTargetCurrent(currentProject, scope, target)) return { status: 'invalid-transition' };
+          return runCommit();
+        });
+        result = typeof locked === 'string' ? { status: 'invalid-transition' } : locked;
+      } else {
+        result = await runCommit();
+      }
+      if (result.status === 'updated' && reviewing) {
+        publishLibraryChange({ kind: 'look-results-changed', jobId });
+      }
+      return result;
+    },
+
+    /** Updates a still-held row's failure receipt only when a scoped margin-text action removed margin-text and revealed another cause. */
+    async updateReviewedMethodFailure(
+      jobId: string,
+      ordinal: number,
+      override: ProjectMethodReviewOverride,
+      expectedFailureJson: string,
+      nextFailureJson: string,
+      nextReason: string,
+    ): Promise<AutomationJobMutationResult> {
+      if (!isMarginTextReviewOverride(override)) return { status: 'invalid-transition' };
+      const expectedPixelDigest = methodReviewFailureDigest(expectedFailureJson, 'margin-text');
+      if (!expectedPixelDigest || !nextMarginTextRevealedFailureValid(nextFailureJson, expectedPixelDigest)) {
+        return { status: 'invalid-transition' };
+      }
+      const checked = await ports.load(jobId);
+      const scope = checked.job?.plan.projectMethod;
+      const target = scope?.targets[ordinal];
+      const projectId = checked.job?.plan.target.kind === 'project' ? checked.job.plan.target.projectId : null;
+      if (!checked.job || checked.job.plan.kind !== PROJECT_METHOD_JOB_KIND || !scope || !target || !projectId) {
+        return { status: 'invalid-transition' };
+      }
+      const planJson = canonicalJson(checked.job.plan);
+      const expectedHead = projectMethodTargetHead(target);
+      const locked = await withProjectPhotoWrite<AutomationJobMutationResult>(projectId, target.documentRefId, async () => {
+        const currentProject = await readProject(projectId);
+        if (!projectMethodTargetCurrent(currentProject, scope, target)) return { status: 'invalid-transition' };
+        return ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+          const jobs = store(AUTOMATION_JOBS_STORE);
+          const items = store(AUTOMATION_JOB_ITEMS_STORE);
+          const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
+          const now = ports.now();
+          if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
+            || !['succeeded', 'interrupted', 'cancelled'].includes(record.status)) return { status: 'fenced' };
+          const summary = record.batchSummary;
+          const liveTarget = record.plan.projectMethod?.targets[ordinal];
+          const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+          if (canonicalJson(record.plan) !== planJson || !summary || summary.activeOrdinal !== null || !liveTarget
+            || !sameProjectMethodSourceHead(projectMethodTargetHead(liveTarget), expectedHead)
+            || !item || item.status !== 'skipped' || item.methodResult || item.methodKeep
+            || !item.needsCheck || item.methodFailureJson !== expectedFailureJson) return { status: 'invalid-transition' };
+          const nextItem: AutomationJobItem = {
+            ...item,
+            endedAt: now,
+            skipReason: nextReason,
+            methodFailureJson: nextFailureJson,
+            methodFailureSourceHead: expectedHead,
+          };
+          if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
+          const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now) });
+          await requestResult(items.put(nextItem));
+          await requestResult(jobs.put(next));
+          return { status: 'updated', job: next };
+        });
+      });
+      const result: AutomationJobMutationResult = typeof locked === 'string' ? { status: 'invalid-transition' } : locked;
+      if (result.status === 'updated') publishLibraryChange({ kind: 'look-results-changed', jobId });
+      return result;
     },
 
     async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {
@@ -133,7 +252,9 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       const { job, item, candidate } = snapshot;
       if (!job || !item?.methodResult || !candidate || candidate.jobId !== jobId || candidate.ordinal !== ordinal
         || item.methodResult.candidateId !== candidate.id || item.methodResult.payloadDigest !== candidate.payloadDigest
-        || item.methodResult.executionJson !== canonicalJson(candidate.receipt)) return null;
+        || item.methodResult.executionJson !== canonicalJson(candidate.receipt)
+        || (item.methodResult.sourceHead && candidate.sourceHead
+          && !sameProjectMethodSourceHead(item.methodResult.sourceHead, candidate.sourceHead))) return null;
       return await validateMethodCandidate(job.plan, candidate) ? candidate : null;
     },
 
@@ -377,6 +498,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, i])));
           if (!item) return { status: 'invalid-transition' };
           const keep = item.methodKeep;
+          const targetForItem = record.plan.projectMethod?.targets[i];
+          const failureHead = targetForItem ? projectMethodTargetHead(targetForItem) : undefined;
           if (item.status === 'succeeded' && (!keep || keep.state === 'undone')) {
             if (item.methodResult) await requestResult(candidates.delete(item.methodResult.candidateId));
             const withdrawn: AutomationJobItem = {
@@ -391,6 +514,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
               skipReason,
               needsCheck: true,
               methodFailureJson,
+              ...(failureHead ? { methodFailureSourceHead: failureHead } : {}),
             };
             await requestResult(items.put(withdrawn));
             skipped += 1;
@@ -408,6 +532,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
               skipReason,
               needsCheck: true,
               methodFailureJson,
+              ...(failureHead ? { methodFailureSourceHead: failureHead } : {}),
             };
             await requestResult(items.put(settled));
             skipped += 1;

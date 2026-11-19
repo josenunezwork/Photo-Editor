@@ -6,8 +6,8 @@ import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib
 import { parseStoredMethodSampleProof, parseMethodSampleWitness, verifyMethodSampleProof, type MethodSampleProof, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
-import { decodeAutomationJobPlan, type AutomationJobSubmission, type AutomationJobPlan } from './types';
-import { PROJECT_METHOD_JOB_KIND, type ProjectMethodScope, type ProjectMethodTarget } from './projectMethodTypes';
+import { decodeAutomationJobPlan, type AutomationJobItem, type AutomationJobSubmission, type AutomationJobPlan } from './types';
+import { PROJECT_METHOD_JOB_KIND, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from './projectMethodTypes';
 
 export const methodJobJson = (value: unknown): string => canonicalStableJson(value, { maxDepth: 24, maxNodes: 16000, maxStringCodeUnits: 200000, maxUtf8Bytes: 256000 });
 export interface ProjectMethodEnqueueRequest {
@@ -22,11 +22,52 @@ export interface ProjectMethodEnqueueRequest {
   readonly markLearningDocumentIds?: readonly string[];
   readonly provedWithLearnedMarks?: true;
 }
-export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
-  const matches = project?.documents.filter(row => row.id === target.documentRefId) ?? [];
+export function projectMethodTargetHead(target: Pick<ProjectMethodTarget, 'headTileDocumentId' | 'revisionAtAdd' | 'versionCount'>): ProjectMethodSourceHead {
+  return {
+    headTileDocumentId: target.headTileDocumentId,
+    revisionAtAdd: target.revisionAtAdd,
+    versionCount: target.versionCount,
+  };
+}
+export function sameProjectMethodSourceHead(a: ProjectMethodSourceHead, b: ProjectMethodSourceHead): boolean {
+  return a.headTileDocumentId === b.headTileDocumentId
+    && a.revisionAtAdd === b.revisionAtAdd
+    && a.versionCount === b.versionCount;
+}
+export function projectMethodHeadCurrent(
+  project: Pick<LibraryProject, 'createdAt' | 'documents'> | null | undefined,
+  projectCreatedAt: number | undefined,
+  documentRefId: string,
+  head: ProjectMethodSourceHead | undefined,
+): boolean {
+  if (!project) return false;
+  if (projectCreatedAt !== undefined && project.createdAt !== projectCreatedAt) return false;
+  const matches = project.documents.filter(row => row.id === documentRefId);
   const ref = matches.length === 1 ? matches[0] : undefined;
-  return !!project && project.createdAt === scope.projectCreatedAt && !!ref && matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd })
-    && (ref.versions?.length ?? 0) === target.versionCount;
+  if (!ref) return false;
+  if (!head) return true;
+  return matchesProjectPhotoHead(ref, { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd })
+    && (ref.versions?.length ?? 0) === head.versionCount;
+}
+export function projectMethodItemHeadCurrent(
+  project: Pick<LibraryProject, 'createdAt' | 'documents'> | null | undefined,
+  projectCreatedAt: number | undefined,
+  target: Partial<ProjectMethodTarget> & { readonly documentRefId: string },
+  item?: Pick<AutomationJobItem, 'methodResult' | 'methodFailureSourceHead'>,
+): boolean {
+  const recordedHead: ProjectMethodSourceHead | undefined = item?.methodResult?.sourceHead
+    ?? item?.methodFailureSourceHead
+    ?? (target.headTileDocumentId !== undefined
+      ? {
+          headTileDocumentId: target.headTileDocumentId,
+          revisionAtAdd: target.revisionAtAdd ?? null,
+          versionCount: target.versionCount ?? 0,
+        }
+      : undefined);
+  return projectMethodHeadCurrent(project, projectCreatedAt, target.documentRefId, recordedHead);
+}
+export function projectMethodTargetCurrent(project: LibraryProject | null, scope: ProjectMethodScope, target: ProjectMethodTarget): boolean {
+  return projectMethodHeadCurrent(project, scope.projectCreatedAt, target.documentRefId, projectMethodTargetHead(target));
 }
 export async function readProjectMethodPlan(plan: AutomationJobPlan) {
   const scope = plan.projectMethod;

@@ -1,5 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET } from './methodJsonBudgets';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoalSafety';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
@@ -16,6 +18,55 @@ const number = (v: unknown, min: number, max: number): v is number => typeof v =
 const integer = (v: unknown, max: number): v is number => number(v, 1, max) && Number.isSafeInteger(v);
 const oneOf = (v: unknown, values: readonly string[]): v is string => typeof v === 'string' && values.includes(v);
 const LOGO_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+const BEARER_VALUE_PATTERN = /\bBearer[\t\n\r \u00A0\u2028\u2029]+\S+/i;
+
+function bytesToLatin1(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x4000) {
+    out += String.fromCharCode(...bytes.subarray(i, i + 0x4000));
+  }
+  return out;
+}
+
+/** Runs the same plain-PNG and credential-safety checks used for stored replacement logos. */
+export function inspectCredentialSafePlainPngBase64(pngBase64: string): ReturnType<typeof inspectPlainPngBase64> {
+  if (hasPortableCredentialOrToken(pngBase64) || BEARER_VALUE_PATTERN.test(pngBase64)) return null;
+  const plainPng = inspectPlainPngBase64(pngBase64, {
+    maxBytes: MARK_LIMIT.maxPngBytes,
+    maxDimension: MARK_LIMIT.maxDimension,
+  });
+  if (!plainPng) return null;
+  const latin1 = bytesToLatin1(plainPng.bytes);
+  if (hasPortableCredentialOrToken(latin1) || BEARER_VALUE_PATTERN.test(latin1)) return null;
+  return plainPng;
+}
+
+function validMarginText(value: unknown): boolean {
+  if (value === 'check') return true;
+  const record = readExactDataRecord(value, { required: ['leaveOut', 'marks'] });
+  if (!record || !hash(record.leaveOut)) return false;
+  const marks = readDenseDataArray(record.marks, MARK_LIMIT.maxApprovedMarginMarks);
+  if (!marks || marks.length < 1) return false;
+  const seen = new Set<string>();
+  let totalBytes = 0;
+  let prevSha = '';
+  for (const item of marks) {
+    const mark = readExactDataRecord(item, { required: ['pngBase64', 'sha256', 'width', 'height'] });
+    if (!mark || typeof mark.pngBase64 !== 'string' || !hash(mark.sha256)) return false;
+    if (seen.has(mark.sha256) || (prevSha && mark.sha256 <= prevSha)) return false;
+    const plainPng = inspectCredentialSafePlainPngBase64(mark.pngBase64);
+    if (!plainPng
+      || !integer(mark.width, MARK_LIMIT.maxDimension) || !integer(mark.height, MARK_LIMIT.maxDimension)
+      || plainPng.width !== mark.width || plainPng.height !== mark.height) {
+      return false;
+    }
+    totalBytes += plainPng.byteLength;
+    if (totalBytes > MARK_LIMIT.maxApprovedMarginMarkTotalBytes) return false;
+    seen.add(mark.sha256);
+    prevSha = mark.sha256;
+  }
+  return true;
+}
 
 function validLogos(value: unknown): boolean {
   const logos = readExactDataRecord(value, { required: ['policy'], optional: ['mark'] });
@@ -78,7 +129,7 @@ function recipe(value: unknown, maximum: number): AutomationRecipe | null {
 
 export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
   try {
-    canonicalStableJson(value, { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 });
+    canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
     return parseArtifact(value, parameters);
   } catch { return null; }
 }
@@ -86,13 +137,14 @@ export function parseGeneralImageMethodRecipeArtifact(value: unknown, parameters
 function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodParameter[]): GeneralImageMethodRecipeArtifact | null {
   const v = readExactDataRecord(value, {
     required: ['kind', 'execution', 'capabilityRevision', 'referenceProfileDigest', 'targetProfile', 'limits', 'helpers', 'recipe', 'checks', 'onCheckFailure'],
-    optional: ['subjectPrompt', 'logos', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
+    optional: ['subjectPrompt', 'logos', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill', 'marginText'],
   });
   if (!v || (v.subjectPrompt !== undefined && v.subjectPrompt !== null && !isProductSubjectPrompt(v.subjectPrompt))
     || (v.logos !== undefined && !validLogos(v.logos))
     || (v.maxEnlargement !== undefined && !number(v.maxEnlargement, MARK_LIMIT.minEnlargement, MARK_LIMIT.maxEnlargement))
     || (v.whenTooSmall !== undefined && !oneOf(v.whenTooSmall, ['needs-check', 'keep-size']))
     || (v.keepSizeMinFill !== undefined && !number(v.keepSizeMinFill, MARK_LIMIT.minKeepSizeMinFill, MARK_LIMIT.maxKeepSizeMinFill))
+    || (v.marginText !== undefined && !validMarginText(v.marginText))
     || v.kind !== 'recipe' || v.execution !== 'device-local' || !revision(v.capabilityRevision) || v.onCheckFailure !== 'needs-check'
     || !(v.referenceProfileDigest === null || hash(v.referenceProfileDigest))) return null;
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });
@@ -139,7 +191,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
     if (!readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required', ...(field ? [field] : [])] })) return null;
   }
   // Detach the validated JSON so later caller mutations cannot rewrite a stored contract.
-  const detached = JSON.parse(canonicalStableJson(value, { maxDepth: 16, maxNodes: 4000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 })) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
+  const detached = JSON.parse(canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET)) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
   // A structured-output author answers null for "no prompt"; the stored method simply has none, so its digest is unchanged.
   const { subjectPrompt, ...rest } = detached;
   return { ...rest, recipe: fixedRecipe, ...(subjectPrompt ? { subjectPrompt } : {}) };

@@ -1,21 +1,59 @@
 import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from './projectMethodNativePixels';
-import { projectMethodSource } from './projectMethodTypes';
+import {
+  decodeProjectMethodSourceHead,
+  isMarginTextReviewOverride,
+  projectMethodSource,
+  type ProjectMethodReviewOverride,
+  type ProjectMethodSourceHead,
+} from './projectMethodTypes';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { approvedMarginMarkSetDigest } from '@/lib/automation/generalImage/methodBrandMarks';
+import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { localMethodPlanPayload, type LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
 import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
-import { readProjectMethodPlan, methodJobJson } from './projectMethodPlan';
+import { projectMethodTargetHead, readProjectMethodPlan, methodJobJson, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobPlan } from './types';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
+
+/** Derives the exact bounded recipe definition for an in-review group action without mutating the saved look. */
+export function deriveReviewedMethodDefinition(
+  definition: GeneralImageMethodDefinition,
+  override: ProjectMethodReviewOverride,
+): GeneralImageMethodDefinition | null {
+  if (definition.schema !== 'general-image-method-v6') return null;
+  const artifact = isMarginTextReviewOverride(override)
+    ? { ...definition.artifact, marginText: override.marginText }
+    : override === 'keep-size'
+      ? {
+          ...definition.artifact,
+          maxEnlargement: 1,
+          whenTooSmall: 'keep-size' as const,
+          keepSizeMinFill: definition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
+        }
+      : null;
+  if (!artifact) return null;
+  return parseStoredGeneralImageMethodDefinition({ ...definition, artifact });
+}
 
 export function methodCandidateByteLength(record: ProjectMethodCandidateRecord): number {
   const c = record.candidate;
   return c.source.rgba.byteLength + c.mask.byteLength + (c.shadowAlpha?.byteLength ?? 0) + (c.logo?.rgba.byteLength ?? 0) + c.preview.rgba.byteLength + record.nativePixels.foreground.byteLength + record.nativePixels.alpha.byteLength;
 }
-export async function methodCandidatePayloadDigest(candidate: ProjectMethodCandidateRecord['candidate'], receipt: ProjectMethodCandidateRecord['receipt'], nativePixels: ProjectMethodNativePixels): Promise<string> {
+export async function methodCandidatePayloadDigest(
+  candidate: ProjectMethodCandidateRecord['candidate'],
+  receipt: ProjectMethodCandidateRecord['receipt'],
+  nativePixels: ProjectMethodNativePixels,
+  reviewOverride?: ProjectMethodReviewOverride,
+  sourceHead?: ProjectMethodSourceHead,
+): Promise<string> {
   const { rgba: _rgba, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...source } = candidate.source;
   return sha256Text(methodJobJson({ receiptJson: methodJobJson(receipt), source, width: candidate.width, height: candidate.height, transform: candidate.transform,
     background: candidate.background, effects: candidate.effects, shadow: candidate.shadow,
+    ...(sourceHead ? { sourceHead } : {}),
+    ...(reviewOverride ? { reviewOverride } : {}),
     ...(candidate.logo ? { logo: { width: candidate.logo.width, height: candidate.logo.height, box: candidate.logo.box, rgbaDigest: await sha256Bytes(candidate.logo.rgba) } } : {}),
     foregroundDigest: await sha256Bytes(nativePixels.foreground), nativeAlphaDigest: await sha256Bytes(new Uint8Array(nativePixels.alpha.buffer, nativePixels.alpha.byteOffset, nativePixels.alpha.byteLength)),
     sourceDigest: await sha256Bytes(candidate.source.rgba), maskDigest: await sha256Bytes(candidate.mask),
@@ -27,7 +65,22 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
     const { scope, version, proof } = await readProjectMethodPlan(plan);
     const artifact = version.definition.artifact;
     if (artifact.kind !== 'recipe') return false;
+    let expectedMethodDigest = version.contentDigest;
+    if (record.reviewOverride !== undefined) {
+      if (record.reviewOverride !== 'keep-size' && !isMarginTextReviewOverride(record.reviewOverride)) return false;
+      const derivedDef = deriveReviewedMethodDefinition(version.definition, record.reviewOverride);
+      if (!derivedDef) return false;
+      if (isMarginTextReviewOverride(record.reviewOverride)) {
+        const expectedLeaveOut = await approvedMarginMarkSetDigest(record.reviewOverride.marginText.marks);
+        if (record.reviewOverride.marginText.leaveOut !== expectedLeaveOut) return false;
+      }
+      expectedMethodDigest = await digestGeneralImageMethodDefinition(derivedDef);
+    }
     const target = scope.targets[record.ordinal]; const c = record.candidate, r = record.receipt;
+    if (record.sourceHead !== undefined) {
+      const parsedHead = decodeProjectMethodSourceHead(record.sourceHead);
+      if (!parsedHead || !target || !sameProjectMethodSourceHead(parsedHead, projectMethodTargetHead(target))) return false;
+    }
     if (!target || !(record.nativePixels.foreground instanceof Uint8Array) || !(record.nativePixels.alpha instanceof Float32Array)
       || record.nativePixels.foreground.length !== c.source.rgba.length || record.nativePixels.alpha.length !== c.mask.length
       || !(c.source.rgba instanceof Uint8Array) || !(c.mask instanceof Uint8Array) || !(c.preview.rgba instanceof Uint8Array)
@@ -42,7 +95,7 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
         || c.logo.box.x < 0 || c.logo.box.y < 0 || c.logo.box.x + c.logo.width > c.width || c.logo.box.y + c.logo.height > c.height
         || await sha256Bytes(c.logo.rgba) !== r.logoDigest))
       || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
-      || r.methodDigest !== version.contentDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
+      || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
       || r.failures.length || r.checks.length !== artifact.checks.length
       || r.checks.some((check, i) => check.metric !== artifact.checks[i]?.metric || check.required !== artifact.checks[i]?.required || check.required && check.status !== 'pass')
       || methodJobJson(await methodSampleWitness(projectMethodSource(target).id, c.source)) !== methodJobJson(projectMethodSource(target))
@@ -51,18 +104,32 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
       || !r.derived || typeof r.derived.enlargement !== 'number' || !Number.isFinite(r.derived.enlargement)
       || typeof r.derived.marginAdjusted !== 'boolean'
       || (r.derived.effectiveMargin !== undefined && (typeof r.derived.effectiveMargin !== 'number' || !Number.isFinite(r.derived.effectiveMargin)))
+      || (r.derived.marginTextLeftOut !== undefined && r.derived.marginTextLeftOut !== true)
       || !['kept', 'removed', 'replaced', 'not-checked', 'none'].includes(r.derived.markAction)
-      || (r.derived.markNotCheckedReason !== undefined && r.derived.markNotCheckedReason !== 'too-few-photos')) return false;
+      || (r.derived.markNotCheckedReason !== undefined && r.derived.markNotCheckedReason !== 'too-few-photos')
+      || (record.reviewOverride === 'keep-size'
+        && (c.transform.scale !== 1 || r.derived.transform.scale !== 1 || r.derived.enlargement !== 1))) return false;
     const planDigest = await sha256Text(methodJobJson(localMethodPlanPayload({ methodDigest: r.methodDigest, invocationDigest: r.invocationDigest, pixelDigest: r.pixelDigest,
       maskDigest: r.maskDigest, transform: c.transform, background: c.background, shadow: c.shadow, effects: c.effects, derived: r.derived,
       ...(c.logo && r.logoDigest ? { logo: { width: c.logo.width, height: c.logo.height, box: c.logo.box, rgbaDigest: r.logoDigest } } : {}) })));
-    return planDigest === r.planDigest && record.payloadDigest === await methodCandidatePayloadDigest(c, r, record.nativePixels);
+    return planDigest === r.planDigest && record.payloadDigest === await methodCandidatePayloadDigest(c, r, record.nativePixels, record.reviewOverride, record.sourceHead);
   } catch { return false; }
 }
-export async function createMethodCandidateRecord(jobId: string, ordinal: number, result: Extract<LocalMethodResult, { status: 'checks-passed' }>): Promise<ProjectMethodCandidateRecord> {
+export async function createMethodCandidateRecord(
+  jobId: string,
+  ordinal: number,
+  result: Extract<LocalMethodResult, { status: 'checks-passed' }>,
+  reviewOverride?: ProjectMethodReviewOverride,
+  sourceHead?: ProjectMethodSourceHead,
+): Promise<ProjectMethodCandidateRecord> {
   const captured = structuredClone(result);
   const candidate = captured.candidate;
   const nativePixels = prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
-  return { nativePixels, id: `method:${jobId}:${ordinal}`, jobId, ordinal, candidate, receipt: captured.receipt,
-    payloadDigest: await methodCandidatePayloadDigest(candidate, captured.receipt, nativePixels) };
+  const head = sourceHead ? { ...sourceHead } : undefined;
+  return {
+    nativePixels, id: `method:${jobId}:${ordinal}`, jobId, ordinal, candidate, receipt: captured.receipt,
+    ...(head ? { sourceHead: head } : {}),
+    ...(reviewOverride ? { reviewOverride } : {}),
+    payloadDigest: await methodCandidatePayloadDigest(candidate, captured.receipt, nativePixels, reviewOverride, head),
+  };
 }

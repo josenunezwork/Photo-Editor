@@ -44,6 +44,10 @@ export const GENERAL_IMAGE_METHOD_MARK_LIMITS = Object.freeze({
   minKeepSizeMinFill: 0.1,
   maxKeepSizeMinFill: 1,
   defaultKeepSizeMinFill: KEEP_SIZE_MIN_FILL,
+  /** Maximum distinct human-approved detached margin marks saved into one look. */
+  maxApprovedMarginMarks: 24,
+  /** Hard combined raw PNG byte cap across all approved detached margin marks in one look. */
+  maxApprovedMarginMarkTotalBytes: 98304,
 });
 export interface GeneralImageMethodReplacementMark {
   /** Base64-encoded straight-alpha RGBA8/sRGB PNG, capped at `GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes` raw bytes. */
@@ -75,7 +79,21 @@ export type GeneralImageMethodLogos =
   | Readonly<{ policy: 'keep' }>
   | Readonly<{ policy: 'remove' }>
   | Readonly<{ policy: 'replace'; mark: GeneralImageMethodReplacementMark }>;
+export interface GeneralImageMethodApprovedMarginMark {
+  /** Base64-encoded straight-alpha RGBA8/sRGB PNG, capped at `GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes` raw bytes. */
+  readonly pngBase64: string;
+  readonly sha256: string;
+  readonly width: number;
+  readonly height: number;
+}
+export type GeneralImageMethodApprovedMarginText = Readonly<{
+  /** SHA-256 digest of the canonical approved mark set (`approvedMarginMarkSetDigest`). */
+  readonly leaveOut: string;
+  /** Distinct plain-PNG templates approved by the person, stored once in canonical `sha256` order. */
+  readonly marks: readonly GeneralImageMethodApprovedMarginMark[];
+}>;
 export type GeneralImageMethodWhenTooSmall = 'needs-check' | 'keep-size';
+export type GeneralImageMethodMarginText = 'check' | GeneralImageMethodApprovedMarginText;
 export interface GeneralImageMethodRecipeArtifact {
   readonly kind: 'recipe';
   readonly execution: 'device-local';
@@ -101,4 +119,6 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   /** Minimum share of the margin-allotted space a native-size product must fill under `whenTooSmall: 'keep-size'` (`0.1..1`, default `0.5`). */
   readonly keepSizeMinFill?: number;
+  /** What to do with detached caption text on the plain margin beside the product; defaults to `'check'`. */
+  readonly marginText?: GeneralImageMethodMarginText;
 }

@@ -61,7 +61,8 @@ and choose **Keep** in the editor. On a cold cache, preparing a look may fetch t
 model once from Hugging Face (`huggingface.co`, via `us.aws.cdn.hf.co`), the same download the
 editor uses. The run otherwise makes no external network request. The command-line path skips the
 paired local SAM worker, so an engine-written look that names a product can give different results
-when run in the editor.
+when run in the editor. On-device checks also cannot see a very pale near-white detached object (such
+as RGB 245 on white) outside the product or an approved mark crop; inspect results before keeping.
 
 | `run-project-look` exit code | Outcome |
 | --- | --- |
