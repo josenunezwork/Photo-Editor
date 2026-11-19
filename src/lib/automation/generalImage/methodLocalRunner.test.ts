@@ -258,7 +258,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(passed150.status).toBe('checks-passed');
     expect(passed150.receipt.derived?.enlargement).toBeCloseTo(96 / 66, 2);
 
-    // Tiny 48 px product in 120x120 needs 2.0x (> 1.5x): refused under needs-check, sharp scale=1 under keep-size.
+    // Tiny 48 px product in 120x120 needs 2.0x (> 1.5x): refused under needs-check, sharp scale=1 under keep-size (48/96 = 0.50 meets KEEP_SIZE_MIN_FILL).
     const tiny = studioProductWithCornerMark({ width: 120, height: 120, productBox: { x: 36, y: 36, w: 48, h: 48 }, withMark: false });
     expect((await runLocalMethod(upTo150, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
     const keepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
@@ -271,6 +271,34 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(sharp.receipt.derived?.markAction).toBe('none');
       expect(sharp.receipt.derived?.effectiveMargin).toBeCloseTo((1 - 48 / 120) / 2, 3);
     }
+
+    // Below KEEP_SIZE_MIN_FILL (0.5): 46 px product in 120x120 (margin 0.1 -> space 96; 46/96 = 0.479 < 0.5) is held
+    // in the existing "Too small for this size" group (`source-enlargement-required`), even when older look omits keepSizeMinFill.
+    const lost = studioProductWithCornerMark({ width: 120, height: 120, productBox: { x: 37, y: 37, w: 46, h: 46 }, withMark: false });
+    const lostDefault = await runLocalMethod(keepSize, lost);
+    expect(lostDefault.status).toBe('needs-check');
+    expect(lostDefault.receipt.failures).toEqual(['source-enlargement-required']);
+
+    // A 320 px locker placed into a 1200x1200 keep-size frame (~0.27 of allotted width) is held, not Ready.
+    const locker320 = studioProductWithCornerMark({ width: 320, height: 320, productBox: { x: 24, y: 20, w: 272, h: 280 }, withMark: false });
+    const keepSize1200 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1200, height: 1200 },
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    };
+    const lockerIn1200 = await runLocalMethod(keepSize1200, locker320);
+    expect(lockerIn1200.status).toBe('needs-check');
+    expect(lockerIn1200.receipt.failures).toEqual(['source-enlargement-required']);
+
+    // Stored `keepSizeMinFill` setting controls the fill floor without changing runner code.
+    const relaxedKeepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const, keepSizeMinFill: 0.4 } };
+    expect((await runLocalMethod(relaxedKeepSize, lost)).status).toBe('checks-passed');
+    const strictKeepSize = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const, keepSizeMinFill: 0.6 } };
+    expect((await runLocalMethod(strictKeepSize, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
   });
 
   it('refuses unclipped multi-product studio photos instead of passing two separated items as one', async () => {
@@ -839,7 +867,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   });
 
   it('places replacement logos with independent horizontal and vertical insets while keeping single-inset looks equal on both axes', async () => {
-    const clean = studioProductWithCornerMark({ width: 400, height: 400, productBox: { x: 110, y: 40, w: 180, h: 260 }, withMark: false });
+    const clean = studioProductWithCornerMark({ width: 600, height: 600, productBox: { x: 160, y: 60, w: 280, h: 460 }, withMark: false });
     const logoRgba = new Uint8Array(80 * 20 * 4);
     for (let i = 0; i < 80 * 20; i++) logoRgba.set([24, 48, 96, 255], i * 4);
     const asymmetric = await encodeReplacementMarkPng({
@@ -1163,7 +1191,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(Math.abs(centerX - 160)).toBeLessThanOrEqual(1);
     }
 
-    // Real-photo 9-digest parity check against main (be92075ab) for recipes with logos absent and logos: keep.
+    // Real-photo digest parity check against main (be92075ab) for recipes with logos absent and logos: keep.
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
       '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
@@ -1177,8 +1205,6 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         '01-61362GY-A_f1.jpg': '6a2db56020e2735bc7bf8cd2a454b616549664a6efb1c3adcd890121e2699420',
         '06-66016TN-A_f.jpg': 'aaf1284a124d37e46a59fe1da20c8e375a532b3e192fe06383786cc9d5c990dd',
         '10-54368TN-A_f.jpg': 'c0c32d233d99256c23569a1cf7195c0a96c5df248478a307c8be0699663d4552',
-        '17-72024BL-U_f1.jpg': '0054f30c2402a13c7aa4b92cb06e1d84fa39e6ac14542676209bc910789ac8bd',
-        '22-OpenAccess_G11.jpg': '358e08c5146d389315b54bd9838c4c900a5c1f0bda539a14a588954ed45ce7f2',
         '29-41361SW_f.jpg': 'ee56593b1be9fd93a5e9b76ab45e25bc3aa30557224bf7e8063ec0dad6faa927',
         '34-46368WF_f.jpg': '84e145708e6b07ba2dc2a663e7636404efa1a78da686986e7a9557903c3b5f36',
         '78-66165gy-u_f.jpg': 'afb6ae5363e59d929a11db6d8dc03be44f1b6e91477a75e22d6f1b561842e93c',
@@ -1232,6 +1258,21 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         expect(rK.status, `${file} keep`).toBe('checks-passed');
         expect(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
         expect(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
+      }
+      // Under keep-size with default keepSizeMinFill (0.5), 320px locker thumbnails are held instead of left tiny in a 1000px frame.
+      for (const smallFile of ['17-72024BL-U_f1.jpg', '22-OpenAccess_G11.jpg']) {
+        const img = loaded.get(smallFile)!;
+        const res = await runLocalMethod(methodAbsent, {
+          ...img,
+          identity: smallFile,
+          revision: '1',
+          decoder: 'test-srgb',
+          orientation: 1,
+          profile: 'srgb',
+          markEvidence: await buildLocalMethodMarkEvidence(img, catSet),
+        });
+        expect(res.status, `${smallFile} keep-size`).toBe('needs-check');
+        expect(res.receipt.failures, `${smallFile} failures`).toEqual(['source-enlargement-required']);
       }
     }
   }, 60_000);

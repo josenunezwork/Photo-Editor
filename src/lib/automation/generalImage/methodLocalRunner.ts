@@ -16,6 +16,7 @@ import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefini
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
@@ -36,6 +37,7 @@ import {
 } from './methodLocalSubject';
 import {
   isLocalMethodMarginAdjusted,
+  keepSizeMeetsMinimumFill,
   localMethodClippedEdges,
   measureLocalMethodPlacement,
   METHOD_CLIPPED_CONTACT,
@@ -527,6 +529,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (!transform) return refuse('cropped-at-source-frame');
     if (reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target)) return refuse('mark-overlap');
     if (transform.scale > maxEnlargement + 0.000001) return refuse('source-enlargement-required');
+    const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
+    if (whenTooSmall === 'keep-size' && framingOptions
+      && isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions)
+      && !keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill)) {
+      return refuse('source-enlargement-required');
+    }
 
     const working = localMethodWorkingSource(cleanSource);
     const sweep = estimateStudioSweepField(working);

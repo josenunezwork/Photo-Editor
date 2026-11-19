@@ -40,6 +40,7 @@ import type { LocalMethodMarkEvidence, LocalMethodMarkNotCheckedReason } from '.
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodLogoCorner,
   type GeneralImageMethodLogos,
   type GeneralImageMethodReplacementMark,
@@ -61,6 +62,7 @@ export {
   findRenderedDetachedIslands,
   findRepeatedOverlay,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  KEEP_SIZE_MIN_FILL,
   learnBrandMarks,
   matchReplacementMarkOnSource,
   REPLACEMENT_MARK_PIXEL_RULES,
@@ -449,15 +451,27 @@ export async function withLookPresentation(
     readonly logos?: GeneralImageMethodLogos | null;
     readonly maxEnlargement?: number | null;
     readonly whenTooSmall?: GeneralImageMethodWhenTooSmall | null;
+    readonly keepSizeMinFill?: number | null;
   },
 ): Promise<GeneralImageMethodVersion> {
   if (version.definition.schema !== 'general-image-method-v6') {
     throw new Error('Only general-image-method-v6 looks support on-device presentation options.');
   }
-  const { logos: prevLogos, maxEnlargement: prevMax, whenTooSmall: prevSmall, ...artifactBase } = version.definition.artifact;
+  const {
+    logos: prevLogos,
+    maxEnlargement: prevMax,
+    whenTooSmall: prevSmall,
+    keepSizeMinFill: prevKeepSizeMinFill,
+    ...artifactBase
+  } = version.definition.artifact;
   const nextLogos = options.logos === undefined ? prevLogos : options.logos ?? undefined;
   const nextMax = options.maxEnlargement === undefined ? prevMax : options.maxEnlargement ?? undefined;
   const nextSmall = options.whenTooSmall === undefined ? prevSmall : options.whenTooSmall ?? undefined;
+  const nextKeepSizeMinFill = options.keepSizeMinFill !== undefined
+    ? options.keepSizeMinFill ?? undefined
+    : nextSmall === 'keep-size'
+      ? (prevKeepSizeMinFill ?? KEEP_SIZE_MIN_FILL)
+      : undefined;
   const definition = parseStoredGeneralImageMethodDefinition({
     ...version.definition,
     artifact: {
@@ -465,6 +479,7 @@ export async function withLookPresentation(
       ...(nextLogos !== undefined ? { logos: nextLogos } : {}),
       ...(nextMax !== undefined ? { maxEnlargement: nextMax } : {}),
       ...(nextSmall !== undefined ? { whenTooSmall: nextSmall } : {}),
+      ...(nextKeepSizeMinFill !== undefined ? { keepSizeMinFill: nextKeepSizeMinFill } : {}),
     },
   });
   if (!definition) throw new Error('The updated look settings are invalid.');

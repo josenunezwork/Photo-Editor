@@ -109,6 +109,14 @@ describe('closed local method operations', () => {
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 0.99 }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, maxEnlargement: 1.51 }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'stretch' }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.5 }, parameters)?.keepSizeMinFill).toBe(0.5);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.1 }, parameters)?.keepSizeMinFill).toBe(0.1);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1 }, parameters)?.keepSizeMinFill).toBe(1);
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.09 }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1.01 }, parameters)).toBeNull();
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.5 })).toBe(true);
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 0.05 })).toBe(false);
+    expect(validate({ ...base, whenTooSmall: 'keep-size', keepSizeMinFill: 1.05 })).toBe(false);
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'keep', mark } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace' } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, size: 0.049 } } }, parameters)).toBeNull();

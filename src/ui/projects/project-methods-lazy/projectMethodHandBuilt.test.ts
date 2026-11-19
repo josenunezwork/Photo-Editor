@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { KEEP_SIZE_MIN_FILL } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
@@ -67,3 +68,22 @@ it('checks a padded canvas against its exact custom colour and refuses product e
   expect(refused).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
   expect(refused).not.toHaveProperty('draft');
 }, 20_000);
+
+it('stores keepSizeMinFill in keep-size looks and leaves default looks without it', async () => {
+  const defaultLook = await handBuiltMethodVersion(settings);
+  expect(defaultLook.definition.schema).toBe('general-image-method-v6');
+  if (defaultLook.definition.schema === 'general-image-method-v6') {
+    expect(defaultLook.definition.artifact.keepSizeMinFill).toBeUndefined();
+  }
+  expect(handBuiltSettingsOf(defaultLook)?.keepSizeMinFill).toBeUndefined();
+
+  const keepSizeLook = await handBuiltMethodVersion({ ...settings, whenTooSmall: 'keep-size' });
+  expect(keepSizeLook.definition.schema).toBe('general-image-method-v6');
+  if (keepSizeLook.definition.schema === 'general-image-method-v6') {
+    expect(keepSizeLook.definition.artifact.keepSizeMinFill).toBe(KEEP_SIZE_MIN_FILL);
+  }
+  expect(handBuiltSettingsOf(keepSizeLook)?.keepSizeMinFill).toBe(KEEP_SIZE_MIN_FILL);
+
+  const customKeepSize = await handBuiltMethodVersion({ ...settings, whenTooSmall: 'keep-size', keepSizeMinFill: 0.65 });
+  expect(handBuiltSettingsOf(customKeepSize)?.keepSizeMinFill).toBe(0.65);
+});

@@ -6,6 +6,9 @@ import type { StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { KEEP_SIZE_MIN_FILL } from './methodRecipeTypes';
+
+export { KEEP_SIZE_MIN_FILL };
 
 /** Fit the product on its limiting axis; reduce the frame before enlarging source pixels. */
 export function askSetFrameLayout(width: number, height: number, fill: AskSetBackgroundFillIntent, alpha: Uint8Array) {
@@ -193,6 +196,23 @@ export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, mar
 
 export function isLocalMethodMarginAdjusted(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): boolean {
   return chooseSubjectBand(box, source, canvas, margin, clipped, options)?.clampedToNative === true;
+}
+
+/**
+ * Under `whenTooSmall: 'keep-size'`, a photo kept at its native size is Ready only when the product's longer side
+ * reaches at least `minFill` (default `KEEP_SIZE_MIN_FILL = 0.5`) of the space the look's margin leaves for it.
+ */
+export function keepSizeMeetsMinimumFill(
+  box: Rect,
+  canvas: Size,
+  margin: number,
+  clipped?: ClippedEdges,
+  minFill = KEEP_SIZE_MIN_FILL,
+): boolean {
+  const band = fullMarginBand(canvas, margin, clipped);
+  if (band.width <= 0 || band.height <= 0) return false;
+  const fill = Math.max(box.width / band.width, box.height / band.height);
+  return fill >= minFill - 1e-6;
 }
 
 function axisPositionError(start: number, end: number, flushStart: boolean, flushEnd: boolean): number {
