@@ -248,6 +248,20 @@ describe('projectMethodBrandMarkUi', () => {
 
     const clamped = withReplacementMarkInset(decoded.mark, 0.5);
     expect(clamped.inset).toBe(GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
+    expect(clamped.insetX).toBe(GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
+    expect(clamped.insetY).toBe(GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction);
+
+    // Asymmetric insetX/insetY are read into placement and overridden cleanly when the single slider writes an inset.
+    const asymmetric = { ...decoded.mark, insetX: 0.015, insetY: 0.045 };
+    expect(replacementMarkPlacementBox(asymmetric, { width: 1000, height: 1000 })).toEqual({
+      x: 15, y: 45, width: 200, height: 200,
+    });
+    const updated = withReplacementMarkInset(asymmetric, 0.06);
+    expect(updated.insetX).toBe(0.06);
+    expect(updated.insetY).toBe(0.06);
+    expect(replacementMarkPlacementBox(updated, { width: 1000, height: 1000 })).toEqual({
+      x: 60, y: 60, width: 200, height: 200,
+    });
   });
 
   it('renders a whole-frame ~220 px preview with the framed sample and live logo placement that updates on corner, width, and distance changes', () => {
@@ -420,6 +434,8 @@ describe('projectMethodBrandMarkUi', () => {
     expect(logoFramePreviewKey({ ...base, mark: { ...markA, corner: 'top-left' } })).not.toBe(baseKey);
     expect(logoFramePreviewKey({ ...base, mark: { ...markA, size: 0.28 } })).not.toBe(baseKey);
     expect(logoFramePreviewKey({ ...base, mark: { ...markA, inset: 0.05 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, insetX: 0.04, insetY: 0.02 } })).not.toBe(baseKey);
+    expect(logoFramePreviewKey({ ...base, mark: { ...markA, insetX: 0.02, insetY: 0.04 } })).not.toBe(baseKey);
     expect(logoFramePreviewKey({ ...base, target: { width: 1600, height: 2000 } })).not.toBe(baseKey);
     expect(logoFramePreviewKey({ ...base, margin: 0.12 })).not.toBe(baseKey);
     expect(logoFramePreviewKey({ ...base, backgroundHex: '#f2f2f2' })).not.toBe(baseKey);

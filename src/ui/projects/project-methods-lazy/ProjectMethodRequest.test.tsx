@@ -170,8 +170,9 @@ it('shows the logo question when a mark was found and builds exact recipe fields
 
   expect(latest.logos).toMatchObject({
     policy: 'replace',
-    mark: { width: 120, height: 30, corner: 'top-left', size: 0.28, inset: 0.035 },
+    mark: { width: 120, height: 30, corner: 'top-left', size: 0.28, inset: 0.035, insetX: 0.035, insetY: 0.035 },
   });
+  expect(view.getAllByRole('slider', { name: new RegExp(COPY.logoInsetLabel) })).toHaveLength(1);
   expect(view.getByText(/new logo, top left/)).toBeTruthy();
 
   const replacedBuilt = await handBuiltMethodVersion(latest);
@@ -202,6 +203,9 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   if (built.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');
   expect(built.definition.artifact.maxEnlargement).toBe(1.4);
   expect(built.definition.artifact.whenTooSmall).toBe('keep-size');
+  expect(built.definition.artifact.keepSizeMinFill).toBe(0.5);
+  // No UI control is added for the keep-size minimum fill floor.
+  expect(withSmall.queryByText(/minimum fill|fill floor/i)).toBeNull();
 });
 
 it('ignores a pending logo file decode that finishes after the person chose Keep or Remove, and reloads sample preview on content version change', async () => {

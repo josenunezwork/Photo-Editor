@@ -1,4 +1,5 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -15,7 +16,6 @@ import {
   type OverlayTextKind,
   type ReplacementMarkMatchInput,
 } from '@/lib/marketplace/brandMarks';
-import { decodeGeneralImageBytes } from './pixels';
 import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
@@ -485,14 +485,15 @@ function cleanVerifiedMarkPixels(
 export async function decodeReplacementMarkSpec(
   spec: GeneralImageMethodReplacementMark,
 ): Promise<ReplacementMarkMatchInput | null> {
-  const padding = spec.pngBase64.endsWith('==') ? 2 : spec.pngBase64.endsWith('=') ? 1 : 0;
-  const byteLength = (spec.pngBase64.length * 3) / 4 - padding;
-  if (!Number.isSafeInteger(byteLength) || byteLength < 33 || byteLength > GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes) return null;
-  const pngBytes = decodeGeneralImageBytes(spec.pngBase64, byteLength);
-  if (!pngBytes || await sha256Bytes(pngBytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(pngBytes)) return null;
+  const plainPng = inspectPlainPngBase64(spec.pngBase64, {
+    maxBytes: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxPngBytes,
+    maxDimension: GENERAL_IMAGE_METHOD_MARK_LIMITS.maxDimension,
+  });
+  if (!plainPng || plainPng.width !== spec.width || plainPng.height !== spec.height) return null;
+  if (await sha256Bytes(plainPng.bytes) !== spec.sha256 || !canDecodePngWithoutColorConversion(plainPng.bytes)) return null;
   let decoded: Awaited<ReturnType<typeof decodePngPixels>>;
   try {
-    decoded = await decodePngPixels(pngBytes);
+    decoded = await decodePngPixels(plainPng.bytes);
   } catch {
     return null;
   }

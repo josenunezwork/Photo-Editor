@@ -449,6 +449,7 @@ export function formatMethodResultCardMarks(notes: {
   readonly effectiveMargin?: number | null;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotFound?: boolean;
+  readonly markNotCheckedReason?: 'too-few-photos' | null;
 }): MethodResultCardMarks {
   const marks: string[] = [];
   const details: string[] = [];
@@ -460,6 +461,10 @@ export function formatMethodResultCardMarks(notes: {
     details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   } else if (notes.markNotFound) {
     marks.push(PROJECT_METHODS_COPY.logoNotFound);
+  }
+  if (notes.markNotCheckedReason === 'too-few-photos' && notes.markAction !== 'not-checked') {
+    marks.push(PROJECT_METHODS_COPY.logoNotChecked);
+    details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   }
   if (notes.enlargementLabel) {
     marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));

@@ -36,6 +36,7 @@ describe('installed local helper and check identities', () => {
       'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
       'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts',
       'src/lib/image/pngDecoder.ts',
+      'src/lib/image/plainPng.ts',
       'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
       'scripts/catalogue/methodRun.ts',
     ]));

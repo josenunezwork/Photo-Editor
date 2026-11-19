@@ -9,6 +9,7 @@ import {
   type GeneralImageMethodReplacementMark,
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { deriveClassicalSubject, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
@@ -73,35 +74,45 @@ export interface ReplacementMarkInsets {
 }
 
 /**
- * Reads edge-distance fractions from a replacement mark.
- * Uses the single `inset` field present in the current recipe schema while supporting separate axes if added.
+ * Reads horizontal and vertical edge-distance fractions from a replacement mark,
+ * resolving `insetX` / `insetY` with fallback to legacy single `inset`.
  */
-export function readReplacementMarkInsets(mark: GeneralImageMethodReplacementMark): ReplacementMarkInsets {
-  const fallback = mark.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
-  const extended = mark as GeneralImageMethodReplacementMark & { readonly insetX?: number; readonly insetY?: number };
-  const hasSeparate = typeof extended.insetX === 'number' || typeof extended.insetY === 'number';
+export function readReplacementMarkInsets(
+  mark: Pick<GeneralImageMethodReplacementMark, 'inset' | 'insetX' | 'insetY'>,
+): ReplacementMarkInsets {
+  const { insetX, insetY } = resolveReplacementMarkInsets(mark);
+  const separateAxes = typeof mark.insetX === 'number' || typeof mark.insetY === 'number';
   return {
-    insetX: typeof extended.insetX === 'number' ? extended.insetX : fallback,
-    insetY: typeof extended.insetY === 'number' ? extended.insetY : fallback,
-    separateAxes: hasSeparate,
+    insetX,
+    insetY,
+    separateAxes,
   };
 }
 
 export function withReplacementMarkInset(
   mark: GeneralImageMethodReplacementMark,
   inset: number,
+  axis?: 'x' | 'y',
 ): GeneralImageMethodReplacementMark {
   const clamped = Math.max(0, Math.min(GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction, Math.round(inset * 1000) / 1000));
-  return { ...mark, inset: clamped };
+  if (axis === 'x') {
+    const current = readReplacementMarkInsets(mark);
+    return { ...mark, inset: clamped, insetX: clamped, insetY: current.insetY };
+  }
+  if (axis === 'y') {
+    const current = readReplacementMarkInsets(mark);
+    return { ...mark, inset: current.insetX, insetX: current.insetX, insetY: clamped };
+  }
+  return { ...mark, inset: clamped, insetX: clamped, insetY: clamped };
 }
 
 export function replacementMarkPlacementBox(
-  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset'>,
+  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>,
   target: Size,
 ): Rect {
   const placedWidth = Math.max(4, Math.round(target.width * mark.size));
   const placedHeight = Math.max(4, Math.round(placedWidth * (mark.height / mark.width)));
-  const insets = readReplacementMarkInsets(mark as GeneralImageMethodReplacementMark);
+  const insets = readReplacementMarkInsets(mark);
   const edge = Math.min(target.width, target.height);
   const insetX = Math.round(edge * insets.insetX);
   const insetY = Math.round(edge * insets.insetY);
@@ -113,7 +124,7 @@ export function replacementMarkPlacementBox(
 export type ReplacementMarkPlacementIssue = 'too-tall' | 'out-of-bounds' | null;
 
 export function replacementMarkPlacementIssue(
-  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset'>,
+  mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>,
   target: Size,
 ): ReplacementMarkPlacementIssue {
   const box = replacementMarkPlacementBox(mark, target);
@@ -180,6 +191,8 @@ export async function decodeReplacementLogoFile(
     readonly corner?: GeneralImageMethodLogoCorner;
     readonly size?: number;
     readonly inset?: number;
+    readonly insetX?: number;
+    readonly insetY?: number;
     readonly targetSize?: Size;
   } = {},
 ): Promise<DecodeReplacementLogoResult> {
@@ -251,6 +264,9 @@ export async function decodeReplacementLogoFile(
   }
 
   const size = options.size ?? defaultReplacementSizeForLogo(pixels.width, pixels.height, options.targetSize);
+  const baseInset = options.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
+  const insetX = options.insetX ?? baseInset;
+  const insetY = options.insetY ?? baseInset;
   try {
     const mark = await encodeReplacementMarkPng({
       width: pixels.width,
@@ -258,7 +274,9 @@ export async function decodeReplacementLogoFile(
       rgba: pixels.rgba,
       corner: options.corner ?? 'bottom-right',
       size,
-      inset: options.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
+      inset: baseInset,
+      insetX,
+      insetY,
     });
     return { ok: true, mark, pixels, byteLength: base64DecodedBytes(mark.pngBase64) };
   } catch (error) {
@@ -317,19 +335,20 @@ export function logoFramePreviewKey(input: {
   readonly margin: number;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
-  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'sha256' | 'pngBase64'>;
+  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY' | 'sha256' | 'pngBase64'>;
   readonly sample?: LibraryDocumentRef;
   readonly markSet?: BrandMarkSet | null;
   readonly hasLoadedSample: boolean;
 }): string {
-  const inset = input.mark.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction;
+  const { insetX, insetY } = readReplacementMarkInsets(input.mark);
   const maxEnlargement = input.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
   const whenTooSmall = input.whenTooSmall ?? 'needs-check';
   const sampleKey = sampleFramePreviewSourceKey(input.sample, input.markSet);
   return JSON.stringify([
     input.mark.corner,
     input.mark.size,
-    inset,
+    insetX,
+    insetY,
     input.mark.width,
     input.mark.height,
     input.mark.sha256,
@@ -487,7 +506,7 @@ export function renderReplacementLogoFramePreview(input: {
   readonly margin: number;
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
-  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset'>;
+  readonly mark: Pick<GeneralImageMethodReplacementMark, 'width' | 'height' | 'corner' | 'size' | 'inset' | 'insetX' | 'insetY'>;
   readonly logoPixels: RgbaPixels;
   readonly sample?: SampleFramePreviewSource | null;
   readonly maxEdge?: number;

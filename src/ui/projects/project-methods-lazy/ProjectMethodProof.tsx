@@ -26,10 +26,11 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const reason = fix ? COPY.sampleWouldEnlarge : trial.reason ?? COPY.noSampleResult;
   const passed = result?.status === 'checks-passed';
   const markNotFound = result?.status === 'needs-check' && Boolean(result.receipt?.failures?.includes('mark-not-found'));
+  const markNotCheckedReason = result?.receipt?.markNotCheckedReason ?? null;
   const cardMarks = passed
     ? formatMethodResultCardMarks(describeMethodResultNotes(result.receipt.derived))
-    : markNotFound
-      ? formatMethodResultCardMarks({ markNotFound: true })
+    : markNotFound || markNotCheckedReason
+      ? formatMethodResultCardMarks({ markNotFound, markNotCheckedReason })
       : null;
   const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
   const extraCardDetails = cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : [];

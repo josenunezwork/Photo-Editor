@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { KEEP_SIZE_MIN_FILL, resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
@@ -137,28 +138,34 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall'>;
+type HandControls = Pick<HandBuiltMethodSettings, 'margin' | 'background' | 'shadow' | 'anchorClipped' | 'size' | 'logos' | 'maxEnlargement' | 'whenTooSmall' | 'keepSizeMinFill'>;
 
 function sameLogoSettings(left: HandBuiltMethodSettings['logos'], right: HandBuiltMethodSettings['logos']): boolean {
   const leftPolicy = left?.policy ?? 'keep';
   const rightPolicy = right?.policy ?? 'keep';
   if (leftPolicy !== rightPolicy) return false;
   if (left?.policy !== 'replace' || right?.policy !== 'replace') return true;
+  const leftInsets = resolveReplacementMarkInsets(left.mark);
+  const rightInsets = resolveReplacementMarkInsets(right.mark);
   return left.mark.sha256 === right.mark.sha256
     && left.mark.corner === right.mark.corner
     && left.mark.size === right.mark.size
-    && (left.mark.inset ?? 0.02) === (right.mark.inset ?? 0.02);
+    && leftInsets.insetX === rightInsets.insetX
+    && leftInsets.insetY === rightInsets.insetY;
 }
 
 function sameHandSettings(left: HandControls, right: HandControls): boolean {
   const leftSize = left.size ?? HAND_BUILT_DEFAULTS.size;
   const rightSize = right.size ?? HAND_BUILT_DEFAULTS.size;
+  const leftSmall = left.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
+  const rightSmall = right.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
   return leftSize.width === rightSize.width && leftSize.height === rightSize.height
     && left.margin === right.margin && left.background.toLowerCase() === right.background.toLowerCase() && left.shadow === right.shadow
     && Boolean(left.anchorClipped) === Boolean(right.anchorClipped)
     && sameLogoSettings(left.logos, right.logos)
     && (left.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT) === (right.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT)
-    && (left.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT) === (right.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT);
+    && leftSmall === rightSmall
+    && (leftSmall !== 'keep-size' || (left.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL) === (right.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL));
 }
 
 function withAuthoredSettings(current: HandBuiltMethodSettings, authored: GeneralImageMethodVersion): HandBuiltMethodSettings {
@@ -996,6 +1003,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         ...(previous.logos ? { logos: previous.logos } : {}),
         ...(previous.maxEnlargement !== undefined ? { maxEnlargement: previous.maxEnlargement } : {}),
         ...(previous.whenTooSmall !== undefined ? { whenTooSmall: previous.whenTooSmall } : {}),
+        ...(previous.keepSizeMinFill !== undefined ? { keepSizeMinFill: previous.keepSizeMinFill } : {}),
       } : {}),
       name: '',
       size: undefined,
@@ -1079,6 +1087,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       ...(donor.logos ? { logos: donor.logos } : {}),
       ...(donor.maxEnlargement !== undefined ? { maxEnlargement: donor.maxEnlargement } : {}),
       ...(donor.whenTooSmall !== undefined ? { whenTooSmall: donor.whenTooSmall } : {}),
+      ...(donor.keepSizeMinFill !== undefined ? { keepSizeMinFill: donor.keepSizeMinFill } : {}),
       size: group.size,
     });
     setInventory(null);

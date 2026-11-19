@@ -2,12 +2,15 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
+import * as pngDecoder from '@/lib/image/pngDecoder';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { bytesToBase64 } from './pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { describe, expect, it, vi } from 'vitest';
 import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, learnBrandMarks } from './methodBrandMarks';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
-import { clearMarkFromAlpha, type ValidatedLocalMethodMark } from './methodLocalSubject';
+import { clearMarkFromAlpha, decodeReplacementMarkSpec, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
@@ -1755,6 +1758,71 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       markEvidence: await buildLocalMethodMarkEvidence(wideClean, smallSet),
     });
     expect(replaceWideClean.status).toBe('checks-passed');
+  });
+
+  it('inspects replacement-logo PNGs with inspectPlainPngBase64 before any pixel decode', async () => {
+    const plain = encodeRgba8Png({ width: 16, height: 8, data: new Uint8Array(16 * 8 * 4).fill(255) });
+    // Inject a valid CRC-32 tEXt chunk before the trailing 12-byte IEND chunk.
+    const textPayload = new TextEncoder().encode('Comment\0hello');
+    const textChunk = new Uint8Array(12 + textPayload.length);
+    const dv = new DataView(textChunk.buffer);
+    dv.setUint32(0, textPayload.length, false);
+    textChunk.set([0x74, 0x45, 0x58, 0x74], 4);
+    textChunk.set(textPayload, 8);
+    let crc = 0xffffffff;
+    for (let i = 4; i < 8 + textPayload.length; i++) {
+      crc ^= textChunk[i]!;
+      for (let b = 0; b < 8; b++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    dv.setUint32(8 + textPayload.length, (crc ^ 0xffffffff) >>> 0, false);
+    const withText = new Uint8Array(plain.length + textChunk.length);
+    withText.set(plain.subarray(0, plain.length - 12), 0);
+    withText.set(textChunk, plain.length - 12);
+    withText.set(plain.subarray(plain.length - 12), plain.length - 12 + textChunk.length);
+
+    const decodeSpy = vi.spyOn(pngDecoder, 'decodePngPixels');
+    try {
+      const ancillaryResult = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(withText),
+        sha256: await sha256Bytes(withText),
+        width: 16,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+        insetX: 0.02,
+        insetY: 0.03,
+      });
+      expect(ancillaryResult).toBeNull();
+      expect(decodeSpy).not.toHaveBeenCalled();
+
+      const mismatchedDims = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(plain),
+        sha256: await sha256Bytes(plain),
+        width: 32,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+      });
+      expect(mismatchedDims).toBeNull();
+      expect(decodeSpy).not.toHaveBeenCalled();
+
+      const valid = await decodeReplacementMarkSpec({
+        pngBase64: bytesToBase64(plain),
+        sha256: await sha256Bytes(plain),
+        width: 16,
+        height: 8,
+        corner: 'bottom-right',
+        size: 0.2,
+        insetX: 0.015,
+        insetY: 0.025,
+      });
+      expect(valid).not.toBeNull();
+      expect(valid?.insetX).toBe(0.015);
+      expect(valid?.insetY).toBe(0.025);
+      expect(decodeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      decodeSpy.mockRestore();
+    }
   });
 
   // Pre-existing single-silhouette limit (also passes on main, not a regression): overlapping items that form one

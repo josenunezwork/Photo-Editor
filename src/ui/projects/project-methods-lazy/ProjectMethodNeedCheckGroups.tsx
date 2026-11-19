@@ -21,7 +21,7 @@ import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailIma
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -138,6 +138,15 @@ export function ProjectMethodNeedCheckGroups({
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const markNotFound = Boolean(row.failure?.failures.includes('mark-not-found'));
+    const cardMarks = markNotFound || row.markNotCheckedReason
+      ? formatMethodResultCardMarks({
+          markNotFound,
+          markNotCheckedReason: row.markNotCheckedReason ?? null,
+        })
+      : null;
+    const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
+    const extraCardDetails = cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : [];
 
     return (
       <li
@@ -157,8 +166,16 @@ export function ProjectMethodNeedCheckGroups({
             <OriginalThumbnail title={title} value={ref?.thumbnail} />
           )}
         </figure>
-        {row.failure?.failures.includes('mark-not-found') ? (
-          <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{COPY.logoNotFound}</p>
+        {cardNotes ? (
+          <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
+        ) : null}
+        {extraCardDetails.length ? (
+          <details className="text-[11px] text-secondary" data-project-method-card-details="true">
+            <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
+            <ul className="mt-1 grid gap-1 pl-3">
+              {extraCardDetails.map(entry => <li key={entry}>{entry}</li>)}
+            </ul>
+          </details>
         ) : null}
         {detail ? (
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>

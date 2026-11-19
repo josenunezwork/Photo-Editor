@@ -204,4 +204,45 @@ it('shows enlargement, kept-original-size, and logo marks capped at two per card
     reason: projectMethodReasonText(['mark-not-found']),
   });
   expect(screen.getByText(COPY.logoNotFound)).toBeTruthy();
+
+  // Ready card under replace with too-few-photos + enlargement keeps visible marks capped at 2 and carries the detail.
+  cleanup();
+  renderSample({
+    refId: 'ReplaceSmallSet',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          markNotCheckedReason: 'too-few-photos',
+          derived: { ...result.receipt.derived!, enlargement: 1.2, marginAdjusted: false, markAction: 'replaced', markNotCheckedReason: 'too-few-photos' },
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(document.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(`${COPY.logoReplaced} · ${COPY.logoNotChecked}`);
+  const replaceDetails = document.querySelector('[data-project-method-card-details="true"]');
+  expect(replaceDetails?.textContent).toContain(COPY.productEnlarged('1.2×'));
+  expect(replaceDetails?.textContent).toContain(COPY.logoNotCheckedDetail);
+
+  // Refused logo-uncertain card with too-few-photos carries both the reason and the not-checked detail.
+  cleanup();
+  renderSample({
+    refId: 'UncertainLogo',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        status: 'needs-check',
+        receipt: { ...result.receipt, checks: [], failures: ['logo-uncertain'], markNotCheckedReason: 'too-few-photos' },
+      },
+    },
+    reason: projectMethodReasonText(['logo-uncertain']),
+  });
+  expect(screen.getByText('Couldn’t tell whether this photo has a logo.')).toBeTruthy();
+  expect(document.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotChecked);
+  expect(document.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.logoNotCheckedDetail);
 });

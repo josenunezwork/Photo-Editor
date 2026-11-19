@@ -177,9 +177,12 @@ export function ProjectMethodLogoControl({
     const generation = ++filePickGenerationRef.current;
     setFileError(null);
     const current = activeMark ?? savedMark;
+    const currentInsets = current ? readReplacementMarkInsets(current) : null;
     const result = await decodeReplacementLogoFile(file, {
       corner: current?.corner ?? 'bottom-right',
-      inset: current?.inset ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
+      inset: currentInsets?.insetX ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
+      insetX: currentInsets?.insetX,
+      insetY: currentInsets?.insetY,
       targetSize,
     });
     // Drop stale completions if the person switched to Keep/Remove, picked another file, or closed the panel.

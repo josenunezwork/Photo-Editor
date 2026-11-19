@@ -232,4 +232,61 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(cardFor('multi-incomplete').getByText(incompleteSentence)).toBeTruthy();
     expect(cardFor('oversize-file').getByText(oversizeSentence)).toBeTruthy();
   });
+
+  it('groups logo-uncertain and logo-differs under logo-check with next steps, carries too-few-photos details, and places keep-size fill refusals in Too small for this size', () => {
+    const project = makeProject(['uncertain-1', 'differs-1', 'too-small-keep-size']);
+    const uncertainReason = projectMethodReasonText(['logo-uncertain']);
+    const differsReason = projectMethodReasonText(['logo-differs']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'uncertain-1', {
+        reason: uncertainReason,
+        markNotCheckedReason: 'too-few-photos',
+        failure: { failures: ['logo-uncertain'] },
+      }),
+      row(1, 'differs-1', {
+        reason: differsReason,
+        failure: { failures: ['logo-differs'] },
+      }),
+      row(2, 'too-small-keep-size', {
+        reason: projectMethodReasonText(['source-enlargement-required']),
+        failure: { failures: ['source-enlargement-required'], sourceSize: { width: 320, height: 320 } },
+      }),
+    ];
+    const onSelectInProject = vi.fn();
+    const onOpenInEditor = vi.fn();
+    const { container } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-logo-reasons"
+        onOpenInEditor={onOpenInEditor}
+        onSelectInProject={onSelectInProject}
+        onTryGroupAgain={vi.fn()}
+        project={project}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    const logoGroupEl = container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="logo-check"]');
+    expect(logoGroupEl).not.toBeNull();
+    const logoGroup = within(logoGroupEl!);
+    expect(logoGroup.getByText(COPY.needCheckGroupHeading(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, 2))).toBeTruthy();
+    expect(logoGroup.getByText(PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].fix)).toBeTruthy();
+    expect(logoGroup.getByRole('button', { name: COPY.selectGroupInProject(2) })).toBeTruthy();
+    expect(logoGroup.getByText(COPY.tryGroupTooFew)).toBeTruthy();
+
+    const uncertainCardEl = screen.getByRole('heading', { name: 'Photo uncertain-1' }).closest('li')!;
+    const uncertainCard = within(uncertainCardEl);
+    expect(uncertainCard.getByText('Couldn’t tell whether this photo has a logo.')).toBeTruthy();
+    expect(uncertainCardEl.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotChecked);
+    expect(uncertainCardEl.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.logoNotCheckedDetail);
+
+    const differsCard = within(screen.getByRole('heading', { name: 'Photo differs-1' }).closest('li')!);
+    expect(differsCard.getByText('Logo differs from the look’s logo.')).toBeTruthy();
+
+    const smallGroupEl = container.querySelector<HTMLDetailsElement>('[data-project-method-check-group="would-enlarge"]');
+    expect(smallGroupEl).not.toBeNull();
+    expect(within(smallGroupEl!).getByText(COPY.needCheckGroupHeading('Too small for this size', 1))).toBeTruthy();
+  });
 });
