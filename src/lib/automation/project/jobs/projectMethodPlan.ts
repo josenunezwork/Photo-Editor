@@ -53,9 +53,10 @@ export function projectMethodItemHeadCurrent(
   project: Pick<LibraryProject, 'createdAt' | 'documents'> | null | undefined,
   projectCreatedAt: number | undefined,
   target: Partial<ProjectMethodTarget> & { readonly documentRefId: string },
-  item?: Pick<AutomationJobItem, 'methodResult'>,
+  item?: Pick<AutomationJobItem, 'methodResult' | 'methodFailureSourceHead'>,
 ): boolean {
   const recordedHead: ProjectMethodSourceHead | undefined = item?.methodResult?.sourceHead
+    ?? item?.methodFailureSourceHead
     ?? (target.headTileDocumentId !== undefined
       ? {
           headTileDocumentId: target.headTileDocumentId,

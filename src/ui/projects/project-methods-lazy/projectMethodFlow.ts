@@ -459,10 +459,11 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     const notes = describeMethodResultNotes(derivedSummary);
     const rawState = projectMethodReviewItemState(item, keep ?? null);
     const recordedHead: ProjectMethodSourceHead | undefined = item.methodResult?.sourceHead
+      ?? item.methodFailureSourceHead
       ?? (target && target.headTileDocumentId !== undefined
         ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
         : undefined);
-    const isStaleHead = rawState === 'changed' && Boolean(project)
+    const isStaleHead = (rawState === 'changed' || rawState === 'needs-check') && Boolean(project)
       && !projectMethodHeadCurrent(project, projectCreatedAt, documentRefId, recordedHead);
     const state = isStaleHead ? 'stale' as const : rawState;
     rows.push({ ordinal, documentRefId, state,

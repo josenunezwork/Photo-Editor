@@ -388,4 +388,38 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(await keepProjectMethodResults('method-job', [ord], { database: s.database, ...s.publication })).toEqual(['stale-source']);
     expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'mutated-after-stage', fidelity: 'editable' });
   });
+
+  it('records sourceHead on failure receipts and treats them as stale on read when the photo head differs', async () => {
+    const eligibleSmall = await makeSmallEligibleSource('small-failure-stale', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const initialItems = (await s.database.listItems('method-job')).items;
+    const ord = initialItems.findIndex(item => item.documentRefId === 'small-failure-stale');
+    expect(ord).toBeGreaterThanOrEqual(0);
+    const failedItem = initialItems[ord]!;
+    expect(failedItem.status).toBe('skipped');
+    expect(failedItem.needsCheck).toBe(true);
+    expect(failedItem.methodFailureSourceHead).toBeDefined();
+
+    const job = (await s.database.load('method-job')).job!;
+    // While head matches, the failure receipt stays in needs-check under its original reason.
+    const freshRows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(freshRows[ord]!.state).toBe('needs-check');
+
+    // After the photo's Library head changes, the failure receipt is treated as stale on read.
+    const ref = s.project.documents.find(d => d.id === 'small-failure-stale')!;
+    ref.source = { kind: 'snapshot', tileDocumentId: 'mutated-after-failure', fidelity: 'editable' };
+
+    const staleRows = await projectMethodResultRows(s.database, 'method-job', {
+      finishedTargets: job.plan.projectMethod!.targets,
+      project: s.project,
+      projectCreatedAt: job.plan.projectMethod!.projectCreatedAt,
+    });
+    expect(staleRows[ord]!.state).toBe('stale');
+    expect(staleRows[ord]!.reason).toBe(PROJECT_METHODS_COPY.stalePhoto);
+  });
 });

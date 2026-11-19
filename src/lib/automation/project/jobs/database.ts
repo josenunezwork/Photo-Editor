@@ -1794,7 +1794,15 @@ export class AutomationJobsDatabase {
         || item.libraryVersion.state !== 'prepared')) return { status: 'invalid-transition' };
       if (status === 'succeeded' && (record.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || record.plan.kind === CREATIVE_SERIES_JOB_KIND) && !libraryVersion) return { status: 'invalid-transition' };
       if (methodFailureJson !== undefined && (record.plan.kind !== PROJECT_METHOD_JOB_KIND || status !== 'skipped' || !needsCheck)) return { status: 'invalid-transition' };
-      const nextItem: AutomationJobItem = { ...item, ...(methodFailureJson ? { methodFailureJson } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
+      const methodTarget = record.plan.kind === PROJECT_METHOD_JOB_KIND ? record.plan.projectMethod?.targets[ordinal] : undefined;
+      const methodFailureSourceHead = record.plan.kind === PROJECT_METHOD_JOB_KIND && status === 'skipped' && needsCheck && methodTarget
+        ? {
+            headTileDocumentId: methodTarget.headTileDocumentId,
+            revisionAtAdd: methodTarget.revisionAtAdd,
+            versionCount: methodTarget.versionCount,
+          }
+        : undefined;
+      const nextItem: AutomationJobItem = { ...item, ...(methodFailureJson ? { methodFailureJson } : {}), ...(methodFailureSourceHead ? { methodFailureSourceHead } : {}), status, endedAt: now, exportCount: nextExportCount, skipReason: reason, ...(needsCheck ? { needsCheck: true as const } : {}), ...(status === 'succeeded' && criticReceipt ? { criticReceipt } : {}), ...(status === 'succeeded' && libraryVersion ? { libraryVersion } : {}), ...(status === 'succeeded' && projectResult ? { projectResult } : {}) };
       if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
       const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), ...(summary.needsCheck !== undefined || needsCheck ? { needsCheck: (summary.needsCheck ?? 0) + (needsCheck ? 1 : 0) } : {}), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);

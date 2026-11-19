@@ -1,4 +1,4 @@
-import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, decodeProjectMethodMarkLearningOutcome, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome } from './projectMethodTypes';
+import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodScope, decodeProjectMethodResult, decodeProjectMethodKeep, decodeProjectMethodMarkLearningOutcome, decodeProjectMethodSourceHead, type ProjectMethodScope, type ProjectMethodResultReceipt, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodSourceHead } from './projectMethodTypes';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
@@ -257,6 +257,8 @@ export interface AutomationJobItem {
   needsCheck?: true;
   methodResult?: ProjectMethodResultReceipt;
   methodFailureJson?: string;
+  /** Photo head from which `methodFailureJson` was computed so stale failures are detected on read. */
+  methodFailureSourceHead?: ProjectMethodSourceHead;
   methodKeep?: ProjectMethodKeepJournal;
   /** Immutable local measurement/decision receipt written before target execution. */
   resolvedDecision?: AutomationJobResolvedDecision;
@@ -1327,7 +1329,7 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal', 'methodResult', 'methodKeep', 'methodFailureJson'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'needsCheck', 'resolvedDecision', 'adaptiveVerification', 'criticReceipt', 'libraryVersion', 'projectResult', 'reviewDecision', 'libraryReviewJournal', 'methodResult', 'methodKeep', 'methodFailureJson', 'methodFailureSourceHead'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
@@ -1338,8 +1340,10 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   try {
     if (value.methodResult !== undefined) assertDurableAutomationMetadataSafe(value.methodResult);
     if (value.methodFailureJson !== undefined) assertDurableAutomationMetadataSafe(value.methodFailureJson);
+    if (value.methodFailureSourceHead !== undefined) assertDurableAutomationMetadataSafe(value.methodFailureSourceHead);
   } catch { return null; }
   if (value.methodFailureJson !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !isNonEmptyString(value.methodFailureJson, 32768))) return null;
+  if (value.methodFailureSourceHead !== undefined && (value.status !== 'skipped' || value.needsCheck !== true || !decodeProjectMethodSourceHead(value.methodFailureSourceHead))) return null;
   if (value.methodResult !== undefined && (!decodeProjectMethodResult(value.methodResult) || value.status !== 'succeeded' || value.exportCount !== 0)) return null;
   if (value.methodKeep !== undefined && (!decodeProjectMethodKeep(value.methodKeep) || !value.methodResult)) return null;
   const resolvedDecision = value.resolvedDecision === undefined ? undefined : decodeResolvedDecision(value.resolvedDecision);

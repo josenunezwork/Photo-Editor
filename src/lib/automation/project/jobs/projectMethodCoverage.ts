@@ -71,10 +71,10 @@ function itemKeptCoversPhoto(
 function itemMatchesTargetCurrent(
   target: ProjectMethodTarget | undefined,
   ref: LibraryDocumentRef,
-  item?: Pick<AutomationJobItem, 'methodResult'>,
+  item?: Pick<AutomationJobItem, 'methodResult' | 'methodFailureSourceHead'>,
 ): boolean {
   if (!target) return false;
-  const head = item?.methodResult?.sourceHead;
+  const head = item?.methodResult?.sourceHead ?? item?.methodFailureSourceHead;
   const tileDocumentId = head ? head.headTileDocumentId : target.headTileDocumentId;
   const revisionAtAdd = head ? head.revisionAtAdd : target.revisionAtAdd;
   const versionCount = head ? head.versionCount : target.versionCount;

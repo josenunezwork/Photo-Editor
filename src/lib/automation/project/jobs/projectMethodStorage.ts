@@ -146,7 +146,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           executionJson: canonicalJson(candidate.receipt),
           sourceHead: candidate.sourceHead ?? recordedHead,
         };
-        const { methodFailureJson: _failure, needsCheck: _needsCheck, ...previous } = item;
+        const { methodFailureJson: _failure, methodFailureSourceHead: _failureHead, needsCheck: _needsCheck, ...previous } = item;
         const nextItem = { ...previous, status: 'succeeded' as const, endedAt: now, skipReason: null, methodResult };
         if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
         const nextSummary = reviewing
@@ -229,6 +229,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             endedAt: now,
             skipReason: nextReason,
             methodFailureJson: nextFailureJson,
+            methodFailureSourceHead: expectedHead,
           };
           if (!decodeAutomationJobItem(nextItem)) return { status: 'invalid-transition' };
           const next = validateRecord({ ...record, updatedAt: bumpedTime(record, now) });
@@ -497,6 +498,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const item = decodeAutomationJobItem(await requestResult(items.get([jobId, i])));
           if (!item) return { status: 'invalid-transition' };
           const keep = item.methodKeep;
+          const targetForItem = record.plan.projectMethod?.targets[i];
+          const failureHead = targetForItem ? projectMethodTargetHead(targetForItem) : undefined;
           if (item.status === 'succeeded' && (!keep || keep.state === 'undone')) {
             if (item.methodResult) await requestResult(candidates.delete(item.methodResult.candidateId));
             const withdrawn: AutomationJobItem = {
@@ -511,6 +514,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
               skipReason,
               needsCheck: true,
               methodFailureJson,
+              ...(failureHead ? { methodFailureSourceHead: failureHead } : {}),
             };
             await requestResult(items.put(withdrawn));
             skipped += 1;
@@ -528,6 +532,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
               skipReason,
               needsCheck: true,
               methodFailureJson,
+              ...(failureHead ? { methodFailureSourceHead: failureHead } : {}),
             };
             await requestResult(items.put(settled));
             skipped += 1;
