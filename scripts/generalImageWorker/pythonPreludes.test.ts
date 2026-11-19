@@ -117,7 +117,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(recolorSource).toContain('keep_details=True, grow_px=4,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True):');
     const unmixSource = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
     expect(unmixSource).toContain(`UNMIX_OVERLAY_TEXT_REVISION = "${GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION}"`);
-    expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v1');
+    expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v2');
     expect(unmixSource).toContain('def unmix_overlay_text(');
     for (const source of [harmonize, shadow, refine, recolorSource, unmixSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });

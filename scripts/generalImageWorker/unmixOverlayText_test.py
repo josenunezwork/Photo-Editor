@@ -59,13 +59,17 @@ class UnmixOverlayTextTests(unittest.TestCase):
         unmix = load_helper()
         clean, composited, stroke = make_scene_with_translucent_red()
         res = unmix(composited, stroke)
-        self.assertEqual(res["revision"], "unmix-overlay-text-v1")
+        self.assertEqual(res["revision"], "unmix-overlay-text-v2")
         m = res["measurements"]
         self.assertLessEqual(len(m), 20)
         for k, v in m.items():
             self.assertIsInstance(v, (int, float), k)
             self.assertTrue(math.isfinite(float(v)), k)
         self.assertEqual(m["isTranslucent"], 1)
+        self.assertEqual(m["hasDropShadow"], 0)
+        self.assertEqual(m["unmixFirstAllowed"], 1)
+        self.assertGreaterEqual(len(res["plateRects"]), 1)
+        self.assertEqual(len(res["plateRects"][0]), 4)
         self.assertAlmostEqual(m["overlayAlpha"], 0.64, delta=0.04)
         self.assertAlmostEqual(m["overlayR"], 205.0, delta=8.0)
         self.assertAlmostEqual(m["overlayG"], 68.0, delta=8.0)
@@ -103,6 +107,72 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertLess(plate_mae, 5.0)
         # Unrelated silver door region away from plates keeps base_rgba exact.
         self.assertTrue(np.array_equal(out[210:260, 100:150], gemini_cand[210:260, 100:150]))
+
+    def test_plates_mode_cleans_exterior_white_backdrop_speckles_and_spares_nonwhite_backdrops(self):
+        unmix = load_helper()
+        clean, composited, stroke = make_scene_with_translucent_red()
+        # Simulate an image-edit candidate with faint gray speckles on the exterior white backdrop inside the text mask.
+        gemini_cand = clean.copy()
+        gemini_cand[150:186, 200:244, :3] = (232, 148, 108)
+        gemini_cand[160:176, 30:70, :3] = (234, 234, 234)
+        gemini_cand[160:176, 270:294, :3] = (238, 236, 236)
+        res = unmix(composited, stroke, mode="plates", base_rgba=gemini_cand, clean_white_backdrop=True)
+        out = res["pixels"]
+        # Both exterior white backdrop patches snap to pure (255, 255, 255).
+        self.assertEqual(int(out[165:172, 35:65, :3].min()), 255)
+        self.assertEqual(int(out[165:172, 274:290, :3].min()), 255)
+        self.assertGreater(res["measurements"]["whiteBackdropCleanedPx"], 200)
+        # Disabling clean_white_backdrop leaves the exterior speckles untouched.
+        res_no_bg = unmix(composited, stroke, mode="plates", base_rgba=gemini_cand, clean_white_backdrop=False)
+        self.assertEqual(int(res_no_bg["measurements"]["whiteBackdropCleanedPx"]), 0)
+        self.assertTrue(np.array_equal(res_no_bg["pixels"][160:176, 30:70], gemini_cand[160:176, 30:70]))
+
+        # Non-white grey backdrop must never be snapped to white even with clean_white_backdrop=True.
+        grey_clean = clean.copy()
+        grey_clean[clean[..., 0] == 255, :3] = (180, 182, 185)
+        grey_comp = grey_clean.astype(np.float64)
+        o = np.array([205.0, 68.0, 48.0])
+        grey_comp[stroke, :3] = 0.64 * o + 0.36 * grey_comp[stroke, :3]
+        grey_comp = np.round(np.clip(grey_comp, 0, 255)).astype(np.uint8)
+        grey_comp[..., 3] = 255
+        res_grey = unmix(grey_comp, stroke, mode="plates", base_rgba=grey_clean, clean_white_backdrop=True)
+        self.assertEqual(int(res_grey["measurements"]["whiteBackdropCleanedPx"]), 0)
+        self.assertTrue(np.array_equal(res_grey["pixels"][160:176, 30:70], grey_clean[160:176, 30:70]))
+
+    def test_detects_dark_drop_shadow_and_light_halo_companions_within_16px(self):
+        unmix = load_helper()
+        clean, _, stroke = make_scene_with_translucent_red()
+        h, w = stroke.shape
+        # Dark drop shadow shifted (-5, +5) around the translucent red strokes (like T3).
+        shadow_scene = clean.copy().astype(np.float64)
+        shifted = np.zeros_like(stroke)
+        shifted[5:, :-5] = stroke[:-5, 5:]
+        shadow_only = shifted & ~stroke
+        shadow_scene[shadow_only, :3] = np.maximum(0.0, shadow_scene[shadow_only, :3] - 75.0)
+        o = np.array([205.0, 68.0, 48.0])
+        shadow_scene[stroke, :3] = 0.64 * o + 0.36 * shadow_scene[stroke, :3]
+        shadow_u8 = np.round(np.clip(shadow_scene, 0, 255)).astype(np.uint8)
+        shadow_u8[..., 3] = 255
+        grown_mask = stroke | shifted
+        res_dark = unmix(shadow_u8, grown_mask, mode="auto")
+        self.assertEqual(res_dark["measurements"]["hasDropShadow"], 1)
+        self.assertEqual(res_dark["measurements"]["unmixFirstAllowed"], 0)
+        self.assertGreaterEqual(len(res_dark["plateRects"]), 1)
+
+        # Light halo companion within 16 px on a dark background also forbids unmix-first.
+        dark_bg = np.full((h, w, 4), 255, dtype=np.uint8)
+        dark_bg[..., :3] = (48, 48, 52)
+        dark_bg[150:186, 200:244, :3] = (242, 242, 242)
+        for gx in range(205, 240, 6):
+            dark_bg[156:166, gx:gx + 3, :3] = (20, 20, 22)
+        halo_scene = dark_bg.astype(np.float64)
+        halo_scene[shadow_only, :3] = np.minimum(255.0, halo_scene[shadow_only, :3] + 85.0)
+        halo_scene[stroke, :3] = 0.64 * o + 0.36 * halo_scene[stroke, :3]
+        halo_u8 = np.round(np.clip(halo_scene, 0, 255)).astype(np.uint8)
+        halo_u8[..., 3] = 255
+        res_light = unmix(halo_u8, grown_mask, mode="auto")
+        self.assertEqual(res_light["measurements"]["hasDropShadow"], 1)
+        self.assertEqual(res_light["measurements"]["unmixFirstAllowed"], 0)
 
     def test_respects_edit_mask_and_preserves_alpha(self):
         unmix = load_helper()

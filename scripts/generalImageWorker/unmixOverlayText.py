@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v1"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v2"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -295,6 +295,110 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
     return plate_mask, ext_bg, boxes
 
 
+def _uot_measure_shadow_companion(luma_src, luma_u, stroke_seed, stroke_fringe, full_min_dim):
+    # Check 8 directions within 16 px of stroke boundaries for a dark drop shadow or light halo companion
+    # relative to a matching underlying surface (deep-interior luma_u ~ bg_l) so object edges do not false-trigger.
+    h, w = luma_src.shape
+    search_max = min(16, max(4, full_min_dim // 4))
+    bg_probe = 5
+    boundary = stroke_seed & ~ndimage.binary_erosion(stroke_seed, iterations=1)
+    ys, xs = np.where(boundary)
+    if len(ys) < 12:
+        return 0
+    step = max(1, len(ys) // 2400)
+    ys_s = ys[::step]
+    xs_s = xs[::step]
+    dirs = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+    luma_01 = luma_src * np.float32(1.0 / 255.0)
+    u_01 = luma_u * np.float32(1.0 / 255.0)
+    in_off = 3 if full_min_dim >= 400 else 2
+    for dx, dy in dirs:
+        valid = 0
+        dark_count = 0
+        light_count = 0
+        for y, x in zip(ys_s, xs_s):
+            yi = int(y)
+            xi = int(x)
+            nx = xi + dx
+            ny = yi + dy
+            if nx < 0 or nx >= w or ny < 0 or ny >= h or stroke_fringe[ny, nx]:
+                continue
+            end_x = xi + dx * (search_max + bg_probe)
+            end_y = yi + dy * (search_max + bg_probe)
+            if end_x < 0 or end_x >= w or end_y < 0 or end_y >= h:
+                continue
+            blocked = False
+            for d in range(1, search_max + bg_probe + 1):
+                if stroke_fringe[yi + dy * d, xi + dx * d]:
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            bg_vals = [float(luma_01[yi + dy * d, xi + dx * d]) for d in range(search_max + 1, search_max + bg_probe + 1)]
+            if max(bg_vals) - min(bg_vals) > 0.15:
+                continue
+            bg_vals.sort()
+            bg_l = bg_vals[len(bg_vals) // 2]
+            ix = max(0, min(w - 1, xi - dx * in_off))
+            iy = max(0, min(h - 1, yi - dy * in_off))
+            u_l = float(u_01[iy, ix]) if stroke_seed[iy, ix] else float(u_01[yi, xi])
+            if abs(u_l - bg_l) > 0.18:
+                continue
+            valid += 1
+            de = 0
+            gap = 0
+            for d in range(1, search_max + 1):
+                v = float(luma_01[yi + dy * d, xi + dx * d])
+                if bg_l - v >= 0.08 and u_l - v >= 0.05:
+                    if de > 0 or d <= 3:
+                        de = d
+                        gap = 0
+                    else:
+                        break
+                else:
+                    gap += 1
+                    if gap >= 2 and de > 0:
+                        break
+                    if d > 3 and de == 0:
+                        break
+            if de >= 3:
+                dark_count += 1
+            le = 0
+            gap = 0
+            for d in range(1, search_max + 1):
+                v = float(luma_01[yi + dy * d, xi + dx * d])
+                if v - bg_l >= 0.08 and v - u_l >= 0.05:
+                    if le > 0 or d <= 3:
+                        le = d
+                        gap = 0
+                    else:
+                        break
+                else:
+                    gap += 1
+                    if gap >= 2 and le > 0:
+                        break
+                    if d > 3 and le == 0:
+                        break
+            if le >= 3:
+                light_count += 1
+        if valid >= 10:
+            min_support = max(8, int(valid * 0.35))
+            if dark_count >= min_support or light_count >= min_support:
+                return 1
+    return 0
+
+
+def _uot_has_studio_white_border(src_c, ov_c):
+    # Confirm clean pixels along the crop perimeter sit on pure studio white so non-white backdrops are never whitened.
+    borders_rgb = np.concatenate([src_c[0, :, :], src_c[-1, :, :], src_c[:, 0, :], src_c[:, -1, :]], axis=0)
+    borders_clean = ~np.concatenate([ov_c[0, :], ov_c[-1, :], ov_c[:, 0], ov_c[:, -1]], axis=0)
+    clean_rgb = borders_rgb[borders_clean]
+    if len(clean_rgb) < 16:
+        return False
+    white_px = clean_rgb.min(axis=-1) >= 242
+    return int(white_px.sum()) >= 16 and float(white_px.mean()) >= 0.2
+
+
 def unmix_overlay_text(
     image_rgba,
     overlay_mask,
@@ -304,12 +408,16 @@ def unmix_overlay_text(
     plate_mask=None,
     edit_mask=None,
     overlay_color="auto",
+    clean_white_backdrop=True,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
-    Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, solves
-    U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels,
-    and returns dict with revision, uint8 RGBA pixels, plates, and flat numeric measurements (<= 20 keys).
+    Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, detects
+    dark/light drop-shadow companions within 16 px (hasDropShadow / unmixFirstAllowed), solves
+    U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels
+    (plateRects), and in mode='plates' composites them onto base_rgba while snapping studio-white exteriors to pure
+    white when clean_white_backdrop=True. Returns dict with revision, uint8 RGBA pixels, plates, plateRects, and
+    flat numeric measurements (<= 20 keys).
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
@@ -334,8 +442,11 @@ def unmix_overlay_text(
             "revision": UNMIX_OVERLAY_TEXT_REVISION,
             "pixels": base.copy(),
             "plates": [],
+            "plateRects": [],
             "measurements": {
                 "isTranslucent": 0,
+                "hasDropShadow": 0,
+                "unmixFirstAllowed": 0,
                 "overlayAlpha": 0.0,
                 "overlayR": 0.0,
                 "overlayG": 0.0,
@@ -345,6 +456,7 @@ def unmix_overlay_text(
                 "strokePixels": stroke_px,
                 "platesRecovered": 0,
                 "platePixels": 0,
+                "whiteBackdropCleanedPx": 0,
                 "changedPixels": 0,
                 "residualChromaP95": 0.0,
             },
@@ -401,6 +513,8 @@ def unmix_overlay_text(
     del u_mean, proj
 
     luma_u = _uot_luma(u_neutral)
+    has_drop_shadow = _uot_measure_shadow_companion(_uot_luma(rgb), luma_u, stroke_seed, stroke_fringe, min(h, w))
+    unmix_first_allowed = 1 if (int(est["isTranslucent"]) == 1 and has_drop_shadow == 0) else 0
     det_plates, ext_bg, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
     if user_pm_full is not None:
         user_pm = user_pm_full[cy0:cy1, cx0:cx1]
@@ -409,6 +523,7 @@ def unmix_overlay_text(
             ys_u, xs_u = np.where(user_pm)
             plate_boxes.insert(0, (int(xs_u.min() + cx0), int(ys_u.min() + cy0), int(xs_u.max() + 1 + cx0), int(ys_u.max() + 1 + cy0), int(user_pm.sum())))
 
+    white_cleaned_px = 0
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
     if mode == "plates":
         pm_active = det_plates & perm
@@ -416,10 +531,17 @@ def unmix_overlay_text(
             w_soft = (ndimage.gaussian_filter(pm_active.astype(np.float32), sigma=0.8) * perm)[..., None]
             out_c = out_c * (np.float32(1.0) - w_soft) + u_neutral * w_soft
             del w_soft
+        if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
+            bg_clean = ov_c & perm & ndimage.binary_erosion(ext_bg, iterations=1) & ~det_plates
+            if np.any(bg_clean):
+                white_cleaned_px = int(np.any(np.round(out_c[bg_clean]) < 255, axis=-1).sum())
+                out_c[bg_clean] = np.float32(255.0)
     elif mode == "unmix":
         out_c[active] = u_neutral[active]
-        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
-        out_c[bg_clean] = np.float32(255.0)
+        if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
+            bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
+            white_cleaned_px = int(np.any(np.round(out_c[bg_clean]) < 255, axis=-1).sum())
+            out_c[bg_clean] = np.float32(255.0)
     else:
         # Full on-device recovery: in-place per-channel harmonic collar cleanup on smooth panels, crisp alpha-unmix on plates and structural edges.
         filled = unmixed
@@ -455,8 +577,10 @@ def unmix_overlay_text(
                 filled[active] = np.clip(act_rgb - np.float32(0.90) * p_out * d_o[None, :], np.float32(0.0), np.float32(255.0))
                 del act_rgb, p_out
             del sc_rgb, sur_chroma
-        bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
-        filled[bg_clean] = np.float32(255.0)
+        if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
+            bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
+            white_cleaned_px = int(np.any(np.round(filled[bg_clean]) < 255, axis=-1).sum())
+            filled[bg_clean] = np.float32(255.0)
         out_c[active] = filled[active]
     del unmixed, u_neutral, luma_u, rgb
 
@@ -483,6 +607,8 @@ def unmix_overlay_text(
 
     measurements = {
         "isTranslucent": int(est["isTranslucent"]),
+        "hasDropShadow": int(has_drop_shadow),
+        "unmixFirstAllowed": int(unmix_first_allowed),
         "overlayAlpha": round(float(alpha_core), 4),
         "overlayR": round(float(overlay_o[0]), 2),
         "overlayG": round(float(overlay_o[1]), 2),
@@ -492,20 +618,26 @@ def unmix_overlay_text(
         "strokePixels": stroke_px,
         "platesRecovered": len(plate_boxes),
         "platePixels": int((det_plates & perm).sum()),
+        "whiteBackdropCleanedPx": int(white_cleaned_px),
         "changedPixels": changed_px,
         "residualChromaP95": round(res_p95, 2),
     }
     plates_out = []
-    for idx_b, box in enumerate(plate_boxes[:2], 1):
-        measurements[f"plate{idx_b}X0"] = box[0]
-        measurements[f"plate{idx_b}Y0"] = box[1]
-        measurements[f"plate{idx_b}X1"] = box[2]
-        measurements[f"plate{idx_b}Y1"] = box[3]
-        plates_out.append({"bbox": [box[0], box[1], box[2], box[3]], "pixels": box[4]})
+    plate_rects = []
+    for idx_b, box in enumerate(plate_boxes, 1):
+        plate_rects.append([box[0], box[1], box[2], box[3]])
+        if idx_b <= 2:
+            plates_out.append({"bbox": [box[0], box[1], box[2], box[3]], "pixels": box[4]})
+        if idx_b == 1:
+            measurements["plate1X0"] = box[0]
+            measurements["plate1Y0"] = box[1]
+            measurements["plate1X1"] = box[2]
+            measurements["plate1Y1"] = box[3]
 
     return {
         "revision": UNMIX_OVERLAY_TEXT_REVISION,
         "pixels": out,
         "plates": plates_out,
+        "plateRects": plate_rects,
         "measurements": measurements,
     }

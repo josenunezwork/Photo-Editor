@@ -135,17 +135,21 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(source).toContain('raise ValueError("texture must be between 0 and 1")');
   });
 
-  it('advertises unmix_overlay_text for on-device translucent overlay and small light nameplate recovery before paid calls', () => {
+  it('advertises unmix_overlay_text for post-image-edit plateRects compositing, white-backdrop cleanup, and shadow-gated unmix-first', () => {
     const unmix = catalog.unmixOverlayText!;
     expect(unmix).toBeDefined();
     expect(unmix.revision).toBe(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION);
-    expect(unmix.call).toContain('unmix_overlay_text(image_rgba, overlay_mask, *, mode="auto", base_rgba=None, plate_mask=None, edit_mask=None, overlay_color="auto")');
-    expect(unmix.useWhen).toContain('before any paid image-edit');
-    expect(unmix.useWhen).toContain('alpha-unmixing');
-    expect(unmix.returns).toContain('platesRecovered');
-    expect(unmix.returns).toContain('overlayAlpha');
+    expect(unmix.call).toContain('unmix_overlay_text(image_rgba, overlay_mask, *, mode="auto", base_rgba=None, plate_mask=None, edit_mask=None, overlay_color="auto", clean_white_backdrop=True)');
+    expect(unmix.useWhen).toContain('Run the bounded image-edit FIRST on the grown text mask');
+    expect(unmix.useWhen).toContain('mode="plates"');
+    expect(unmix.useWhen).toContain('plateRects');
+    expect(unmix.useWhen).toContain('hasDropShadow == 0');
+    expect(unmix.returns).toContain('plateRects');
+    expect(unmix.returns).toContain('hasDropShadow');
+    expect(unmix.returns).toContain('unmixFirstAllowed');
+    expect(unmix.returns).toContain('whiteBackdropCleanedPx');
     expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('unmixOverlayText');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
-    for (const key of ['isTranslucent', 'overlayAlpha', 'platesRecovered', 'residualChromaP95']) expect(source).toContain(`"${key}":`);
+    for (const key of ['isTranslucent', 'hasDropShadow', 'unmixFirstAllowed', 'overlayAlpha', 'platesRecovered', 'whiteBackdropCleanedPx', 'residualChromaP95']) expect(source).toContain(`"${key}":`);
   });
 });
