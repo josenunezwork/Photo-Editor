@@ -544,6 +544,13 @@ export async function runCapabilityAuthorCli(
       ?? taskFile.maxAttempts
       ?? Math.min(DEFAULT_CAPABILITY_AUTHORING_MAX_ATTEMPTS, candidates.length);
 
+    const taskLimits = {
+      ...(taskFile.maxCodeBytes !== undefined ? { maxCodeBytes: taskFile.maxCodeBytes } : {}),
+      ...(taskFile.maxMemoryBytes !== undefined ? { maxMemoryBytes: taskFile.maxMemoryBytes } : {}),
+      ...(taskFile.maxFuel !== undefined ? { maxFuel: taskFile.maxFuel } : {}),
+      ...(taskFile.maxMilliseconds !== undefined ? { maxMilliseconds: taskFile.maxMilliseconds } : {}),
+    };
+
     const task: CapabilityAuthoringTask = {
       kind: taskFile.kind,
       sentence: taskFile.sentence,
@@ -556,15 +563,13 @@ export async function runCapabilityAuthorCli(
       ...(taskFile.useSetSummary !== undefined ? { useSetSummary: taskFile.useSetSummary } : {}),
       ...(taskFile.maskThresholds !== undefined ? { maskThresholds: taskFile.maskThresholds } : {}),
       ...(taskFile.thresholdPolicy !== undefined ? { thresholdPolicy: taskFile.thresholdPolicy } : {}),
+      ...(Object.keys(taskLimits).length > 0 ? { limits: taskLimits } : {}),
     };
 
     const limits: CapabilityAuthoringLimits = {
       maxAttempts,
       shareThumbnails: false,
-      ...(taskFile.maxCodeBytes !== undefined ? { maxCodeBytes: taskFile.maxCodeBytes } : {}),
-      ...(taskFile.maxMemoryBytes !== undefined ? { maxMemoryBytes: taskFile.maxMemoryBytes } : {}),
-      ...(taskFile.maxFuel !== undefined ? { maxFuel: taskFile.maxFuel } : {}),
-      ...(taskFile.maxMilliseconds !== undefined ? { maxMilliseconds: taskFile.maxMilliseconds } : {}),
+      ...taskLimits,
     };
 
     const scriptedAuthor: CapabilityAuthorFn = async (req): Promise<CapabilityAuthorResponse> => {

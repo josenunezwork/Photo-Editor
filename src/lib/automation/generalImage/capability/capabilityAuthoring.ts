@@ -67,6 +67,7 @@ import {
   CAPABILITY_MASK_MIN_CLEAR_REQUIRED,
   CAPABILITY_MASK_MIN_COVER_REQUIRED,
   CAPABILITY_MASK_MIN_IOU,
+  copyByteInput,
   summarizeExpectedAnswer,
   type CapabilityExpectedAnswer,
   type CapabilityExpectedSummary,
@@ -123,6 +124,8 @@ export interface CapabilityAuthoringTask {
   readonly maskThresholds?: Partial<CapabilityMaskThresholds>;
   /** Explicit named policy required when loosening any default mask threshold. */
   readonly thresholdPolicy?: CapabilityThresholdPolicy;
+  /** Optional authoritative execution limits for this task (runtime options cannot loosen them). */
+  readonly limits?: Partial<CapabilityLimits>;
 }
 
 export interface CapabilityAuthoringLimits {
@@ -262,11 +265,8 @@ function resolveAuthoringLoopOptions(limits?: CapabilityAuthoringLimits): {
 
 function buildResult(input: {
   readonly status: CapabilityAuthoringStatus;
-  readonly capabilityId: string;
-  readonly name: string;
   readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
-  readonly taskSentence: string;
   readonly outputKind: CapabilityOutputKind;
   readonly inputKind: CapabilityInputKind;
   readonly stage: CapabilityStage;
@@ -301,7 +301,6 @@ function buildResult(input: {
     runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
     taskDigest: input.taskDigest,
     taskKind: input.taskKind,
-    taskSentence: input.taskSentence,
     outputKind: input.outputKind,
     inputKind: input.inputKind,
     stage: input.stage,
@@ -324,8 +323,6 @@ function buildResult(input: {
   const proofBytes = encodeCapabilityProofBytes(proof);
   const saved = input.status === 'proven'
     ? buildSavedCapability({
-        capabilityId: input.capabilityId,
-        name: input.name,
         source: input.source,
         ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
         proof,
@@ -401,12 +398,9 @@ export async function authorCapability(
   const loopOpts = resolveAuthoringLoopOptions(input?.limits);
   const frozenTaskRes = freezeCapabilityTask(input?.task, {
     requireSentence: true,
-    limitsOverride: input?.limits,
+    runtimeLimits: input?.limits,
   });
 
-  const fallbackSentence = typeof input?.task?.sentence === 'string' && input.task.sentence.trim().length > 0
-    ? String(input.task.sentence.trim().slice(0, 240))
-    : 'Invalid capability task.';
   const fallbackKind: CapabilityTaskKind = input?.task?.kind === 'measure' || input?.task?.kind === 'verdict'
     ? input.task.kind
     : 'mask';
@@ -414,11 +408,8 @@ export async function authorCapability(
   if (!frozenTaskRes.ok) {
     return buildResult({
       status: 'refused',
-      capabilityId: `cap-${fallbackKind}-refused`,
-      name: 'Refused Capability',
       taskDigest: EMPTY_REFUSED_TASK_DIGEST,
       taskKind: fallbackKind,
-      taskSentence: fallbackSentence,
       outputKind: fallbackKind === 'measure' ? 'measurement' : fallbackKind === 'verdict' ? 'verdict' : 'exclusion-mask',
       inputKind: input?.task?.useSetSummary === true ? 'photo-and-set-summary' : 'photo-rgba8',
       stage: fallbackKind === 'mask' ? 'pre-subject' : 'pre-check',
@@ -456,11 +447,8 @@ export async function authorCapability(
     },
   ): CapabilityAuthoringResult => buildResult({
     status,
-    capabilityId: frozenTask.capabilityId,
-    name: frozenTask.name,
     taskDigest: extra?.taskDigest ?? EMPTY_REFUSED_TASK_DIGEST,
     taskKind: frozenTask.kind,
-    taskSentence: frozenTask.sentence,
     outputKind: frozenTask.outputKind,
     inputKind: defaultInputKind,
     stage: frozenTask.stage,
@@ -554,7 +542,7 @@ export async function authorCapability(
             photoId: String(t.photoId),
             width: Number(t.width),
             height: Number(t.height),
-            rgba: t.rgba.slice(),
+            rgba: copyByteInput(t.rgba) ?? new Uint8Array(0),
           })),
         )
       : undefined;
@@ -678,11 +666,8 @@ export async function authorCapability(
       });
       return buildResult({
         status: 'refused',
-        capabilityId: frozenTask.capabilityId,
-        name: frozenTask.name,
         taskDigest: frozenPhotos.taskDigest,
         taskKind: frozenTask.kind,
-        taskSentence: frozenTask.sentence,
         outputKind: frozenTask.outputKind,
         inputKind: runOutcome.inputKind,
         stage: frozenTask.stage,
@@ -763,11 +748,8 @@ export async function authorCapability(
       });
       return buildResult({
         status: 'not-proven',
-        capabilityId: frozenTask.capabilityId,
-        name: frozenTask.name,
         taskDigest: frozenPhotos.taskDigest,
         taskKind: frozenTask.kind,
-        taskSentence: frozenTask.sentence,
         outputKind: frozenTask.outputKind,
         inputKind: runOutcome.inputKind,
         stage: frozenTask.stage,
@@ -832,11 +814,8 @@ export async function authorCapability(
       });
       return buildResult({
         status: 'proven',
-        capabilityId: frozenTask.capabilityId,
-        name: frozenTask.name,
         taskDigest: frozenPhotos.taskDigest,
         taskKind: frozenTask.kind,
-        taskSentence: frozenTask.sentence,
         outputKind: frozenTask.outputKind,
         inputKind: runOutcome.inputKind,
         stage: frozenTask.stage,
@@ -873,11 +852,8 @@ export async function authorCapability(
     });
     return buildResult({
       status: 'not-proven',
-      capabilityId: frozenTask.capabilityId,
-      name: frozenTask.name,
       taskDigest: frozenPhotos.taskDigest,
       taskKind: frozenTask.kind,
-      taskSentence: frozenTask.sentence,
       outputKind: frozenTask.outputKind,
       inputKind: runOutcome.inputKind,
       stage: frozenTask.stage,
@@ -903,11 +879,8 @@ export async function authorCapability(
 
   return buildResult({
     status: anyCleanSampleRun ? 'not-proven' : 'refused',
-    capabilityId: frozenTask.capabilityId,
-    name: frozenTask.name,
     taskDigest: frozenPhotos.taskDigest,
     taskKind: frozenTask.kind,
-    taskSentence: frozenTask.sentence,
     outputKind: frozenTask.outputKind,
     inputKind: lastInputKind,
     stage: frozenTask.stage,

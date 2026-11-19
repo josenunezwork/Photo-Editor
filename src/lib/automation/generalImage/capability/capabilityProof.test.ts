@@ -495,7 +495,7 @@ describe('capabilityProof', () => {
     expect(hasNoDuplicateJsonKeys('{"a":1,"\\u0061":2}', 5)).toBe(false);
     expect(hasNoDuplicateJsonKeys('{"a":[{"x":1,"\\u0078":2}]}', 5)).toBe(false);
 
-    const dupTop = json.replace('"name":', '"\\u006eame":"spoof","name":');
+    const dupTop = json.replace('"source":', '"\\u0073ource":"spoof","source":');
     expect(parseSavedCapabilityJson(dupTop)).toBeNull();
 
     const dupNested = json.replace('"coverRequired":', '"coverRequired":0,"coverRequired":');
@@ -535,11 +535,18 @@ describe('capabilityProof', () => {
       'api_key=supersecretvalue1234567890',
     ];
     for (const secret of credentialSamples) {
-      const poisonedName = { ...validObj, name: `Bad ${secret}`.slice(0, 60) };
-      expect(parseSavedCapability(poisonedName)).toBeNull();
+      const poisonedSource = { ...validObj, source: `/* ${secret} */ ${saved.source}` };
+      expect(parseSavedCapability(poisonedSource)).toBeNull();
+      const origProof = validObj.proof as { samples: Array<Record<string, unknown>> };
       const poisonedProof = {
         ...validObj,
-        proof: { ...(validObj.proof as Record<string, unknown>), taskSentence: `Run with ${secret}` },
+        proof: {
+          ...origProof,
+          samples: [
+            { ...origProof.samples[0]!, photoId: `photo-${secret}`.slice(0, 180) },
+            ...origProof.samples.slice(1),
+          ],
+        },
       };
       expect(parseSavedCapability(poisonedProof)).toBeNull();
       expect(parseSavedCapabilityJson(JSON.stringify(poisonedProof))).toBeNull();
@@ -845,5 +852,223 @@ describe('capabilityProof', () => {
     );
     expect(famVerifyInflated.status).toBe('stale');
     expect(famVerifyInflated.reasons).toContain('insufficient-held-out');
+  });
+
+  it('snapshots Buffer, Uint8Array subarray, and DataView byte inputs via real copies at every await, makes task limits authoritative over runtime options, and removes saved display metadata', async () => {
+    const baseSandbox = createVmSandboxFactory();
+    const { samples, heldOut } = await authorProvenSampleFixture();
+
+    const refMask = new Uint8Array(32 * 32);
+    for (let y = 28; y < 32; y += 1) {
+      for (let x = 26; x < 32; x += 1) {
+        refMask[y * 32 + x] = 255;
+      }
+    }
+    const wrongRef = new Uint8Array(32 * 32);
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 6; x += 1) {
+        wrongRef[y * 32 + x] = 255;
+      }
+    }
+
+    const reducerSource = 'function reduceSet(rasters, std) { const out = std.u8(4); out[0] = rasters.count & 255; return out; }';
+    const refSamples = [
+      { photo: samples[0]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+      samples[1]!,
+    ];
+    const refHeldOut = [
+      { photo: heldOut[0]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+      heldOut[1]!,
+      { photo: heldOut[2]!.photo, expected: { kind: 'mask' as const, referenceMask: refMask.slice() } },
+    ];
+    const baseTask = {
+      kind: 'mask' as const,
+      sentence: 'Mask blue corner against reference with set summary.',
+      useSetSummary: true,
+      regionBound: { scope: 'corners' as const, maxChangedFraction: 0.06 },
+    };
+
+    const refAuth = await authorCapability({
+      task: baseTask,
+      samples: refSamples,
+      heldOut: refHeldOut,
+      openSandbox: baseSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE, setReducerSource: reducerSource }),
+    });
+    expect(refAuth.status).toBe('proven');
+    const saved = refAuth.saved!;
+
+    // 1. Saved capability and proof MUST NOT carry duplicated display fields (taskSentence, capabilityId, name).
+    expect('capabilityId' in saved).toBe(false);
+    expect('name' in saved).toBe(false);
+    expect('taskSentence' in saved.proof).toBe(false);
+    expect(parseSavedCapability({ ...saved, capabilityId: 'cap-spoof' })).toBeNull();
+    expect(parseSavedCapability({ ...saved, name: 'Spoofed Name' })).toBeNull();
+    expect(parseSavedCapability({ ...saved, proof: { ...saved.proof, taskSentence: 'Spoofed sentence' } })).toBeNull();
+
+    // 2. Task limits are authoritative: permissive runtimeOptions.limits CANNOT loosen task.limits.maxCodeBytes: 1.
+    const strictLimitTask = {
+      ...baseTask,
+      limits: { maxCodeBytes: 1 },
+    };
+    const replayStrictLimit = await verifyCapabilityProof(
+      saved,
+      { samples: refSamples, heldOut: refHeldOut },
+      strictLimitTask,
+      {
+        openSandbox: baseSandbox,
+        limits: { maxCodeBytes: 16_384, maxMemoryBytes: 32 * 1024 * 1024, maxFuel: 45_000_000, maxMilliseconds: 500 },
+      },
+    );
+    expect(replayStrictLimit.status).toBe('stale');
+    expect(replayStrictLimit.valid).toBe(false);
+
+    const authorStrictLimit = await authorCapability({
+      task: strictLimitTask,
+      samples: refSamples,
+      heldOut: refHeldOut,
+      limits: { maxAttempts: 1, maxCodeBytes: 16_384 },
+      openSandbox: baseSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE, setReducerSource: reducerSource }),
+    });
+    expect(authorStrictLimit.status).toBe('refused');
+    expect(authorStrictLimit.refusalReason).toBe('code-size-exceeded');
+
+    // 3. Forge checksum-consistent record for wrongRef, then mutate Buffer, Uint8Array subarray, and DataView-backed
+    // reference masks & photo rasters at EVERY await hook (openSandbox, reduceSet, sample executePhoto, heldOut executePhoto, close).
+    const wrongRefAuth = await authorCapability({
+      task: baseTask,
+      samples: [
+        { photo: refSamples[0]!.photo, expected: { kind: 'mask', referenceMask: wrongRef.slice() } },
+        refSamples[1]!,
+      ],
+      heldOut: refHeldOut,
+      limits: { maxAttempts: 1 },
+      openSandbox: baseSandbox,
+      author: async () => ({ source: VALID_BLUE_CORNER_SOURCE, setReducerSource: reducerSource }),
+    });
+    const forgedWrongBase = { ...saved.proof, taskDigest: wrongRefAuth.proof.taskDigest };
+    const forgedWrongRecord = {
+      ...saved,
+      proof: { ...forgedWrongBase, proofDigest: computeCapabilityProofDigest(forgedWrongBase) },
+    };
+
+    type ByteKind = 'buffer' | 'subarray' | 'clamped' | 'dataview';
+    const wrapBytes = (src: Uint8Array, kind: ByteKind): { view: Uint8Array; mutateTo: (next: Uint8Array) => void } => {
+      if (kind === 'buffer') {
+        const buf = Buffer.from(src);
+        return {
+          view: buf,
+          mutateTo: (next) => { buf.set(next); },
+        };
+      }
+      if (kind === 'subarray') {
+        const backing = new Uint8Array(src.byteLength + 16);
+        backing.set(src, 8);
+        const sub = backing.subarray(8, 8 + src.byteLength);
+        return {
+          view: sub,
+          mutateTo: (next) => { backing.set(next, 8); },
+        };
+      }
+      if (kind === 'clamped') {
+        const backing = new Uint8ClampedArray(src.byteLength + 16);
+        backing.set(src, 8);
+        const sub = backing.subarray(8, 8 + src.byteLength);
+        return {
+          view: sub as unknown as Uint8Array,
+          mutateTo: (next) => { backing.set(next, 8); },
+        };
+      }
+      const backing = new ArrayBuffer(src.byteLength + 16);
+      const dv = new DataView(backing, 8, src.byteLength);
+      new Uint8Array(backing, 8, src.byteLength).set(src);
+      return {
+        // Deliberately pass a DataView directly (runtime caller may supply any ArrayBufferView).
+        view: dv as unknown as Uint8Array,
+        mutateTo: (next) => { new Uint8Array(backing, 8, src.byteLength).set(next); },
+      };
+    };
+
+    const hooks = ['open', 'reduceSet', 'sampleExec', 'heldOutExec', 'close'] as const;
+    const kinds: readonly ByteKind[] = ['buffer', 'subarray', 'clamped', 'dataview'];
+
+    for (const kind of kinds) {
+      for (const hook of hooks) {
+        const mutableWrongRef = wrapBytes(wrongRef, kind);
+        const mutablePhoto = wrapBytes(refSamples[0]!.photo.rgba, kind);
+        const mutatedPhotoTarget = new Uint8Array(refSamples[0]!.photo.rgba.length).fill(0);
+        const mutateNow = (): void => {
+          mutableWrongRef.mutateTo(refMask);
+          mutablePhoto.mutateTo(mutatedPhotoTarget);
+        };
+        let execCalls = 0;
+        const racingSandbox: CapabilitySandboxFactory = async (def) => {
+          if (hook === 'open') mutateNow();
+          const inner = await baseSandbox(def);
+          return {
+            async reduceSet(rasters) {
+              if (hook === 'reduceSet') mutateNow();
+              return inner.reduceSet(rasters);
+            },
+            async executePhoto(photo, summary) {
+              execCalls += 1;
+              if (hook === 'sampleExec' && execCalls === 1) mutateNow();
+              if (hook === 'heldOutExec' && execCalls === 3) mutateNow();
+              return inner.executePhoto(photo, summary);
+            },
+            async close() {
+              if (hook === 'close') mutateNow();
+              await inner.close();
+            },
+          };
+        };
+
+        // Forged wrongRef mutated to refMask MUST stay stale at every await hook!
+        const res = await verifyCapabilityProof(
+          forgedWrongRecord,
+          {
+            samples: [
+              {
+                photo: { ...refSamples[0]!.photo, rgba: mutablePhoto.view },
+                expected: { kind: 'mask', referenceMask: mutableWrongRef.view },
+              },
+              refSamples[1]!,
+            ],
+            heldOut: refHeldOut,
+          },
+          baseTask,
+          { openSandbox: racingSandbox },
+        );
+        expect(res.status, `verify forged wrongRef (${kind}, ${hook})`).toBe('stale');
+        expect(res.valid, `verify forged wrongRef (${kind}, ${hook})`).toBe(false);
+        expect(res.reasons, `verify forged wrongRef (${kind}, ${hook})`).toContain('score-mismatch');
+      }
+
+      // Authoring with Buffer/subarray/DataView inputs mutated inside author callback MUST still prove with entry snapshot.
+      const authRef = wrapBytes(refMask, kind);
+      const authPhoto = wrapBytes(refSamples[0]!.photo.rgba, kind);
+      const zeroRef = new Uint8Array(refMask.length);
+      const zeroPhoto = new Uint8Array(refSamples[0]!.photo.rgba.length);
+      const authRes = await authorCapability({
+        task: baseTask,
+        samples: [
+          {
+            photo: { ...refSamples[0]!.photo, rgba: authPhoto.view },
+            expected: { kind: 'mask', referenceMask: authRef.view },
+          },
+          refSamples[1]!,
+        ],
+        heldOut: refHeldOut,
+        openSandbox: baseSandbox,
+        author: async () => {
+          authRef.mutateTo(zeroRef);
+          authPhoto.mutateTo(zeroPhoto);
+          return { source: VALID_BLUE_CORNER_SOURCE, setReducerSource: reducerSource };
+        },
+      });
+      expect(authRes.status, `author snapshot (${kind})`).toBe('proven');
+      expect(authRes.proof.taskDigest, `author snapshot (${kind})`).toBe(saved.proof.taskDigest);
+    }
   });
 });

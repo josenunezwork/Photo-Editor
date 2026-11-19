@@ -73,6 +73,7 @@ import {
   classifyExpectedPolarity,
   cloneExpectedAnswerFrozen,
   computePhotoGrayscaleThumbnail96,
+  copyByteInput,
   isMaskThresholdsAtLeastAsStrictAsDefault,
   isNearDuplicatePhoto96,
   isValidThresholdPolicyName,
@@ -171,7 +172,6 @@ export interface CapabilityProof {
   readonly runtimeDigest: string;
   readonly taskDigest: string;
   readonly taskKind: CapabilityTaskKind;
-  readonly taskSentence: string;
   readonly outputKind: CapabilityOutputKind;
   readonly inputKind: CapabilityInputKind;
   readonly stage: CapabilityStage;
@@ -197,8 +197,6 @@ export type CapabilityProofInput = Omit<CapabilityProof, 'proofDigest'>;
 
 export interface SavedCapability {
   readonly schema: typeof SAVED_CAPABILITY_SCHEMA;
-  readonly capabilityId: string;
-  readonly name: string;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly sourceDigest: string;
@@ -573,16 +571,20 @@ export function computeCapabilityRuntimeDigest(
 export const CAPABILITY_RUNTIME_DIGEST: string = computeCapabilityRuntimeDigest();
 
 export function computeCapabilityPhotoDigest(photo: CapabilityPhotoInput): string {
-  const buf = new Uint8Array(8 + photo.rgba.byteLength);
+  const rgba = copyByteInput(photo.rgba);
+  if (!rgba) throw new RangeError('Invalid RGBA8 byte view for photo digest.');
+  const buf = new Uint8Array(8 + rgba.byteLength);
   const view = new DataView(buf.buffer);
   view.setUint32(0, photo.width >>> 0, false);
   view.setUint32(4, photo.height >>> 0, false);
-  buf.set(photo.rgba, 8);
+  buf.set(rgba, 8);
   return sha256BytesSync(buf, CAPABILITY_PHOTO_DIGEST_DOMAIN);
 }
 
 export function computeCapabilitySetSummaryDigest(summary: Uint8Array): string {
-  return sha256BytesSync(summary, CAPABILITY_SET_SUMMARY_DIGEST_DOMAIN);
+  const bytes = copyByteInput(summary);
+  if (!bytes) throw new RangeError('Invalid byte view for set summary digest.');
+  return sha256BytesSync(bytes, CAPABILITY_SET_SUMMARY_DIGEST_DOMAIN);
 }
 
 export function computeCapabilityOutputDigest(result: CapabilityValidatedResult): string {
@@ -664,6 +666,7 @@ export function computeCapabilityTaskDigest(input: {
   readonly measurementSpec?: CapabilityMeasurementSpec;
   readonly thresholdPolicyName: string | null;
   readonly maskThresholds?: CapabilityMaskThresholds;
+  readonly limits?: CapabilityLimits;
   readonly samples: readonly CapabilityTaskDigestEntry[];
   readonly heldOut: readonly CapabilityTaskDigestEntry[];
 }): string {
@@ -696,6 +699,16 @@ export function computeCapabilityTaskDigest(input: {
               minIoU: maskThresholds.minIoU,
               maxEmptyFalsePositiveFraction: maskThresholds.maxEmptyFalsePositiveFraction,
               maxExtraOutsideCoverRatio: maskThresholds.maxExtraOutsideCoverRatio,
+            },
+          }
+        : {}),
+      ...(input.limits
+        ? {
+            limits: {
+              maxCodeBytes: input.limits.maxCodeBytes,
+              maxMemoryBytes: input.limits.maxMemoryBytes,
+              maxFuel: input.limits.maxFuel,
+              maxMilliseconds: input.limits.maxMilliseconds,
             },
           }
         : {}),
@@ -770,7 +783,6 @@ function toPlainProofCore(
     runtimeDigest: proof.runtimeDigest,
     taskDigest: proof.taskDigest,
     taskKind: proof.taskKind,
-    taskSentence: proof.taskSentence,
     outputKind: proof.outputKind,
     inputKind: proof.inputKind,
     stage: proof.stage,
@@ -846,7 +858,6 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
     runtimeDigest: input.runtimeDigest,
     taskDigest: input.taskDigest,
     taskKind: input.taskKind,
-    taskSentence: input.taskSentence,
     outputKind: input.outputKind,
     inputKind: input.inputKind,
     stage: input.stage,
@@ -902,8 +913,6 @@ export function finalizeCapabilityProof(input: CapabilityProofInput): Capability
 }
 
 export function buildSavedCapability(input: {
-  readonly capabilityId: string;
-  readonly name: string;
   readonly source: string;
   readonly setReducerSource?: string;
   readonly proof: CapabilityProof;
@@ -916,8 +925,6 @@ export function buildSavedCapability(input: {
   });
   const candidate: SavedCapability = Object.freeze({
     schema: SAVED_CAPABILITY_SCHEMA,
-    capabilityId: input.capabilityId,
-    name: input.name,
     source: input.source,
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
     sourceDigest,
@@ -925,7 +932,7 @@ export function buildSavedCapability(input: {
   });
   const parsed = parseSavedCapability(candidate);
   if (!parsed) {
-    throw new Error(`Invalid saved capability artifact '${input.capabilityId}'.`);
+    throw new Error('Invalid saved capability artifact.');
   }
   return parsed;
 }
@@ -941,8 +948,6 @@ export function serializeSavedCapability(
   const includeTiming = options?.includeTiming === true;
   const plain: Record<string, unknown> = {
     schema: saved.schema,
-    capabilityId: saved.capabilityId,
-    name: saved.name,
     source: saved.source,
     ...(saved.setReducerSource !== undefined ? { setReducerSource: saved.setReducerSource } : {}),
     sourceDigest: saved.sourceDigest,
@@ -1167,13 +1172,11 @@ function parseSavedCapabilityStructure(
   if (hasCredentialAnywhere(value)) return null;
 
   const rec = readExactDataRecord(value, {
-    required: ['schema', 'capabilityId', 'name', 'source', 'sourceDigest', 'proof'],
+    required: ['schema', 'source', 'sourceDigest', 'proof'],
     optional: ['setReducerSource'],
   });
   if (!rec) return null;
   if (rec.schema !== SAVED_CAPABILITY_SCHEMA) return null;
-  if (!isCapabilityId(rec.capabilityId)) return null;
-  if (!isPlainSingleLine(rec.name, 60)) return null;
   if (typeof rec.source !== 'string' || rec.source.trim().length === 0) return null;
   if (!isSha256Hex(rec.sourceDigest)) return null;
   if (rec.setReducerSource !== undefined && (typeof rec.setReducerSource !== 'string' || rec.setReducerSource.trim().length === 0)) {
@@ -1183,7 +1186,7 @@ function parseSavedCapabilityStructure(
   const proofRec = readExactDataRecord(rec.proof, {
     required: [
       'schema', 'languageVersion', 'stdRevision', 'runtimeDigest', 'taskDigest',
-      'taskKind', 'taskSentence', 'outputKind', 'inputKind', 'stage',
+      'taskKind', 'outputKind', 'inputKind', 'stage',
       'thresholdPolicyName', 'limits', 'sourceDigest', 'setSummaryDigest',
       'status', 'attemptsUsed', 'distinctHeldOut',
       'samplePhotoDigests', 'heldOutPhotoDigests', 'samples', 'heldOut', 'proofDigest',
@@ -1204,7 +1207,6 @@ function parseSavedCapabilityStructure(
   }
   if (!isSha256Hex(proofRec.runtimeDigest) || !isSha256Hex(proofRec.taskDigest)) return null;
   if (proofRec.taskKind !== 'mask' && proofRec.taskKind !== 'measure' && proofRec.taskKind !== 'verdict') return null;
-  if (!isPlainSingleLine(proofRec.taskSentence, 240)) return null;
   if (
     proofRec.outputKind !== 'exclusion-mask'
     && proofRec.outputKind !== 'subject-mask'
@@ -1382,7 +1384,6 @@ function parseSavedCapabilityStructure(
     runtimeDigest: proofRec.runtimeDigest,
     taskDigest: proofRec.taskDigest,
     taskKind: proofRec.taskKind,
-    taskSentence: proofRec.taskSentence,
     outputKind: proofRec.outputKind,
     inputKind: proofRec.inputKind,
     stage: proofRec.stage,
@@ -1422,8 +1423,6 @@ function parseSavedCapabilityStructure(
 
   return Object.freeze({
     schema: rec.schema,
-    capabilityId: rec.capabilityId,
-    name: rec.name,
     source: rec.source,
     ...(rec.setReducerSource !== undefined ? { setReducerSource: rec.setReducerSource } : {}),
     sourceDigest: rec.sourceDigest,
@@ -1616,34 +1615,82 @@ export type RunAndScoreOutcome =
       readonly allHeldOutPassed: boolean;
     };
 
-function resolveFrozenLimits(rawLimits: unknown): CapabilityLimits | null {
-  if (rawLimits === undefined) return DEFAULT_CAPABILITY_EXECUTION_LIMITS;
-  if (typeof rawLimits !== 'object' || rawLimits === null || Array.isArray(rawLimits)) return null;
-  const readLimit = (key: keyof CapabilityLimits, fallback: number): number | null => {
-    const prop = readOwnProp(rawLimits, key);
-    if (!prop.present || prop.value === undefined) return fallback;
-    if (typeof prop.value !== 'number' || !Number.isSafeInteger(prop.value)) return null;
-    return prop.value;
+function resolveFrozenLimits(
+  rawTaskLimits: unknown,
+  rawRuntimeLimits?: unknown,
+): CapabilityLimits | null {
+  const readPartial = (raw: unknown): Partial<CapabilityLimits> | null => {
+    if (raw === undefined) return {};
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const out: {
+      maxCodeBytes?: number;
+      maxMemoryBytes?: number;
+      maxFuel?: number;
+      maxMilliseconds?: number;
+    } = {};
+    const readField = (key: keyof CapabilityLimits): boolean => {
+      const prop = readOwnProp(raw, key);
+      if (!prop.present || prop.value === undefined) return true;
+      if (typeof prop.value !== 'number' || !Number.isSafeInteger(prop.value)) return false;
+      out[key] = prop.value;
+      return true;
+    };
+    if (
+      !readField('maxCodeBytes')
+      || !readField('maxMemoryBytes')
+      || !readField('maxFuel')
+      || !readField('maxMilliseconds')
+    ) {
+      return null;
+    }
+    return out;
   };
-  const maxCodeBytes = readLimit('maxCodeBytes', DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxCodeBytes);
-  const maxMemoryBytes = readLimit('maxMemoryBytes', DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMemoryBytes);
-  const maxFuel = readLimit('maxFuel', DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxFuel);
-  const maxMilliseconds = readLimit('maxMilliseconds', DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMilliseconds);
-  if (
-    maxCodeBytes === null || maxCodeBytes < 1 || maxCodeBytes > CAPABILITY_HARD_CEILINGS.maxCodeBytes
-    || maxMemoryBytes === null
-    || maxMemoryBytes < CAPABILITY_HARD_CEILINGS.minMemoryBytes
-    || maxMemoryBytes > CAPABILITY_HARD_CEILINGS.maxMemoryBytes
-    || maxFuel === null
-    || maxFuel < CAPABILITY_HARD_CEILINGS.minFuel
-    || maxFuel > CAPABILITY_HARD_CEILINGS.maxFuel
-    || maxMilliseconds === null
-    || maxMilliseconds < CAPABILITY_HARD_CEILINGS.minMilliseconds
-    || maxMilliseconds > CAPABILITY_HARD_CEILINGS.maxMilliseconds
-  ) {
-    return null;
-  }
-  return Object.freeze({ maxCodeBytes, maxMemoryBytes, maxFuel, maxMilliseconds });
+
+  const taskPart = readPartial(rawTaskLimits);
+  const runtimePart = readPartial(rawRuntimeLimits);
+  if (!taskPart || !runtimePart) return null;
+
+  const checkRanges = (lim: CapabilityLimits): boolean =>
+    lim.maxCodeBytes >= 1
+    && lim.maxCodeBytes <= CAPABILITY_HARD_CEILINGS.maxCodeBytes
+    && lim.maxMemoryBytes >= CAPABILITY_HARD_CEILINGS.minMemoryBytes
+    && lim.maxMemoryBytes <= CAPABILITY_HARD_CEILINGS.maxMemoryBytes
+    && lim.maxFuel >= CAPABILITY_HARD_CEILINGS.minFuel
+    && lim.maxFuel <= CAPABILITY_HARD_CEILINGS.maxFuel
+    && lim.maxMilliseconds >= CAPABILITY_HARD_CEILINGS.minMilliseconds
+    && lim.maxMilliseconds <= CAPABILITY_HARD_CEILINGS.maxMilliseconds;
+
+  const taskEffective: CapabilityLimits = {
+    maxCodeBytes: taskPart.maxCodeBytes ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxCodeBytes,
+    maxMemoryBytes: taskPart.maxMemoryBytes ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMemoryBytes,
+    maxFuel: taskPart.maxFuel ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxFuel,
+    maxMilliseconds: taskPart.maxMilliseconds ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMilliseconds,
+  };
+  if (!checkRanges(taskEffective)) return null;
+
+  const runtimeCheck: CapabilityLimits = {
+    maxCodeBytes: runtimePart.maxCodeBytes ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxCodeBytes,
+    maxMemoryBytes: runtimePart.maxMemoryBytes ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMemoryBytes,
+    maxFuel: runtimePart.maxFuel ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxFuel,
+    maxMilliseconds: runtimePart.maxMilliseconds ?? DEFAULT_CAPABILITY_EXECUTION_LIMITS.maxMilliseconds,
+  };
+  if (!checkRanges(runtimeCheck)) return null;
+
+  // Task limits are authoritative: runtime options can tighten limits further, never loosen them.
+  return Object.freeze({
+    maxCodeBytes: runtimePart.maxCodeBytes !== undefined
+      ? Math.min(taskEffective.maxCodeBytes, runtimePart.maxCodeBytes)
+      : taskEffective.maxCodeBytes,
+    maxMemoryBytes: runtimePart.maxMemoryBytes !== undefined
+      ? Math.min(taskEffective.maxMemoryBytes, runtimePart.maxMemoryBytes)
+      : taskEffective.maxMemoryBytes,
+    maxFuel: runtimePart.maxFuel !== undefined
+      ? Math.min(taskEffective.maxFuel, runtimePart.maxFuel)
+      : taskEffective.maxFuel,
+    maxMilliseconds: runtimePart.maxMilliseconds !== undefined
+      ? Math.min(taskEffective.maxMilliseconds, runtimePart.maxMilliseconds)
+      : taskEffective.maxMilliseconds,
+  });
 }
 
 /**
@@ -1655,7 +1702,7 @@ export function freezeCapabilityTask(
   rawTask: unknown,
   options: {
     readonly requireSentence: boolean;
-    readonly limitsOverride?: unknown;
+    readonly runtimeLimits?: unknown;
     readonly maskThresholdsFallback?: unknown;
     readonly thresholdPolicyFallback?: unknown;
   },
@@ -1731,10 +1778,10 @@ export function freezeCapabilityTask(
   }
 
   const taskLimitsProp = readOwnProp(rawTask, 'limits');
-  const limitsSource = options.limitsOverride !== undefined
-    ? options.limitsOverride
-    : (taskLimitsProp.present ? taskLimitsProp.value : undefined);
-  const limits = resolveFrozenLimits(limitsSource);
+  const limits = resolveFrozenLimits(
+    taskLimitsProp.present ? taskLimitsProp.value : undefined,
+    options.runtimeLimits,
+  );
   if (!limits) {
     return { ok: false, reason: 'invalid-sandbox-limits', staleReason: 'invalid-task' };
   }
@@ -1864,8 +1911,8 @@ export function freezeCapabilityTask(
 }
 
 /**
- * Deep-copies and freezes every sample and held-out photo raster (`rgba.slice()`) and expected
- * answer (`referenceMask.slice()`, projected boxes/bounds), enforces content-digest distinctness
+ * Deep-copies and freezes every sample and held-out photo raster (`copyByteInput`) and expected
+ * answer (`copyByteInput` for masks, projected boxes/bounds), enforces content-digest distinctness
  * within and across splits, clusters held-out photos into similarity families so `distinctHeldOut`
  * counts families rather than rows, and computes `taskDigest` from those private frozen copies.
  */
@@ -1949,16 +1996,18 @@ export function freezeCapabilityPhotoSplit(
       || widthProp.value > CAPABILITY_HARD_CEILINGS.maxInputDimension
       || heightProp.value > CAPABILITY_HARD_CEILINGS.maxInputDimension
       || widthProp.value * heightProp.value > CAPABILITY_HARD_CEILINGS.maxInputPixels
-      || !(rgbaProp.value instanceof Uint8Array)
-      || rgbaProp.value.byteLength !== widthProp.value * heightProp.value * 4
     ) {
       return { ok: false, reason: `${label}-invalid-photo-raster`, staleReason: 'photo-set-mismatch' };
     }
 
     const width = widthProp.value;
     const height = heightProp.value;
-    // Deep-copy photo pixels so later caller mutation cannot affect digesting, execution, or screening.
-    const rgbaCopy = rgbaProp.value.slice();
+    // Deep-copy photo pixels through the shared byte-copy helper so Buffer, subarray, and DataView
+    // inputs can never alias caller memory after entry.
+    const rgbaCopy = copyByteInput(rgbaProp.value);
+    if (!rgbaCopy || rgbaCopy.byteLength !== width * height * 4) {
+      return { ok: false, reason: `${label}-invalid-photo-raster`, staleReason: 'photo-set-mismatch' };
+    }
     const frozenPhoto: CapabilityNamedPhoto = Object.freeze({
       id: photoId,
       width,
@@ -2144,6 +2193,7 @@ export function freezeCapabilityPhotoSplit(
     measurementSpec: frozenTask.measurementSpec,
     thresholdPolicyName: frozenTask.thresholdPolicy?.policyName ?? null,
     maskThresholds: frozenTask.thresholdPolicy?.thresholds,
+    limits: frozenTask.limits,
     samples: samples.map((s) => ({
       photoDigest: s.photoDigest,
       width: s.photo.width,
@@ -2380,7 +2430,11 @@ export async function runAndScore(
     if (inputKind === 'photo-and-set-summary') {
       try {
         const reduced = await session.reduceSet(photos.getSampleSetRasters());
-        summaryBytes = reduced.summary;
+        const copiedSummary = copyByteInput(reduced.summary);
+        if (!copiedSummary) {
+          throw new CapabilitySandboxError('capability-invalid-output-shape', 'invalid-set-summary-bytes');
+        }
+        summaryBytes = copiedSummary;
         setSummaryDigest = computeCapabilitySetSummaryDigest(summaryBytes);
       } catch (err) {
         return Object.freeze({
@@ -2616,7 +2670,7 @@ export async function verifyCapabilityProof(
 
   const frozenTaskRes = freezeCapabilityTask(rawCallerTask, {
     requireSentence: false,
-    limitsOverride: runtimeOptions?.limits,
+    runtimeLimits: runtimeOptions?.limits,
     maskThresholdsFallback: directTask ? undefined : runtimeOptions?.maskThresholds,
     thresholdPolicyFallback: directTask ? undefined : runtimeOptions?.thresholdPolicy,
   });

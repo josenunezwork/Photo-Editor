@@ -217,6 +217,38 @@ function normalizeNumber(value: number): number {
   return Object.is(value, -0) ? 0 : value;
 }
 
+/**
+ * Copies any caller-supplied byte view (`Uint8Array`, Node `Buffer`, `Uint8Array` subarray,
+ * `Uint8ClampedArray`, or `DataView`) into a brand-new plain `Uint8Array` backed by a private
+ * `ArrayBuffer`. Avoids `.slice()`, which on Node `Buffer` returns an aliased view over the
+ * caller's backing store.
+ */
+export function copyByteInput(input: unknown): Uint8Array | null {
+  if (!ArrayBuffer.isView(input)) return null;
+  if (input instanceof Uint8Array) {
+    try {
+      return new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    } catch {
+      return null;
+    }
+  }
+  if (input instanceof Uint8ClampedArray) {
+    try {
+      return new Uint8Array(new Uint8ClampedArray(input.buffer, input.byteOffset, input.byteLength));
+    } catch {
+      return null;
+    }
+  }
+  if (input instanceof DataView) {
+    try {
+      return new Uint8Array(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** Reads an own data property without ever invoking getters or walking prototypes. */
 function readOwnData(obj: unknown, key: string): { readonly present: boolean; readonly value: unknown } {
   if (typeof obj !== 'object' || obj === null) {
@@ -724,7 +756,7 @@ export function countMaskPixelsOutsideGrownBoxes(
 }
 
 /**
- * Deep-copies and freezes an expected answer (including a private `.slice()` copy of any
+ * Deep-copies and freezes an expected answer (including a private `copyByteInput` copy of any
  * `referenceMask` and field-by-field box projection without invoking getters) so post-entry caller
  * mutations cannot affect digesting or scoring.
  */
@@ -739,10 +771,11 @@ export function cloneExpectedAnswerFrozen(
     const refProp = readOwnData(rawExpected, 'referenceMask');
     let referenceMask: Uint8Array | undefined;
     if (refProp.present && refProp.value !== undefined) {
-      if (!(refProp.value instanceof Uint8Array) || refProp.value.length !== width * height) {
+      const copied = copyByteInput(refProp.value);
+      if (!copied || copied.length !== width * height) {
         return { ok: false, reason: 'wrong-reference-mask-size' };
       }
-      referenceMask = refProp.value.slice();
+      referenceMask = copied;
     }
 
     const coverProp = readOwnData(rawExpected, 'mustCoverBoxes');
@@ -1440,8 +1473,12 @@ export function resampleRgba8Deterministic(
   if (rgba.byteLength !== srcWidth * srcHeight * 4) {
     throw new RangeError('RGBA8 buffer length does not match source dimensions.');
   }
+  const srcBytes = copyByteInput(rgba);
+  if (!srcBytes || srcBytes.byteLength !== srcWidth * srcHeight * 4) {
+    throw new RangeError('Invalid RGBA8 byte view for deterministic resampling.');
+  }
   if (srcWidth === dstWidth && srcHeight === dstHeight) {
-    return rgba.slice();
+    return srcBytes;
   }
 
   const out = new Uint8Array(dstWidth * dstHeight * 4);
@@ -1460,10 +1497,10 @@ export function resampleRgba8Deterministic(
         const row = sy * srcWidth;
         for (let sx = sx0; sx < sx1 && sx < srcWidth; sx += 1) {
           const idx = (row + sx) * 4;
-          r += rgba[idx]!;
-          g += rgba[idx + 1]!;
-          b += rgba[idx + 2]!;
-          a += rgba[idx + 3]!;
+          r += srcBytes[idx]!;
+          g += srcBytes[idx + 1]!;
+          b += srcBytes[idx + 2]!;
+          a += srcBytes[idx + 3]!;
           count += 1;
         }
       }
@@ -1488,7 +1525,9 @@ export function buildSampleThumbnailRgba8(
   const cappedEdge = Math.max(16, Math.min(512, Math.floor(maxEdge)));
   const longEdge = Math.max(width, height);
   if (longEdge <= cappedEdge) {
-    return Object.freeze({ width, height, rgba: rgba.slice() });
+    const copied = copyByteInput(rgba);
+    if (!copied) throw new RangeError('Invalid RGBA8 byte view for thumbnail creation.');
+    return Object.freeze({ width, height, rgba: copied });
   }
   const scale = cappedEdge / longEdge;
   const dstWidth = Math.max(1, Math.round(width * scale));
