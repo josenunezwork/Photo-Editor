@@ -561,10 +561,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
     const rendered = anchored
-      ? frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform })
+      ? frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep, toneLuts, targetSize: target, transform, filterStudioShadowStrokes: true })
       : await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false,
       frameSubject: true, margin, shadow }, hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: { width: target.width, height: target.height }, transform });
+      targetSize: { width: target.width, height: target.height }, transform, filterStudioShadowStrokes: true });
     if (logo && renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)) return refuse('mark-overlap');
     if (requiresSubject && 'shadowStrokeDetected' in rendered && rendered.shadowStrokeDetected) {
       return refuse('adjacent-text-or-marks');
