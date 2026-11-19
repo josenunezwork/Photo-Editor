@@ -46,10 +46,13 @@ guards ([ADR 0162](../adr/0162-experience-tied-bundle-guards.md)):
   check because they ship a kill-switch service worker with no `precache-manifest.json`, while still
   enforcing the `2,500 kB` `assets/` JS ceiling.
 - **First-use chunks (`*-lazy/`):** no aggregate cap. Independent lazy features cost `0 B` at boot
-  and install; each chunk is bounded on its own gzip size (`425 kB` ceiling for `<= 400 ms` Doherty
-  first-open pause) and its transitive unprecached static-import closure (`1,500 kB` backstop
-  against chains of chunks). `AGENT_ON_DEMAND_JS_ROOTS` and `NON_AGENT_ON_DEMAND_JS_ROOTS` stay as
-  reviewed root-classification lists (`unknownOnDemandRoots === 0`) and informational report totals.
+  and install; each chunk is bounded on its own gzip size (`425 kB` ceiling, `407 ms` cold Ask open
+  on Profile b derived from measurements near the `400 ms` Doherty reference) and its transitive
+  static-import closure not already loaded before click (`1,500 kB` backstop against chains of
+  chunks; excludes install-precached `assets/` in standalone/agentic and excludes only boot +
+  startup-resident chunks in hosted). `AGENT_ON_DEMAND_JS_ROOTS` and `NON_AGENT_ON_DEMAND_JS_ROOTS`
+  stay as reviewed root-classification lists (`unknownOnDemandRoots === 0`) and informational
+  report totals.
 - **Baselines and one-shot growth allowances:** `scripts/bundle-baseline.json` (refreshed by
   `npm run pins`) stores logical chunks and VLQ sourcemap-attributed per-source gzip maps. Every
   check compares against `<mergeBase>:scripts/bundle-baseline.json` via `git show` and prints the
@@ -154,6 +157,31 @@ rejections and page errors fail the check, including temporal-dead-zone errors i
 The script prints elapsed time and import-order count. This checks module evaluation,
 not rendered behavior, separate worker builds, or every permutation of feature interactions.
 Browser journeys remain necessary for those paths.
+
+### 1.3 Baseline pin refresh, timing, and verification tolerances
+
+- **`npm run pins`** takes about **`33 s`** (`33.04 s` measured) because it runs a full production
+  build before regenerating `scripts/bundle-baseline.json` and pruning consumed entries from
+  `scripts/bundle-growth-allowances.json`.
+- **`npm run pins -- --check`** takes about **`5 s`** (`5.05 s` measured) and **does not build**;
+  it validates the baseline and allowance schemas and checks committed pins without rebuilding.
+- **Baseline pin verification tolerances (`verifyBundleBaselinePin`, commit `914a8e980`):**
+  - **Same revision and same Node + zlib runtime:** exact (`0 B` tolerance on every group total
+    and every logical chunk).
+  - **Across commit revisions on the same runtime:** `<= 64 B` per logical chunk and `<= 512 B`
+    per group total (`BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES` /
+    `BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES`).
+  - **Across Node or zlib runtimes:** `<= 128 B` per logical chunk and `<= 1,024 B` per group
+    total (`BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES` /
+    `BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES`).
+  - **Always required in every case:** identical logical chunk sets — any added or removed logical
+    chunk stem fails closed regardless of byte delta.
+  - **Why it exists:** Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`) into the build.
+    Committing a refreshed pin advances `HEAD`, which rotates `__BUILD_SHA__` and shifts
+    content-hash strings across emitted chunks, perturbing gzip output by ~1–15 B per chunk
+    (~120 B total) even when `src/` is byte-identical. Tightly bounding post-commit and
+    cross-runtime hash entropy keeps pin verification strict against real code changes without
+    making the committed pin self-invalidate on the very commit that lands it.
 
 ## 2. Attribution method (where do the bytes come from?)
 
