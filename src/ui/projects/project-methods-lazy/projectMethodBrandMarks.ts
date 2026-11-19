@@ -1,3 +1,4 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import {
   analyzePhotoForBrandMarks,
   BRAND_MARK_LEARN_MAX_EDGE,
@@ -13,6 +14,7 @@ import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
+import { isValidImportedSnapshotProvenance } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   projectSampleFeatures,
@@ -24,18 +26,22 @@ const CACHE_LIMIT = 4;
 const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
 const learnedMarkCache = new Map<string, BrandMarkSet>();
 
-/** Stable content-version key for one project photo reference (covers snapshot head, revisions, versions, replacement, size, and thumbnail). */
+/** Stable stored-content identity key for one project photo reference (head, revisions, versions, replacement, provenance, and size — never filename or thumbnail). */
 export function documentContentVersionKey(doc: LibraryDocumentRef): string {
   const sourcePart = doc.source.kind === 'snapshot'
     ? `s:${doc.source.tileDocumentId}`
     : doc.source.kind === 'handle'
-      ? `h:${doc.source.handle.name}`
+      ? 'h'
       : 'p';
-  return `${doc.id}@${sourcePart}@r${doc.revisionAtAdd ?? ''}@v${doc.versions?.length ?? 0}@rep${doc.replacedSource?.tileDocumentId ?? ''}@${doc.width}:${doc.height}@t${doc.thumbnail ?? ''}`;
+  const provenance = isValidImportedSnapshotProvenance(doc.importedSnapshot)
+    ? `${doc.importedSnapshot.tileDocumentId}:${doc.importedSnapshot.revision}:${doc.importedSnapshot.sourceByteHash}:${doc.importedSnapshot.byteLength}:${doc.importedSnapshot.compositeHash}`
+    : '';
+  return `${doc.id}@${sourcePart}@r${doc.revisionAtAdd ?? ''}@v${doc.versions?.length ?? 0}@rep${doc.replacedSource?.tileDocumentId ?? ''}@bh${doc.sourceByteHash ?? ''}@ip${provenance}@${doc.width}:${doc.height}`;
 }
 
 export function photoSetCacheKey(projectId: string, docs: readonly LibraryDocumentRef[]): string {
-  return `${projectId}:${docs.length}:${docs.map(documentContentVersionKey).join('|')}`;
+  const keys = docs.map(documentContentVersionKey).sort();
+  return `${projectId}:${docs.length}:${keys.join('|')}`;
 }
 
 /** Never cache an empty or partly unreadable mark set so newly readable sources can be learned cleanly on the next call. */
@@ -53,12 +59,15 @@ async function resolveCacheKeyWithHandleVersions(
   const parts: string[] = [];
   for (const doc of docs) {
     let entry = documentContentVersionKey(doc);
-    if (doc.source.kind === 'handle') {
+    if (doc.source.kind === 'handle' && typeof doc.source.handle?.getFile === 'function') {
       try {
-        const granted = await doc.source.handle.queryPermission?.({ mode: 'read' }) === 'granted';
-        if (granted) {
+        const permission = typeof doc.source.handle.queryPermission === 'function'
+          ? await doc.source.handle.queryPermission({ mode: 'read' })
+          : 'granted';
+        if (permission === 'granted') {
           const file = await doc.source.handle.getFile();
-          entry += `@f${file.size}:${file.lastModified}`;
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          entry += `@fb${await sha256Bytes(bytes)}:${bytes.byteLength}`;
         }
       } catch {
         // Unreadable handles will be counted as unreadable and never cached.
@@ -66,6 +75,7 @@ async function resolveCacheKeyWithHandleVersions(
     }
     parts.push(entry);
   }
+  parts.sort();
   const setKey = `${projectId}:${docs.length}:${parts.join('|')}`;
   return photoSetDigest ? `${photoSetDigest}:${setKey}` : setKey;
 }

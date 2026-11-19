@@ -281,5 +281,89 @@ describe('projectMethodBrandMarks shared learner', () => {
     };
     await learnProjectBrandMarks(subsetProject, undefined, undefined, sameDigest);
     expect(fittedSpy).toHaveBeenCalledTimes(15);
+
+    // 5) Reordering the same photos hits the cache without re-decoding.
+    const reorderedProject: LibraryProject = {
+      ...project,
+      documents: [...project.documents].reverse(),
+    };
+    const reordered = await learnProjectBrandMarks(reorderedProject, undefined, undefined, sameDigest);
+    expect(reordered).toEqual(second);
+    expect(fittedSpy).toHaveBeenCalledTimes(15);
+  });
+
+  it('invalidates the shared learner cache when a handle-backed photo changes content under the same filename and mtime', async () => {
+    clearLearnedBrandMarkCache();
+    const photos = Array.from({ length: 4 }, (_, i) => makeSyntheticCornerLogoPhoto(320, 320, i));
+    const byTile = new Map(photos.map((photo, i) => [`tile-${i}`, photo]));
+    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockImplementation(async (tileId) => {
+      const photo = byTile.get(tileId);
+      if (!photo) return null;
+      return {
+        pixels: { width: photo.width, height: photo.height, data: new Uint8Array(photo.rgba) },
+        sourceWidth: photo.width,
+        sourceHeight: photo.height,
+      };
+    });
+    const makeHandle = (payload: string) => ({
+      kind: 'file' as const,
+      name: 'same-name.jpg',
+      queryPermission: async () => 'granted' as const,
+      getFile: async () => new File([payload], 'same-name.jpg', { lastModified: 1_700_000_000_000 }),
+    } as unknown as FileSystemFileHandle);
+    const readSource = vi.fn(async (_project: LibraryProject, refId: string) => ({
+      ...photos[3]!,
+      identity: refId,
+      revision: '1',
+      decoder: 'test-srgb',
+      orientation: 1,
+      profile: 'srgb' as const,
+    }));
+    const baseDocs = photos.slice(0, 3).map((photo, i) => ({
+      id: `doc-${i}`,
+      title: `Photo ${i}`,
+      width: photo.width,
+      height: photo.height,
+      layerCount: 1,
+      thumbnail: 'data:image/webp;base64,SAME',
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${i}` },
+    }));
+    const projectA: LibraryProject = {
+      id: 'proj-handle-cache',
+      name: 'Handle Cache',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [
+        ...baseDocs,
+        {
+          id: 'doc-handle',
+          title: 'same-name.jpg',
+          width: 320,
+          height: 320,
+          layerCount: 1,
+          thumbnail: 'data:image/webp;base64,SAME',
+          addedAt: 1,
+          source: { kind: 'handle' as const, handle: makeHandle('file-bytes-AAAA') },
+        },
+      ],
+    };
+    const projectB: LibraryProject = {
+      ...projectA,
+      documents: projectA.documents.map(doc => (
+        doc.id === 'doc-handle'
+          ? { ...doc, source: { kind: 'handle' as const, handle: makeHandle('file-bytes-BBBB') } }
+          : doc
+      )),
+    };
+
+    await learnProjectBrandMarks(projectA, readSource);
+    expect(readSource).toHaveBeenCalledTimes(1);
+    // Same handle bytes under reordered documents hits cache.
+    await learnProjectBrandMarks({ ...projectA, documents: [...projectA.documents].reverse() }, readSource);
+    expect(readSource).toHaveBeenCalledTimes(1);
+    // Different handle bytes under the exact same name, size, mtime, and thumbnail invalidates cache.
+    await learnProjectBrandMarks(projectB, readSource);
+    expect(readSource).toHaveBeenCalledTimes(2);
   });
 });

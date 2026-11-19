@@ -826,17 +826,25 @@ it('refuses silently running with an empty learned mark set when the look was pr
   expect((await s.database.load('logo-proved-job')).job?.methodMarkLearning?.status).toBe('failed');
 });
 
-it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within the canonical JSON budget while remaining content-sensitive', async () => {
+it('computes an order-independent photoSetDigest from stored content identity (not names or thumbnails) within canonical JSON budget on 99+ photos', async () => {
   const s = await methodJobTestSetup();
   const largeThumbA = `data:image/webp;base64,${'A'.repeat(4096)}`;
   const largeThumbB = `data:image/webp;base64,${'B'.repeat(4096)}`;
   const baseDoc = s.project.documents[0]!;
+  const makeHandle = (bytes: string, name: string) => ({
+    kind: 'file' as const,
+    name,
+    queryPermission: async () => 'granted' as const,
+    getFile: async () => new File([bytes], name, { lastModified: 1_700_000_000_000 }),
+  } as unknown as FileSystemFileHandle);
   const extraDocs = Array.from({ length: 96 }, (_, i) => ({
     ...baseDoc,
     id: `extra-doc-${i}`,
     title: `Extra ${i}`,
     thumbnail: largeThumbA,
-    source: { kind: 'snapshot' as const, tileDocumentId: `head-extra-${i}`, fidelity: 'editable' as const },
+    source: i === 50
+      ? { kind: 'handle' as const, handle: makeHandle('file-content-AAA', 'locker-50.jpg') }
+      : { kind: 'snapshot' as const, tileDocumentId: `head-extra-${i}`, fidelity: 'editable' as const },
   }));
   const projectA = {
     ...s.project,
@@ -845,22 +853,52 @@ it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within
       ...extraDocs,
     ],
   };
-  const projectB = {
+  // Reordering documents (and targets) must yield the exact same digest.
+  const projectReordered = {
     ...projectA,
-    documents: projectA.documents.map((doc, i) => (i === 50 ? { ...doc, thumbnail: largeThumbB } : doc)),
+    documents: [...projectA.documents].reverse(),
+  };
+  // Changing only thumbnail and title/handle display name (identical bytes) must yield the exact same digest.
+  const projectThumbAndNameOnly = {
+    ...projectA,
+    documents: projectA.documents.map((doc, i) => (
+      i === 53
+        ? { ...doc, title: 'Renamed Photo', thumbnail: largeThumbB }
+        : doc.source.kind === 'handle'
+          ? { ...doc, thumbnail: largeThumbB, source: { kind: 'handle' as const, handle: makeHandle('file-content-AAA', 'renamed-50.jpg') } }
+          : doc
+    )),
+  };
+  // A different handle file under the SAME name, SAME byte length, SAME lastModified, and SAME thumbnail must yield a DIFFERENT digest.
+  const projectDifferentHandleFile = {
+    ...projectA,
+    documents: projectA.documents.map(doc => (
+      doc.source.kind === 'handle'
+        ? { ...doc, source: { kind: 'handle' as const, handle: makeHandle('file-content-BBB', 'locker-50.jpg') } }
+        : doc
+    )),
+  };
+  // A different snapshot content identity (sourceByteHash / tileDocumentId) under the SAME name and thumbnail must yield a DIFFERENT digest.
+  const projectDifferentSnapshot = {
+    ...projectA,
+    documents: projectA.documents.map((doc, i) => (
+      i === 20
+        ? { ...doc, source: { kind: 'snapshot' as const, tileDocumentId: 'head-extra-replacement', fidelity: 'editable' as const } }
+        : doc
+    )),
   };
   const scope = s.submission.plan.projectMethod!;
-  const targets = scope.targets.slice(0, 1).map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  const targets = scope.targets.map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
   await s.database.requestControl('method-job', 'cancel', 'tab');
 
-  const runWith = async (id: string, proj: typeof projectA) => {
+  const runWith = async (id: string, proj: typeof projectA, runTargets = targets) => {
     const sub = await createProjectMethodSubmission({
       id,
       dedupeKey: `run-${id}`,
-      project: proj,
+      project: s.project,
       version: s.version,
       proof: s.proof,
-      targets,
+      targets: runTargets,
     });
     await s.database.submit(sub);
     const claimed = await s.database.claim(id, 'tab', 100_000);
@@ -876,11 +914,17 @@ it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within
     return capturedDigest;
   };
 
-  const digestA = await runWith('large-thumbs-a', projectA);
-  const digestB = await runWith('large-thumbs-b', projectB);
+  const digestA = await runWith('set-id-a', projectA);
+  const digestReordered = await runWith('set-id-reordered', projectReordered, [...targets].reverse());
+  const digestThumbOnly = await runWith('set-id-thumb', projectThumbAndNameOnly);
+  const digestDifferentHandle = await runWith('set-id-diff-handle', projectDifferentHandleFile);
+  const digestDifferentSnapshot = await runWith('set-id-diff-snapshot', projectDifferentSnapshot);
+
   expect(digestA).toMatch(/^[a-f0-9]{64}$/);
-  expect(digestB).toMatch(/^[a-f0-9]{64}$/);
-  expect(digestA).not.toBe(digestB);
+  expect(digestReordered).toBe(digestA);
+  expect(digestThumbOnly).toBe(digestA);
+  expect(digestDifferentHandle).not.toBe(digestA);
+  expect(digestDifferentSnapshot).not.toBe(digestA);
 });
 
 it('round-trips a multi-template high-resolution learned BrandMarkSet through serializeBrandMarkSet/deserializeBrandMarkSet', async () => {
