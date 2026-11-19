@@ -10,4 +10,5 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   outsideViolation: 'This draft changed pixels outside the locked area and was blocked.',
   keepOutsideViolation: 'Keep was blocked because pixels outside the marked area would have changed.',
   missingCanonicalRegion: 'This result lost its area, so it can’t be kept safely. Try the edit again.',
+  wholePhotoGrantRequired: 'Keep was blocked because editing the whole photo was not approved for this turn.',
 });

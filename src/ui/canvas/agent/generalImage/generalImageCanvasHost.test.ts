@@ -541,7 +541,8 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const candidate = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(128));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    const published = await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', form: 'replacement', signal: controller.signal });
+    const wholePhotoScope = { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' as const };
+    const published = await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', form: 'replacement', wholePhotoScope, signal: controller.signal });
     expect(published).toMatchObject({ status: 'published', form: 'replacement' });
     if (published.status !== 'published') throw new Error('Expected a published candidate.');
     expect(published.sourceKey).toMatch(/^general-image-source-\d+$/u);
@@ -597,7 +598,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array(4));
     if (!pixels) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', form: 'replacement', signal: controller.signal })).toEqual({ status: 'failed' });
+    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'failed' });
     expect(dispose).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
@@ -619,7 +620,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const overlay = encodeGeneralImagePixels(2, 1, new Uint8Array([90, 80, 70, 255, 40, 50, 60, 255]));
     if (!overlay) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: overlay, name: 'Overlay', form: 'overlay', signal: controller.signal })).toMatchObject({ status: 'published', form: 'overlay' });
+    expect(await port.publish({ binding: capture.binding, pixels: overlay, name: 'Overlay', form: 'overlay', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toMatchObject({ status: 'published', form: 'overlay' });
     const layers = useEditorStore.getState().document?.layers ?? [];
     expect(layers.find(layer => layer.id === 'visible-base')?.visible).toBe(true);
     expect(layers.find(layer => layer.id === 'hidden-base')?.visible).toBe(false);
@@ -668,7 +669,7 @@ describe('general image canvas host', () => {
     });
     const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([80, 90, 100, 255]));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Drift', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Drift', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'uncertain' });
     stop();
     expect(dispose).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
@@ -707,7 +708,7 @@ describe('general image canvas host', () => {
     });
     const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([80, 90, 100, 255]));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Witness drift', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Witness drift', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'uncertain' });
     stop();
     expect(dispose).not.toHaveBeenCalled();
     expect(compositor.documentResourceWitnessMatches).toHaveBeenCalled();
@@ -732,7 +733,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Admission', form: 'replacement', signal: controller.signal })).toEqual({ status: 'failed' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Admission', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'failed' });
     expect(install).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
@@ -753,7 +754,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'ABA', form: 'replacement', signal: controller.signal })).toEqual({ status: 'stale' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'ABA', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'stale' });
     expect(dispose).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
@@ -815,7 +816,7 @@ describe('general image canvas host', () => {
     });
     const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Throw', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Throw', form: 'replacement', wholePhotoScope: { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' }, signal: controller.signal })).toEqual({ status: 'uncertain' });
     stop();
     expect(dispose).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -836,7 +837,8 @@ describe('general image canvas host', () => {
     if (!first) throw new Error('Expected first capture.');
     const firstPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]));
     if (!firstPixels) throw new Error('Expected first candidate.');
-    const firstPublication = await port.publish({ binding: first.binding, pixels: firstPixels, name: 'First', form: 'replacement', signal: controller.signal });
+    const wholePhotoScope = { taskId: 'canvas-host-test', turnId: 0, grantedBy: 'user-click' as const };
+    const firstPublication = await port.publish({ binding: first.binding, pixels: firstPixels, name: 'First', form: 'replacement', wholePhotoScope, signal: controller.signal });
     if (firstPublication.status !== 'published') throw new Error('Expected first publication.');
     const second = await port.capture(controller.signal);
     if (!second) throw new Error('Expected second capture.');
@@ -844,7 +846,7 @@ describe('general image canvas host', () => {
     expect(second.sourceKey).not.toBe(first.sourceKey);
     const secondPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([40, 50, 60, 255]));
     if (!secondPixels) throw new Error('Expected second candidate.');
-    expect(await port.publish({ binding: second.binding, pixels: secondPixels, name: 'Second', form: 'replacement', signal: controller.signal })).toMatchObject({ status: 'published' });
+    expect(await port.publish({ binding: second.binding, pixels: secondPixels, name: 'Second', form: 'replacement', wholePhotoScope, signal: controller.signal })).toMatchObject({ status: 'published' });
     useEditorStore.getState().undo(); useEditorStore.getState().undo();
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     useEditorStore.getState().redo(); useEditorStore.getState().redo();

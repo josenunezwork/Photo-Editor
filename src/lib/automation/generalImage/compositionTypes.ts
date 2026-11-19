@@ -1,3 +1,5 @@
+import type { GeneralImageWholePhotoFlag } from './editScope';
+
 /** Closed native recipes let the canvas stage editable layers without agent command authority. */
 export type GeneralImageCompositionPlan =
   | Readonly<{ kind: 'masked-adjustment'; regionId: string; adjustment: 'brightness-contrast'; values: Readonly<{ brightness: number; contrast: number }>; name: string }>
@@ -12,6 +14,8 @@ export interface GeneralImageStagedComposition {
   readonly stagedId: string;
   readonly pixels: Readonly<{ width: number; height: number; rgbaBase64: string }>;
   readonly plan: GeneralImageCompositionPlan;
+  readonly canonicalRegionKey?: string | null;
+  readonly wholePhotoScope?: GeneralImageWholePhotoFlag | null;
 }
 
 export interface GeneralImageCompositionRefusal {

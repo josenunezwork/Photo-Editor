@@ -532,11 +532,12 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     const publishMethods = Object.keys(port).filter(name => /publish/i.test(name)).sort();
     expect(publishMethods).toEqual(['publish', 'publishComposition']);
 
-    // 2) Inspect canvas host source: every commitCompletedDocumentResourceCommand site is guarded by the shared verifier.
+    // 2) Inspect canvas host source: ONE commitCompletedDocumentResourceCommand site inside commitKeepDocument,
+    //    and every publish path calls commitKeepDocument plus the shared verifier.
     const hostPath = fileURLToPath(new URL('./generalImageCanvasHost.ts', import.meta.url));
     const hostSource = readFileSync(hostPath, 'utf8');
     const commitCalls = [...hostSource.matchAll(/commitCompletedDocumentResourceCommand\s*\(/g)];
-    expect(commitCalls).toHaveLength(2);
+    expect(commitCalls).toHaveLength(1);
     const publishSectionStart = hostSource.indexOf('publish: async');
     const stageSectionStart = hostSource.indexOf('stageComposition: async');
     const publishCompStart = hostSource.indexOf('publishComposition: async');
@@ -547,6 +548,8 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     const publishCompBody = hostSource.slice(publishCompStart);
     expect(publishBody).toContain('verifyDocumentStripsAgainstCanonicalRegion(');
     expect(publishCompBody).toContain('verifyDocumentPixelsAgainstCanonicalRegion(');
+    expect(publishBody).toContain('commitKeepDocument(');
+    expect(publishCompBody).toContain('commitKeepDocument(');
 
     // 3) Dynamically verify every publish path invokes verifyDocumentPixelsAgainstCanonicalRegion on before/after pixels.
     const verifySpy = vi.spyOn(pixelLockModule, 'verifyDocumentPixelsAgainstCanonicalRegion');

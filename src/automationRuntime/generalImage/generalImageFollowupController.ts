@@ -280,12 +280,23 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         stoppedByKeep = true; unsubscribe(); active.stop(); unsubscribe = active.subscribe(record);
         const overlay = deriveGeneralImageOverlay(baseline, output);
         const stepAreaEdit = Boolean(step.areaEdit || step.canonicalRegionKey || step.mask || original.areaEdit || original.canonicalRegionKey);
+        const stepWholePhoto = step.candidate.editScope?.kind === 'whole-photo'
+          ? Object.freeze({
+              taskId: step.candidate.editScope.taskId,
+              turnId: step.candidate.editScope.turnId,
+              grantedBy: step.candidate.editScope.grantedBy,
+            })
+          : activeView.wholePhotoAuthorized ?? null;
         const result = await canvas.publish({
           binding: original.binding,
           pixels: overlay ?? output,
           form: overlay ? 'overlay' : 'replacement',
           name: request,
-          ...(stepAreaEdit ? { areaEdit: true, canonicalRegionKey: step.canonicalRegionKey ?? original.canonicalRegionKey ?? null } : {}),
+          ...(stepAreaEdit
+            ? { areaEdit: true, canonicalRegionKey: step.canonicalRegionKey ?? original.canonicalRegionKey ?? null }
+            : stepWholePhoto !== null
+              ? { wholePhotoScope: stepWholePhoto }
+              : {}),
           signal: publishAbort.signal,
         });
         if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }

@@ -232,6 +232,7 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
       pixels: sparseOverlay,
       name: 'General image step 1',
       form: 'overlay',
+      wholePhotoScope: { taskId: 'whole-photo-scale-1', turnId: 0, grantedBy: 'user-click' },
       signal,
     });
     expect(published).toMatchObject({ status: 'published', form: 'overlay' });
@@ -447,6 +448,7 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
       pixels: sparseOverlay,
       name: 'General image async step',
       form: 'overlay',
+      wholePhotoScope: { taskId: 'whole-photo-scale-async', turnId: 0, grantedBy: 'user-click' },
       signal,
     });
     publishing = false;

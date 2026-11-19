@@ -81,6 +81,15 @@ export interface GeneralImageNativeAdjustmentStageInput {
   readonly regions: readonly GeneralImageRegionResource[];
   readonly protectionMask: GeneralImageAsset | null;
   readonly base: GeneralImageNativeAdjustmentBaseWitness | null;
+  readonly canonicalRegionKey?: string | null;
+  readonly areaEdit?: boolean;
+  readonly wholePhotoScope?: import('./editScope').GeneralImageWholePhotoFlag | null;
   readonly signal: AbortSignal;
 }
-export interface GeneralImageStagedNativeAdjustmentStep { readonly stagedId: string; readonly pixels: GeneralImagePixels; readonly step: GeneralImageNativeAdjustmentStep }
+export interface GeneralImageStagedNativeAdjustmentStep {
+  readonly stagedId: string;
+  readonly pixels: GeneralImagePixels;
+  readonly step: GeneralImageNativeAdjustmentStep;
+  readonly canonicalRegionKey?: string | null;
+  readonly wholePhotoScope?: import('./editScope').GeneralImageWholePhotoFlag | null;
+}

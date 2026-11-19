@@ -16,6 +16,19 @@ export interface GeneralImageWholePhotoFlag {
   readonly grantedBy: 'user-click';
 }
 
+export function isGeneralImageWholePhotoFlag(value: unknown): value is GeneralImageWholePhotoFlag {
+  const v = readExactDataRecord(value, { required: ['taskId', 'turnId', 'grantedBy'] });
+  return Boolean(
+    v
+    && typeof v.taskId === 'string'
+    && TASK_ID_RE.test(v.taskId)
+    && typeof v.turnId === 'number'
+    && Number.isSafeInteger(v.turnId)
+    && v.turnId >= 0
+    && v.grantedBy === 'user-click',
+  );
+}
+
 export interface GeneralImageWholePhotoGrantRequest {
   readonly version: 'general-image-v13';
   readonly taskId: string;
