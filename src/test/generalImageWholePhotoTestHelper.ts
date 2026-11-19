@@ -40,8 +40,8 @@ export function withSimulatedWholePhotoClick(controller: GeneralImageTaskControl
     await origCorrect(text);
     await clickIfScopePaused();
   };
-  mutable.resume = async direction => {
-    await origResume(direction);
+  mutable.resume = async () => {
+    await origResume();
     await clickIfScopePaused();
   };
   mutable.proceed = async () => {

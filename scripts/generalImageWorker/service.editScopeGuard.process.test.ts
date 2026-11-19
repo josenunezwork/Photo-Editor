@@ -265,7 +265,7 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect((await f.call('turn', baseContext('task-retry', false, 300))).status).toBe(200);
 
     // First attempt authorized, provider fails notSent.
-    vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('transient', 'notSent'));
+    vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('rate', 'notSent'));
     const failed = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-retry',
@@ -580,6 +580,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
-    expect(f.events.some(e => e.kind === 'spend' || e.kind === 'reserve')).toBe(false);
+    expect(f.events.some(e => e.kind === 'image-settlement' || e.kind === 'image-overage' || e.kind === 'charge')).toBe(false);
   });
 });
