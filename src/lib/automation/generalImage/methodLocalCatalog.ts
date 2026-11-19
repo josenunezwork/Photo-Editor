@@ -24,8 +24,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
   'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
+  'src/lib/automation/project/jobs/projectMethodPlan.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
+  'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
   'src/lib/automation/project/jobs/projectMethodStorage.ts',
+  'src/lib/automation/project/jobs/projectMethodTypes.ts',
+  'src/lib/library/projectDocuments.ts',
   'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
@@ -40,6 +44,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
   'src/ui/projects/project-methods-lazy/projectMethodFlow.ts',
+  'src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts',
   'src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts',
   'src/lib/image/pngDecoder.ts',
   'src/lib/image/plainPng.ts',
@@ -65,7 +70,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '9bfe339177bbcb9541ad917d28e7d0042fb2e1813acf4262a5c8746c6993f127';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'c42d672e40a5bd9ff71899b4d963584c12255738761f2c26101d0a482b51eb50';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',
