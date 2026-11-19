@@ -1,0 +1,224 @@
+import { createHash } from 'node:crypto';
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  agyCliArguments,
+  runAgyCliProcess,
+  verifyAgyExecutable,
+  type VerifiedClaudeExecutable,
+} from './agyCliProcess';
+
+const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args);
+      const entry = { closed: false };
+      observed.children.push(entry);
+      if (observed.delayClose) {
+        const emit = child.emit.bind(child);
+        const delay = observed.delayClose;
+        child.emit = ((event: string, ...values: unknown[]) => {
+          if (event === 'close') {
+            setTimeout(() => emit(event, ...values), delay);
+            return true;
+          }
+          return emit(event, ...values);
+        }) as typeof child.emit;
+      }
+      child.once('close', () => { entry.closed = true; });
+      return child;
+    },
+  };
+});
+
+const roots: string[] = [];
+async function fixture(body: string): Promise<VerifiedClaudeExecutable> {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-fixture-'));
+  roots.push(root);
+  const path = join(root, 'fake-agy');
+  await writeFile(path, `#!${process.execPath}\n${body}`);
+  await chmod(path, 0o700);
+  const s = await stat(path);
+  return { path, requestedPath: path, identity: [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode].join(':') };
+}
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+const invoke = (
+  executable: VerifiedClaudeExecutable,
+  overrides: Partial<Parameters<typeof runAgyCliProcess>[0]> = {},
+  controller = new AbortController(),
+  duration = 6000,
+) => runAgyCliProcess({
+  executable,
+  model: 'gemini-4-neon-high',
+  effort: 'high',
+  systemAppend: 'no tools',
+  promptBlocks: [{ type: 'text', text: 'hello' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }],
+  deadline: performance.now() + duration,
+  ...overrides,
+}, controller.signal);
+
+describe('Agy process owner', () => {
+  it('builds sandboxed ACP arguments without --dangerously-skip-permissions and rejects invalid model/effort', () => {
+    const args = agyCliArguments({ model: 'gemini-4-neon-high', effort: 'high' });
+    expect(args).toEqual(['acp', '--stdio', '--sandbox', '--include-default-customizations=false']);
+    expect(args).not.toContain('--dangerously-skip-permissions');
+    expect(() => agyCliArguments({ model: '--bad', effort: 'high' })).toThrow();
+    expect(() => agyCliArguments({ model: 'BAD UPPER', effort: 'high' })).toThrow();
+    expect(() => agyCliArguments({ model: 'gemini-4-neon-high', effort: 'turbo' as never })).toThrow();
+  });
+
+  it('uses a read-only 0o500 empty workspace, strips provider keys, drives the ACP handshake, and passes image blocks', async () => {
+    for (const key of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'NODE_OPTIONS']) {
+      vi.stubEnv(key, 'fixture-secret');
+    }
+    const executable = await fixture(`
+      const fs = require('node:fs');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      const seen = [];
+      let writeBlocked = false;
+      try { fs.writeFileSync(process.cwd() + '/x.txt', 'no'); } catch { writeBlocked = true; }
+      const leaked = ['OPENAI_API_KEY','GEMINI_API_KEY','GOOGLE_API_KEY','ANTHROPIC_API_KEY','NODE_OPTIONS'].filter(k => process.env[k]);
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        seen.push(msg);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', id: msg.id,
+            result: {
+              sessionId: 'sess-1',
+              configOptions: [
+                { id: 'mode', currentValue: 'default', options: [{ value: 'default' }, { value: 'plan' }] },
+                { id: 'thought_level', currentValue: 'high', options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+              ],
+            },
+          }));
+        } else if (msg.method === 'session/set_model') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/set_config_option') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [] } }));
+        } else if (msg.method === 'session/prompt') {
+          const summary = {
+            argv: process.argv.slice(2),
+            cwd: process.cwd(),
+            mode: fs.statSync(process.cwd()).mode & 0o777,
+            writeBlocked,
+            leaked,
+            methods: seen.map(m => m.method),
+            modelId: seen.find(m => m.method === 'session/set_model').params.modelId,
+            modeSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'mode')?.params.value,
+            effortSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'thought_level')?.params.value,
+            promptBlocks: msg.params.prompt,
+          };
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', method: 'session/update',
+            params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(summary) } } },
+          }));
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', id: msg.id,
+            result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 10, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 110 } },
+          }));
+        }
+      });
+    `);
+
+    const result = await invoke(executable, { model: 'gemini-4-carbon-high', effort: 'medium' });
+    expect(result.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true, permissionDenials: 0 });
+    const frames = Buffer.from(result.stdout).toString('utf8').trim().split('\n').map(l => JSON.parse(l));
+    const chunk = frames.find(f => f.method === 'session/update').params.update.content.text;
+    const observedPayload = JSON.parse(chunk);
+    expect(observedPayload).toMatchObject({
+      argv: ['acp', '--stdio', '--sandbox', '--include-default-customizations=false'],
+      mode: 0o500,
+      writeBlocked: true,
+      leaked: [],
+      methods: ['initialize', 'session/new', 'session/set_model', 'session/set_config_option', 'session/set_config_option', 'session/prompt'],
+      modelId: 'gemini-4-carbon-high',
+      modeSet: 'plan',
+      effortSet: 'medium',
+      promptBlocks: [{ type: 'text', text: 'hello' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }],
+    });
+    await expect(stat(observedPayload.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('denies every session/request_permission from the ACP server and records permissionDenials', async () => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let permAnswer = null;
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        else if (msg.method === 'session/new') console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-1', configOptions: [] } }));
+        else if (msg.method === 'session/set_model') console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        else if (msg.method === 'session/prompt') {
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', id: 'perm-1', method: 'session/request_permission',
+            params: { sessionId: 'sess-1', toolCall: { name: 'run_command' }, options: [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }] },
+          }));
+        } else if (msg.id === 'perm-1') {
+          permAnswer = msg.result;
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', method: 'session/update',
+            params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(permAnswer) } } },
+          }));
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: 6, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5 } } }));
+        }
+      });
+    `);
+    const result = await invoke(executable);
+    expect(result.receipt).toMatchObject({ failure: null, permissionDenials: 1, groupAbsent: true, workspaceRemoved: true });
+    const frames = Buffer.from(result.stdout).toString('utf8').trim().split('\n').map(l => JSON.parse(l));
+    const reply = JSON.parse(frames.find(f => f.method === 'session/update').params.update.content.text);
+    expect(reply).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } });
+  });
+
+  it('verifies executable digest and exact --version line', async () => {
+    const executable = await fixture("console.log('1.5.13')");
+    const bytes = await readFile(executable.path);
+    const profile = { version: '1.5.13', versionLine: '1.5.13', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, profile)).resolves.toMatchObject({ path: executable.path });
+    await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, sha256: '0'.repeat(64) })).rejects.toThrow();
+    await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, versionLine: '9.9.9' })).rejects.toThrow();
+  });
+
+  it('collects an aborted process and kills the entire process group on deadline', async () => {
+    const sleeper = await fixture('setInterval(()=>{},1000)');
+    const controller = new AbortController();
+    const aborted = await invoke(sleeper, { onStart: () => controller.abort() }, controller, 6000);
+    expect(aborted.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true });
+
+    const spawner = await fixture("require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000)");
+    const timedOut = await invoke(spawner, {}, new AbortController(), 5500);
+    expect(timedOut.receipt).toMatchObject({ failure: 'deadline', groupAbsent: true, workspaceRemoved: true });
+  }, 10_000);
+
+  it('refuses oversized stdout and classifies auth/quota failures on protocol errors', async () => {
+    const flood = await fixture('process.stdout.write(Buffer.alloc(4194305));setInterval(()=>{},1000)');
+    const flooded = await invoke(flood);
+    expect(flooded.receipt).toMatchObject({ failure: 'output-limit', workspaceRemoved: true });
+    expect(flooded.stdout.length).toBe(0);
+
+    const authFail = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'authentication required' } }));
+      });
+    `);
+    const authRes = await invoke(authFail);
+    expect(authRes.receipt).toMatchObject({ failure: 'protocol-error', workspaceRemoved: true });
+    expect(authRes.notSignedIn).toBe(true);
+    expect(authRes.stdout.length).toBe(0);
+  });
+});

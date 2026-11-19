@@ -1,0 +1,295 @@
+/**
+ * Pinned Antigravity CLI (`agy`) planner/critic backend: the same status/propose surface as the Codex and Claude CLI
+ * backends, served by the local signed-in `agy acp --stdio` server. Turns cost metered ledgers nothing ($0 estimate).
+ */
+import { isAbsolute } from 'node:path';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageModelReceipt,
+  type GeneralImageModelRoute,
+  type GeneralImageModelRoutingPolicy,
+  type GeneralImageModelUsage,
+} from '@/lib/automation/generalImage/types';
+import type { GeneralImageProviderBackend } from './provider';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { createPlannerRoutingPolicy } from './policyIdentity';
+import { PlannerExecutableProfileError } from './claudeCliProcess';
+import {
+  AGY_CLI_DEFAULT_MODEL,
+  admitAgyStream,
+  projectAgyRequest,
+  type AgyCliStreamDiagnostic,
+} from './agyCliProtocol';
+import {
+  AGY_CLI_DEFAULT_EXECUTABLE,
+  AGY_CLI_EFFORTS,
+  AGY_CLI_PROFILE,
+  AgyCliCleanupUncertainError,
+  runAgyCliProcess,
+  verifyAgyExecutable,
+  type AgyCliEffort,
+  type AgyCliExecutableProfile,
+  type AgyProcessReceipt,
+  type VerifiedClaudeExecutable,
+} from './agyCliProcess';
+
+export const AGY_CLI_PLANNER_PROVIDER = 'agy-cli' as const;
+export const AGY_CLI_NOT_SIGNED_IN = 'The Antigravity CLI (agy) is not signed in, so every planner and critic turn is refused. Run agy once, sign in, then start the task again.';
+export const AGY_CLI_USAGE_LIMIT = 'The Antigravity CLI (agy) has reached its usage or quota limit, so every planner and critic turn is refused. Check your quota or choose another --planner-provider.';
+export const AGY_CLI_PLANNER_ADAPTER_REVISION = 'agy-cli-acp-v1' as const;
+export const AGY_CLI_PLANNER_MAX_INPUT = 64_000;
+export const AGY_CLI_PLANNER_MAX_OUTPUT = 8192;
+/** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
+export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
+const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
+const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
+
+export const AGY_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>> = Object.freeze({
+  routine: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
+  repair: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
+  critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
+  'expert-critic': Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
+});
+
+export type AgyCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: AgyCliEffort }>>>>;
+
+export interface AgyCliTurnDiagnostic {
+  readonly version: 1;
+  readonly taskId: string;
+  readonly route: GeneralImageModelRoute;
+  readonly model: string;
+  readonly effort: AgyCliEffort;
+  readonly stage: 'configuration' | 'process' | 'admission' | 'validated';
+  readonly process: AgyProcessReceipt | null;
+  readonly stream: AgyCliStreamDiagnostic | null;
+  readonly usage: GeneralImageModelUsage | null;
+  readonly chargedMicros: 0;
+  readonly delivery: 'refused' | 'pending';
+}
+
+export interface AgyCliGeneralImageProviderOptions {
+  /** Absolute path to the `agy` CLI; its realpath must match executableProfile (default: AGY_CLI_PROFILE). */
+  readonly executablePath?: string;
+  readonly workerId: string;
+  readonly routes?: AgyCliRouteConfiguration;
+  readonly maxRepairCallsPerTask?: number;
+  readonly maxConcurrentModelCalls?: number;
+  /** Per-route nominal reservation in micros (default 1000); receipts settle at 0. */
+  readonly nominalCeilingMicros?: number;
+  /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
+  readonly turnTimeoutMs?: number;
+  readonly executableProfile?: AgyCliExecutableProfile;
+  readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
+  readonly onProcessStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+  /** Told once per distinct reason why the executable or session was refused, so the launcher can print it. */
+  readonly onUnavailable?: (reason: string) => void;
+}
+
+function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error('Invalid Antigravity CLI routing configuration.');
+  return value;
+}
+
+function effortFromModelSlug(model: string): AgyCliEffort | null {
+  const match = /-(low|medium|high|xhigh|max)$/.exec(model);
+  return match ? (match[1] as AgyCliEffort) : null;
+}
+
+export function resolveAgyCliRoutes(
+  routes: AgyCliRouteConfiguration = {},
+): Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>> {
+  return Object.freeze(Object.fromEntries(ROUTES.map(route => {
+    const model = routes[route]?.model?.trim() || AGY_CLI_ROUTE_DEFAULTS[route].model;
+    const effort = routes[route]?.effort ?? effortFromModelSlug(model) ?? AGY_CLI_ROUTE_DEFAULTS[route].effort;
+    if (!MODEL_PATTERN.test(model) || !AGY_CLI_EFFORTS.includes(effort)) {
+      throw new Error('Invalid Antigravity CLI routing configuration.');
+    }
+    return [route, Object.freeze({ model, effort })];
+  }))) as Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>>;
+}
+
+/** Effort is a transport setting, not part of the shared policy identity; diagnostics record it per turn. */
+export function createAgyCliRoutingPolicy(
+  options: Pick<AgyCliGeneralImageProviderOptions, 'routes' | 'maxRepairCallsPerTask' | 'maxConcurrentModelCalls' | 'nominalCeilingMicros'> = {},
+): GeneralImageModelRoutingPolicy {
+  const routes = resolveAgyCliRoutes(options.routes);
+  const ceiling = bounded(options.nominalCeilingMicros, AGY_CLI_NOMINAL_CEILING_MICROS, 1, 100_000_000);
+  const route = (name: GeneralImageModelRoute) => ({ model: routes[name].model, maxCostMicrosPerCall: ceiling });
+  return createPlannerRoutingPolicy({
+    plannerProvider: AGY_CLI_PLANNER_PROVIDER,
+    plannerAdapterRevision: AGY_CLI_PLANNER_ADAPTER_REVISION,
+    routine: route('routine'),
+    repair: route('repair'),
+    critic: route('critic'),
+    'expert-critic': route('expert-critic'),
+    maxInputTokens: AGY_CLI_PLANNER_MAX_INPUT,
+    maxOutputTokens: AGY_CLI_PLANNER_MAX_OUTPUT,
+    maxRepairCallsPerTask: bounded(options.maxRepairCallsPerTask, 24, 1, 24),
+    maxConcurrentModelCalls: bounded(options.maxConcurrentModelCalls, 2, 1, 8),
+  });
+}
+
+const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
+
+/** One verified `agy` executable serves every planner/critic route; image services remain separately composed. */
+export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralImageProviderOptions): GeneralImageProviderBackend {
+  const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
+  if (!isAbsolute(path)) throw new Error('The planner executable path must be absolute.');
+  const profile = options.executableProfile ?? AGY_CLI_PROFILE;
+  const routes = resolveAgyCliRoutes(options.routes);
+  const policy = createAgyCliRoutingPolicy(options);
+  const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
+  const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
+  let inFlight = 0;
+  let halted = false;
+  let reported = '';
+  const reportUnavailable = (error: unknown) => {
+    if (error instanceof PlannerExecutableProfileError && error.message !== reported) {
+      reported = error.message;
+      options.onUnavailable?.(error.message);
+    }
+  };
+  let verified: VerifiedClaudeExecutable | null = null;
+  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
+
+  return {
+    async status(signal) {
+      if (signal.aborted) throw aborted();
+      let providerReady = false;
+      if (!halted) {
+        try {
+          await executable(signal, performance.now() + 15_000);
+          providerReady = !halted;
+        } catch (error) {
+          if (error instanceof AgyCliCleanupUncertainError) halted = true;
+          verified = null;
+          reportUnavailable(error);
+        }
+      }
+      if (signal.aborted) throw aborted();
+      return {
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: options.workerId,
+        runtime: 'ready',
+        provider: AGY_CLI_PLANNER_PROVIDER,
+        model: policy.routine.model,
+        modelRouting: policy,
+        providerReady,
+        imageService: null,
+      };
+    },
+    async propose(request, signal, deadlineAt) {
+      if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
+      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      const route = request.routing.route;
+      if (
+        request.routingPolicyId !== policy.policyId
+        || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))
+      ) {
+        throw new GeneralImageModelTurnError('provider-refused');
+      }
+      const selected = policy[route];
+      const { model, effort } = routes[route];
+      const reservedMicros = selected.maxCostMicrosPerCall;
+      if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) {
+        throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
+      }
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
+      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
+      let processReceipt: AgyProcessReceipt | null = null;
+      let stream: AgyCliStreamDiagnostic | null = null;
+      let usage: GeneralImageModelUsage | null = null;
+      let stage: AgyCliTurnDiagnostic['stage'] = 'configuration';
+      let delivered = false;
+      inFlight += 1;
+      let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
+      try {
+        // Verified review contexts are keyed by the caller's request identity.
+        const projected = projectAgyRequest(request);
+        let admitted: VerifiedClaudeExecutable;
+        try {
+          admitted = await executable(signal, deadline - 5000);
+        } catch (error) {
+          if (error instanceof AgyCliCleanupUncertainError) halted = true;
+          if (signal.aborted) throw aborted();
+          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline');
+          verified = null;
+          throw new GeneralImageModelTurnError('model-provider-unavailable');
+        }
+        stage = 'process';
+        let result: Awaited<ReturnType<typeof runAgyCliProcess>>;
+        try {
+          result = await runAgyCliProcess({
+            executable: admitted,
+            model,
+            effort,
+            systemAppend: projected.systemAppend,
+            promptBlocks: projected.promptBlocks,
+            deadline,
+            onStart,
+            beforeDispatch,
+          }, signal);
+        } catch (error) {
+          if (signal.aborted) throw aborted();
+          if (error instanceof GeneralImageModelTurnError) throw error;
+          throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
+        }
+        processReceipt = result.receipt;
+        if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halted = true;
+        if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
+        if (signal.aborted) throw aborted();
+        if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
+          if (result.notSignedIn && reported !== AGY_CLI_NOT_SIGNED_IN) {
+            reported = AGY_CLI_NOT_SIGNED_IN;
+            options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
+          } else if (result.usageLimited && reported !== AGY_CLI_USAGE_LIMIT) {
+            reported = AGY_CLI_USAGE_LIMIT;
+            options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
+          }
+          const refusalCause = result.notSignedIn ? 'provider-auth' : result.usageLimited ? 'provider-rate-limited' : null;
+          throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
+        }
+        stage = 'admission';
+        const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens);
+        stream = admission.diagnostic;
+        usage = admission.usage;
+        const receipt: GeneralImageModelReceipt = { ...hold, usage };
+        if (admission.error || admission.proposal === null) {
+          const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
+        }
+        if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
+        if (signal.aborted) throw aborted();
+        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline');
+        delivered = true;
+        stage = 'validated';
+        turnResult = { proposal: admission.proposal, receipt };
+      } finally {
+        inFlight -= 1;
+        const diagnostic: AgyCliTurnDiagnostic = Object.freeze({
+          version: 1,
+          taskId: request.taskId,
+          route,
+          model,
+          effort,
+          stage,
+          process: processReceipt,
+          stream,
+          usage,
+          chargedMicros: 0,
+          delivery: delivered ? 'pending' : 'refused',
+        });
+        try { void Promise.resolve(observer?.(diagnostic)).catch(() => undefined); } catch { /* Observation cannot grant a call or alter a proposal. */ }
+      }
+      if (signal.aborted) throw aborted();
+      return turnResult;
+    },
+    async imageEdit() {
+      throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
+    },
+  };
+}
