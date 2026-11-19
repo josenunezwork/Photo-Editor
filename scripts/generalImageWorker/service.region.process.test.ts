@@ -316,4 +316,64 @@ describe('/v1/region text/badge chroma union and logo fallback', () => {
     expect(alpha[66 * w + 70]).toBe(255);
     expect(alpha[40 * w + 25]).toBe(0);
   });
+
+  it('grows deterministic text masks to cover measured drop shadows and at least 8 px at 1000 px scale', async () => {
+    const w = 600;
+    const h = 600;
+    const rgba = new Uint8Array(w * h * 4);
+    fillRectRgba(rgba, w, 0, 0, w, h, [245, 245, 245, 255]);
+    fillRectRgba(rgba, w, 120, 80, 360, 440, [205, 205, 205, 255]); // grey mailbox
+    // Dark drop shadow offset 11 px below and right of red promotional lettering
+    fillRectRgba(rgba, w, 184, 274, 247, 47, [48, 48, 48, 255]);
+    fillRectRgba(rgba, w, 180, 270, 240, 40, [225, 62, 55, 255]);
+    const source = { id: 'source', name: 'MailboxShadow', role: 'source' as const, ...encodeGeneralImagePixels(w, h, rgba)! };
+    const mailboxMask = makeAlphaRect(w, h, 120, 80, 360, 440);
+
+    const sam: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async request => {
+        if (request.mode === 'text' && request.text === 'mailbox') return samAnswer(request, [{ alpha: mailboxMask, score: 0.92 }]);
+        return samAnswer(request, []);
+      }),
+      close: vi.fn(async () => undefined),
+    };
+
+    const port = await freePort();
+    const turn = (request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult => ({
+      proposal,
+      receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: 'routine', reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    });
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null })),
+      propose: vi.fn(async request => turn(request, { kind: 'question', question: 'Proceed?', options: [] })),
+      imageEdit: vi.fn(async () => { throw new Error('No image service'); }),
+    };
+    const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    service = createGeneralImageWorkerService({ backend, runner, sam31: sam, port, origin, token });
+    await service.listen();
+
+    const call = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const turnBody: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'promo-shadow-task', intentEpoch: 1, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 100_000, planAllowed: true, goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.', assets: [{ id: 'source', name: 'MailboxShadow', role: 'source', width: w, height: h }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'r1', text: 'Remove red text', status: 'open' }], step: 1 };
+    expect((await call('turn', turnBody)).status).toBe(200);
+
+    const res = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'promo-shadow-task',
+      intentEpoch: 1,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'red promotional text', exemplarBox: null } },
+    });
+    expect(res.status).toBe(200);
+    const parsed = parseGeneralImageRegionResult(await res.json());
+    expect(parsed!.regions).toHaveLength(1);
+    const alpha = Buffer.from(parsed!.regions[0]!.alpha8Base64, 'base64');
+    // Both the red stroke (y=290) and the full dark drop shadow 11 px below (y=320) are covered.
+    expect(alpha[290 * w + 300]).toBe(255);
+    expect(alpha[320 * w + 300]).toBe(255);
+    expect(alpha[320 * w + 430]).toBe(255);
+  });
 });

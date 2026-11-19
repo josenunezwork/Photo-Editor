@@ -445,14 +445,17 @@ export async function executeGeneralImageRegionChain(
       signal.throwIfAborted();
       for (const id of result?.evictedRegionIds ?? []) evicted.add(id);
       const entries = result?.regions ?? [];
+      const allInstancesUnion = entries.find(region => region.provenance === 'model' && region.detectionUnion?.basis === 'all-instances') ?? null;
       const measured = entries.map(region => `${region.id} coverage ${region.coverage.toFixed(4)}, ${region.scoreKind ?? 'score'} ${region.score?.toFixed(4) ?? 'unavailable'}${region.provenance === 'model' && region.unreliable ? ' (unreliable mask)' : ''}`);
       const bounds = `coverage [${step.minCoverage}, ${step.maxCoverage}]${step.minScore === null ? '' : `, ${step.scoreKind} >= ${step.minScore}`}`;
-      const matches = result ? `${result.outcome.matchedCount} matches${result.outcome.hasMore ? ' (additional masks omitted)' : ''}` : 'region unavailable';
+      const matches = result
+        ? `${result.outcome.matchedCount} matches${allInstancesUnion ? ` (combined into all-instances union ${allInstancesUnion.id})` : result.outcome.hasMore ? ' (additional masks omitted)' : ''}`
+        : 'region unavailable';
       facts.push(`${step.id} returned ${matches}. ${measured.length ? `${measured.join('. ')}. ` : ''}Required ${bounds}.`);
-      // A text result with multiple individual instances is ambiguous unless the worker already returned one combined all-instances union mask.
-      const singleCombinedUnion = entries.length === 1 && entries[0]?.provenance === 'model' && entries[0].detectionUnion?.basis === 'all-instances';
-      if (!result || result.outcome.kind === 'instances' && !singleCombinedUnion && (result.outcome.matchedCount !== 1 || result.outcome.hasMore)) break;
-      const selected = entries.filter(region => registry.reference(region.id) !== null
+      // A text result with multiple individual instances is ambiguous unless the worker already returned a combined all-instances union mask.
+      if (!result || result.outcome.kind === 'instances' && !allInstancesUnion && (result.outcome.matchedCount !== 1 || result.outcome.hasMore)) break;
+      const candidatePool = result.outcome.kind === 'instances' && allInstancesUnion ? [allInstancesUnion] : entries;
+      const selected = candidatePool.filter(region => registry.reference(region.id) !== null
         && region.coverage >= step.minCoverage && region.coverage <= step.maxCoverage
         && (region.provenance === 'derived' || !region.unreliable)
         && region.scoreKind === step.scoreKind && (step.minScore === null || region.score !== null && region.score >= step.minScore))

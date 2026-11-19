@@ -93,7 +93,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { cleanSam31ResponseMasks, dilateBinaryMask, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, samMaskSubtract } from './samMaskCleanup';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
 import {
@@ -235,7 +235,6 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
-const TEXT_BADGE_DILATE_PX = 5;
 
 const SRGB_TO_LINEAR_LUT = (() => {
   const lut = new Float32Array(256);
@@ -1178,10 +1177,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
 
           if (hasMask) {
-            const dilateRadius = pixelCount >= 4096
-              ? TEXT_BADGE_DILATE_PX
-              : Math.min(TEXT_BADGE_DILATE_PX, Math.max(1, Math.floor(Math.min(source.width, source.height) / 16)));
-            const dilated = dilateBinaryMask(combined, source.width, source.height, dilateRadius);
+            const { alpha: dilated } = growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: textBadgeIntent.isBadge });
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
               alpha: dilated,
@@ -1248,6 +1244,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                 if (filtered.applied) {
                   bankApplied = true;
                   unionInstances = filtered.keptPanes.length;
+                  const detectedScores = filtered.keptPanes
+                    .map(pane => pane.score)
+                    .filter((score): score is number => score !== null)
+                    .sort((a, b) => a - b);
+                  if (detectedScores.length > 0) {
+                    unionScore = detectedScores[detectedScores.length >> 1]!;
+                  }
                   const inferredRects = filtered.inferredPanes.map(pane => ({
                     x: pane.bbox.x,
                     y: pane.bbox.y,
@@ -1280,7 +1283,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             matchedCount = Math.max(matchedCount, unionInstances, answers.length);
           }
         }
-        resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
+        resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height, answer.detectionUnion?.basis === 'all-instances' ? answer.detectionUnion.instances : 1) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
         outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: answers === decoded ? discovered.hasMore ?? false : matchedCount > resources.length };
       } else return null;
       if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
