@@ -168,7 +168,56 @@ function isLockProvablyStale(payload: LockPayload): boolean {
   return liveStart !== payload.processStartTime;
 }
 
-async function acquireExclusiveLock(lockPath: string): Promise<{ ok: true; instanceId: string } | { ok: false }> {
+export interface OpenImageReservationLedgerOptions {
+  /** Optional hook invoked right before stale-lock recovery begins (for deterministic race tests). */
+  readonly beforeStaleRecovery?: () => Promise<void>;
+  /** Optional hook invoked while this starter holds the exclusive recovery lock (for deterministic race tests). */
+  readonly insideStaleRecovery?: () => Promise<void>;
+}
+
+async function acquireRecoveryLock(
+  recoveryLockPath: string,
+  payload: LockPayload,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const handle = await open(recoveryLockPath, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(payload), 'utf8');
+      } finally {
+        await handle.close();
+      }
+      return true;
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
+        return false;
+      }
+      if (attempt === 1) return false;
+      let existingRaw: string;
+      try {
+        existingRaw = await readFile(recoveryLockPath, 'utf8');
+      } catch {
+        return false;
+      }
+      const existing = parseLockPayload(existingRaw);
+      if (!existing || !isLockProvablyStale(existing)) {
+        // Another live starter currently holds the recovery lock; lose the race cleanly.
+        return false;
+      }
+      try {
+        await unlink(recoveryLockPath);
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+async function acquireExclusiveLock(
+  lockPath: string,
+  options?: OpenImageReservationLedgerOptions,
+): Promise<{ ok: true; instanceId: string } | { ok: false }> {
   await mkdir(dirname(lockPath), { recursive: true });
   const instanceId = `lock-${process.pid}-${randomBytes(8).toString('hex')}`;
   const payload: LockPayload = {
@@ -178,40 +227,64 @@ async function acquireExclusiveLock(lockPath: string): Promise<{ ok: true; insta
     acquiredAt: Date.now(),
   };
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  try {
+    const handle = await open(lockPath, 'wx', 0o600);
     try {
-      const handle = await open(lockPath, 'wx', 0o600);
-      try {
-        await handle.writeFile(JSON.stringify(payload), 'utf8');
-      } finally {
-        await handle.close();
-      }
-      activeLocalLocks.set(instanceId, lockPath);
-      return { ok: true, instanceId };
+      await handle.writeFile(JSON.stringify(payload), 'utf8');
+    } finally {
+      await handle.close();
+    }
+    activeLocalLocks.set(instanceId, lockPath);
+    return { ok: true, instanceId };
+  } catch (error) {
+    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
+      return { ok: false };
+    }
+  }
+
+  if (options?.beforeStaleRecovery) {
+    await options.beforeStaleRecovery();
+  }
+
+  // Serialize stale-lock recovery across processes with a dedicated O_EXCL recovery lock
+  // so no starter can unlink or replace a lock that another live starter just installed.
+  const recoveryLockPath = `${lockPath}.recover`;
+  const gotRecovery = await acquireRecoveryLock(recoveryLockPath, payload);
+  if (!gotRecovery) {
+    return { ok: false };
+  }
+
+  try {
+    if (options?.insideStaleRecovery) {
+      await options.insideStaleRecovery();
+    }
+    // Re-read the main lock inside the recovery exclusion boundary before judging its owner dead.
+    let existingRaw: string | null = null;
+    try {
+      existingRaw = await readFile(lockPath, 'utf8');
     } catch (error) {
-      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
-        return { ok: false };
-      }
-      if (attempt === 1) return { ok: false };
-      let existingRaw: string;
-      try {
-        existingRaw = await readFile(lockPath, 'utf8');
-      } catch {
-        return { ok: false };
-      }
-      const existing = parseLockPayload(existingRaw);
-      if (!existing || !isLockProvablyStale(existing)) {
-        return { ok: false };
-      }
-      // Lock owner process is provably gone: remove stale lock and retry exclusive wx open.
-      try {
-        await unlink(lockPath);
-      } catch {
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
         return { ok: false };
       }
     }
+
+    if (existingRaw !== null) {
+      const existing = parseLockPayload(existingRaw);
+      if (!existing || !isLockProvablyStale(existing)) {
+        // Another live starter won the race and owns the lock.
+        return { ok: false };
+      }
+    }
+
+    // Replace the stale lock atomically via rename (never unlink-then-reopen).
+    const tempLockPath = `${lockPath}.${randomBytes(6).toString('hex')}.tmp`;
+    await writeFile(tempLockPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+    await rename(tempLockPath, lockPath);
+    activeLocalLocks.set(instanceId, lockPath);
+    return { ok: true, instanceId };
+  } finally {
+    await unlink(recoveryLockPath).catch(() => undefined);
   }
-  return { ok: false };
 }
 
 async function verifyLockOwnership(lockPath: string, instanceId: string): Promise<boolean> {
@@ -882,9 +955,12 @@ function buildLedger(
  * Guarded by an exclusive lock file for the worker's lifetime; fails closed on any unreadable, truncated,
  * unknown-version, corrupt, or missing-but-expected ledger file until explicitly reset by the person.
  */
-export async function openImageReservationLedger(filePath: string): Promise<ImageReservationLedger> {
+export async function openImageReservationLedger(
+  filePath: string,
+  options?: OpenImageReservationLedgerOptions,
+): Promise<ImageReservationLedger> {
   const lockPath = lockPathFor(filePath);
-  const lock = await acquireExclusiveLock(lockPath);
+  const lock = await acquireExclusiveLock(lockPath, options);
   if (!lock.ok) {
     return buildLedger('locked', emptyState(false), null);
   }
