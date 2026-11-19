@@ -2186,6 +2186,14 @@ export function createGeneralImageTaskController(
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
           const unavailable = updateCandidate(candidate, 'unreviewed', error instanceof ModelAdmissionError && error.reason === 'inspection-limit' ? error.message : 'The visual critic was unavailable.');
           if (error instanceof ModelAdmissionError) { updateAttempt(unavailable); restoreIncumbent(); fail(run, error.reason, error.message, modelReceiptInvalid ? 'failed' : 'partial', error.refusalCause); return null; }
+          if (error instanceof Error && /\(409 working-input-unavailable\)/.test(error.message)) {
+            // A working-input protocol refusal means the worker rejected review admission; never deliver an unreviewed candidate.
+            updateAttempt(unavailable);
+            if (currentIncumbent() === null) set({ selectedCandidateId: null });
+            restoreIncumbent();
+            fail(run, 'internal', 'The local image worker refused the review because its working input was unavailable.', 'partial');
+            return null;
+          }
           updateAttempt(unavailable);
           if (pendingDirection !== null) {
             set({ phase: 'planning', summary: 'The visual critic was unavailable. Re-planning for the queued direction.', question: null });
@@ -4616,7 +4624,9 @@ export function createGeneralImageTaskController(
         && imageServiceCapacity()
         && hasWorkCapacity()
         && view.modelCalls < modelCallCap;
-      const routineFirst = gatesPassedCleanly || morePaidRetriesRemaining;
+      // Worker continuation lineage for reviewed-local-integration and generative accepted-current-region requires expert-critic.
+      const workerRequiresExpertCritic = localSelection !== null || regionSelection?.imageDerived === true;
+      const routineFirst = !workerRequiresExpertCritic && (gatesPassedCleanly || morePaidRetriesRemaining);
       const critiqueResult = await criticCandidate(runEpoch, candidate, undefined, requiresGenerativeReview, routineFirst);
       if (!live(runEpoch) || critiqueResult === null) return;
       if (critiqueResult === 'stale' || critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
