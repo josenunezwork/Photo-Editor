@@ -62,10 +62,14 @@ and Chromium on 29 shop photographs.
    evaluation context could open local unix sockets. The command line must refuse to run
    capabilities unless the network permission is enforced (Node 26 or later), or those handle
    types must be made unreachable; the README states this accurately either way.
+   - Done: `Lock down raw socket handles in Node child bootstrap and detect native network permission`
 2. Recursion is rejected at compile time (or depth is counted), so a program cannot succeed in one
    engine and overflow the stack in another.
+   - Done: `Reject direct and mutual recursion at compile time via static call graph check`
 3. The test-only raw-code entry drives the production session instead of a copy of it.
+   - Done: `Drive the production Node capability session from the test-only entry`
 4. Errors returned to a model are fixed codes, never process output.
+   - Done: `Return fixed error codes and plain sentences from capability sandboxes`
 5. The browser boundary test runs in the landing checks of the change that wires the runtime in.
 
 ## Not decided here

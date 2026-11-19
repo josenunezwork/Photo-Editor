@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, photoReplacementEpoch, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import { anotherProjectTabDetected } from '@/lib/library/libraryNotifications';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -115,9 +115,13 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
             return started;
           });
         if (!started) return 'uncertain';
-        const journal: ProjectMethodKeepJournal = { operationId: attempt.operationId, state: 'kept', publication };
         const after = await ports.getProject(projectId);
         const ref = after?.documents.find(row => row.id === target.documentRefId);
+        const recordedPublication: ProjectMethodPublicationReceipt = {
+          ...publication,
+          replacementEpoch: publication.replacementEpoch ?? photoReplacementEpoch(ref),
+        };
+        const journal: ProjectMethodKeepJournal = { operationId: attempt.operationId, state: 'kept', publication: recordedPublication };
         if (!decodeProjectMethodKeep(journal) || publication.operationId !== attempt.operationId || target.headTileDocumentId !== null && publication.priorHeadTileDocumentId !== target.headTileDocumentId
           || after?.createdAt !== scope.projectCreatedAt || ref?.source.kind !== 'snapshot'
           || !matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision }) || ref.versions?.length !== target.versionCount + 1
@@ -270,7 +274,8 @@ export function reconcileProjectMethodKeep(jobId: string, ordinal: number,
       || !matchesProjectPhotoHead(ref, { tileDocumentId: data.nextTileDocumentId, revisionAtAdd: data.nextRevision }) || ref.versions?.length !== target.versionCount + 1
       || !ref.versions.some(version => version.id === data.operationId && version.tileDocumentId === (data.priorRef.source.kind === 'snapshot' ? data.priorRef.source.tileDocumentId : ''))) return 'uncertain';
     const publication: ProjectMethodPublicationReceipt = { operationId: data.operationId, commandId: data.commandId, versionId: data.operationId,
-      headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision };
+      headTileDocumentId: data.nextTileDocumentId, priorHeadTileDocumentId: data.priorRef.source.tileDocumentId, documentRevision: data.nextRevision,
+      replacementEpoch: photoReplacementEpoch(data.priorRef) };
     return (await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, { operationId: journal.operationId, state: 'kept', publication })).status === 'updated'
       ? 'kept' : 'uncertain';
   }, 'uncertain');

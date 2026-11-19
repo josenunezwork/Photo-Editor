@@ -174,17 +174,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         if (receipt && request.current()) setMarkUndo({ kind: 'mark', projectId, receipt });
       } else if (operation.kind === 'clear-product') {
         if (!request.current()) return false;
-        const { clearProjectProductDetails } = await import('@/lib/library/organization-lazy/productListMatch');
+        const { clearSelectedProductDetails } = await import('@/ui/projects/organization-lazy/ProjectProductListDialog');
         if (!request.current()) return false;
-        const { result: written, receipt } = await clearProjectProductDetails(projectId, targets.map(target => target.id));
-        if (written.status !== 'missing') {
-          try { useLibraryStore.getState().applySyncProjectPostimage(written.project); }
-          catch { /* Hydrated cache catches up on next store read. */ }
-        }
-        const changed = new Set(receipt?.changes.map(change => change.photoId));
-        const present = written.status === 'missing' ? new Set<string>() : new Set(written.project.documents.map(ref => ref.id));
-        completed = { projectId, operation, outcomes: targets.map<ProjectDocumentOutcome>(target => ({ target,
-          status: written.status === 'missing' ? 'missing' : !present.has(target.id) ? 'absent' : changed.has(target.id) ? 'changed' : 'no-op' })) };
+        const { outcomes, receipt } = await clearSelectedProductDetails(projectId, targets);
+        completed = { projectId, operation, outcomes };
         if (receipt && request.current()) setMarkUndo({ kind: 'product', projectId, receipt });
       } else {
         completed = await runProjectDocumentBatch(projectId, targets, operation, {
@@ -228,17 +221,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.marksUndone : COPY.marksNothingToUndo });
         return true;
       }
-      const { undoProjectProductListMatches } = await import('@/lib/library/organization-lazy/productListMatch');
+      const { undoSelectedProductDetails } = await import('@/ui/projects/organization-lazy/ProjectProductListDialog');
       if (!request.current()) return false;
-      const restored = await undoProjectProductListMatches(pending.receipt);
-      if (restored.status !== 'missing') {
-        try { useLibraryStore.getState().applySyncProjectPostimage(restored.project); }
-        catch { /* Hydrated cache catches up on next store read. */ }
-      }
+      const changed = await undoSelectedProductDetails(pending.receipt);
       if (!request.current()) return false;
       setMarkUndo(current => current === pending ? null : current);
       setResult(current => current?.projectId === projectId && current.operation.kind === 'clear-product' ? null : current);
-      setMarkNotice({ projectId, message: restored.status === 'changed' ? COPY.productDetailsUndone : COPY.productDetailsNothingToUndo });
+      setMarkNotice({ projectId, message: changed ? COPY.productDetailsUndone : COPY.productDetailsNothingToUndo });
       return true;
     } catch (error) {
       if (request.current()) setMarkNotice({ projectId, message: projectDocumentFailureMessage(error) });

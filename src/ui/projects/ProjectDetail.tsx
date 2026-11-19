@@ -18,7 +18,7 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportDestination, BatchExportListRow, BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -140,7 +140,7 @@ import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
-import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionInspector';
+import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
@@ -159,7 +159,6 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
-import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
@@ -209,6 +208,10 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates);
 
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
+
+const ProjectDocumentSelectionInspector = retryableSurface(() => import('@/ui/projects/ProjectDocumentSelectionInspector'), PROJECT_SELECTION_INSPECTOR_COPY.title, 'inline');
+
+const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/projects/ProjectDocumentSelectionResults'), PROJECT_DOCUMENT_SELECTION_COPY.results, 'inline');
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
@@ -1294,78 +1297,19 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
-    const {
-      BATCH_EXPORT_LIST_FILE_NAME,
-      planConfiguredBatchExportNames,
-      serializeBatchExportListCsv,
-    } = await import('@/lib/library/batchExportSettings');
-    const [
-      { exportConfiguredProjectPhotoDetailed },
-      { createDownloadsDeliverer, createFolderDelivery, createZipDelivery },
-    ] = await Promise.all([
-      import('./batch-export-review-lazy/convertBatchExportFile'),
-      import('./batch-export-review-lazy/batchExportDelivery'),
-    ]);
-    const plan = planConfiguredBatchExportNames(refs, project.name, settings);
-    const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
-    const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
-    const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
-    const writtenRows: BatchExportListRow[] = [];
-    const recordWritten = (plannedName: string, actualName: string, file?: File) => {
-      const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
-      if (meta) writtenRows.push({ fileName: actualName, ...meta });
-    };
-    const buildManifest = settings.includeExportListCsv
-      ? () => writtenRows.length > 0
-        ? new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, { type: 'text/csv;charset=utf-8' })
-        : null
-      : undefined;
-    const downloadsDeliverer = destination.kind === 'downloads'
-      ? createDownloadsDeliverer(downloadBlob, {
-        plannedNames: plan.map(entry => entry.fileName),
-        ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
-      })
-      : null;
-    const delivery = destination.kind === 'downloads'
-      ? { download: downloadsDeliverer!.download }
-      : { delivery: {
-        kind: destination.kind,
-        open: async () => {
-          const deliveryOptions = settings.includeExportListCsv
-            ? { onFileWritten: recordWritten, buildManifest }
-            : undefined;
-          return destination.kind === 'folder'
-            ? createFolderDelivery(destination.directory, deliveryOptions)
-            : createZipDelivery(project.name, deliveryOptions);
-        },
-      } };
-    const outcome = await batchExport.run(
-      project, PROJECT_BATCH_EXPORT_COPY.selected, refs,
-      {
-        planFileNames: () => plan,
-        resolveFile: async ref => {
-          const plannedName = plannedById.get(ref.id) ?? ref.title;
-          const detailed = await exportConfiguredProjectPhotoDetailed(
-            project.id, ref, plannedName, settings, actions, resolveDocumentFile,
-          );
-          if (!detailed) return null;
-          const meta = {
-            sku: ref.product?.sku ?? ref.product?.handle ?? '',
-            width: detailed.width,
-            height: detailed.height,
-          };
-          resolvedByFile.set(detailed.file, meta);
-          resolvedByPlannedName.set(plannedName, meta);
-          return detailed.file;
-        },
-        ...delivery,
-      },
-      request, progress,
-    );
-    if (downloadsDeliverer && outcome?.termination === 'completed') {
-      downloadsDeliverer.finish();
-    }
-    return outcome;
+    const { runConfiguredBatchExport } = await import('./batch-export-review-lazy/batchExportDelivery');
+    return runConfiguredBatchExport({
+      project,
+      scope: PROJECT_BATCH_EXPORT_COPY.selected,
+      refs,
+      settings,
+      destination,
+      actions,
+      resolveDocumentFile,
+      runBatch: batchExport.run,
+      request,
+      progress,
+    });
   };
   const selectedExport: ProjectSelectionExport = async (refs, request, progress) =>
     runSelectedExportWithSettings(lastBatchExportSettingsRef.current
@@ -2285,22 +2229,24 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       </Dialog> : null}
       {versionInspectionNotice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionInspectionNotice}</p> : null}
       {versionReview.notice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionReview.notice}</p> : null}
-      {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
-        selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
-        triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}
+      {selection.inspecting ? <Suspense fallback={null}><ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
+        selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working} onLoadClose={selection.toggleInspection}
+        triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /></Suspense> : null}
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
-      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
-        busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
-        onRetry={() => {
-          if (selection.result?.operation.kind === 'export' && !actions) return;
-          selection.retry(selectedExport, selection.result?.exportDelivery
-            ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
-            : undefined);
-        }}
-        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
-        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} />
+      {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
+        ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+          busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+          onRetry={() => {
+            if (selection.result?.operation.kind === 'export' && !actions) return;
+            selection.retry(selectedExport, selection.result?.exportDelivery
+              ? refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined)
+              : undefined);
+          }}
+          onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+          onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
+          notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null}
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {productList.notice}

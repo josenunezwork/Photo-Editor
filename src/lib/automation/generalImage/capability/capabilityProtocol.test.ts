@@ -3,8 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
   CAPABILITY_HARD_CEILINGS,
+  CAPABILITY_SANDBOX_ERROR_MESSAGES,
   CAPABILITY_VERDICT_REASONS,
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
+  decodeCapabilityBinaryReplyFrame,
   effectiveCapabilityMemoryBytes,
+  encodeCapabilityBinaryReplyFrame,
+  isCapabilityReadyBinaryFrame,
   parseCapabilityDefinition,
   parseCapabilityDefinitionJson,
   PROJECT_CAPABILITY_SCHEMA,
@@ -326,5 +332,73 @@ describe('input-proportional memory bound and output / envelope validators', () 
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 16, fuelRemaining: 10, extra: 'leak' }, 1, 'exclusion-mask', 1024).valid).toBe(false);
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: [1, 2, 3], usedBytes: 16, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
     expect(validateWorkerReplyEnvelope({ id: 1, ok: true, kind: 'exclusion-mask', buffer: buf, usedBytes: 2048, fuelRemaining: 10 }, 1, 'exclusion-mask', 1024).valid).toBe(false);
+  });
+
+  it('keeps model-facing sandbox errors to fixed codes and plain sentences while isolating debug detail', () => {
+    const oom = new CapabilitySandboxError(
+      'capability-out-of-memory',
+      'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory at /Users/dev/app.ts:42',
+    );
+    expect(oom.code).toBe('capability-out-of-memory');
+    expect(oom.message).toBe(`capability-out-of-memory: ${CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory']}`);
+    expect(oom.message).not.toMatch(/FATAL ERROR|heap limit|\/Users|app\.ts/i);
+    expect(oom.toModelError()).toEqual({
+      code: 'capability-out-of-memory',
+      message: CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory'],
+    });
+    expect(oom.localDebugDetail).toContain('FATAL ERROR');
+
+    expect(classifyCapabilityRuntimeError('FATAL ERROR: Reached heap limit - JavaScript heap out of memory')).toBe('capability-out-of-memory');
+    expect(classifyCapabilityRuntimeError("Unexpected token ';'", { phase: 'init' })).toBe('capability-vm-compile-failed');
+    expect(classifyCapabilityRuntimeError('Maximum call stack size exceeded')).toBe('capability-stack-overflow');
+    expect(classifyCapabilityRuntimeError('capability-sandbox-blocked:fetch')).toBe('capability-sandbox-blocked');
+    expect(classifyCapabilityRuntimeError('outside-declared-region: (10,10) outside corners')).toBe('capability-outside-declared-region');
+    expect(classifyCapabilityRuntimeError('invalid-output-shape')).toBe('capability-invalid-output-shape');
+    expect(classifyCapabilityRuntimeError('capability-stray-stderr')).toBe('capability-stray-output');
+  });
+
+  it('caps browser frame replies to a single length-checked ArrayBuffer before deserialising', () => {
+    // Ready frame must be an exact 4-byte "CAPR" ArrayBuffer
+    const validReady = new Uint8Array([0x43, 0x41, 0x50, 0x52]).buffer;
+    expect(isCapabilityReadyBinaryFrame(validReady)).toBe(true);
+    expect(isCapabilityReadyBinaryFrame({ ready: true })).toBe(false);
+    expect(isCapabilityReadyBinaryFrame(new Uint8Array([0x43, 0x41, 0x50, 0x52]))).toBe(false);
+    expect(isCapabilityReadyBinaryFrame(new Uint8Array([0x43, 0x41, 0x50, 0x52, 0]).buffer)).toBe(false);
+
+    // Non-ArrayBuffer messages are rejected immediately before any JSON decode
+    for (const nonBuffer of [{ id: 1, ok: true }, 'raw-string', [1, 2, 3], new Uint8Array(16), null, undefined]) {
+      const dec = decodeCapabilityBinaryReplyFrame(nonBuffer, 1024);
+      expect(dec.ok).toBe(false);
+      if (!dec.ok) {
+        expect(dec.code).toBe('capability-invalid-worker-message');
+      }
+    }
+
+    // Oversized ArrayBuffer rejected by byteLength cap BEFORE reading or decoding header JSON
+    const oversized = new ArrayBuffer(8 + 4096 + 257);
+    const overDec = decodeCapabilityBinaryReplyFrame(oversized, 256);
+    expect(overDec.ok).toBe(false);
+    if (!overDec.ok) {
+      expect(overDec.code).toBe('capability-reply-too-large');
+    }
+
+    // Truncated or trailing-byte frames rejected fail-closed
+    expect(decodeCapabilityBinaryReplyFrame(new ArrayBuffer(4), 1024).ok).toBe(false);
+    const validPayload = new Uint8Array([10, 20, 30, 40]);
+    const validFrame = encodeCapabilityBinaryReplyFrame(
+      { id: 77, ok: true, kind: 'exclusion-mask', usedBytes: 4, fuelRemaining: 99 },
+      validPayload.buffer,
+    );
+    const trailing = new Uint8Array(validFrame.byteLength + 1);
+    trailing.set(new Uint8Array(validFrame), 0);
+    expect(decodeCapabilityBinaryReplyFrame(trailing.buffer, 1024).ok).toBe(false);
+
+    // Valid single-ArrayBuffer frame decodes header and exact detached payload bytes
+    const okDec = decodeCapabilityBinaryReplyFrame(validFrame, 1024);
+    expect(okDec.ok).toBe(true);
+    if (okDec.ok) {
+      expect(okDec.header).toEqual({ id: 77, ok: true, kind: 'exclusion-mask', usedBytes: 4, fuelRemaining: 99 });
+      expect(Array.from(new Uint8Array(okDec.payload))).toEqual([10, 20, 30, 40]);
+    }
   });
 });

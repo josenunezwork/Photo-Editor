@@ -39,7 +39,7 @@ export const AGENTIC_CONNECT_SOURCES = [
 // itself is inert unless `self.origin === 'null'`, it is not the top window, and the
 // first `init` message arrives from `window.parent` with a private `MessagePort`.
 export const CAPABILITY_SANDBOX_FRAME_SCRIPT_HASH =
-  "'sha256-rw199jvF1xPySq8lGsRMbwaSN1wgX2diZjK7bqdLQlI='" as const;
+  "'sha256-Vvme5LKlDjkBQKcIt4eQeFffwbLrNs2bITw+nJssg60='" as const;
 
 function connectSources(mode: CspBuildMode): readonly string[] {
   switch (mode) {

@@ -882,6 +882,81 @@ describe('projectImportUpgradeActions', () => {
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 
+  it('refuses replacing a photo already at the 128-epoch replacement limit with the plain too-many-versions reason instead of generic changed', async () => {
+    const atEpoch128 = makeSnapshotPhoto('ex-ep-128', 'SKU-EPOCH-128', 800, 800, 'tile-ep-128', THUMB_SMALL, {
+      versions: [{ id: 'ver-anchor-0', tileDocumentId: 'tile-v0', savedAt: 1, estimatedBytes: 64, revisionAtSave: 1 }],
+      replacedSource: {
+        tileDocumentId: 'tile-ep-128',
+        archivedVersionId: 'ver-anchor-0',
+        priorVersionIds: ['ver-anchor-0'],
+        lineage: {
+          activeEpoch: 128,
+          maxEpoch: 128,
+          epochs: [['ver-anchor-0', 0]],
+        },
+      },
+    });
+    const atEpoch127 = makeSnapshotPhoto('ex-ep-127', 'SKU-EPOCH-127', 800, 800, 'tile-ep-127', THUMB_SMALL, {
+      versions: [{ id: 'ver-anchor-127', tileDocumentId: 'tile-v0-127', savedAt: 1, estimatedBytes: 64, revisionAtSave: 1 }],
+      replacedSource: {
+        tileDocumentId: 'tile-ep-127',
+        archivedVersionId: 'ver-anchor-127',
+        priorVersionIds: ['ver-anchor-127'],
+        lineage: {
+          activeEpoch: 127,
+          maxEpoch: 127,
+          epochs: [['ver-anchor-127', 0]],
+        },
+      },
+    });
+    const incoming128 = makeSnapshotPhoto('in-ep-128', 'SKU-EPOCH-128', 1600, 1600, 'tile-in-ep-128', THUMB_LARGE);
+    const incoming127 = makeSnapshotPhoto('in-ep-127', 'SKU-EPOCH-127', 1600, 1600, 'tile-in-ep-127', THUMB_LARGE);
+
+    await saveProject({
+      id: 'proj-epoch-cap',
+      name: 'Epoch Cap',
+      createdAt: 10,
+      updatedAt: 20,
+      documents: [atEpoch128, atEpoch127, incoming128, incoming127],
+    });
+
+    const before = (await loadProjectStrict('proj-epoch-cap'))!;
+    const beforeExisting128 = structuredClone(before.documents.find(doc => doc.id === 'ex-ep-128')!);
+    const beforeIncoming128 = structuredClone(before.documents.find(doc => doc.id === 'in-ep-128')!);
+
+    const pairs = await findImportUpgradeMatches({
+      documents: before.documents,
+      priorDocumentIds: new Set(['ex-ep-128', 'ex-ep-127']),
+    });
+    expect(pairs).toHaveLength(2);
+
+    const runResult = await replaceProjectImportUpgrades(
+      { projectId: 'proj-epoch-cap', projectCreatedAt: 10, pairs },
+      {
+        verifySnapshotExists: async () => true,
+        isPhotoOpenInCurrentTab: () => false,
+        isCloudBacked: () => false,
+        now: () => 600,
+      },
+    );
+
+    expect(runResult.replacedCount).toBe(1);
+    expect(runResult.skipped).toEqual([
+      {
+        existingId: 'ex-ep-128',
+        incomingId: 'in-ep-128',
+        title: 'SKU-EPOCH-128',
+        reason: COPY.refusal.tooManyPinnedVersions,
+      },
+    ]);
+
+    const after = (await loadProjectStrict('proj-epoch-cap'))!;
+    expect(after.documents.find(doc => doc.id === 'ex-ep-128')).toEqual(beforeExisting128);
+    expect(after.documents.find(doc => doc.id === 'in-ep-128')).toEqual(beforeIncoming128);
+    expect(after.documents.find(doc => doc.id === 'ex-ep-127')?.replacedSource?.lineage?.maxEpoch).toBe(128);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
   it('preserves product and productFamily on replace and leaves post-replace product list matches, Clear Product Details, and family overrides untouched on Undo Replace', async () => {
     const existingMatched = makeSnapshotPhoto('ex-clear', '3705D-GY', 320, 320, 'tile-320-clear', THUMB_SMALL, {
       product: { sku: '3705D-GY', handle: 'mailbox-3705d-gray', title: '4C Horizontal Mailbox - Gray', imagePosition: 1 },

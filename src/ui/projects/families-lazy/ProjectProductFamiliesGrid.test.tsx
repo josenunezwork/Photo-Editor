@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ProductShapeSignature } from './productFamilyShapes';
@@ -212,7 +213,7 @@ it('passes displayed grouped order for range selection and supports rating and f
   expect(onFlagPhoto).toHaveBeenCalledWith(doorB, 'reject');
 });
 
-it('persists Not this product and drag-between-families overrides without bubbling to outer file-drop handlers', async () => {
+it('persists Not This Product from the tile menu, reaches Move to… by keyboard, and keeps drag-between-families without bubbling to outer file-drop handlers', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
   const doorBlack = makePhoto('d2', '31-custom-door-engraving-black.jpg');
   const lockerGray = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
@@ -246,11 +247,31 @@ it('persists Not this product and drag-between-families overrides without bubbli
     </div>,
   );
 
-  // Quiet when every family is already framed consistently.
+  // Quiet when every family is already framed consistently, with no inline strip buttons under tiles.
   expect(screen.queryByText(COPY.findingTitle)).toBeNull();
+  expect(screen.queryByText(COPY.notThisProduct)).toBeNull();
+  expect(screen.queryByText(COPY.moveTo)).toBeNull();
+  const tileD1 = document.querySelector<HTMLElement>('[data-product-family-tile="d1"]')!;
+  expect(tileD1.children).toHaveLength(2);
 
-  await user.click(screen.getByRole('button', { name: COPY.notThisProductLabel(doorBlack.title) }));
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorBlack.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenCalledWith('proj', 'd2', { kind: 'loose' });
+
+  // Reach Move to… submenu purely by keyboard from the tile's "…" button.
+  setDocumentProductFamilyMock.mockClear();
+  screen.getByRole('button', { name: PROJECT_GRID_COPY.details(lockerTan.title) }).focus();
+  await user.keyboard('{Enter}');
+  (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
+  await user.keyboard('{ArrowRight}');
+  const moveTargetItem = await screen.findByRole('menuitem', { name: COPY.moveToFamily('Door Engraving') });
+  moveTargetItem.focus();
+  await user.keyboard('{Enter}');
+  expect(setDocumentProductFamilyMock).toHaveBeenCalledWith('proj', 'l2', {
+    kind: 'family',
+    id: 'stem:door-engraving',
+    label: 'Door Engraving',
+  });
 
   setDocumentProductFamilyMock.mockClear();
   const sourceTile = document.querySelector<HTMLElement>('[data-product-family-tile="d1"]')!;
@@ -368,7 +389,10 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
     />,
   );
 
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(firstLoose.title) }));
+  screen.getByRole('button', { name: PROJECT_GRID_COPY.details(firstLoose.title) }).focus();
+  await user.keyboard('{Enter}');
+  (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
+  await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(secondLoose.title) }));
 
   expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
@@ -379,7 +403,10 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
   ]);
 
   setDocumentsProductFamilyMock.mockResolvedValueOnce({ status: 'no-op' });
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(secondLoose.title) }));
+  screen.getByRole('button', { name: PROJECT_GRID_COPY.details(secondLoose.title) }).focus();
+  await user.keyboard('{Enter}');
+  (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
+  await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(firstLoose.title) }));
 
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
@@ -425,7 +452,8 @@ it('shows a toast line with Undo after family overrides and restores exact prior
   );
 
   // Pull out a photo with no prior override -> Undo restores `null` via the single-photo guarded write.
-  await user.click(screen.getByRole('button', { name: COPY.notThisProductLabel(doorSilver.title) }));
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorSilver.title) }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
   expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undo }));
@@ -434,7 +462,10 @@ it('shows a toast line with Undo after family overrides and restores exact prior
   expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
 
   // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Cmd+Z restores both in one batch write.
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(loosePriorOverride.title) }));
+  screen.getByRole('button', { name: PROJECT_GRID_COPY.details(loosePriorOverride.title) }).focus();
+  await user.keyboard('{Enter}');
+  (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
+  await user.keyboard('{ArrowRight}');
   await user.click(await screen.findByRole('menuitem', { name: COPY.newFamilyWith(looseClean.title) }));
   expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: COPY.undo })).toBeTruthy();
@@ -498,18 +529,21 @@ it('shows Group Automatically only for overridden photos and custom families, cl
   expect(within(autoRow).queryByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Door Engraving') })).toBeNull();
   const customRowButton = within(customRow).getByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Custom Pair') });
 
-  // Automatic member `d1` does NOT offer Group Automatically in its Move menu.
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(autoA.title) }));
+  // Automatic member `d1` does NOT offer Group Automatically in its tile menu, while Not This Product and Move to… are present.
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(autoA.title) }));
+  expect(await screen.findByRole('menuitem', { name: COPY.notThisProduct })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: COPY.moveTo })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: COPY.groupAutomatically })).toBeNull();
   await user.keyboard('{Escape}');
 
   // Overridden member `x1` inside an automatic family DOES offer Group Automatically and clears to `null`.
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(movedIntoAuto.title) }));
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(movedIntoAuto.title) }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'x1', null);
 
-  // Forced-loose photo `d3` in Not grouped ALSO offers Group Automatically and clears to `null`.
-  await user.click(screen.getByRole('button', { name: COPY.movePhotoLabel(forcedLoose.title) }));
+  // Forced-loose photo `d3` in Not grouped omits Not This Product, offers Group Automatically, and clears to `null`.
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(forcedLoose.title) }));
+  expect(screen.queryByRole('menuitem', { name: COPY.notThisProduct })).toBeNull();
   await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd3', null);
 

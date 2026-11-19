@@ -45,126 +45,134 @@ const SETTINGS_RETRYABLE_GROUPS = new Set<ProjectMethodNeedCheckGroupKind>([
   'other-check',
 ]);
 
-const REDUNDANT_GROUP_CARD_REASONS: Readonly<Record<ProjectMethodNeedCheckGroupKind, ReadonlySet<string>>> = {
-  'would-enlarge': new Set([
-    projectMethodReasonText(['source-enlargement-required']),
-    PROJECT_METHODS_COPY.sampleWouldEnlarge,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'cropped-at-edge': new Set([
-    PROJECT_METHOD_SUBJECT_REASONS.cropped,
-    projectMethodReasonText(['mask touches the edge']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'framing-check': new Set([
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'background-check': new Set([
-    projectMethodReasonText(['background-residual:outside-method-threshold']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'tone-check': new Set([
-    projectMethodReasonText(['tone-clipping:outside-method-threshold']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'output-size-check': new Set([
-    projectMethodReasonText(['output-size:outside-method-threshold']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'busy-background': new Set([
-    PROJECT_METHOD_SUBJECT_REASONS.busy,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'multiple-products': new Set([
-    PROJECT_METHOD_SUBJECT_REASONS.multiple,
-    projectMethodReasonText(['multiple products']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'outline-uncertain': new Set([
-    projectMethodReasonText(['matte-confidence-too-low']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'no-product-found': new Set([
-    projectMethodReasonText(['no-subject']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'person-or-animal': new Set([
-    projectMethodReasonText(['person-or-animal']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'logo-overlap': new Set([
-    projectMethodReasonText(['mark-overlap']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'overlay-text': new Set([
-    projectMethodReasonText(['overlay-text']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'possible-overlay-text': new Set([
-    projectMethodReasonText(['possible-overlay-text']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'edge-text-or-marks': new Set([
-    projectMethodReasonText(['edge-text-or-marks']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'adjacent-text-or-marks': new Set([
-    projectMethodReasonText(['adjacent-text-or-marks']),
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'logo-check': new Set([
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'source-changed': new Set([
-    projectMethodReasonText(['stale-subject-evidence']),
-    projectMethodReasonText(['stale-sample']),
-    PROJECT_METHOD_COPY.staleSource,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'not-processed': new Set([
-    PROJECT_METHODS_COPY.notProcessed,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'source-unreadable': new Set([
-    PROJECT_METHODS_COPY.noResult,
-    projectMethodReasonText(['source-unavailable']),
-    projectMethodReasonText(['internal-method-error']),
-    PROJECT_METHOD_COPY.unavailableSource,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  uncertain: new Set([
-    PROJECT_METHODS_COPY.uncertain,
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-  'peer-busy': new Set([
-    PROJECT_METHODS_COPY.peerBusy,
-  ]),
-  'other-check': new Set([
-    PROJECT_METHODS_COPY.checkFailed,
-    'Needs check',
-  ]),
-};
+type RedundantGroupCardReasons = Readonly<Record<ProjectMethodNeedCheckGroupKind, ReadonlySet<string>>>;
+
+let cachedRedundantGroupCardReasons: RedundantGroupCardReasons | null = null;
+
+function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
+  if (cachedRedundantGroupCardReasons) return cachedRedundantGroupCardReasons;
+  cachedRedundantGroupCardReasons = {
+    'would-enlarge': new Set([
+      projectMethodReasonText(['source-enlargement-required']),
+      PROJECT_METHODS_COPY.sampleWouldEnlarge,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'cropped-at-edge': new Set([
+      PROJECT_METHOD_SUBJECT_REASONS.cropped,
+      projectMethodReasonText(['mask touches the edge']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'framing-check': new Set([
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'background-check': new Set([
+      projectMethodReasonText(['background-residual:outside-method-threshold']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'tone-check': new Set([
+      projectMethodReasonText(['tone-clipping:outside-method-threshold']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'output-size-check': new Set([
+      projectMethodReasonText(['output-size:outside-method-threshold']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'busy-background': new Set([
+      PROJECT_METHOD_SUBJECT_REASONS.busy,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'multiple-products': new Set([
+      PROJECT_METHOD_SUBJECT_REASONS.multiple,
+      projectMethodReasonText(['multiple products']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'outline-uncertain': new Set([
+      projectMethodReasonText(['matte-confidence-too-low']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'no-product-found': new Set([
+      projectMethodReasonText(['no-subject']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'person-or-animal': new Set([
+      projectMethodReasonText(['person-or-animal']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'logo-overlap': new Set([
+      projectMethodReasonText(['mark-overlap']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'overlay-text': new Set([
+      projectMethodReasonText(['overlay-text']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'possible-overlay-text': new Set([
+      projectMethodReasonText(['possible-overlay-text']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'edge-text-or-marks': new Set([
+      projectMethodReasonText(['edge-text-or-marks']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'adjacent-text-or-marks': new Set([
+      projectMethodReasonText(['adjacent-text-or-marks']),
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'logo-check': new Set([
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'source-changed': new Set([
+      projectMethodReasonText(['stale-subject-evidence']),
+      projectMethodReasonText(['stale-sample']),
+      PROJECT_METHOD_COPY.staleSource,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'not-processed': new Set([
+      PROJECT_METHODS_COPY.notProcessed,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'source-unreadable': new Set([
+      PROJECT_METHODS_COPY.noResult,
+      projectMethodReasonText(['source-unavailable']),
+      projectMethodReasonText(['internal-method-error']),
+      PROJECT_METHOD_COPY.unavailableSource,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    uncertain: new Set([
+      PROJECT_METHODS_COPY.uncertain,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'peer-busy': new Set([
+      PROJECT_METHODS_COPY.peerBusy,
+    ]),
+    'other-check': new Set([
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+  };
+  return cachedRedundantGroupCardReasons;
+}
 
 function normalizeNeedCheckLine(value: string): string {
   return value.trim().replace(/[.…]+$/u, '').toLowerCase();
@@ -190,7 +198,7 @@ export function needCheckCardDetail(
   if (
     normalized === normalizeNeedCheckLine(group.title)
     || normalized === normalizeNeedCheckLine(group.fix)
-    || REDUNDANT_GROUP_CARD_REASONS[group.kind].has(reason)
+    || getRedundantGroupCardReasons()[group.kind].has(reason)
   ) {
     return null;
   }

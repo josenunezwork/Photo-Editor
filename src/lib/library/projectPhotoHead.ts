@@ -1,7 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type {
   LibraryDocumentRef,
-  LibraryDocumentVersion,
   LibraryPhotoReplacement,
   LibraryPhotoReplacementLineage,
 } from './types';
@@ -14,10 +13,10 @@ export interface ProjectPhotoHead {
 export type ProjectPhotoConflictOrigin = 'local' | 'peer';
 
 const MAX_REPLACEMENT_ID_LENGTH = 256;
-const MAX_REPLACEMENT_VERSION_IDS = 128;
+export const MAX_REPLACEMENT_VERSION_IDS = 128;
 /** Maximum existing shelf versions before replacing (archiving the current head adds 1 entry). */
 export const MAX_REPLACEMENT_PRIOR_VERSIONS = MAX_REPLACEMENT_VERSION_IDS - 1;
-const MAX_REPLACEMENT_EPOCHS = 128;
+export const MAX_REPLACEMENT_EPOCHS = 128;
 const MAX_REPLACEMENT_LINEAGE_ENTRIES = 4096;
 
 function isBoundedId(value: unknown): value is string {
@@ -38,7 +37,7 @@ function isValidReplacementLineage(value: unknown): value is LibraryPhotoReplace
   const { activeEpoch, maxEpoch, epochs } = value;
   if (typeof activeEpoch !== 'number' || !Number.isSafeInteger(activeEpoch)
     || typeof maxEpoch !== 'number' || !Number.isSafeInteger(maxEpoch)
-    || activeEpoch < 1 || activeEpoch > maxEpoch || maxEpoch > MAX_REPLACEMENT_EPOCHS) {
+    || activeEpoch < 0 || maxEpoch < 1 || activeEpoch > maxEpoch || maxEpoch > MAX_REPLACEMENT_EPOCHS) {
     return false;
   }
   if (!Array.isArray(epochs) || epochs.length < 1 || epochs.length > MAX_REPLACEMENT_LINEAGE_ENTRIES
@@ -46,7 +45,7 @@ function isValidReplacementLineage(value: unknown): value is LibraryPhotoReplace
     return false;
   }
   const seen = new Set<string>();
-  let hasPreReplaceAnchor = false;
+  let hasPreReplaceAnchor = activeEpoch === 0;
   for (let index = 0; index < epochs.length; index += 1) {
     const itemDesc = Object.getOwnPropertyDescriptor(epochs, index.toString());
     if (!itemDesc?.enumerable || !('value' in itemDesc)) return false;
@@ -108,7 +107,20 @@ export function readPhotoReplacement(
   return ref && isValidPhotoReplacement(ref.replacedSource) ? ref.replacedSource : undefined;
 }
 
-function versionEpochInReplacement(replacement: LibraryPhotoReplacement, versionId: string): number {
+/**
+ * Active replacement epoch for `ref`: `0` when the photo has never been replaced
+ * or has been restored to a pre-replace version, `1` for legacy markers without
+ * `lineage`, and `lineage.activeEpoch` otherwise.
+ */
+export function photoReplacementEpoch(
+  ref: Pick<LibraryDocumentRef, 'replacedSource'> | undefined,
+): number {
+  const replacement = readPhotoReplacement(ref);
+  if (!replacement) return 0;
+  return replacement.lineage?.activeEpoch ?? 1;
+}
+
+export function versionEpochInReplacement(replacement: LibraryPhotoReplacement, versionId: string): number {
   if (replacement.lineage) {
     const entry = replacement.lineage.epochs.find(pair => pair[0] === versionId);
     return entry ? entry[1] : replacement.lineage.activeEpoch;
@@ -117,127 +129,8 @@ function versionEpochInReplacement(replacement: LibraryPhotoReplacement, version
 }
 
 /**
- * Builds the `replacedSource` marker for an import replacement, preserving
- * per-epoch version lineage when a photo is replaced more than once.
- */
-export function buildPhotoReplacementOnUpgrade(
-  priorReplacement: LibraryPhotoReplacement | undefined,
-  nextTileDocumentId: string,
-  archivedVersionId: string,
-  versionsAfterArchive: readonly Pick<LibraryDocumentVersion, 'id'>[],
-): LibraryPhotoReplacement | null {
-  const priorVersionIds = versionsAfterArchive.map(version => version.id);
-  if (!priorReplacement) {
-    const candidate: LibraryPhotoReplacement = {
-      tileDocumentId: nextTileDocumentId,
-      archivedVersionId,
-      priorVersionIds,
-    };
-    return isValidPhotoReplacement(candidate) ? candidate : null;
-  }
-  const priorActiveEpoch = priorReplacement.lineage?.activeEpoch ?? 1;
-  const priorMaxEpoch = priorReplacement.lineage?.maxEpoch ?? 1;
-  if (priorMaxEpoch >= MAX_REPLACEMENT_EPOCHS) return null;
-  const nextEpoch = priorMaxEpoch + 1;
-  const epochMap = new Map<string, number>();
-  const anchor0 = priorReplacement.lineage
-    ? priorReplacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
-    : priorReplacement.archivedVersionId;
-  if (anchor0) epochMap.set(anchor0, 0);
-  for (const version of versionsAfterArchive) {
-    if (version.id === archivedVersionId) {
-      epochMap.set(version.id, priorActiveEpoch);
-    } else {
-      epochMap.set(version.id, versionEpochInReplacement(priorReplacement, version.id));
-    }
-  }
-  const candidate: LibraryPhotoReplacement = {
-    tileDocumentId: nextTileDocumentId,
-    archivedVersionId,
-    priorVersionIds,
-    lineage: {
-      activeEpoch: nextEpoch,
-      maxEpoch: nextEpoch,
-      epochs: [...epochMap.entries()],
-    },
-  };
-  return isValidPhotoReplacement(candidate) ? candidate : null;
-}
-
-/**
- * Updates `replacedSource` when a version-shelf entry becomes the active head:
- * clears the marker only when the restored version predates the first replace
- * (`epoch === 0`), and otherwise rewrites the active epoch so earlier or later
- * replacement lineages stay excluded from look coverage.
- */
-export function restorePhotoReplacement(
-  ref: Pick<LibraryDocumentRef, 'replacedSource'>,
-  restoredVersion: Pick<LibraryDocumentVersion, 'id' | 'tileDocumentId'>,
-  archivedHeadId: string,
-  versionsAfterRestore: readonly Pick<LibraryDocumentVersion, 'id'>[],
-): LibraryPhotoReplacement | undefined {
-  const replacement = readPhotoReplacement(ref);
-  if (!replacement) return undefined;
-  const restoredEpoch = versionEpochInReplacement(replacement, restoredVersion.id);
-  if (restoredEpoch === 0) {
-    return undefined;
-  }
-  const outgoingEpoch = replacement.lineage?.activeEpoch ?? 1;
-  const maxEpoch = replacement.lineage?.maxEpoch ?? 1;
-  if (!replacement.lineage && outgoingEpoch === 1 && restoredEpoch === 1) {
-    const candidate: LibraryPhotoReplacement = {
-      tileDocumentId: restoredVersion.tileDocumentId,
-      archivedVersionId: replacement.archivedVersionId,
-      priorVersionIds: replacement.priorVersionIds,
-    };
-    return isValidPhotoReplacement(candidate) ? candidate : replacement;
-  }
-  const epochMap = new Map<string, number>();
-  const anchor0 = replacement.lineage
-    ? replacement.lineage.epochs.find(entry => entry[1] === 0)?.[0]
-    : replacement.archivedVersionId;
-  if (anchor0) epochMap.set(anchor0, 0);
-  for (const version of versionsAfterRestore) {
-    if (version.id === archivedHeadId) {
-      epochMap.set(archivedHeadId, outgoingEpoch);
-    } else {
-      epochMap.set(version.id, versionEpochInReplacement(replacement, version.id));
-    }
-  }
-  const nonActiveIds: string[] = [];
-  for (const version of versionsAfterRestore) {
-    if ((epochMap.get(version.id) ?? restoredEpoch) !== restoredEpoch) {
-      nonActiveIds.push(version.id);
-    }
-  }
-  if (nonActiveIds.length === 0 && anchor0) {
-    nonActiveIds.push(anchor0);
-  }
-  const priorVersionIds = nonActiveIds.length <= MAX_REPLACEMENT_VERSION_IDS
-    ? nonActiveIds
-    : [
-        ...(anchor0 ? [anchor0] : []),
-        ...nonActiveIds.filter(id => id !== anchor0).slice(0, MAX_REPLACEMENT_VERSION_IDS - (anchor0 ? 1 : 0)),
-      ];
-  const archivedVersionId = priorVersionIds.includes(replacement.archivedVersionId)
-    ? replacement.archivedVersionId
-    : priorVersionIds[priorVersionIds.length - 1]!;
-  const candidate: LibraryPhotoReplacement = {
-    tileDocumentId: restoredVersion.tileDocumentId,
-    archivedVersionId,
-    priorVersionIds,
-    lineage: {
-      activeEpoch: restoredEpoch,
-      maxEpoch,
-      epochs: [...epochMap.entries()],
-    },
-  };
-  return isValidPhotoReplacement(candidate) ? candidate : replacement;
-}
-
-/**
- * Returns the snapshot tile ids belonging to the photo's active replacement
- * lineage, or `null` when the photo is in its pre-replace lineage.
+ * Returns the snapshot tile ids belonging to the photo's active epoch once the
+ * photo has a replacement marker, or `null` when the photo has never been replaced.
  */
 export function postReplaceTileDocumentIds(
   ref: Pick<LibraryDocumentRef, 'source' | 'versions' | 'replacedSource'>,

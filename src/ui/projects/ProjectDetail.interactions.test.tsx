@@ -1347,7 +1347,8 @@ describe('photo manager grid', () => {
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
 
-    await user.click(screen.getByRole('button', { name: PRODUCT_FAMILY_COPY.notThisProductLabel(docs[1]!.title) }));
+    await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(docs[1]!.title) }));
+    await user.click(await screen.findByRole('menuitem', { name: PRODUCT_FAMILY_COPY.notThisProduct }));
     await waitFor(() => expect(setDocumentProductFamily).toHaveBeenCalledWith(shown.id, 'd-2', { kind: 'loose' }));
     expect(useLibraryStore.getState().projects[0]!.documents[1]!.productFamily).toEqual({ kind: 'loose' });
 

@@ -6,7 +6,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { disposeHistoryCommands, type Command, type HistoryState } from '@/state/history';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences } from '@/lib/library/libraryDb';
-import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, ProjectSnapshotCapacityError,
   type AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -238,7 +238,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             undoneCommands.delete(applied.command);
             host.onProjectChanged(changed.project, applied.after, ref.id, 'capture');
             return { operationId: request.operationId, commandId: request.operationId, versionId: request.operationId,
-              headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision };
+              headTileDocumentId: saved.tileDocumentId, priorHeadTileDocumentId, documentRevision: applied.after.revision,
+              replacementEpoch: photoReplacementEpoch(ref) };
           } catch (error) {
             // Compensate only a proven non-publication, and only our exact top command. Ambiguous writes require review.
             if (!publicationAttempted && useEditorStore.getState().document === applied.after
