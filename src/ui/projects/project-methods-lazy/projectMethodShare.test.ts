@@ -2,7 +2,13 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import jpeg from 'jpeg-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildLocalMethodMarkEvidence, createBrandMarkLearner, withLookPresentation } from '@/lib/automation/generalImage/methodBrandMarks';
+import { prepareProjectLookReproof } from './projectMethodReproof';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
@@ -149,12 +155,14 @@ it('pins the exact CLI look file format with zero photo thumbnails, names, paths
     'kind',
     'limits',
     'logos',
+    'maxEnlargement',
     'onCheckFailure',
     'recipe',
     'referenceProfileDigest',
     'targetProfile',
   ]);
   expect(artifact.logos).toEqual({ policy: 'keep' });
+  expect(artifact.maxEnlargement).toBe(1.25);
   expect(artifact.referenceProfileDigest).toBeNull();
   expect(artifact.targetProfile).toEqual({
     width: 32,
@@ -452,3 +460,134 @@ it('ignores stale looks and looks whose settings cannot be read in hasOtherProje
   expect(await readOtherProjectMethods('current', projects)).toHaveLength(1);
   expect(await hasOtherProjectMethods('current', projects)).toBe(true);
 });
+
+it('defaults every real look path (new, retried stale, imported from file/project, CLI) to maxEnlargement 1.25, preserves explicit 1.0, and passes all 7 clean mailboxes while holding mailboxes/17 until keep-size', async () => {
+  // 1) New look made in the dialog (handBuiltMethodVersion without explicit maxEnlargement)
+  const newLook = await handBuiltMethodVersion({
+    name: 'Mailboxes 1000',
+    request: 'Mailboxes 1000',
+    margin: 0.075,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 1000, height: 1000 },
+  });
+  expect(newLook.definition.artifact.maxEnlargement).toBe(1.25);
+
+  // Explicit 1.0 stays 1.0
+  const explicit1x = await handBuiltMethodVersion({
+    name: 'Mailboxes 1000 Strict',
+    request: 'Mailboxes 1000 Strict',
+    margin: 0.075,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 1000, height: 1000 },
+    maxEnlargement: 1,
+  });
+  expect(explicit1x.definition.artifact.maxEnlargement).toBe(1);
+
+  // 2) Stale look WITHOUT maxEnlargement retried via prepareProjectLookReproof -> successor gets 1.25
+  const { maxEnlargement: _dropped, ...legacyArtifact } = newLook.definition.artifact;
+  const legacyDef = { ...newLook.definition, artifact: legacyArtifact };
+  const legacyVersion = await newProjectMethodVersion(legacyDef, 'on-device');
+  const { proof: legacyProof } = await sampleTestProof(await handBuiltMethodVersion({
+    name: 'Small', request: 'Small', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 },
+  }));
+  const staleLegacy = await staleSampleTestLook(legacyVersion, legacyProof);
+  const retried = await prepareProjectLookReproof({
+    methodId: staleLegacy.version.methodId,
+    name: 'Retried Legacy',
+    versions: [{ version: staleLegacy.version, proof: staleLegacy.proof, stale: true }],
+  }, { version: staleLegacy.version, proof: staleLegacy.proof, stale: true });
+  expect(retried?.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(retried?.settings.maxEnlargement).toBe(1.25);
+
+  // Stale look WITH explicit maxEnlargement: 1 keeps 1.0 on retry
+  const staleStrict = await staleSampleTestLook(explicit1x, legacyProof);
+  const retriedStrict = await prepareProjectLookReproof({
+    methodId: staleStrict.version.methodId,
+    name: 'Retried Strict',
+    versions: [{ version: staleStrict.version, proof: staleStrict.proof, stale: true }],
+  }, { version: staleStrict.version, proof: staleStrict.proof, stale: true });
+  expect(retriedStrict?.next?.definition.artifact.maxEnlargement).toBe(1);
+
+  // 3) Imported from a file WITHOUT maxEnlargement -> gets 1.25 visibly on import
+  const importedFromFile = await parseProjectLookFileText(JSON.stringify(legacyDef));
+  expect(importedFromFile.status).toBe('ready');
+  if (importedFromFile.status !== 'ready') throw new Error('Expected ready file import');
+  expect(importedFromFile.look.settings.maxEnlargement).toBe(1.25);
+  expect(importedFromFile.look.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(importedFromFile.look.maxEnlargementDefaulted).toBe(true);
+
+  // Imported from a file WITH explicit 1.0 -> stays 1.0 and does not report defaulted
+  const importedStrict = await parseProjectLookFileText(JSON.stringify(explicit1x.definition));
+  expect(importedStrict.status).toBe('ready');
+  if (importedStrict.status !== 'ready') throw new Error('Expected ready strict file import');
+  expect(importedStrict.look.settings.maxEnlargement).toBe(1);
+  expect(importedStrict.look.next?.definition.artifact.maxEnlargement).toBe(1);
+  expect(importedStrict.look.maxEnlargementDefaulted).toBeUndefined();
+
+  // 4) Imported from another project WITHOUT maxEnlargement -> gets 1.25 visibly
+  const importedFromProject = await prepareImportedProjectLook(legacyDef, { sourceProjectName: 'Donor Shop' });
+  expect(importedFromProject?.settings.maxEnlargement).toBe(1.25);
+  expect(importedFromProject?.next?.definition.artifact.maxEnlargement).toBe(1.25);
+  expect(importedFromProject?.maxEnlargementDefaulted).toBe(true);
+
+  // 5) Exported look file carries maxEnlargement: 1.25 for CLI execution
+  const exportedJson = await serializeProjectLookFile({ name: 'CLI Export' }, { version: newLook, proof: legacyProof });
+  const cliFromFile = JSON.parse(exportedJson) as typeof newLook.definition;
+  expect(cliFromFile.artifact.maxEnlargement).toBe(1.25);
+
+  // Real-photo proof on mailboxes 05, 14, 15, 16, 22, 29, 35 (all Ready on every path) and mailboxes/17 (held at 1.25x, Ready with keep-size)
+  const mailboxDir = [
+    resolve(process.cwd(), 'tests/fixtures/photos/smb/mailboxes'),
+    '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes',
+  ].find(dir => existsSync(join(dir, '05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg')));
+  if (!mailboxDir) return;
+
+  const files = (await readdir(mailboxDir)).filter(f => f.endsWith('.jpg')).sort();
+  const learner = createBrandMarkLearner();
+  const decodedMap = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
+  for (const f of files) {
+    const buf = await readFile(join(mailboxDir, f));
+    const d = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 1024, maxResolutionInMP: 100 });
+    const img = { width: d.width, height: d.height, rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength) };
+    learner.add(img);
+    decodedMap.set(f.slice(0, 2), img);
+  }
+  const markSet = learner.finish();
+  const targetDefs = [
+    ['new-dialog', newLook.definition],
+    ['retried-stale', retried!.next!.definition],
+    ['imported-file', importedFromFile.look.next!.definition],
+    ['imported-project', importedFromProject!.next!.definition],
+    ['cli-current-file', cliFromFile],
+    ['cli-omitted-field', legacyDef],
+  ] as const;
+
+  const sevenClean = ['05', '14', '15', '16', '22', '29', '35'] as const;
+  for (const num of sevenClean) {
+    const img = decodedMap.get(num)!;
+    const markEvidence = await buildLocalMethodMarkEvidence(img, markSet);
+    const src = { ...img, identity: `mb-${num}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const, markEvidence };
+    // Explicit 1.0 holds these 7 clean mailboxes
+    const strictRes = await localRunner.runLocalMethod(explicit1x.definition, src);
+    expect(strictRes.status, `mb-${num} explicit 1.0`).toBe('needs-check');
+    expect(strictRes.receipt.failures, `mb-${num} explicit 1.0 failures`).toEqual(['source-enlargement-required']);
+    // Every real 1.25x path passes all 7 clean mailboxes
+    for (const [label, def] of targetDefs) {
+      const res = await localRunner.runLocalMethod(def, src);
+      expect(res.status, `mb-${num} via ${label}`).toBe('checks-passed');
+    }
+  }
+
+  // mailboxes/17 needs ~1.31x: stays held at 1.25x with source-enlargement-required and passes with keep-size
+  const mb17 = decodedMap.get('17')!;
+  const mb17Ev = await buildLocalMethodMarkEvidence(mb17, markSet);
+  const mb17Src = { ...mb17, identity: 'mb-17', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const, markEvidence: mb17Ev };
+  const mb17Held = await localRunner.runLocalMethod(newLook.definition, mb17Src);
+  expect(mb17Held.status).toBe('needs-check');
+  expect(mb17Held.receipt.failures).toEqual(['source-enlargement-required']);
+  const keepSizeLook = await withLookPresentation(newLook, { whenTooSmall: 'keep-size' });
+  const mb17KeepSize = await localRunner.runLocalMethod(keepSizeLook.definition, mb17Src);
+  expect(mb17KeepSize.status).toBe('checks-passed');
+}, 90_000);

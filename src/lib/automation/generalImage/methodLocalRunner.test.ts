@@ -222,13 +222,19 @@ function studioProductWithCornerMark(options: {
 }
 
 describe('brand marks, overlay text, enlargement cap, and keep-size policies', () => {
-  it('enforces both sides of maxEnlargement (1.0 default, 1.25, 1.5) and keep-size native framing', async () => {
+  it('enforces both sides of maxEnlargement (explicit 1.0, 1.25 default, 1.5) and keep-size native framing', async () => {
     const small = studioProductWithCornerMark({ width: 200, height: 200, productBox: { x: 60, y: 60, w: 80, h: 80 }, withMark: false });
     const base = await whiteMethod();
     base.artifact.targetProfile.width = 120;
     base.artifact.targetProfile.height = 120;
     // margin=0.1 on 120x120 requires 96 px limiting edge; 80 -> 96 is 1.2x scale.
-    expect((await runLocalMethod(base, small)).receipt.failures).toEqual(['source-enlargement-required']);
+    // Omitted maxEnlargement defaults to 1.25x so 1.2x passes; only explicit maxEnlargement: 1 forbids enlargement.
+    const passedDefault = await runLocalMethod(base, small);
+    expect(passedDefault.status).toBe('checks-passed');
+    expect(passedDefault.receipt.derived?.enlargement).toBeCloseTo(1.2, 2);
+
+    const explicit1x = { ...base, artifact: { ...base.artifact, maxEnlargement: 1 } };
+    expect((await runLocalMethod(explicit1x, small)).receipt.failures).toEqual(['source-enlargement-required']);
 
     const upTo115 = { ...base, artifact: { ...base.artifact, maxEnlargement: 1.15 } };
     expect((await runLocalMethod(upTo115, small)).receipt.failures).toEqual(['source-enlargement-required']);

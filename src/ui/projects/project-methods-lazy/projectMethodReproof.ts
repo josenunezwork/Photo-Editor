@@ -3,7 +3,7 @@ import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/metho
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { successorProjectMethod } from './projectMethodFlow';
-import { HAND_BUILT_LOGOS_DEFAULT, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
+import { HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
 import type { SavedProjectMethod } from './projectMethodSavedLooks';
 
 export async function prepareProjectLookReproof(method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) {
@@ -17,7 +17,11 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
   if (!definition) return null;
   const rawSettings = handBuiltSettingsOf({ ...version, definition });
   if (!rawSettings) return null;
-  const settings = { ...rawSettings, logos: rawSettings.logos ?? HAND_BUILT_LOGOS_DEFAULT };
+  const settings = {
+    ...rawSettings,
+    logos: rawSettings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+    maxEnlargement: rawSettings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+  };
   const catalog = await installedLocalMethodCatalog();
   const withIdentity = <T extends { revision: string; digest: string }>(step: T, identity: Pick<T, 'revision' | 'digest'> | undefined) =>
     identity?.revision === step.revision ? { ...step, digest: identity.digest } : null;
@@ -27,7 +31,14 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
   if (artifact.targetProfile.tone.mode === 'reference' || artifact.capabilityRevision !== catalog.revision
     || helpers.some(step => !step) || checks.some(step => !step)) return { settings, next: null };
   const invocation = await resolveLocalMethodInvocation({
-    ...definition, artifact: { ...artifact, helpers, checks, logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT },
+    ...definition,
+    artifact: {
+      ...artifact,
+      helpers,
+      checks,
+      logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT,
+      maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+    },
   }).catch(() => null);
   if (!invocation) return { settings, next: null };
   const latest = method.versions.at(-1)!;

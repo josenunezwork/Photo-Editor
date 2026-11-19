@@ -27,11 +27,17 @@ export const HAND_BUILT_SIZES = {
   'square-2000': { width: 2000, height: 2000 },
   'portrait-1600-2000': { width: 1600, height: 2000 },
 } as const;
-export const HAND_BUILT_DEFAULTS = Object.freeze({ margin: 0.075, background: '#ffffff', shadow: 'keep' as const, size: HAND_BUILT_SIZES['square-1200'] });
 export const HAND_BUILT_ENLARGEMENT_STEPS = [1, 1.25, 1.5] as const;
 export const HAND_BUILT_MAX_ENLARGEMENT_DEFAULT = GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
 export const HAND_BUILT_WHEN_TOO_SMALL_DEFAULT: GeneralImageMethodWhenTooSmall = 'needs-check';
 export const HAND_BUILT_LOGOS_DEFAULT: GeneralImageMethodLogos = Object.freeze({ policy: 'keep' });
+export const HAND_BUILT_DEFAULTS = Object.freeze({
+  margin: 0.075,
+  background: '#ffffff',
+  shadow: 'keep' as const,
+  size: HAND_BUILT_SIZES['square-1200'],
+  maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+});
 export const HAND_BUILT_MIN_MARGIN = 0.05;
 export const HAND_BUILT_MAX_MARGIN = 0.45;
 export const HAND_BUILT_MAX_EDGE = 16384; // The method recipe protocol caps each edge independently.
@@ -89,7 +95,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true }],
       onCheckFailure: 'needs-check',
       logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
-      ...(settings.maxEnlargement !== undefined ? { maxEnlargement: settings.maxEnlargement } : {}),
+      maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
       ...(settings.whenTooSmall !== undefined ? { whenTooSmall: settings.whenTooSmall } : {}),
     },
   });

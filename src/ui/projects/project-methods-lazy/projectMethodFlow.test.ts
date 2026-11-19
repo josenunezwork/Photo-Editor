@@ -22,7 +22,7 @@ import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixtu
 import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { assessProjectSampleSubject, UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
@@ -204,7 +204,7 @@ describe('project method proof and Save', () => {
     const stale = { ...await staleSampleTestLook(version, { ...proof, parameters: { margin: 0.16 } }), stale: true };
     const method = { methodId: version.methodId, name: settings.name, versions: [stale] };
     const retry = await prepareProjectLookReproof(method, stale);
-    expect(retry?.settings).toEqual({ ...settings, margin: 0.16, logos: HAND_BUILT_LOGOS_DEFAULT });
+    expect(retry?.settings).toEqual({ ...settings, margin: 0.16, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
     expect(handBuiltSettingsOf(retry!.next!)).toEqual(retry?.settings);
     const definition = structuredClone(stale.version.definition);
     if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local fixture');
@@ -414,13 +414,14 @@ describe('hand-built methods and copy', () => {
     expect(version.definition.schema).toBe('general-image-method-v6');
     if (version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6 look');
     expect(version.definition.artifact.logos).toEqual(HAND_BUILT_LOGOS_DEFAULT);
+    expect(version.definition.artifact.maxEnlargement).toBe(HAND_BUILT_MAX_ENLARGEMENT_DEFAULT);
     expect(handBuiltSettingsOf(version)).toEqual({ name: 'Studio white', request: 'White, centred', margin: 0.1, background: '#f2f2f2', shadow: 'remove',
-      size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT });
+      size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
   });
   it('freezes and reads back an explicit flush-edge preference', async () => {
     const settings = { name: 'Cut edge', request: 'White studio', margin: 0.1, background: '#ffffff', shadow: 'remove', anchorClipped: true } as const;
     const version = await handBuiltMethodVersion(settings);
-    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT });
+    expect(handBuiltSettingsOf(version)).toEqual({ ...settings, size: { width: 1200, height: 1200 }, logos: HAND_BUILT_LOGOS_DEFAULT, maxEnlargement: HAND_BUILT_MAX_ENLARGEMENT_DEFAULT });
     expect(version.definition.artifact).toMatchObject({ helpers: expect.arrayContaining([expect.objectContaining({ op: 'frame-subject', edgeClipped: 'anchor-flush' })]) });
   });
   it('distinguishes a found product, a blank preview, and an unreadable preview', () => {

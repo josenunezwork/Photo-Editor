@@ -500,10 +500,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (!box) return refuse('empty-subject');
     const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
-    const maxEnlargement = artifact.maxEnlargement ?? 1;
+    const maxEnlargement = artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
-    const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || maxEnlargement !== 1 || whenTooSmall !== 'needs-check'
+    const framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check'
       ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box }
       : undefined;
     const transform = framingOptions

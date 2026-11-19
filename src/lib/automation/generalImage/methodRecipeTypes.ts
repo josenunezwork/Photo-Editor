@@ -76,7 +76,7 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly subjectPrompt?: string;
   /** Corner brand-mark treatment; omitted on older looks and defaults to keeping a detected mark in its corner. */
   readonly logos?: GeneralImageMethodLogos;
-  /** Upper bound on uniform product scale (`1.0..1.5`); omitted on older looks behaves as `1.0`. */
+  /** Upper bound on uniform product scale (`1.0..1.5`); defaults to `1.25` when omitted; set `1` to forbid enlargement. */
   readonly maxEnlargement?: number;
   /** What to do when reaching the look's margin would exceed `maxEnlargement`; defaults to `'needs-check'`. */
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;

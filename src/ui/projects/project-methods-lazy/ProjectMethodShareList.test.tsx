@@ -263,3 +263,29 @@ it('shows a neutral placeholder tile with placeholder alt text instead of an ori
   expect(placeholder.getAttribute('src')).not.toBe(originalThumb);
   expect(decodeURIComponent(placeholder.getAttribute('src') ?? '')).toContain('Unpreviewed');
 });
+
+it('visibly notes the 1.25x enlargement default when importing a look file that omitted maxEnlargement', async () => {
+  const { fresh } = await seedCatalogues();
+  const built = await handBuiltMethodVersion({
+    name: 'Legacy File Look',
+    request: 'Legacy File Look',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'keep',
+    size: { width: 32, height: 32 },
+  });
+  const { maxEnlargement: _omitted, ...legacyArtifact } = built.definition.artifact;
+  const legacyFileText = JSON.stringify({ ...built.definition, artifact: legacyArtifact });
+
+  render(
+    <TooltipProvider>
+      <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={fresh} selectedIds={[]} />
+    </TooltipProvider>,
+  );
+  await screen.findByRole('button', { name: COPY.openLookFile });
+  const input = document.querySelector<HTMLInputElement>('[data-project-method-file-input]')!;
+  fireEvent.change(input, { target: { files: [new File([legacyFileText], 'legacy.look.json', { type: 'application/json' })] } });
+  await screen.findByRole('heading', { name: COPY.samplesTitle });
+  expect(screen.getByText(COPY.importedLookBanner('Legacy File Look'))).toBeTruthy();
+  expect(screen.getByText(COPY.importedEnlargementDefault)).toBeTruthy();
+});
