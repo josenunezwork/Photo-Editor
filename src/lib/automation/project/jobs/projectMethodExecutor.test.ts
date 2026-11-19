@@ -825,3 +825,60 @@ it('refuses silently running with an empty learned mark set when the look was pr
   expect(readSource).not.toHaveBeenCalled();
   expect((await s.database.load('logo-proved-job')).job?.methodMarkLearning?.status).toBe('failed');
 });
+
+it('hashes thumbnails in computePhotoSetDigest so 99+ photo projects stay within the canonical JSON budget while remaining content-sensitive', async () => {
+  const s = await methodJobTestSetup();
+  const largeThumbA = `data:image/webp;base64,${'A'.repeat(4096)}`;
+  const largeThumbB = `data:image/webp;base64,${'B'.repeat(4096)}`;
+  const baseDoc = s.project.documents[0]!;
+  const extraDocs = Array.from({ length: 96 }, (_, i) => ({
+    ...baseDoc,
+    id: `extra-doc-${i}`,
+    title: `Extra ${i}`,
+    thumbnail: largeThumbA,
+    source: { kind: 'snapshot' as const, tileDocumentId: `head-extra-${i}`, fidelity: 'editable' as const },
+  }));
+  const projectA = {
+    ...s.project,
+    documents: [
+      ...s.project.documents.map(doc => ({ ...doc, thumbnail: largeThumbA })),
+      ...extraDocs,
+    ],
+  };
+  const projectB = {
+    ...projectA,
+    documents: projectA.documents.map((doc, i) => (i === 50 ? { ...doc, thumbnail: largeThumbB } : doc)),
+  };
+  const scope = s.submission.plan.projectMethod!;
+  const targets = scope.targets.slice(0, 1).map(target => ({ documentRefId: target.documentRefId, source: projectMethodSource(target) }));
+  await s.database.requestControl('method-job', 'cancel', 'tab');
+
+  const runWith = async (id: string, proj: typeof projectA) => {
+    const sub = await createProjectMethodSubmission({
+      id,
+      dedupeKey: `run-${id}`,
+      project: proj,
+      version: s.version,
+      proof: s.proof,
+      targets,
+    });
+    await s.database.submit(sub);
+    const claimed = await s.database.claim(id, 'tab', 100_000);
+    if (claimed.status !== 'claimed') throw new Error(`Missing ${id}`);
+    let capturedDigest = '';
+    await runProjectMethodJob(claimed.job, claimed.fence, s.database, {
+      readSource: s.publication.readSource,
+      learnBrandMarks: async (_p, _d, photoSetDigest) => {
+        capturedDigest = photoSetDigest;
+        return { templates: [], photos: proj.documents.length, distinctPhotos: proj.documents.length };
+      },
+    }, async () => proj, { assertActive() {} });
+    return capturedDigest;
+  };
+
+  const digestA = await runWith('large-thumbs-a', projectA);
+  const digestB = await runWith('large-thumbs-b', projectB);
+  expect(digestA).toMatch(/^[a-f0-9]{64}$/);
+  expect(digestB).toMatch(/^[a-f0-9]{64}$/);
+  expect(digestA).not.toBe(digestB);
+});

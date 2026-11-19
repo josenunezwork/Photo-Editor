@@ -99,20 +99,22 @@ async function computePhotoSetDigest(
   scope: Awaited<ReturnType<typeof readProjectMethodPlan>>['scope'],
   learningDocs: readonly LibraryDocumentRef[],
 ): Promise<string> {
+  const learningDocuments = await Promise.all(learningDocs.map(async doc => ({
+    id: doc.id,
+    tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
+    handleName: doc.source.kind === 'handle' ? doc.source.handle.name : null,
+    revisionAtAdd: doc.revisionAtAdd ?? null,
+    versionCount: doc.versions?.length ?? 0,
+    replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
+    width: doc.width,
+    height: doc.height,
+    // Hash thumbnail data URLs before canonicalizing so 99–256 photo projects stay within methodJobJson's string budget.
+    thumbnailDigest: doc.thumbnail ? await sha256Text(doc.thumbnail) : null,
+  })));
   return sha256Text(methodJobJson({
     projectId,
     targets: scope.targets.map(t => ({ id: t.documentRefId, source: projectMethodSource(t) })),
-    learningDocuments: learningDocs.map(doc => ({
-      id: doc.id,
-      tileDocumentId: doc.source.kind === 'snapshot' ? doc.source.tileDocumentId : null,
-      handleName: doc.source.kind === 'handle' ? doc.source.handle.name : null,
-      revisionAtAdd: doc.revisionAtAdd ?? null,
-      versionCount: doc.versions?.length ?? 0,
-      replacedTileDocumentId: doc.replacedSource?.tileDocumentId ?? null,
-      width: doc.width,
-      height: doc.height,
-      thumbnail: doc.thumbnail ?? null,
-    })),
+    learningDocuments,
   }));
 }
 export async function runProjectMethodJob(job: AutomationJobRecord, fence: AutomationJobFence, database: AutomationJobsDatabase,
