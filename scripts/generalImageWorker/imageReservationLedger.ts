@@ -1,13 +1,23 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { access, mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
-import type {
-  GeneralImageImageUsage,
-  GeneralImageSpendCallEntry,
-  GeneralImageSpendCallStatus,
-  GeneralImageSpendLedgerSnapshot,
-} from '@/lib/automation/generalImage/types';
+import {
+  MAX_SANE_IMAGE_CHARGE_MICROS,
+  SPEND_LEDGER_LOCKED_MESSAGE,
+  SPEND_LEDGER_UNREADABLE_MESSAGE,
+  parseGeneralImageSpendCallEntry,
+  parseGeneralImageSpendUnmatchedReceipt,
+  serializeGeneralImageSpendCallEntry,
+  serializeGeneralImageSpendLedgerSnapshot,
+  serializeGeneralImageSpendUnmatchedReceipt,
+  type GeneralImageSpendCallEntry,
+  type GeneralImageSpendLedgerHealth,
+  type GeneralImageSpendLedgerSnapshot,
+  type GeneralImageSpendUnmatchedReceipt,
+} from '@/lib/automation/generalImage/spendLedgerProtocol';
+import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -15,95 +25,237 @@ export interface ImageSpendSettlement {
   readonly chargedMicros: number;
   readonly costStatus: 'actual' | 'reported' | 'upper-bound';
   readonly estimated: boolean;
+  readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: 'unavailable';
 }
 
+export interface AssignmentAllowanceCheckResult {
+  readonly ok: boolean;
+  readonly reason?: 'allowance-mismatch' | 'ledger-unreadable' | 'ledger-locked' | 'invalid-allowance';
+  readonly snapshot: GeneralImageSpendLedgerSnapshot | null;
+}
+
+export interface ResetUnreadableResult {
+  readonly ok: boolean;
+  readonly archivedPath?: string;
+  readonly priorSpendUnknown: boolean;
+}
+
 export interface ImageReservationLedger {
-  ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<void>;
+  health(): GeneralImageSpendLedgerHealth;
+  healthMessage(): string | null;
+  priorSpendUnknown(): boolean;
+  checkOrCreateAssignment(assignmentId: string, allowanceMicros: number): Promise<AssignmentAllowanceCheckResult>;
+  ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
+  setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
   reserve(record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): Promise<boolean>;
   reserveMany(
     assignmentId: string,
     taskId: string,
     items: readonly Readonly<{ reservationId: string; reservedMicros: number }>[],
   ): Promise<boolean>;
-  settle(reservationId: string, settlement: ImageSpendSettlement): Promise<ImageReservationRecord | null>;
+  admitForDispatch(reservationId: string): Promise<boolean>;
+  admitBatchForDispatch(reservationIds: readonly string[]): Promise<boolean>;
+  settle(reservationId: string, settlement: ImageSpendSettlement, fallbackAssignmentId?: string): Promise<ImageReservationRecord | null>;
   release(reservationId: string): Promise<boolean>;
   markUnconfirmed(reservationId: string): Promise<boolean>;
   markAllHeldUnconfirmed(): Promise<readonly ImageReservationRecord[]>;
-  clearUnconfirmed(reservationId: string): Promise<boolean>;
+  clearUnconfirmed(assignmentId: string, reservationId: string): Promise<boolean>;
+  resetUnreadable(): Promise<ResetUnreadableResult>;
   get(reservationId: string): ImageReservationRecord | null;
   active(): readonly ImageReservationRecord[];
   allUnconfirmed(): readonly ImageReservationRecord[];
   unconfirmedOnStartup(): readonly ImageReservationRecord[];
   assignmentSnapshot(assignmentId: string): GeneralImageSpendLedgerSnapshot;
+  hasAssignment(assignmentId: string): boolean;
   remainingMicros(assignmentId: string): number;
   taskCostMicros(taskId: string): number;
+  close(): Promise<void>;
 }
 
 const LEDGER_VERSION = 2;
-const VALID_STATUSES: readonly GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
+const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
 
-function parseUsage(value: unknown): GeneralImageImageUsage | undefined {
-  if (!isRecord(value)) return undefined;
-  const fields = ['textInputTokens', 'imageInputTokens', 'cachedTextInputTokens', 'cachedImageInputTokens', 'imageOutputTokens'] as const;
-  for (const field of fields) {
-    const n = value[field];
-    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return undefined;
-  }
-  return Object.freeze({
-    textInputTokens: value.textInputTokens as number,
-    imageInputTokens: value.imageInputTokens as number,
-    cachedTextInputTokens: value.cachedTextInputTokens as number,
-    cachedImageInputTokens: value.cachedImageInputTokens as number,
-    imageOutputTokens: value.imageOutputTokens as number,
-  });
+interface LedgerDiskState {
+  assignments: Map<string, number>;
+  records: Map<string, ImageReservationRecord>;
+  unmatched: GeneralImageSpendUnmatchedReceipt[];
+  priorSpendUnknown: boolean;
 }
 
-function parseV2Record(value: unknown): ImageReservationRecord | null {
-  if (!isRecord(value)) return null;
-  if (
-    typeof value.reservationId !== 'string' || value.reservationId.length === 0 || value.reservationId.length > 128
-    || typeof value.assignmentId !== 'string' || value.assignmentId.length === 0 || value.assignmentId.length > 128
-    || typeof value.taskId !== 'string' || value.taskId.length === 0 || value.taskId.length > 128
-    || typeof value.reservedMicros !== 'number' || !Number.isSafeInteger(value.reservedMicros) || value.reservedMicros <= 0
-    || typeof value.heldAt !== 'number' || !Number.isSafeInteger(value.heldAt) || value.heldAt < 0
-    || typeof value.status !== 'string' || !(VALID_STATUSES as readonly string[]).includes(value.status)
-  ) {
+interface LockPayload {
+  readonly pid: number;
+  readonly processStartTime: string;
+  readonly instanceId: string;
+  readonly acquiredAt: number;
+}
+
+/** Tracks live exclusive locks held within this Node process so two in-process workers cannot share a ledger path. */
+const activeLocalLocks = new Map<string, string>();
+
+let cachedCurrentProcessStartTime: string | null = null;
+
+function queryOsProcessStartTime(pid: number): string | null {
+  try {
+    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2_000,
+    }).trim();
+    return out.length > 0 ? out : null;
+  } catch {
     return null;
   }
-  const usage = parseUsage(value.usage);
-  const costStatus = value.costStatus === 'actual' || value.costStatus === 'reported' || value.costStatus === 'upper-bound'
-    ? value.costStatus
-    : undefined;
-  const chargedMicros = typeof value.chargedMicros === 'number' && Number.isSafeInteger(value.chargedMicros) && value.chargedMicros >= 0
-    ? value.chargedMicros
-    : undefined;
-  const overageMicros = typeof value.overageMicros === 'number' && Number.isSafeInteger(value.overageMicros) && value.overageMicros > 0
-    ? value.overageMicros
-    : undefined;
-  const settledAt = typeof value.settledAt === 'number' && Number.isSafeInteger(value.settledAt) && value.settledAt >= 0
-    ? value.settledAt
-    : undefined;
-  const clearedAt = typeof value.clearedAt === 'number' && Number.isSafeInteger(value.clearedAt) && value.clearedAt >= 0
-    ? value.clearedAt
-    : undefined;
-  return Object.freeze({
-    reservationId: value.reservationId,
-    assignmentId: value.assignmentId,
-    taskId: value.taskId,
-    reservedMicros: value.reservedMicros,
-    heldAt: value.heldAt,
-    status: value.status as GeneralImageSpendCallStatus,
-    ...(chargedMicros !== undefined ? { chargedMicros } : {}),
-    ...(costStatus !== undefined ? { costStatus } : {}),
-    ...(typeof value.estimated === 'boolean' ? { estimated: value.estimated } : {}),
-    ...(usage !== undefined ? { usage } : {}),
-    ...(value.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
-    ...(overageMicros !== undefined ? { overageMicros } : {}),
-    ...(settledAt !== undefined ? { settledAt } : {}),
-    ...(clearedAt !== undefined ? { clearedAt } : {}),
-  });
+}
+
+function currentProcessStartTime(): string {
+  if (cachedCurrentProcessStartTime !== null) return cachedCurrentProcessStartTime;
+  cachedCurrentProcessStartTime = queryOsProcessStartTime(process.pid)
+    ?? `uptime:${String(Math.floor(Date.now() - process.uptime() * 1000))}`;
+  return cachedCurrentProcessStartTime;
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH') {
+      return false;
+    }
+    // EPERM or other error means the process exists (or cannot be proven gone); fail closed as alive.
+    return true;
+  }
+}
+
+function parseLockPayload(raw: string): LockPayload | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    if (
+      typeof parsed.pid !== 'number' || !Number.isSafeInteger(parsed.pid) || parsed.pid <= 0
+      || typeof parsed.processStartTime !== 'string' || parsed.processStartTime.length === 0
+      || typeof parsed.instanceId !== 'string' || parsed.instanceId.length === 0
+      || typeof parsed.acquiredAt !== 'number' || !Number.isSafeInteger(parsed.acquiredAt) || parsed.acquiredAt < 0
+    ) {
+      return null;
+    }
+    return {
+      pid: parsed.pid,
+      processStartTime: parsed.processStartTime,
+      instanceId: parsed.instanceId,
+      acquiredAt: parsed.acquiredAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isLockProvablyStale(payload: LockPayload): boolean {
+  if (payload.pid === process.pid) {
+    if (activeLocalLocks.has(payload.instanceId)) return false;
+    // Same PID as this running process: stale only if OS start time proves PID reuse.
+    const ours = currentProcessStartTime();
+    return !ours.startsWith('uptime:') && !payload.processStartTime.startsWith('uptime:') && payload.processStartTime !== ours;
+  }
+  if (!isPidAlive(payload.pid)) return true;
+  // PID is alive: stale only if OS lstart proves the PID was reused by a different process.
+  if (payload.processStartTime.startsWith('uptime:')) return false;
+  const liveStart = queryOsProcessStartTime(payload.pid);
+  if (liveStart === null) return false;
+  return liveStart !== payload.processStartTime;
+}
+
+async function acquireExclusiveLock(lockPath: string): Promise<{ ok: true; instanceId: string } | { ok: false }> {
+  await mkdir(dirname(lockPath), { recursive: true });
+  const instanceId = `lock-${process.pid}-${randomBytes(8).toString('hex')}`;
+  const payload: LockPayload = {
+    pid: process.pid,
+    processStartTime: currentProcessStartTime(),
+    instanceId,
+    acquiredAt: Date.now(),
+  };
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const handle = await open(lockPath, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(payload), 'utf8');
+      } finally {
+        await handle.close();
+      }
+      activeLocalLocks.set(instanceId, lockPath);
+      return { ok: true, instanceId };
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) {
+        return { ok: false };
+      }
+      if (attempt === 1) return { ok: false };
+      let existingRaw: string;
+      try {
+        existingRaw = await readFile(lockPath, 'utf8');
+      } catch {
+        return { ok: false };
+      }
+      const existing = parseLockPayload(existingRaw);
+      if (!existing || !isLockProvablyStale(existing)) {
+        return { ok: false };
+      }
+      // Lock owner process is provably gone: remove stale lock and retry exclusive wx open.
+      try {
+        await unlink(lockPath);
+      } catch {
+        return { ok: false };
+      }
+    }
+  }
+  return { ok: false };
+}
+
+async function verifyLockOwnership(lockPath: string, instanceId: string): Promise<boolean> {
+  if (!activeLocalLocks.has(instanceId)) return false;
+  try {
+    const parsed = parseLockPayload(await readFile(lockPath, 'utf8'));
+    return parsed !== null && parsed.instanceId === instanceId && parsed.pid === process.pid;
+  } catch {
+    return false;
+  }
+}
+
+async function releaseExclusiveLock(lockPath: string, instanceId: string): Promise<void> {
+  const owned = await verifyLockOwnership(lockPath, instanceId);
+  activeLocalLocks.delete(instanceId);
+  if (owned) {
+    await unlink(lockPath).catch(() => undefined);
+  }
+}
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function markerPathFor(filePath: string): string {
+  return `${filePath}.initialized`;
+}
+
+function lockPathFor(filePath: string): string {
+  return `${filePath}.lock`;
+}
+
+function emptyState(priorSpendUnknown = false): LedgerDiskState {
+  return {
+    assignments: new Map(),
+    records: new Map(),
+    unmatched: [],
+    priorSpendUnknown,
+  };
 }
 
 function parseV1Record(value: unknown): ImageReservationRecord | null {
@@ -111,304 +263,674 @@ function parseV1Record(value: unknown): ImageReservationRecord | null {
   if (
     typeof value.reservationId !== 'string' || value.reservationId.length === 0 || value.reservationId.length > 128
     || typeof value.taskId !== 'string' || value.taskId.length === 0 || value.taskId.length > 128
-    || typeof value.reservedMicros !== 'number' || !Number.isSafeInteger(value.reservedMicros) || value.reservedMicros <= 0
+    || typeof value.reservedMicros !== 'number' || !Number.isSafeInteger(value.reservedMicros) || value.reservedMicros <= 0 || value.reservedMicros > MAX_SANE_IMAGE_CHARGE_MICROS
     || typeof value.heldAt !== 'number' || !Number.isSafeInteger(value.heldAt) || value.heldAt < 0
   ) {
     return null;
   }
-  return Object.freeze({
+  return serializeGeneralImageSpendCallEntry({
     reservationId: value.reservationId,
     assignmentId: value.taskId,
     taskId: value.taskId,
     reservedMicros: value.reservedMicros,
     heldAt: value.heldAt,
-    status: 'unconfirmed' as const,
+    status: 'unconfirmed',
   });
 }
 
-interface ParsedLedgerDisk {
-  readonly assignments: readonly Readonly<{ assignmentId: string; allowanceMicros: number }>[];
-  readonly records: readonly ImageReservationRecord[];
-  readonly migrated: boolean;
-}
+type ParseDiskResult =
+  | Readonly<{ ok: true; state: LedgerDiskState; migrated: boolean }>
+  | Readonly<{ ok: false }>;
 
-function parseLedgerFile(raw: string): ParsedLedgerDisk {
+/**
+ * Strict, fail-closed parser for the on-disk ledger file.
+ * Any unknown version, malformed JSON, missing required field, or unparseable record fails closed as UNREADABLE.
+ */
+function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): ParseDiskResult {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return { assignments: [], records: [], migrated: false };
-    if (parsed.version === 1 && Array.isArray(parsed.active)) {
-      const records: ImageReservationRecord[] = [];
-      for (const item of parsed.active) {
-        const record = parseV1Record(item);
-        if (record) records.push(record);
-      }
-      return { assignments: [], records, migrated: records.length > 0 };
-    }
-    if (parsed.version !== LEDGER_VERSION || !Array.isArray(parsed.records)) {
-      return { assignments: [], records: [], migrated: false };
-    }
-    const assignments: { assignmentId: string; allowanceMicros: number }[] = [];
-    if (Array.isArray(parsed.assignments)) {
-      for (const item of parsed.assignments) {
-        if (
-          isRecord(item)
-          && typeof item.assignmentId === 'string' && item.assignmentId.length > 0 && item.assignmentId.length <= 128
-          && typeof item.allowanceMicros === 'number' && Number.isSafeInteger(item.allowanceMicros) && item.allowanceMicros >= 0
-        ) {
-          assignments.push({ assignmentId: item.assignmentId, allowanceMicros: item.allowanceMicros });
-        }
-      }
-    }
-    const records: ImageReservationRecord[] = [];
-    let migrated = false;
-    for (const item of parsed.records) {
-      const record = parseV2Record(item);
-      if (!record) continue;
-      // A process restart cannot assume an open hold was never billed: keep it counted as unconfirmed.
-      if (record.status === 'held') {
-        records.push(Object.freeze({ ...record, status: 'unconfirmed' as const }));
-        migrated = true;
-      } else {
-        records.push(record);
-      }
-    }
-    return { assignments, records, migrated };
+    parsed = JSON.parse(raw);
   } catch {
-    return { assignments: [], records: [], migrated: false };
+    return { ok: false };
   }
+  if (!isRecord(parsed)) return { ok: false };
+
+  if (parsed.version === 1) {
+    if (!Array.isArray(parsed.active)) return { ok: false };
+    const state = emptyState(false);
+    for (const item of parsed.active) {
+      const record = parseV1Record(item);
+      if (!record || state.records.has(record.reservationId)) return { ok: false };
+      state.records.set(record.reservationId, record);
+    }
+    return { ok: true, state, migrated: true };
+  }
+
+  if (parsed.version !== LEDGER_VERSION || !Array.isArray(parsed.records) || !Array.isArray(parsed.assignments)) {
+    return { ok: false };
+  }
+  if (parsed.priorSpendUnknown !== undefined && typeof parsed.priorSpendUnknown !== 'boolean') {
+    return { ok: false };
+  }
+  if (parsed.unmatched !== undefined && !Array.isArray(parsed.unmatched)) {
+    return { ok: false };
+  }
+
+  const state = emptyState(parsed.priorSpendUnknown === true);
+  for (const item of parsed.assignments) {
+    if (
+      !isRecord(item)
+      || typeof item.assignmentId !== 'string' || item.assignmentId.length === 0 || item.assignmentId.length > 128
+      || typeof item.allowanceMicros !== 'number' || !Number.isSafeInteger(item.allowanceMicros) || item.allowanceMicros < 0 || item.allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS
+      || state.assignments.has(item.assignmentId)
+    ) {
+      return { ok: false };
+    }
+    state.assignments.set(item.assignmentId, item.allowanceMicros);
+  }
+
+  let migrated = false;
+  for (const item of parsed.records) {
+    const record = parseGeneralImageSpendCallEntry(item);
+    if (!record || state.records.has(record.reservationId)) {
+      return { ok: false };
+    }
+    if (transitionHeldToUnconfirmed && record.status === 'held') {
+      state.records.set(record.reservationId, serializeGeneralImageSpendCallEntry({ ...record, status: 'unconfirmed' }));
+      migrated = true;
+    } else {
+      state.records.set(record.reservationId, record);
+    }
+  }
+
+  if (Array.isArray(parsed.unmatched)) {
+    for (const item of parsed.unmatched) {
+      const entry = parseGeneralImageSpendUnmatchedReceipt(item);
+      if (!entry) return { ok: false };
+      state.unmatched.push(entry);
+    }
+  }
+
+  return { ok: true, state, migrated };
 }
 
-async function atomicWrite(
-  filePath: string,
-  assignments: readonly Readonly<{ assignmentId: string; allowanceMicros: number }>[],
-  records: readonly ImageReservationRecord[],
-): Promise<void> {
+async function atomicWriteState(filePath: string, state: LedgerDiskState): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
-  const body = JSON.stringify({ version: LEDGER_VERSION, assignments, records });
+  const body = JSON.stringify({
+    version: LEDGER_VERSION,
+    ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
+    assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({ assignmentId, allowanceMicros })),
+    records: [...state.records.values()].map(serializeGeneralImageSpendCallEntry),
+    ...(state.unmatched.length > 0 ? { unmatched: state.unmatched.map(serializeGeneralImageSpendUnmatchedReceipt) } : {}),
+  });
   await writeFile(tempPath, body, { encoding: 'utf8', mode: 0o600 });
   await rename(tempPath, filePath);
 }
 
-function buildLedger(
-  initialAssignments: readonly Readonly<{ assignmentId: string; allowanceMicros: number }>[],
-  initialRecords: readonly ImageReservationRecord[],
-  persistSnapshot: (
-    assignments: readonly Readonly<{ assignmentId: string; allowanceMicros: number }>[],
-    records: readonly ImageReservationRecord[],
-  ) => Promise<void>,
-): ImageReservationLedger {
-  const assignments = new Map<string, number>();
-  for (const item of initialAssignments) {
-    assignments.set(item.assignmentId, item.allowanceMicros);
+async function ensureMarkerFile(filePath: string): Promise<void> {
+  const marker = markerPathFor(filePath);
+  if (await fileExists(marker)) return;
+  await mkdir(dirname(marker), { recursive: true });
+  const tempPath = `${marker}.${randomBytes(6).toString('hex')}.tmp`;
+  await writeFile(tempPath, JSON.stringify({ version: 1, createdAt: Date.now() }), { encoding: 'utf8', mode: 0o600 });
+  await rename(tempPath, marker);
+}
+
+function isValidSettlementMicros(micros: unknown): micros is number {
+  return typeof micros === 'number'
+    && Number.isFinite(micros)
+    && Number.isSafeInteger(micros)
+    && micros >= 0
+    && micros <= MAX_SANE_IMAGE_CHARGE_MICROS;
+}
+
+function sameSettlement(existing: ImageReservationRecord, incoming: ImageSpendSettlement): boolean {
+  if (existing.chargedMicros !== incoming.chargedMicros) return false;
+  if (existing.costStatus !== incoming.costStatus) return false;
+  if (Boolean(existing.estimated) !== incoming.estimated) return false;
+  if (existing.usageStatus !== incoming.usageStatus) return false;
+  return JSON.stringify(existing.usage ?? null) === JSON.stringify(incoming.usage ?? null);
+}
+
+function computeAssignmentSnapshot(state: LedgerDiskState, assignmentId: string): GeneralImageSpendLedgerSnapshot {
+  const allowanceMicros = state.assignments.get(assignmentId) ?? 0;
+  let settledMicros = 0;
+  let heldMicros = 0;
+  let unconfirmedMicros = 0;
+  const calls: ImageReservationRecord[] = [];
+  for (const record of state.records.values()) {
+    if (record.assignmentId !== assignmentId) continue;
+    calls.push(record);
+    if (record.status === 'settled') settledMicros += record.chargedMicros ?? record.reservedMicros;
+    else if (record.status === 'held') heldMicros += record.reservedMicros;
+    else if (record.status === 'unconfirmed') unconfirmedMicros += record.reservedMicros;
   }
-  const records = new Map<string, ImageReservationRecord>();
-  for (const item of initialRecords) {
-    records.set(item.reservationId, item);
-  }
-  const startupUnconfirmed = Object.freeze(
-    [...records.values()].filter(record => record.status === 'unconfirmed'),
+  calls.sort((a, b) => a.heldAt - b.heldAt);
+
+  const matchingUnmatched = state.unmatched.filter(
+    entry => entry.assignmentId === assignmentId || entry.assignmentId === UNASSIGNED_UNMATCHED_ASSIGNMENT,
   );
+  const unmatchedMicros = matchingUnmatched.reduce((sum, entry) => sum + entry.chargedMicros, 0);
+  const remainingMicros = Math.max(0, allowanceMicros - settledMicros - heldMicros - unconfirmedMicros - unmatchedMicros);
 
-  let writeChain = Promise.resolve();
-  const persist = (): Promise<void> => {
-    const assignmentList = [...assignments.entries()].map(([assignmentId, allowanceMicros]) => ({ assignmentId, allowanceMicros }));
-    const recordList = [...records.values()];
-    const next = writeChain.then(
-      () => persistSnapshot(assignmentList, recordList),
-      () => persistSnapshot(assignmentList, recordList),
-    );
-    writeChain = next.catch(() => undefined);
-    return next;
+  return serializeGeneralImageSpendLedgerSnapshot({
+    assignmentId,
+    allowanceMicros,
+    settledMicros,
+    heldMicros,
+    unconfirmedMicros,
+    unmatchedMicros,
+    remainingMicros,
+    ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
+    calls,
+    unmatched: matchingUnmatched,
+  });
+}
+
+function totalCommittedForAssignment(state: LedgerDiskState, assignmentId: string): number {
+  const snap = computeAssignmentSnapshot(state, assignmentId);
+  return snap.settledMicros + snap.heldMicros + snap.unconfirmedMicros + (snap.unmatchedMicros ?? 0);
+}
+
+interface DiskBacking {
+  readonly filePath: string;
+  readonly lockPath: string;
+  readonly instanceId: string;
+}
+
+function buildLedger(
+  initialHealth: GeneralImageSpendLedgerHealth,
+  initialState: LedgerDiskState,
+  disk: DiskBacking | null,
+): ImageReservationLedger {
+  let healthState: GeneralImageSpendLedgerHealth = initialHealth;
+  let cache: LedgerDiskState = initialState;
+  const startupUnconfirmed = Object.freeze(
+    [...initialState.records.values()].filter(record => record.status === 'unconfirmed'),
+  );
+  let closed = false;
+  let opChain: Promise<unknown> = Promise.resolve();
+
+  const healthMessage = (): string | null =>
+    healthState === 'unreadable'
+      ? SPEND_LEDGER_UNREADABLE_MESSAGE
+      : healthState === 'locked'
+        ? SPEND_LEDGER_LOCKED_MESSAGE
+        : null;
+
+  const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = opChain.then(fn, fn);
+    opChain = run.catch(() => undefined);
+    return run;
   };
 
-  const assignmentSnapshot = (assignmentId: string): GeneralImageSpendLedgerSnapshot => {
-    const allowanceMicros = assignments.get(assignmentId) ?? 0;
-    let settledMicros = 0;
-    let heldMicros = 0;
-    let unconfirmedMicros = 0;
-    const calls: ImageReservationRecord[] = [];
-    for (const record of records.values()) {
-      if (record.assignmentId !== assignmentId) continue;
-      calls.push(record);
-      if (record.status === 'settled') settledMicros += record.chargedMicros ?? record.reservedMicros;
-      else if (record.status === 'held') heldMicros += record.reservedMicros;
-      else if (record.status === 'unconfirmed') unconfirmedMicros += record.reservedMicros;
-    }
-    calls.sort((a, b) => a.heldAt - b.heldAt);
-    const remainingMicros = Math.max(0, allowanceMicros - settledMicros - heldMicros - unconfirmedMicros);
-    return Object.freeze({
-      assignmentId,
-      allowanceMicros,
-      settledMicros,
-      heldMicros,
-      unconfirmedMicros,
-      remainingMicros,
-      calls: Object.freeze(calls),
+  /**
+   * Executes a state mutation serialized under our lock.
+   * For disk-backed ledgers, re-reads and parses the on-disk file on every mutation and commits via atomic rename,
+   * never trusting an in-memory copy across awaits.
+   */
+  const mutate = <T>(
+    onUnhealthy: () => T,
+    apply: (state: LedgerDiskState) => { changed: boolean; result: T },
+  ): Promise<T> =>
+    enqueue(async () => {
+      if (closed || healthState !== 'ready') return onUnhealthy();
+      if (disk) {
+        if (!(await verifyLockOwnership(disk.lockPath, disk.instanceId))) {
+          healthState = 'locked';
+          return onUnhealthy();
+        }
+        let raw: string;
+        try {
+          raw = await readFile(disk.filePath, 'utf8');
+        } catch {
+          healthState = 'unreadable';
+          return onUnhealthy();
+        }
+        const parsed = parseLedgerDiskRaw(raw, false);
+        if (!parsed.ok) {
+          healthState = 'unreadable';
+          return onUnhealthy();
+        }
+        const { changed, result } = apply(parsed.state);
+        if (changed) {
+          await atomicWriteState(disk.filePath, parsed.state);
+        }
+        cache = parsed.state;
+        return result;
+      }
+      const { result } = apply(cache);
+      return result;
     });
-  };
-
-  const remainingMicros = (assignmentId: string): number => assignmentSnapshot(assignmentId).remainingMicros;
 
   return {
+    health: () => healthState,
+    healthMessage,
+    priorSpendUnknown: () => cache.priorSpendUnknown,
+
+    async checkOrCreateAssignment(assignmentId, allowanceMicros) {
+      if (!assignmentId || assignmentId.length > 128 || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS) {
+        return { ok: false, reason: 'invalid-allowance', snapshot: null };
+      }
+      return await mutate<AssignmentAllowanceCheckResult>(
+        () => ({
+          ok: false,
+          reason: healthState === 'locked' ? 'ledger-locked' : 'ledger-unreadable',
+          snapshot: null,
+        }),
+        state => {
+          const existing = state.assignments.get(assignmentId);
+          if (existing !== undefined) {
+            const snapshot = computeAssignmentSnapshot(state, assignmentId);
+            if (existing !== allowanceMicros) {
+              return { changed: false, result: { ok: false, reason: 'allowance-mismatch', snapshot } };
+            }
+            return { changed: false, result: { ok: true, snapshot } };
+          }
+          state.assignments.set(assignmentId, allowanceMicros);
+          return { changed: true, result: { ok: true, snapshot: computeAssignmentSnapshot(state, assignmentId) } };
+        },
+      );
+    },
+
     async ensureAssignment(assignmentId, allowanceMicros) {
-      if (!Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0) return;
-      if (assignments.has(assignmentId)) return;
-      assignments.set(assignmentId, allowanceMicros);
-      await persist();
+      const checked = await this.checkOrCreateAssignment(assignmentId, allowanceMicros);
+      return checked.ok;
     },
+
+    async setAllowance(assignmentId, allowanceMicros) {
+      if (!assignmentId || assignmentId.length > 128 || !Number.isSafeInteger(allowanceMicros) || allowanceMicros < 0 || allowanceMicros > MAX_SANE_IMAGE_CHARGE_MICROS) {
+        return null;
+      }
+      return await mutate<GeneralImageSpendLedgerSnapshot | null>(
+        () => null,
+        state => {
+          state.assignments.set(assignmentId, allowanceMicros);
+          return { changed: true, result: computeAssignmentSnapshot(state, assignmentId) };
+        },
+      );
+    },
+
     async reserve({ reservationId, assignmentId, taskId, reservedMicros }) {
-      if (!Number.isSafeInteger(reservedMicros) || reservedMicros <= 0) return false;
-      if (records.has(reservationId)) return false;
-      if (remainingMicros(assignmentId) < reservedMicros) return false;
-      records.set(reservationId, Object.freeze({
-        reservationId,
-        assignmentId,
-        taskId,
-        reservedMicros,
-        heldAt: Date.now(),
-        status: 'held' as const,
-      }));
-      await persist();
-      return true;
+      if (!Number.isSafeInteger(reservedMicros) || reservedMicros <= 0 || reservedMicros > MAX_SANE_IMAGE_CHARGE_MICROS) return false;
+      return await mutate(
+        () => false,
+        state => {
+          if (state.records.has(reservationId)) return { changed: false, result: false };
+          if (computeAssignmentSnapshot(state, assignmentId).remainingMicros < reservedMicros) {
+            return { changed: false, result: false };
+          }
+          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+            reservationId,
+            assignmentId,
+            taskId,
+            reservedMicros,
+            heldAt: Date.now(),
+            status: 'held',
+          }));
+          return { changed: true, result: true };
+        },
+      );
     },
+
     async reserveMany(assignmentId, taskId, items) {
       if (items.length === 0) return false;
       let total = 0;
       const seen = new Set<string>();
       for (const item of items) {
-        if (!Number.isSafeInteger(item.reservedMicros) || item.reservedMicros <= 0) return false;
-        if (records.has(item.reservationId) || seen.has(item.reservationId)) return false;
+        if (!Number.isSafeInteger(item.reservedMicros) || item.reservedMicros <= 0 || item.reservedMicros > MAX_SANE_IMAGE_CHARGE_MICROS) return false;
+        if (seen.has(item.reservationId)) return false;
         seen.add(item.reservationId);
         total += item.reservedMicros;
       }
-      if (remainingMicros(assignmentId) < total) return false;
-      const now = Date.now();
-      for (const item of items) {
-        records.set(item.reservationId, Object.freeze({
-          reservationId: item.reservationId,
-          assignmentId,
-          taskId,
-          reservedMicros: item.reservedMicros,
-          heldAt: now,
-          status: 'held' as const,
-        }));
-      }
-      await persist();
-      return true;
+      return await mutate(
+        () => false,
+        state => {
+          for (const item of items) {
+            if (state.records.has(item.reservationId)) return { changed: false, result: false };
+          }
+          if (computeAssignmentSnapshot(state, assignmentId).remainingMicros < total) {
+            return { changed: false, result: false };
+          }
+          const now = Date.now();
+          for (const item of items) {
+            state.records.set(item.reservationId, serializeGeneralImageSpendCallEntry({
+              reservationId: item.reservationId,
+              assignmentId,
+              taskId,
+              reservedMicros: item.reservedMicros,
+              heldAt: now,
+              status: 'held',
+            }));
+          }
+          return { changed: true, result: true };
+        },
+      );
     },
-    async settle(reservationId, settlement) {
-      const existing = records.get(reservationId);
-      if (!existing || existing.status === 'released' || existing.status === 'cleared') return null;
-      const overageMicros = Math.max(0, settlement.chargedMicros - existing.reservedMicros);
-      const updated: ImageReservationRecord = Object.freeze({
-        reservationId: existing.reservationId,
-        assignmentId: existing.assignmentId,
-        taskId: existing.taskId,
-        reservedMicros: existing.reservedMicros,
-        heldAt: existing.heldAt,
-        status: 'settled' as const,
-        chargedMicros: settlement.chargedMicros,
-        costStatus: settlement.costStatus,
-        estimated: settlement.estimated,
-        ...(settlement.usage ? { usage: settlement.usage } : {}),
-        ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
-        ...(overageMicros > 0 ? { overageMicros } : {}),
-        settledAt: Date.now(),
-      });
-      records.set(reservationId, updated);
-      await persist();
-      return updated;
+
+    async admitForDispatch(reservationId) {
+      return await mutate(
+        () => false,
+        state => {
+          const existing = state.records.get(reservationId);
+          if (!existing || existing.status !== 'held' || existing.dispatched === true) {
+            return { changed: false, result: false };
+          }
+          const allowance = state.assignments.get(existing.assignmentId) ?? 0;
+          const totalCommitted = totalCommittedForAssignment(state, existing.assignmentId);
+          if (totalCommitted > allowance) {
+            state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+              ...existing,
+              status: 'released',
+              settledAt: Date.now(),
+            }));
+            return { changed: true, result: false };
+          }
+          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+            ...existing,
+            dispatched: true,
+          }));
+          return { changed: true, result: true };
+        },
+      );
     },
+
+    async admitBatchForDispatch(reservationIds) {
+      if (reservationIds.length === 0) return false;
+      return await mutate(
+        () => false,
+        state => {
+          const entries: ImageReservationRecord[] = [];
+          for (const id of reservationIds) {
+            const existing = state.records.get(id);
+            if (!existing || existing.status !== 'held' || existing.dispatched === true) {
+              return { changed: false, result: false };
+            }
+            entries.push(existing);
+          }
+          const assignmentId = entries[0]!.assignmentId;
+          if (entries.some(entry => entry.assignmentId !== assignmentId)) {
+            return { changed: false, result: false };
+          }
+          const allowance = state.assignments.get(assignmentId) ?? 0;
+          const totalCommitted = totalCommittedForAssignment(state, assignmentId);
+          if (totalCommitted > allowance) {
+            const now = Date.now();
+            for (const entry of entries) {
+              state.records.set(entry.reservationId, serializeGeneralImageSpendCallEntry({
+                ...entry,
+                status: 'released',
+                settledAt: now,
+              }));
+            }
+            return { changed: true, result: false };
+          }
+          for (const entry of entries) {
+            state.records.set(entry.reservationId, serializeGeneralImageSpendCallEntry({
+              ...entry,
+              dispatched: true,
+            }));
+          }
+          return { changed: true, result: true };
+        },
+      );
+    },
+
+    async settle(reservationId, settlement, fallbackAssignmentId) {
+      if (!isValidSettlementMicros(settlement.chargedMicros)) return null;
+      return await mutate<ImageReservationRecord | null>(
+        () => null,
+        state => {
+          const existing = state.records.get(reservationId);
+          if (!existing) {
+            const targetAssignment = fallbackAssignmentId && fallbackAssignmentId.length > 0 && fallbackAssignmentId.length <= 128
+              ? fallbackAssignmentId
+              : UNASSIGNED_UNMATCHED_ASSIGNMENT;
+            const duplicate = state.unmatched.find(
+              entry => entry.reservationId === reservationId && entry.assignmentId === targetAssignment && entry.chargedMicros === settlement.chargedMicros,
+            );
+            if (!duplicate) {
+              state.unmatched.push(serializeGeneralImageSpendUnmatchedReceipt({
+                reservationId,
+                assignmentId: targetAssignment,
+                chargedMicros: settlement.chargedMicros,
+                costStatus: settlement.costStatus,
+                estimated: settlement.estimated,
+                ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+                ...(settlement.usage ? { usage: settlement.usage } : {}),
+                ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+                recordedAt: Date.now(),
+              }));
+              return { changed: true, result: null };
+            }
+            return { changed: false, result: null };
+          }
+
+          if (existing.status === 'settled') {
+            if (sameSettlement(existing, settlement)) {
+              return { changed: false, result: existing };
+            }
+            const previousCharged = existing.chargedMicros ?? existing.reservedMicros;
+            const largerCharged = Math.max(previousCharged, settlement.chargedMicros);
+            const overageMicros = Math.max(0, largerCharged - existing.reservedMicros);
+            const nextConflicts = [...(existing.conflictingMicros ?? []), settlement.chargedMicros].slice(-32);
+            const updated = serializeGeneralImageSpendCallEntry({
+              ...existing,
+              chargedMicros: largerCharged,
+              ...(overageMicros > 0 ? { overageMicros } : {}),
+              conflictCount: (existing.conflictCount ?? 0) + 1,
+              conflictingMicros: nextConflicts,
+              ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+            });
+            state.records.set(reservationId, updated);
+            return { changed: true, result: updated };
+          }
+
+          const overageMicros = Math.max(0, settlement.chargedMicros - existing.reservedMicros);
+          const settledAfterClear = existing.status === 'cleared' || existing.settledAfterClear === true;
+          const updated = serializeGeneralImageSpendCallEntry({
+            reservationId: existing.reservationId,
+            assignmentId: existing.assignmentId,
+            taskId: existing.taskId,
+            reservedMicros: existing.reservedMicros,
+            heldAt: existing.heldAt,
+            status: 'settled',
+            ...(existing.dispatched === true ? { dispatched: true } : {}),
+            chargedMicros: settlement.chargedMicros,
+            costStatus: settlement.costStatus,
+            estimated: settlement.estimated,
+            ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
+            ...(settlement.usage ? { usage: settlement.usage } : {}),
+            ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+            ...(overageMicros > 0 ? { overageMicros } : {}),
+            settledAt: Date.now(),
+            ...(existing.clearedAt !== undefined ? { clearedAt: existing.clearedAt } : {}),
+            ...(settledAfterClear ? { settledAfterClear: true } : {}),
+          });
+          state.records.set(reservationId, updated);
+          return { changed: true, result: updated };
+        },
+      );
+    },
+
     async release(reservationId) {
-      const existing = records.get(reservationId);
-      if (!existing || existing.status !== 'held') return false;
-      records.set(reservationId, Object.freeze({
-        ...existing,
-        status: 'released' as const,
-        settledAt: Date.now(),
-      }));
-      await persist();
-      return true;
+      return await mutate(
+        () => false,
+        state => {
+          const existing = state.records.get(reservationId);
+          if (!existing || existing.status !== 'held') return { changed: false, result: false };
+          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+            ...existing,
+            status: 'released',
+            settledAt: Date.now(),
+          }));
+          return { changed: true, result: true };
+        },
+      );
     },
+
     async markUnconfirmed(reservationId) {
-      const existing = records.get(reservationId);
-      if (!existing || existing.status !== 'held') return false;
-      records.set(reservationId, Object.freeze({
-        ...existing,
-        status: 'unconfirmed' as const,
-      }));
-      await persist();
-      return true;
+      return await mutate(
+        () => false,
+        state => {
+          const existing = state.records.get(reservationId);
+          if (!existing || existing.status !== 'held') return { changed: false, result: false };
+          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+            ...existing,
+            status: 'unconfirmed',
+          }));
+          return { changed: true, result: true };
+        },
+      );
     },
+
     async markAllHeldUnconfirmed() {
-      const transitioned: ImageReservationRecord[] = [];
-      for (const [key, record] of records) {
-        if (record.status === 'held') {
-          const next = Object.freeze({ ...record, status: 'unconfirmed' as const });
-          records.set(key, next);
-          transitioned.push(next);
+      return await mutate<readonly ImageReservationRecord[]>(
+        () => Object.freeze([]),
+        state => {
+          const transitioned: ImageReservationRecord[] = [];
+          for (const [key, record] of state.records) {
+            if (record.status === 'held') {
+              const next = serializeGeneralImageSpendCallEntry({ ...record, status: 'unconfirmed' });
+              state.records.set(key, next);
+              transitioned.push(next);
+            }
+          }
+          return { changed: transitioned.length > 0, result: Object.freeze(transitioned) };
+        },
+      );
+    },
+
+    async clearUnconfirmed(assignmentId, reservationId) {
+      if (!assignmentId || !reservationId) return false;
+      return await mutate(
+        () => false,
+        state => {
+          const existing = state.records.get(reservationId);
+          if (!existing || existing.status !== 'unconfirmed' || existing.assignmentId !== assignmentId) {
+            return { changed: false, result: false };
+          }
+          state.records.set(reservationId, serializeGeneralImageSpendCallEntry({
+            ...existing,
+            status: 'cleared',
+            clearedAt: Date.now(),
+          }));
+          return { changed: true, result: true };
+        },
+      );
+    },
+
+    async resetUnreadable() {
+      return await enqueue<ResetUnreadableResult>(async () => {
+        if (closed || healthState !== 'unreadable') {
+          return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
         }
-      }
-      if (transitioned.length > 0) await persist();
-      else await writeChain;
-      return Object.freeze(transitioned);
+        let archivedPath: string | undefined;
+        if (disk) {
+          if (!(await verifyLockOwnership(disk.lockPath, disk.instanceId))) {
+            healthState = 'locked';
+            return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
+          }
+          if (await fileExists(disk.filePath)) {
+            archivedPath = `${disk.filePath}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
+            await rename(disk.filePath, archivedPath);
+          }
+          const fresh = emptyState(true);
+          await atomicWriteState(disk.filePath, fresh);
+          await ensureMarkerFile(disk.filePath);
+          cache = fresh;
+          healthState = 'ready';
+          return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };
+        }
+        cache = emptyState(true);
+        healthState = 'ready';
+        return { ok: true, priorSpendUnknown: true };
+      });
     },
-    async clearUnconfirmed(reservationId) {
-      const existing = records.get(reservationId);
-      if (!existing || existing.status !== 'unconfirmed') return false;
-      records.set(reservationId, Object.freeze({
-        ...existing,
-        status: 'cleared' as const,
-        clearedAt: Date.now(),
-      }));
-      await persist();
-      return true;
-    },
-    get: reservationId => records.get(reservationId) ?? null,
-    active: () => Object.freeze([...records.values()].filter(record => record.status === 'held')),
-    allUnconfirmed: () => Object.freeze([...records.values()].filter(record => record.status === 'unconfirmed')),
+
+    get: reservationId => cache.records.get(reservationId) ?? null,
+    active: () => Object.freeze([...cache.records.values()].filter(record => record.status === 'held')),
+    allUnconfirmed: () => Object.freeze([...cache.records.values()].filter(record => record.status === 'unconfirmed')),
     unconfirmedOnStartup: () => startupUnconfirmed,
-    assignmentSnapshot,
-    remainingMicros,
+    assignmentSnapshot: assignmentId => computeAssignmentSnapshot(cache, assignmentId),
+    hasAssignment: assignmentId => cache.assignments.has(assignmentId),
+    remainingMicros: assignmentId => healthState === 'ready' ? computeAssignmentSnapshot(cache, assignmentId).remainingMicros : 0,
     taskCostMicros(taskId) {
       let total = 0;
-      for (const record of records.values()) {
+      for (const record of cache.records.values()) {
         if (record.taskId !== taskId) continue;
         if (record.status === 'settled') total += record.chargedMicros ?? record.reservedMicros;
         else if (record.status === 'held' || record.status === 'unconfirmed') total += record.reservedMicros;
       }
       return total;
     },
+    async close() {
+      await enqueue(async () => {
+        if (closed) return;
+        closed = true;
+        if (disk) {
+          await releaseExclusiveLock(disk.lockPath, disk.instanceId);
+        }
+      });
+    },
   };
 }
 
 /**
  * Authoritative on-disk reservation ledger for every paid image call, keyed by assignment and call.
- * A worker restart transitions open holds to 'unconfirmed' and keeps them counted against the allowance
- * until a receipt arrives or the person explicitly clears them.
+ * Guarded by an exclusive lock file for the worker's lifetime; fails closed on any unreadable, truncated,
+ * unknown-version, corrupt, or missing-but-expected ledger file until explicitly reset by the person.
  */
 export async function openImageReservationLedger(filePath: string): Promise<ImageReservationLedger> {
-  let disk: ParsedLedgerDisk = { assignments: [], records: [], migrated: false };
+  const lockPath = lockPathFor(filePath);
+  const lock = await acquireExclusiveLock(lockPath);
+  if (!lock.ok) {
+    return buildLedger('locked', emptyState(false), null);
+  }
+  const disk: DiskBacking = { filePath, lockPath, instanceId: lock.instanceId };
+  const markerExists = await fileExists(markerPathFor(filePath));
+
+  let raw: string | null = null;
+  let readErrorNonEnoent = false;
   try {
-    disk = parseLedgerFile(await readFile(filePath, 'utf8'));
+    raw = await readFile(filePath, 'utf8');
   } catch (error) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
-      disk = { assignments: [], records: [], migrated: false };
+      readErrorNonEnoent = true;
     }
   }
-  const ledger = buildLedger(
-    disk.assignments,
-    disk.records,
-    (assignments, records) => atomicWrite(filePath, assignments, records),
-  );
-  if (disk.migrated) {
-    await atomicWrite(filePath, disk.assignments, [...disk.records]);
+
+  if (readErrorNonEnoent) {
+    return buildLedger('unreadable', emptyState(false), disk);
   }
-  return ledger;
+
+  if (raw === null) {
+    if (markerExists) {
+      // Ledger file is missing-but-expected: fail closed and never treat as zero spent.
+      return buildLedger('unreadable', emptyState(false), disk);
+    }
+    // First-ever run with no ledger file and no marker: initialize at zero and write marker beside the ledger.
+    const initial = emptyState(false);
+    await atomicWriteState(filePath, initial);
+    await ensureMarkerFile(filePath);
+    return buildLedger('ready', initial, disk);
+  }
+
+  const parsed = parseLedgerDiskRaw(raw, true);
+  if (!parsed.ok) {
+    // Unreadable, truncated, unknown version, or corrupt record: leave the file untouched and fail closed.
+    return buildLedger('unreadable', emptyState(false), disk);
+  }
+
+  if (parsed.migrated) {
+    await atomicWriteState(filePath, parsed.state);
+  }
+  await ensureMarkerFile(filePath);
+  return buildLedger('ready', parsed.state, disk);
 }
 
 /** Same state machine in memory for tests or workers without a disk path. */
 export function createInMemoryImageReservationLedger(): ImageReservationLedger {
-  return buildLedger([], [], async () => undefined);
+  return buildLedger('ready', emptyState(false), null);
 }
