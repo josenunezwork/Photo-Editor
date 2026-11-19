@@ -87,3 +87,19 @@ it('stores keepSizeMinFill in keep-size looks and leaves default looks without i
   const customKeepSize = await handBuiltMethodVersion({ ...settings, whenTooSmall: 'keep-size', keepSizeMinFill: 0.65 });
   expect(handBuiltSettingsOf(customKeepSize)?.keepSizeMinFill).toBe(0.65);
 });
+
+it('stores marginText in leave-out looks and leaves default looks without it', async () => {
+  const defaultLook = await handBuiltMethodVersion(settings);
+  expect(defaultLook.definition.schema).toBe('general-image-method-v6');
+  if (defaultLook.definition.schema === 'general-image-method-v6') {
+    expect(defaultLook.definition.artifact.marginText).toBeUndefined();
+  }
+  expect(handBuiltSettingsOf(defaultLook)?.marginText).toBeUndefined();
+
+  const leaveOutLook = await handBuiltMethodVersion({ ...settings, marginText: 'leave-out' });
+  expect(leaveOutLook.definition.schema).toBe('general-image-method-v6');
+  if (leaveOutLook.definition.schema === 'general-image-method-v6') {
+    expect(leaveOutLook.definition.artifact.marginText).toBe('leave-out');
+  }
+  expect(handBuiltSettingsOf(leaveOutLook)?.marginText).toBe('leave-out');
+});

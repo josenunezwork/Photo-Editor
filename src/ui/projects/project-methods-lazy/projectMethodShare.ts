@@ -292,6 +292,7 @@ export async function serializeProjectLookFile(
           maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
           ...(artifact.whenTooSmall !== undefined ? { whenTooSmall: artifact.whenTooSmall } : {}),
           ...(artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: artifact.keepSizeMinFill } : {}),
+          ...(artifact.marginText !== undefined ? { marginText: artifact.marginText } : {}),
         },
       });
       const validated = sanitized ? await resolveLocalMethodInvocation(sanitized).catch(() => null) : null;

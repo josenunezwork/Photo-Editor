@@ -148,6 +148,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   whenTooSmallTitle: 'If a photo is too small',
   whenTooSmallAsk: 'Ask me (needs a check)',
   whenTooSmallKeepSize: 'Keep the product at its own size',
+  marginTextTitle: 'Text beside the product',
+  marginTextCheck: 'Keep in a check',
+  marginTextLeaveOut: 'Leave it out',
+  marginTextHelp: 'Captions on the plain margin are left out of the result. Text on the product still needs a check.',
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -253,6 +257,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,
   keptOriginalSize: 'Kept at its own size',
+  marginTextLeftOut: 'Text beside the product was left out',
   logoKept: 'Logo kept',
   logoRemoved: 'Logo removed',
   logoReplaced: 'New logo added',
@@ -446,6 +451,7 @@ export function formatMethodResultCardMarks(notes: {
   readonly enlargementLabel?: string | null;
   readonly marginAdjusted?: boolean;
   readonly effectiveMargin?: number | null;
+  readonly marginTextLeftOut?: boolean;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
@@ -465,6 +471,7 @@ export function formatMethodResultCardMarks(notes: {
     marks.push(PROJECT_METHODS_COPY.logoNotChecked);
     details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   }
+  if (notes.marginTextLeftOut) marks.push(PROJECT_METHODS_COPY.marginTextLeftOut);
   if (notes.enlargementLabel) {
     marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));
   }

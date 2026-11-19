@@ -53,6 +53,7 @@ function Request({
   sizeScope,
   initialSettings,
   onSettingsCapture,
+  hasMarginText = false,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -62,11 +63,13 @@ function Request({
   sizeScope?: readonly Size[];
   initialSettings?: Partial<HandBuiltMethodSettings>;
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
+  hasMarginText?: boolean;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
     firstSample={firstSample}
+    hasMarginText={hasMarginText}
     markSet={markSet}
     measuringMargin={measuringMargin}
     sizeScope={sizeScope}
@@ -357,4 +360,22 @@ it('renders a crop and photo count for every learned template including second s
     const tmpl = learnedTwoBand.templates[i]!;
     expect(rows[i]?.textContent).toBe(COPY.detectedLogoWillRemove(tmpl.members));
   }
+});
+
+it('shows the Text beside the product control only when the samples or set contain margin text (or the setting is already on)', () => {
+  const withoutText = render(<Request />);
+  expect(withoutText.queryByRole('group', { name: COPY.marginTextTitle })).toBeNull();
+  withoutText.unmount();
+
+  const onChange = vi.fn();
+  const withText = render(<Request hasMarginText onSettingsCapture={onChange} />);
+  const group = within(withText.getByRole('group', { name: COPY.marginTextTitle }));
+  const keepInCheck = group.getByRole('radio', { name: COPY.marginTextCheck }) as HTMLInputElement;
+  const leaveOut = group.getByRole('radio', { name: COPY.marginTextLeaveOut }) as HTMLInputElement;
+  expect(keepInCheck.checked).toBe(true);
+  expect(leaveOut.checked).toBe(false);
+  expect(withText.getByText(COPY.marginTextHelp)).toBeTruthy();
+
+  fireEvent.click(leaveOut);
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ marginText: 'leave-out' }));
 });

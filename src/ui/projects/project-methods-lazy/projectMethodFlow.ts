@@ -318,6 +318,7 @@ export interface ProjectMethodFailureSummary {
   readonly sourceSize?: { readonly width: number; readonly height: number };
   readonly checks?: readonly ProjectMethodFailedCheck[];
   readonly hasDraft?: true;
+  readonly keepSizeEligible?: boolean;
 }
 
 export interface ProjectMethodResultRow {
@@ -335,6 +336,7 @@ export interface ProjectMethodResultRow {
   readonly enlargementLabel?: string;
   readonly marginAdjusted?: true;
   readonly effectiveMargin?: number;
+  readonly marginTextLeftOut?: true;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
 }
@@ -386,6 +388,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       const summary = receipt as {
         failures?: unknown;
         markNotCheckedReason?: unknown;
+        keepSizeEligible?: unknown;
         outputPixelDigest?: unknown;
         source?: { width?: unknown; height?: unknown };
         subject?: { route?: unknown; confidence?: unknown; borderContact?: unknown };
@@ -413,6 +416,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
             })
           : undefined;
         const hasDraft = typeof summary.outputPixelDigest === 'string' && summary.outputPixelDigest.length > 0 ? true : undefined;
+        const keepSizeEligible = typeof summary.keepSizeEligible === 'boolean' ? summary.keepSizeEligible : undefined;
         failure = {
           failures,
           ...(subjectRoute ? { subjectRoute } : {}),
@@ -421,6 +425,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
           ...(sourceSize ? { sourceSize } : {}),
           ...(checks?.length ? { checks } : {}),
           ...(hasDraft ? { hasDraft: true } : {}),
+          ...(keepSizeEligible !== undefined ? { keepSizeEligible } : {}),
         };
       }
     } catch { /* Missing failure details leave the original skip reason available. */ }
@@ -439,6 +444,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       ...(projectMethodItemHasStaleLook(item) ? { staleLook: true } : {}),
       ...(notes.enlargement !== null && notes.enlargementLabel ? { enlargement: notes.enlargement, enlargementLabel: notes.enlargementLabel } : {}),
       ...(notes.marginAdjusted ? { marginAdjusted: true as const, ...(notes.effectiveMargin !== null ? { effectiveMargin: notes.effectiveMargin } : {}) } : {}),
+      ...(notes.marginTextLeftOut ? { marginTextLeftOut: true as const } : {}),
       ...(notes.markAction ? { markAction: notes.markAction } : {}),
       ...(notes.markNotCheckedReason ?? failureMarkNotCheckedReason
         ? { markNotCheckedReason: notes.markNotCheckedReason ?? failureMarkNotCheckedReason }

@@ -4,6 +4,7 @@ import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodLogos,
+  type GeneralImageMethodMarginText,
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -22,6 +23,7 @@ export interface HandBuiltMethodSettings {
   readonly maxEnlargement?: number;
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly keepSizeMinFill?: number;
+  readonly marginText?: GeneralImageMethodMarginText;
 }
 export const HAND_BUILT_SIZES = {
   'square-1200': { width: 1200, height: 1200 },
@@ -32,6 +34,7 @@ export const HAND_BUILT_SIZES = {
 export const HAND_BUILT_ENLARGEMENT_STEPS = [1, 1.25, 1.5] as const;
 export const HAND_BUILT_MAX_ENLARGEMENT_DEFAULT = GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
 export const HAND_BUILT_WHEN_TOO_SMALL_DEFAULT: GeneralImageMethodWhenTooSmall = 'needs-check';
+export const HAND_BUILT_MARGIN_TEXT_DEFAULT: GeneralImageMethodMarginText = 'check';
 export const HAND_BUILT_LOGOS_DEFAULT: GeneralImageMethodLogos = Object.freeze({ policy: 'keep' });
 export const HAND_BUILT_DEFAULTS = Object.freeze({
   margin: 0.075,
@@ -104,6 +107,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         : settings.whenTooSmall === 'keep-size'
           ? { keepSizeMinFill: KEEP_SIZE_MIN_FILL }
           : {}),
+      ...(settings.marginText !== undefined ? { marginText: settings.marginText } : {}),
     },
   });
   if (!definition) throw new Error('The on-device method could not be built.');
@@ -133,5 +137,6 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
     ...(d.artifact.logos !== undefined ? { logos: d.artifact.logos } : {}),
     ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
     ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}),
-    ...(d.artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: d.artifact.keepSizeMinFill } : {}) };
+    ...(d.artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: d.artifact.keepSizeMinFill } : {}),
+    ...(d.artifact.marginText !== undefined ? { marginText: d.artifact.marginText } : {}) };
 }

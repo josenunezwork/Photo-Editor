@@ -381,6 +381,16 @@ describe('projectMethodBrandMarkUi', () => {
       overflow: [],
       details: [],
     });
+
+    expect(formatMethodResultCardMarks({
+      markAction: 'replaced',
+      marginTextLeftOut: true,
+      enlargementLabel: '1.1x',
+    })).toEqual({
+      visible: [COPY.logoReplaced, COPY.marginTextLeftOut],
+      overflow: [COPY.productEnlarged('1.1×')],
+      details: [],
+    });
   });
 
   it('changes logoFramePreviewKey whenever any frame-affecting setting, logo byte, or sample content version changes', () => {

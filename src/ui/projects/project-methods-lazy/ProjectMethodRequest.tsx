@@ -9,7 +9,7 @@ import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -33,6 +33,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly markSet?: BrandMarkSet | null;
   readonly markScopeLabel?: string;
   readonly firstSample?: LibraryDocumentRef;
+  readonly hasMarginText?: boolean;
 }
 
 function marginPercent(margin: number) {
@@ -72,11 +73,12 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, hasMarginText = false, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
   const anchorHelpId = useId();
+  const marginTextHelpId = useId();
   const sizeHelpId = useId();
   const sizeErrorId = useId();
   const largerSizeId = useId();
@@ -109,6 +111,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const maxEnlargement = settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT;
   const whenTooSmall = settings.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
+  const marginText = settings.marginText ?? HAND_BUILT_MARGIN_TEXT_DEFAULT;
+  const showMarginTextChoice = hasMarginText || settings.marginText === 'leave-out';
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
@@ -265,6 +269,29 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           tooFewPhotos={tooFewPhotosForLogos}
           whenTooSmall={whenTooSmall}
         />
+      ) : null}
+      {showMarginTextChoice ? (
+        <fieldset className="grid gap-1 text-[12px] text-primary" data-project-method-margin-text="true">
+          <legend className="mb-1">{COPY.marginTextTitle}</legend>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {([
+              ['check', COPY.marginTextCheck],
+              ['leave-out', COPY.marginTextLeaveOut],
+            ] as const).map(([value, label]) => (
+              <label className="flex items-center gap-1.5" key={value}>
+                <input
+                  aria-describedby={marginTextHelpId}
+                  checked={marginText === value}
+                  name="project-method-margin-text"
+                  onChange={() => onSettingsChange({ ...settings, marginText: value })}
+                  type="radio"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="text-[11px] text-secondary" id={marginTextHelpId}>{COPY.marginTextHelp}</p>
+        </fieldset>
       ) : null}
       <div className="grid gap-1">
         <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">

@@ -4,6 +4,7 @@ import {
   BRAND_MARK_LEARN_MAX_EDGE,
   buildLocalMethodMarkEvidence,
   createBrandMarkLearner,
+  detectOverlayText,
   type BrandMarkRaster,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -25,6 +26,12 @@ import {
 const CACHE_LIMIT = 4;
 const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
 const learnedMarkCache = new Map<string, BrandMarkSet>();
+const marginTextSetFlag = new WeakMap<BrandMarkSet, boolean>();
+
+/** Reports whether the set scanned by `learnProjectBrandMarks` contained at least one photo with margin text. */
+export function brandMarkSetHasMarginText(markSet: BrandMarkSet | null | undefined): boolean {
+  return markSet ? marginTextSetFlag.get(markSet) === true : false;
+}
 
 /** Stable stored-content identity key for one project photo reference (head, revisions, versions, replacement, provenance, and size — never filename or thumbnail). */
 export function documentContentVersionKey(doc: LibraryDocumentRef): string {
@@ -175,6 +182,7 @@ export async function learnProjectBrandMarks(
 
   const learner = createBrandMarkLearner();
   let unreadablePhotos = 0;
+  let foundMarginText = false;
   for (let i = 0; i < docs.length; i++) {
     signal?.throwIfAborted();
     const ref = docs[i]!;
@@ -182,11 +190,19 @@ export async function learnProjectBrandMarks(
     signal?.throwIfAborted();
     if (fitted) {
       learner.add(fitted);
+      if (!foundMarginText && detectOverlayText(fitted, null)?.kinds.includes('margin-text')) {
+        foundMarginText = true;
+      }
     } else if (readSource) {
       const full = await readSource(project, ref.id).catch(() => null);
       signal?.throwIfAborted();
-      if (full) learner.add({ width: full.width, height: full.height, rgba: full.rgba });
-      else unreadablePhotos++;
+      if (full) {
+        const raster = { width: full.width, height: full.height, rgba: full.rgba };
+        learner.add(raster);
+        if (!foundMarginText && detectOverlayText(raster, null)?.kinds.includes('margin-text')) {
+          foundMarginText = true;
+        }
+      } else unreadablePhotos++;
     } else {
       unreadablePhotos++;
     }
@@ -195,6 +211,7 @@ export async function learnProjectBrandMarks(
   signal?.throwIfAborted();
   const finished = learner.finish();
   const result: BrandMarkSet = unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
+  if (foundMarginText) marginTextSetFlag.set(result, true);
 
   if (isCacheableBrandMarkSet(result)) {
     if (learnedMarkCache.size >= CACHE_LIMIT) {
