@@ -1861,7 +1861,7 @@ export function createGeneralImageTaskController(
     view.goal,
     candidate.summary,
     ...view.requirements.map(requirement => requirement.text),
-    ...userDirections.map(direction => direction.text),
+    ...userDirections,
     ...view.journal.filter(entry => entry.event === 'plan' || entry.event === 'region').map(entry => entry.summary),
     ...(view.regions ?? []).map(region => region.id),
   ]);
