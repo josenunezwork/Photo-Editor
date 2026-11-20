@@ -34,6 +34,17 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation'
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
+//   2. Matte Admission and Consolidation          — Contour edge-agreement scoring, component consolidation, and capability subject-mask admission.
+//   3. Brand Mark and Overlay-Text Validation     — Template verification, overlay-text classification, replacement-logo matching, and matte mark clearing.
+//   4. Approved Detached Margin Marks             — Human-approved margin-mark template decoding and fail-closed leave-out application.
+//   5. Capability Exclusion-Mask Guards           — Product non-erasure, plain-backdrop ring verification, and post-mark exclusion composition.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Constants and Classical Subject Separation ──────────────────────────────
+
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
 export const LOCAL_OBJECT_ROUTE = 'local-object-model';
 export const CAPABILITY_SUBJECT_ROUTE = 'capability-subject-mask';
@@ -216,6 +227,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
     : (clipped || !verifiedPair) && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
   return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
 }
+
+// ── 2. Matte Admission and Consolidation ───────────────────────────────────────
 
 /** Thresholds for admitting a matte the classical routes did not produce (a local model's, or one an agent supplied). */
 export const SUBJECT_MATTE_ADMISSION = Object.freeze({
@@ -486,6 +499,8 @@ export function admittedMatteConfidence(measures: SubjectMatteMeasures): number 
   return 0.95 + 0.04 * Math.max(0, Math.min(1, (measures.edgeAgreement - floor) / (1 - floor)));
 }
 export { estimateStudioSweepField };
+
+// ── 3. Brand Mark and Overlay-Text Validation ──────────────────────────────────
 
 export interface LocalMethodMarkFindingInput {
   readonly template: string;
@@ -1020,6 +1035,8 @@ export function clearMarkFromAlpha(
   return { ok: true };
 }
 
+// ── 4. Approved Detached Margin Marks ──────────────────────────────────────────
+
 export type DecodedApprovedMarginMarks =
   | { readonly status: 'none' }
   | { readonly status: 'invalid' }
@@ -1137,6 +1154,8 @@ export function applyApprovedMarginMarks(
     marginTextLeftOut: true,
   };
 }
+
+// ── 5. Capability Exclusion-Mask Guards ────────────────────────────────────────
 
 const CAPABILITY_EXCLUSION_RING_MAX_STD = 14;
 const CAPABILITY_EXCLUSION_RING_MAX_BG_DIFF = 20;
