@@ -429,7 +429,7 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(res1.proposal.kind).toBe('plan');
     expect(warmCloseSessionSpy).not.toHaveBeenCalled();
 
-    const req2: GeneralImageModelRequest = { ...req1, routing: { route: 'repair', reason: 'repair' }, planAllowed: false, step: 2, feedback: 'Clean rim.' };
+    const req2: GeneralImageModelRequest = { ...req1, routing: { route: 'repair', reason: 'candidate-revision' }, planAllowed: false, step: 2, feedback: 'Clean rim.' };
     const res2 = await provider.propose(req2, signal());
     expect(res2.proposal.kind).toBe('finish');
     expect(res2.receipt.usage).toMatchObject({ inputTokens: 27_600, cachedInputTokens: 25_100 });

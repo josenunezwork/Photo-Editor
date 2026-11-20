@@ -826,7 +826,6 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 
 // ── 2. Service state and lifecycle ──────────────────────────────────────────
 
-/** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 /** Combines local-repair proposal/parent/mask with read-only SAM region masks while write permission stays clamped to localMask. */
 function assembleLocalRepairExperimentAssets(
   requestAssets: readonly GeneralImageAsset[],
@@ -842,6 +841,7 @@ function assembleLocalRepairExperimentAssets(
   ];
 }
 
+/** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   if (!Number.isSafeInteger(taskTimeoutMs) || taskTimeoutMs < 10_000 || taskTimeoutMs > 7_200_000) throw new TypeError('Invalid local worker task timeout.');

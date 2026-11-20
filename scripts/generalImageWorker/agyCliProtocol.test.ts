@@ -321,7 +321,7 @@ describe('Agy ACP protocol projection and admission', () => {
     const p2 = projectAgyRequest(makePlanner({
       step: 2, planAllowed: false, planRequired: false, remainingExperiments: 8, remainingModelCalls: 23,
       remainingTaskMs: 540_000, cycleEstimateMs: 120_000,
-      journal: [{ step: 1, kind: 'plan', summary: 'Planned recolor.' }],
+      journal: [{ sequence: 1, stage: 'plan', summary: 'Planned recolor.' }],
       requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'open' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'open' }],
     }));
     const p3 = projectAgyRequest(makePlanner({
@@ -331,11 +331,11 @@ describe('Agy ACP protocol projection and admission', () => {
       requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'open' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'open' }],
     }));
     const p4 = projectAgyRequest(makePlanner({
-      step: 6, routing: { route: 'repair', reason: 'repair' }, planAllowed: false, planRequired: false,
+      step: 6, routing: { route: 'repair', reason: 'candidate-revision' }, planAllowed: false, planRequired: false,
       remainingExperiments: 4, remainingModelCalls: 16, remainingTaskMs: 180_000, cycleEstimateMs: 120_000,
       regions: [region], previews: [sourcePreview, regionOverlay, { ...candidatePreview, assetId: 'previous-candidate' }],
       feedback: 'Pale rim remains along the left edge.',
-      requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'met' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'unmet' }],
+      requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'met' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'open' }],
     }));
 
     for (const turn of [p2, p3, p4]) {

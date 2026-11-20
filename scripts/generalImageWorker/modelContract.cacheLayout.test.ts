@@ -75,7 +75,7 @@ describe('prompt-cache layout', () => {
     // Turn 1 (planRequired with pythonTools + initial requirement) shares byte-identical stable metadata with Turn 2+ (planned requirements + flipped statuses).
     const toolkit = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'e'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
     const planTurn = { ...planner, step: 1, planAllowed: true, planRequired: true, requirements: [{ id: 'req-0', text: 'Initial raw goal.', status: 'open' as const }] };
-    const repairTurn = { ...laterPlanner(), requirements: [{ id: 'req-1', text: 'Recolor the truck.', status: 'met' as const }, { id: 'req-2', text: 'Clean left rim.', status: 'unmet' as const }] };
+    const repairTurn = { ...laterPlanner(), requirements: [{ id: 'req-1', text: 'Recolor the truck.', status: 'met' as const }, { id: 'req-2', text: 'Clean left rim.', status: 'open' as const }] };
     bindGeneralImagePythonToolContext(planTurn, toolkit, () => true);
     bindGeneralImagePythonToolContext(repairTurn, toolkit, () => true);
     const planContract = prepareGeneralImageModelContract(planTurn);
