@@ -15,7 +15,6 @@ import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from '@/ui/automation/ag
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
@@ -572,12 +571,11 @@ test('investigation shares admitted findings and exact close-ups while keeping t
     expect(turn.observations).toEqual([]);
     expect(JSON.stringify(turn)).not.toContain('author-only');
   }
-  // The critic's first review already carries a native full-frame crop of this 32 x 24 result, so its 3 x 4 close-up shows
-  // no new pixels: it is admitted as redundant (2d1937252), nothing is re-captured, and the critic gets one inspection-free verdict.
-  expect(turns[3]!.previews.some(preview => preview.role === 'candidate' && preview.width === 32 && preview.crop?.x === 0 && preview.crop.y === 0 && preview.crop.width === 32 && preview.crop.height === 24)).toBe(true);
-  expect(turns[4]!.previews.some(preview => preview.role === 'candidate' && preview.crop?.width === 3)).toBe(false);
-  expect(turns[4]!.previews).toEqual(turns[3]!.previews);
-  expect(turns[4]!.feedback).toBe(GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK);
+  // Fresh critic turns stay overview-first (no unrequested auto-crops): this 32 x 24 candidate arrives at native size,
+  // and the critic's explicit 3 x 4 focus close-up is attached once before remainingInspections drops to 0.
+  expect(turns[3]!.previews.some(preview => preview.role === 'candidate' && preview.width === 32 && preview.height === 24 && preview.crop === undefined)).toBe(true);
+  expect(turns[3]!.previews.every(preview => preview.crop === undefined)).toBe(true);
+  expect(turns[4]!.previews.some(preview => preview.role === 'candidate' && preview.crop?.x === 2 && preview.crop.y === 1 && preview.crop.width === 3 && preview.crop.height === 4)).toBe(true);
   expect(turns[4]!.remainingInspections).toBe(0);
   expect(turns[5]!.previews).toEqual(turns[4]!.previews);
   await expect(panel.getByText(COPY.localFindings, { exact: true })).toBeVisible();
