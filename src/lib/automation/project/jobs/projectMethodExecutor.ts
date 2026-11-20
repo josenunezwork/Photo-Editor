@@ -476,7 +476,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
               const failedVerdict = result.status === 'needs-check'
                 ? result.receipt.capabilityVerdicts?.find(v => !v.pass)
                 : undefined;
-              reason = failedVerdict ? failedVerdict.name : COPY.failedChecks;
+              reason = failedVerdict
+                ? failedVerdict.name
+                : result.status === 'needs-check' && result.receipt.failedCapability
+                  ? result.receipt.failedCapability.name
+                  : COPY.failedChecks;
               if (result.status === 'needs-check') {
                 const markFailure = result.receipt.failures.find(f => f === 'stale-mark-evidence' || f === 'invalid-mark-evidence');
                 if (markFailure) evidenceError = markFailure;

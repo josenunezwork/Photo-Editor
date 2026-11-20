@@ -21,6 +21,7 @@ import {
   isMethodCapabilityBindingEnabled,
   KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodCapabilityBinding,
+  type GeneralImageMethodCapabilityOutputKind,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
@@ -95,6 +96,8 @@ export interface LocalMethodSource {
      * means no person/animal detector ran). Forwarded to `post-subject` `subject-mask` admission.
      */
     readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+    /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
+    readonly failedCapability?: LocalMethodFailedCapability;
   };
   toneEvidence?: {
     readonly width: number;
@@ -185,6 +188,27 @@ export interface LocalMethodCapabilityVerdictRecord {
   readonly reasonCode: number;
   readonly reasonText: string;
 }
+export interface LocalMethodAppliedCapability {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly outputKind: GeneralImageMethodCapabilityOutputKind;
+  /** True when an exclusion-mask erased >0 pixels, a subject-mask supplied the cutout, or a pre-check ran. */
+  readonly acted: boolean;
+}
+export interface LocalMethodFailedCapability {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly outputKind: GeneralImageMethodCapabilityOutputKind;
+  /** Exact refusal token/code recorded for the holding step. */
+  readonly code: string;
+  /** Closed-table reason code (`1..15`) and plain sentence when `outputKind === 'verdict'`. */
+  readonly reasonCode?: number;
+  readonly reasonText?: string;
+  /** Measured values and expected pass band when `outputKind === 'measurement'` failed its pass band. */
+  readonly measuredValues?: readonly number[];
+  readonly expectedMin?: readonly number[];
+  readonly expectedMax?: readonly number[];
+}
 export interface LocalMethodReceipt {
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
@@ -204,6 +228,8 @@ export interface LocalMethodReceipt {
   readonly planDigest?: string;
   readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
   readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
+  readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
+  readonly failedCapability?: LocalMethodFailedCapability;
   readonly measurements?: {
     readonly sourceBounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
     readonly backgroundRgb: readonly number[] | null;
@@ -527,6 +553,29 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   let draft: LocalMethodCandidate | undefined;
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
+  const appliedCapabilities: LocalMethodAppliedCapability[] = [];
+  const recordAppliedCapability = (entry: LocalMethodAppliedCapability): void => {
+    appliedCapabilities.push(entry);
+    receipt = { ...receipt, appliedCapabilities: [...appliedCapabilities] };
+  };
+  const refuseCapability = (
+    binding: Pick<GeneralImageMethodCapabilityBinding, 'capabilityId' | 'name' | 'outputKind'>,
+    code: string,
+    failureToken: string,
+    extra?: Omit<LocalMethodFailedCapability, 'capabilityId' | 'name' | 'outputKind' | 'code'>,
+  ): LocalMethodResult => {
+    receipt = {
+      ...receipt,
+      failedCapability: {
+        capabilityId: binding.capabilityId,
+        name: binding.name,
+        outputKind: binding.outputKind,
+        code,
+        ...(extra ?? {}),
+      },
+    };
+    return refuse(failureToken);
+  };
   const start = performance.now();
   const ownedCapabilitySessions: CapabilitySandboxSession[] = [];
   const localCapabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
@@ -537,6 +586,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           ? { width: m.width, height: m.height, alpha: m.alpha instanceof Uint8Array ? m.alpha.slice() : m.alpha }
           : m))
       : input.evidence?.excludedMasks;
+    const clonedFailedCapability = input.evidence?.failedCapability && typeof input.evidence.failedCapability === 'object'
+      ? {
+          ...input.evidence.failedCapability,
+          ...(Array.isArray(input.evidence.failedCapability.measuredValues) ? { measuredValues: [...input.evidence.failedCapability.measuredValues] } : {}),
+          ...(Array.isArray(input.evidence.failedCapability.expectedMin) ? { expectedMin: [...input.evidence.failedCapability.expectedMin] } : {}),
+          ...(Array.isArray(input.evidence.failedCapability.expectedMax) ? { expectedMax: [...input.evidence.failedCapability.expectedMax] } : {}),
+        }
+      : input.evidence?.failedCapability;
     input = {
       ...input,
       ...(input.evidence
@@ -545,6 +602,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
               ...input.evidence,
               alpha: input.evidence.alpha?.slice(),
               ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: clonedExcludedMasks } : {}),
+              ...(clonedFailedCapability !== undefined ? { failedCapability: clonedFailedCapability } : {}),
             },
           }
         : {}),
@@ -643,10 +701,18 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const preSubjectCap = activeCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
     if (preSubjectCap) {
       const exec = await executeBoundCapability(preSubjectCap, source);
-      if (!exec.ok) return refuse(exec.reason);
-      if (exec.result.kind !== 'exclusion-mask') return refuse('capability-output-invalid');
+      if (!exec.ok) return refuseCapability(preSubjectCap, exec.reason, exec.reason);
+      if (exec.result.kind !== 'exclusion-mask') {
+        return refuseCapability(preSubjectCap, 'capability-output-invalid', 'capability-output-invalid');
+      }
       const exclusionOutcome = applyCapabilityExclusionMask(source, exec.result.mask);
-      if (!exclusionOutcome.ok) return refuse(exclusionOutcome.reason);
+      if (!exclusionOutcome.ok) return refuseCapability(preSubjectCap, exclusionOutcome.reason, exclusionOutcome.reason);
+      recordAppliedCapability({
+        capabilityId: preSubjectCap.capabilityId,
+        name: preSubjectCap.name,
+        outputKind: 'exclusion-mask',
+        acted: exclusionOutcome.applied,
+      });
       if (exclusionOutcome.applied) {
         appliedExclusion = exclusionOutcome;
         capExclusionMask = exclusionOutcome.mask;
@@ -714,7 +780,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       let hasMeasurements = false;
       for (const binding of preCheckCapabilities) {
         const exec = await executeBoundCapability(binding, cleanSource);
-        if (!exec.ok) return refuse(exec.reason);
+        if (!exec.ok) return refuseCapability(binding, exec.reason, exec.reason);
         if (binding.outputKind === 'measurement' && exec.result.kind === 'measurement') {
           const vals = Array.from(exec.result.values);
           recordedMeasurements[binding.capabilityId] = vals;
@@ -725,10 +791,25 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             for (let i = 0; i < vals.length; i++) {
               const v = vals[i]!;
               if (v < passMin[i]! || v > passMax[i]!) {
-                return refuse('capability-measurement-out-of-range');
+                return refuseCapability(
+                  binding,
+                  'capability-measurement-out-of-range',
+                  'capability-measurement-out-of-range',
+                  {
+                    measuredValues: [...vals],
+                    expectedMin: [...passMin],
+                    expectedMax: [...passMax],
+                  },
+                );
               }
             }
           }
+          recordAppliedCapability({
+            capabilityId: binding.capabilityId,
+            name: binding.name,
+            outputKind: 'measurement',
+            acted: true,
+          });
         } else if (binding.outputKind === 'verdict' && exec.result.kind === 'verdict') {
           recordedVerdicts.push({
             capabilityId: binding.capabilityId,
@@ -739,8 +820,22 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           });
           receipt = { ...receipt, capabilityVerdicts: [...recordedVerdicts] };
           if (!exec.result.pass) {
-            return refuse(`capability-verdict:${binding.name}`);
+            return refuseCapability(
+              binding,
+              'capability-verdict',
+              `capability-verdict:${binding.name}`,
+              {
+                reasonCode: exec.result.reasonCode,
+                reasonText: exec.result.reasonText,
+              },
+            );
           }
+          recordAppliedCapability({
+            capabilityId: binding.capabilityId,
+            name: binding.name,
+            outputKind: 'verdict',
+            acted: true,
+          });
         }
       }
       if (hasMeasurements) {
@@ -778,7 +873,26 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
     const postSubjectCap = activeCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
-    if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
+    if (requiresSubject && postSubjectCap && subject?.route === CAPABILITY_SUBJECT_ROUTE) {
+      if (subject.alpha) {
+        recordAppliedCapability({
+          capabilityId: postSubjectCap.capabilityId,
+          name: postSubjectCap.name,
+          outputKind: 'subject-mask',
+          acted: true,
+        });
+      } else {
+        receipt = {
+          ...receipt,
+          failedCapability: input.evidence?.failedCapability ?? {
+            capabilityId: postSubjectCap.capabilityId,
+            name: postSubjectCap.name,
+            outputKind: 'subject-mask',
+            code: subject.reason ?? 'capability-execution-failed',
+          },
+        };
+      }
+    } else if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
       const personRefused = subject?.reason?.includes('person-or-animal') === true;
       // Fail-closed: if local SAM ran (`sam31*`) and did not attach its `excludedMasks`, never admit a
       // post-subject capability mask blind to SAM's person/animal detections.
@@ -788,8 +902,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         && input.evidence.excludedMasks === undefined;
       if (!personRefused && !samRanWithoutExclusions) {
         const exec = await executeBoundCapability(postSubjectCap, cleanSource);
-        if (!exec.ok) return refuse(exec.reason);
-        if (exec.result.kind !== 'subject-mask') return refuse('capability-output-invalid');
+        if (!exec.ok) return refuseCapability(postSubjectCap, exec.reason, exec.reason);
+        if (exec.result.kind !== 'subject-mask') {
+          return refuseCapability(postSubjectCap, 'capability-output-invalid', 'capability-output-invalid');
+        }
         if (exec.result.nonZeroPixels > 0) {
           const consolidated = consolidateCapabilitySubjectMatte(
             exec.result.mask,
@@ -803,7 +919,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             capWorking.width,
             capWorking.height,
           );
-          if (!resampledExcluded.ok) return refuse('capability-subject-mask:invalid-excluded-masks');
+          if (!resampledExcluded.ok) {
+            return refuseCapability(
+              postSubjectCap,
+              'capability-subject-mask:invalid-excluded-masks',
+              'capability-subject-mask:invalid-excluded-masks',
+            );
+          }
           const workingCapMask = resampleAlphaArea(
             consolidated.mask,
             source.width,
@@ -818,16 +940,17 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             excluded: resampledExcluded.masks,
           });
           if (assessed.reason) {
+            const code = `capability-subject-mask:${assessed.reason}`;
             receipt = {
               ...receipt,
               subject: {
                 confidence: 0,
-                reason: `capability-subject-mask:${assessed.reason}`,
+                reason: code,
                 route: CAPABILITY_SUBJECT_ROUTE,
                 borderContact: assessed.measures.frameContact,
               },
             };
-            return refuse(`capability-subject-mask:${assessed.reason}`);
+            return refuseCapability(postSubjectCap, code, code);
           }
           subject = {
             alpha: consolidated.mask,
@@ -837,6 +960,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             borderContact: assessed.measures.frameContact,
             allowedPieces: consolidated.pieces,
           };
+          recordAppliedCapability({
+            capabilityId: postSubjectCap.capabilityId,
+            name: postSubjectCap.name,
+            outputKind: 'subject-mask',
+            acted: true,
+          });
+        } else {
+          recordAppliedCapability({
+            capabilityId: postSubjectCap.capabilityId,
+            name: postSubjectCap.name,
+            outputKind: 'subject-mask',
+            acted: false,
+          });
         }
       }
     }
@@ -844,7 +980,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const { alpha: _alpha, allowedPieces: _allowedPieces, excludedMasks: _excludedMasks, ...summary } = subject;
       receipt = { ...receipt, subject: summary };
     }
-    if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
+    if (requiresSubject && !subject?.alpha) {
+      if (input.evidence?.failedCapability && !receipt.failedCapability) {
+        receipt = { ...receipt, failedCapability: input.evidence.failedCapability };
+      }
+      return refuse(subject?.reason ?? 'subject-evidence-unavailable');
+    }
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
     for (const helper of artifact.helpers) {
       if ((helper.op === 'subject-evidence' || helper.op === 'cutout-subject') && helper.policy === 'admitted-matte' && !input.evidence?.alpha) return refuse('admitted-matte-required');
