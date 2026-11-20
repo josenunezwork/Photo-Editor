@@ -1,5 +1,5 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
@@ -12,6 +12,21 @@ import { generalImageMoney } from './generalImageMoney';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
+
+function formatEditableImageLimit(micros: number): string {
+  const clamped = Math.max(0, Math.round(Number.isFinite(micros) ? micros : 0));
+  return clamped % 10_000 === 0
+    ? (clamped / 1_000_000).toFixed(2)
+    : (clamped / 1_000_000).toFixed(3);
+}
+
+function parseImageLimitMicros(raw: string): number {
+  const cleaned = raw.replace(/[$,\s]/g, '');
+  if (!cleaned) return 0;
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Math.min(100_000_000, Math.max(0, Math.round(parsed * 1_000_000)));
+}
 
 /** Counts 8-connected marked regions in a feathered float mask, downsampling large photos to stay sub-millisecond. */
 export function countFeatheredMaskAreas(mask: Float32Array, width: number, height: number): number {
@@ -230,6 +245,8 @@ export interface GeneralImageSendCardProps {
  */
 export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
+  const [editingLimit, setEditingLimit] = useState(false);
+  const [limitDraft, setLimitDraft] = useState('');
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
   const service = worker?.imageService ?? null;
@@ -321,14 +338,22 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <input
             id={`${id}-image-cost`}
             aria-invalid={allowanceTooLow || undefined}
-            className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
-            type="number"
-            min={String(minSingleImageHoldMicros / 1_000_000)}
-            max="100"
-            step="0.01"
-            value={maxImageCostMicros / 1_000_000}
+            className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] tabular-nums text-primary"
+            type="text"
+            inputMode="decimal"
+            value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros)}
             disabled={sending}
-            onChange={event => onMaxImageCostMicrosChange?.(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))}
+            onFocus={event => {
+              setEditingLimit(true);
+              setLimitDraft(formatEditableImageLimit(maxImageCostMicros));
+              event.currentTarget.select();
+            }}
+            onBlur={() => setEditingLimit(false)}
+            onChange={event => {
+              const numeric = event.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+              if (editingLimit) setLimitDraft(numeric);
+              onMaxImageCostMicrosChange?.(parseImageLimitMicros(numeric));
+            }}
           />
         </label>
         {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
@@ -353,7 +378,6 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {COPY.sendWithoutPhoto}
       </button>
     </div>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.kept}</p>
     <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
       {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside What Is Shared. */}
       <details data-general-image-shared="true" className="min-w-0 flex-1">

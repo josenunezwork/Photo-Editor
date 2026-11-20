@@ -208,9 +208,9 @@ describe('image-service allowance and hold policy', () => {
       />,
     );
 
-    const input = await screen.findByRole('spinbutton', { name: SEND_COPY.imageLimit }) as HTMLInputElement;
-    expect(input.value).toBe('1');
-    expect(input.min).toBe('1.5');
+    const input = await screen.findByRole('textbox', { name: SEND_COPY.imageLimit }) as HTMLInputElement;
+    expect(input.value).toBe('$1.00');
+    expect(input.inputMode).toBe('decimal');
     expect(input.getAttribute('aria-invalid')).toBe('true');
 
     const sendWithPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
@@ -224,7 +224,7 @@ describe('image-service allowance and hold policy', () => {
 
     // Clicking the card's fix button raises the allowance to the $1.50 hold and unblocks both Send buttons.
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.raiseLimitTo('$1.50') }));
-    expect(input.value).toBe('1.5');
+    expect(input.value).toBe('$1.50');
     expect(sendWithPhoto.disabled).toBe(false);
     expect(sendWithoutPhoto.disabled).toBe(false);
     expect(screen.queryByText(SEND_COPY.rememberedAllowanceTooLow('$1.00', '$1.50'))).toBeNull();

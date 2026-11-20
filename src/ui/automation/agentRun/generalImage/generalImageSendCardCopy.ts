@@ -36,7 +36,6 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send, and Let It See the Photo',
   sendWithoutPhoto: 'Send without the preview',
-  kept: 'Ask uses this choice for your next requests in this tab. Change it in Engine Options.',
   moreOptions: 'More Options',
   connecting: 'Connecting to the engine…',
   sending: 'Sending…',

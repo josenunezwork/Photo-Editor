@@ -176,14 +176,15 @@ it('says each thing once with plain display names, single money line beside Send
   expect(checkbox.checked).toBe(false);
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
-  expect(screen.queryByRole('spinbutton', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')).toBeNull();
-  // No raw tool/model IDs, no duplicate engine-ready pill, no model-charge sentence on the card face for a subscription CLI.
+  // No raw tool/model IDs, no duplicate engine-ready pill, no tab-persistence footnote, no model-charge sentence on the card face for a subscription CLI.
   const untickedFace = cardFaceText(container);
   expect(untickedFace).not.toContain('codex-cli');
   expect(untickedFace).not.toContain('gpt-6.2-sol');
   expect(untickedFace).not.toContain('gemini-nano-banana-2.1');
   expect(untickedFace).not.toContain('This photo goes to the engine');
+  expect(untickedFace).not.toContain('Ask uses this choice for your next requests in this tab.');
   expect(untickedFace).not.toContain('$');
   // Raw identifiers and planner spending limit live inside What Is Shared (Details).
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
@@ -197,7 +198,8 @@ it('says each thing once with plain display names, single money line beside Send
   fireEvent.click(checkbox);
   expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
 
-  // Ticked with settled receipt: plain names, Image limit with no paragraph under it, and money ONCE next to Send.
+  // Ticked with settled receipt: plain names, currency-formatted Image limit with numeric editing, and money ONCE next to Send.
+  const onMaxImageCostMicrosChange = vi.fn();
   rerender(
     <GeneralImageSendCard
       goal="Make the glass look real"
@@ -208,7 +210,7 @@ it('says each thing once with plain display names, single money line beside Send
       onAllowImageServicesChange={onAllowImageServicesChange}
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
-      onMaxImageCostMicrosChange={vi.fn()}
+      onMaxImageCostMicrosChange={onMaxImageCostMicrosChange}
       typicalImageMicros={50_000}
       paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)}
       sending={false}
@@ -219,18 +221,28 @@ it('says each thing once with plain display names, single money line beside Send
   );
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
   expect(screen.getByText('The marked area goes to the image service (Gemini).')).toBeTruthy();
-  const limitInput = screen.getByRole('spinbutton', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
-  expect(limitInput.value).toBe('2');
+  const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
+  expect(limitInput.value).toBe('$2.00');
+  expect(limitInput.inputMode).toBe('decimal');
   expect(limitInput.getAttribute('aria-describedby')).toBeNull();
+  // Focusing switches to numeric editing without "$"; blurring restores formatted currency.
+  fireEvent.focus(limitInput);
+  expect(limitInput.value).toBe('2.00');
+  fireEvent.change(limitInput, { target: { value: '3.5abc' } });
+  expect(limitInput.value).toBe('3.5');
+  expect(onMaxImageCostMicrosChange).toHaveBeenLastCalledWith(3_500_000);
+  fireEvent.blur(limitInput);
+  expect(limitInput.value).toBe('$2.00');
   const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
   expect(paidHoldEl?.textContent).toBe('1 image · up to $1.50 held of $2.00 · usually about $0.05');
-  // Money appears strictly once on the card face (only inside the paid-hold line beside Send).
+  // Money appears strictly once in card-face prose (only inside the paid-hold line beside Send); no tab-persistence footnote.
   const tickedFaceWithoutHold = (() => {
     const clone = container.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('details, [data-general-image-paid-hold]').forEach(el => el.remove());
     return clone.textContent ?? '';
   })();
   expect(tickedFaceWithoutHold).not.toContain('$');
+  expect(tickedFaceWithoutHold).not.toContain('Ask uses this choice for your next requests in this tab.');
   expect(tickedFaceWithoutHold).not.toContain('codex-cli');
   expect(tickedFaceWithoutHold).not.toContain('gemini-nano-banana-2.1');
 

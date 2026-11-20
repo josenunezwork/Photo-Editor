@@ -432,7 +432,7 @@ describe('starter send review with remembered choices', () => {
     expect(screen.getByText(SETUP_COPY.imageServicesOn)).toBeTruthy();
     expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
     expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByRole('spinbutton', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('1');
+    expect((screen.getByRole('textbox', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('$1.00');
     expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.25 held of $1.00');
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
@@ -454,7 +454,7 @@ describe('starter send review with remembered choices', () => {
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
     expect(screen.getByText(CARD.imageServiceRecipient('Gemini'))).toBeTruthy();
-    expect((screen.getByRole('spinbutton', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('2');
+    expect((screen.getByRole('textbox', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('$2.00');
     expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 held of $2.00');
 
     const send = screen.getByRole('button', { name: CARD.sendWithPhoto });
