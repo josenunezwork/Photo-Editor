@@ -600,4 +600,149 @@ describe('Agy warm ACP server runner', () => {
       await runner.close();
     }
   }, 15_000);
+
+  it('returns within 50 ms of the final result frame on both warm-server and single-turn paths without waiting for teardown', async () => {
+    const warmExecutable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      // Keep the warm server resident even if idle; runTurn must return without waiting for process exit.
+      const keepAlive = setInterval(() => {}, 1000);
+      let nextSess = 0;
+      rl.on('close', () => clearInterval(keepAlive));
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'fast-' + (++nextSess), configOptions: [] } }));
+        } else if (msg.method === 'session/set_model' || msg.method === 'session/close') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const emittedAt = Date.now();
+          const payload = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: String(emittedAt), unmet: ['none'] } });
+          console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 5 } } }));
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    try {
+      // Warm up turn 1, then measure turn 2 post-final-frame latency on the resident warm server.
+      await runner.runTurn({
+        executable: warmExecutable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'warmup' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+
+      const warmRes = await runner.runTurn({
+        executable: warmExecutable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'measure' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      const warmReturnedAt = Date.now();
+      expect(warmRes.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+      const warmAdmitted = admitAgyStream(warmRes.stdout, sampleRequest, 64_000, 8192, warmRes.expectedIds);
+      expect(warmAdmitted.error).toBeNull();
+      const warmEmittedAt = Number((warmAdmitted.proposal as { summary: string }).summary);
+      expect(warmReturnedAt - warmEmittedAt).toBeLessThan(50);
+
+      // Warm server process is still alive after runTurn returns and is reaped cleanly on runner.close().
+      const warmPid = warmRes.receipt.pid!;
+      expect(() => process.kill(-warmPid, 0)).not.toThrow();
+      await runner.close();
+      expect(() => process.kill(-warmPid, 0)).toThrow();
+    } finally {
+      await runner.close().catch(() => undefined);
+    }
+
+    // Single-turn runAgyCliProcess also wakes immediately on the child's close event (< 50 ms from final frame).
+    const singleRes = await invoke(warmExecutable, { model: 'gemini-4-neon-low', effort: 'low' });
+    const singleReturnedAt = Date.now();
+    expect(singleRes.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+    const singleAdmitted = admitAgyStream(singleRes.stdout, sampleRequest, 64_000, 8192);
+    expect(singleAdmitted.error).toBeNull();
+    const singleEmittedAt = Number((singleAdmitted.proposal as { summary: string }).summary);
+    expect(singleReturnedAt - singleEmittedAt).toBeLessThan(50);
+  }, 15_000);
+
+  it('reaps the entire warm server process group when aborted during session/new or on a hung session/close', async () => {
+    const hungNewExecutable = await fixture(`
+      const { spawn } = require('node:child_process');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      // Spawn a grandchild in the same process group and ignore stdin EOF so teardown must signal the group.
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      setInterval(() => {}, 1000);
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        }
+        // Intentionally hang session/new without replying.
+      });
+    `);
+
+    const hungPromptAndCloseExecutable = await fixture(`
+      const { spawn } = require('node:child_process');
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      setInterval(() => {}, 1000);
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'stuck-1', configOptions: [] } }));
+        } else if (msg.method === 'session/set_model') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        }
+        // Intentionally ignore session/prompt, session/cancel, and session/close.
+      });
+    `);
+
+    const runner1 = createAgyAcpWarmRunner();
+    try {
+      const abortCtrl = new AbortController();
+      const aborted = await runner1.runTurn({
+        executable: hungNewExecutable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'abort-during-new' }],
+        deadline: performance.now() + 8000,
+        onStart: () => { setTimeout(() => abortCtrl.abort(), 50); },
+      }, abortCtrl.signal);
+      expect(aborted.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true });
+      const reapedPid = aborted.receipt.pid!;
+      expect(reapedPid).toBeGreaterThan(0);
+      expect(() => process.kill(-reapedPid, 0)).toThrow();
+    } finally {
+      await runner1.close().catch(() => undefined);
+    }
+
+    const runner2 = createAgyAcpWarmRunner();
+    try {
+      const abortCtrl = new AbortController();
+      const aborted = await runner2.runTurn({
+        executable: hungPromptAndCloseExecutable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'abort-hung-close' }],
+        deadline: performance.now() + 8000,
+        onStart: () => { setTimeout(() => abortCtrl.abort(), 80); },
+      }, abortCtrl.signal);
+      expect(aborted.receipt).toMatchObject({ failure: 'aborted', groupAbsent: true, workspaceRemoved: true });
+      const reapedPid = aborted.receipt.pid!;
+      expect(reapedPid).toBeGreaterThan(0);
+      expect(() => process.kill(-reapedPid, 0)).toThrow();
+    } finally {
+      await runner2.close().catch(() => undefined);
+    }
+  }, 15_000);
 });

@@ -59,7 +59,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
   const promptBlocks: AgyPromptBlock[] = [];
   let imageCount = 0;
-  let totalBytes = Buffer.byteLength(systemAppend) + Buffer.byteLength(schemaText) + Buffer.byteLength(schemaLead);
+  let totalBytes = Buffer.byteLength(systemAppend) + Buffer.byteLength(schemaLead);
   for (const part of generalImageModelInputParts(contract)) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);

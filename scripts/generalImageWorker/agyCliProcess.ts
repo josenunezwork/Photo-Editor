@@ -48,7 +48,48 @@ export type AgyCliEffort = typeof AGY_CLI_EFFORTS[number];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 const MAX_STDOUT = 4 * 1024 * 1024;
 const MAX_STDERR = 256 * 1024;
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/** Resolves as soon as `promise` settles or `deadline` (performance.now() clock) arrives, clearing its timer immediately. */
+function waitUntilOrSettled(promise: Promise<unknown>, deadline: number): Promise<void> {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, remaining);
+    promise.then(finish, finish);
+  });
+}
+
+/**
+ * Waits event-driven for the child's `close` event up to `deadline`, then confirms the detached process group is absent.
+ * Only when an orphan grandchild outlives the direct child does it check `groupAbsent` with a short bounded backoff.
+ */
+async function waitForChildCollection(
+  isClosed: () => boolean,
+  closePromise: Promise<void>,
+  pid: number | null,
+  deadline: number,
+): Promise<boolean> {
+  if (!isClosed()) {
+    await waitUntilOrSettled(closePromise, deadline);
+  }
+  if (!isClosed()) return false;
+  if (pid === null) return true;
+  let stepMs = 2;
+  while (!groupAbsent(pid)) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return false;
+    await new Promise<void>(resolve => setTimeout(resolve, Math.min(stepMs, remaining)));
+    stepMs = Math.min(10, stepMs * 2);
+  }
+  return true;
+}
 
 function active(signal: AbortSignal, deadline: number): void {
   if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.');
@@ -98,20 +139,48 @@ export async function verifyAgyExecutable(
   let closed = false;
   let code: number | null = null;
   let failed = false;
-  child.stdout.on('data', (chunk: Buffer) => { size += chunk.length; if (size <= 1024) output += chunk.toString('utf8'); else failed = true; });
-  child.stderr.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 1024) failed = true; });
-  child.on('error', () => { failed = true; });
-  child.on('close', value => { closed = true; code = value; });
-  while (!closed && !failed && !signal.aborted && performance.now() < workEnd) await sleep(10);
+  let resolveClose!: () => void;
+  const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+  let resolveWork!: () => void;
+  const workPromise = new Promise<void>(resolve => { resolveWork = resolve; });
+  const onAbort = () => resolveWork();
+  child.stdout.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= 1024) output += chunk.toString('utf8');
+    else { failed = true; resolveWork(); }
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > 1024) { failed = true; resolveWork(); }
+  });
+  child.once('error', () => {
+    failed = true;
+    if (child.pid === undefined) { closed = true; resolveClose(); }
+    resolveWork();
+  });
+  child.once('close', value => {
+    closed = true;
+    code = value;
+    resolveClose();
+    resolveWork();
+  });
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    if (!closed && !failed && !signal.aborted) {
+      await waitUntilOrSettled(workPromise, workEnd);
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
   const pid = child.pid ?? null;
   if (pid !== null && !groupAbsent(pid)) {
     try { killGroup(pid, 'SIGTERM'); } catch { failed = true; }
     const termEnd = Math.min(probeDeadline - 50, performance.now() + Math.min(250, Math.max(0, (probeDeadline - performance.now()) / 2)));
-    while ((!closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+    await waitForChildCollection(() => closed, closePromise, pid, termEnd);
     if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { failed = true; }
   }
-  while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < probeDeadline) await sleep(10);
-  if (!closed || pid !== null && !groupAbsent(pid)) throw new AgyCliCleanupUncertainError();
+  const collected = await waitForChildCollection(() => closed, closePromise, pid, probeDeadline);
+  if (!collected) throw new AgyCliCleanupUncertainError();
   if (failed || signal.aborted || performance.now() >= workEnd || code !== 0) throw new Error('The planner executable version is not approved.');
   if (output !== profile.versionLine + '\n') {
     throw new PlannerExecutableProfileError(
@@ -269,6 +338,17 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];
   let errorText = '';
+  let resolveClose!: () => void;
+  const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+  let resolveWork!: () => void;
+  const workPromise = new Promise<void>(resolve => { resolveWork = resolve; });
+
+  const clearInactivity = () => {
+    if (inactivityTimer !== null) {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = null;
+    }
+  };
 
   const sendCancelIfActive = () => {
     if (sessionId !== null && child?.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
@@ -280,12 +360,16 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
   const stop = (reason: NonNullable<AgyProcessReceipt['failure']>) => {
     failure ??= reason;
+    clearInactivity();
     if (reason === 'aborted' || reason === 'deadline' || reason === 'inactivity') sendCancelIfActive();
     if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+    resolveWork();
   };
   const armInactivity = () => {
-    if (inactivityTimer) clearTimeout(inactivityTimer);
-    inactivityTimer = setTimeout(() => stop('inactivity'), inactivityTimeoutMs);
+    clearInactivity();
+    if (failure === null && !promptDone && !protocolErrored) {
+      inactivityTimer = setTimeout(() => stop('inactivity'), inactivityTimeoutMs);
+    }
   };
   const abort = () => stop('aborted');
   const workEnd = input.deadline - 4000;
@@ -311,7 +395,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     let latestConfigOptions: unknown = null;
 
     const sendPrompt = () => {
-      if (sessionId === null) { protocolErrored = true; child?.stdin?.end(); return; }
+      if (sessionId === null) { protocolErrored = true; clearInactivity(); child?.stdin?.end(); resolveWork(); return; }
       sendJson({
         jsonrpc: '2.0',
         id: AGY_ACP_ID_PROMPT,
@@ -365,8 +449,10 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
       if (msg.error !== undefined) {
         protocolErrored = true;
+        clearInactivity();
         errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
         child?.stdin?.end();
+        resolveWork();
         return;
       }
 
@@ -394,7 +480,9 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       if (msg.id === AGY_ACP_ID_SESSION_NEW && isRecord(msg.result)) {
         if (typeof msg.result.sessionId !== 'string' || !msg.result.sessionId) {
           protocolErrored = true;
+          clearInactivity();
           child?.stdin?.end();
+          resolveWork();
           return;
         }
         sessionId = msg.result.sessionId;
@@ -422,12 +510,14 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
       if (msg.id === AGY_ACP_ID_PROMPT) {
         promptDone = true;
+        clearInactivity();
         child?.stdin?.end();
+        resolveWork();
       }
     };
 
-    child.once('close', code => { exitCode = code; closed = true; if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; } });
-    child.once('error', () => stop('spawn-error'));
+    child.once('close', code => { exitCode = code; closed = true; clearInactivity(); resolveClose(); resolveWork(); });
+    child.once('error', () => { if (pid === null) { closed = true; resolveClose(); } stop('spawn-error'); });
     child.stdin!.on('error', () => { if (!promptDone && !protocolErrored) stop('stdin-error'); });
     child.stdout!.on('data', (chunk: Buffer) => {
       if (chunk.length > 0 && failure === null && !promptDone) armInactivity();
@@ -460,31 +550,30 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       });
     }
 
-    while (!closed && !promptDone && !protocolErrored && failure === null && performance.now() < workEnd) {
-      await sleep(10);
+    if (!closed && !promptDone && !protocolErrored && failure === null) {
+      await waitUntilOrSettled(workPromise, workEnd);
     }
     if ((promptDone || protocolErrored) && !closed && failure === null) {
       // Allow the stdio ACP server a brief window to exit cleanly on stdin EOF before group teardown.
       const graceEnd = Math.min(performance.now() + 500, workEnd);
-      while (!closed && performance.now() < graceEnd) await sleep(10);
+      await waitUntilOrSettled(closePromise, graceEnd);
     }
     if (!closed && !promptDone && !protocolErrored && failure === null) stop('deadline');
   } catch {
     failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error';
   } finally {
     if (timer) clearTimeout(timer);
-    if (inactivityTimer) clearTimeout(inactivityTimer);
+    clearInactivity();
     signal.removeEventListener('abort', abort);
     if (child) {
       if (pid !== null && !groupAbsent(pid)) {
         try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
         const termEnd = Math.min(performance.now() + 3000, input.deadline - 500);
-        while ((!closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+        await waitForChildCollection(() => closed, closePromise, pid, termEnd);
         if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
       }
       const collectEnd = Math.min(performance.now() + 500, input.deadline);
-      while ((!closed || pid !== null && !groupAbsent(pid)) && performance.now() < collectEnd) await sleep(10);
-      absent = closed && (pid === null || groupAbsent(pid));
+      absent = await waitForChildCollection(() => closed, closePromise, pid, collectEnd);
     }
     if (absent) {
       removed = await removeWorkspaceBounded(workspace, input.deadline);
@@ -551,6 +640,8 @@ interface WarmAcpServer {
   readonly serverWorkspace: string;
   readonly child: ReturnType<typeof spawn>;
   readonly pid: number | null;
+  readonly closePromise: Promise<void>;
+  readonly resolveClose: () => void;
   exitCode: number | null;
   closed: boolean;
   broken: boolean;
@@ -578,6 +669,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
   let currentServer: WarmAcpServer | null = null;
   let startingServer: Promise<WarmAcpServer> | null = null;
   let runnerClosed = false;
+  const runnerAbort = new AbortController();
 
   const sendRaw = (server: WarmAcpServer, text: string): boolean => {
     if (server.closed || server.broken || !server.child.stdin || server.child.stdin.destroyed || server.child.stdin.writableEnded) {
@@ -617,21 +709,20 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           server.child.stdin.end();
         }
       } catch { /* Ignore stdin close error during teardown. */ }
-      if (!server.closed) {
+      if (!server.closed && server.brokenReason !== 'output-limit') {
         const graceEnd = Math.min(performance.now() + 250, deadline - 1000);
-        while (!server.closed && performance.now() < graceEnd) await sleep(10);
+        await waitUntilOrSettled(server.closePromise, graceEnd);
       }
       if (pid !== null && !groupAbsent(pid)) {
         try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
         const termEnd = Math.min(performance.now() + 2500, deadline - 500);
-        while ((!server.closed || !groupAbsent(pid)) && performance.now() < termEnd) await sleep(10);
+        await waitForChildCollection(() => server.closed, server.closePromise, pid, termEnd);
         if (!groupAbsent(pid)) {
           try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
         }
       }
       const collectEnd = Math.min(performance.now() + 500, deadline);
-      while ((!server.closed || (pid !== null && !groupAbsent(pid))) && performance.now() < collectEnd) await sleep(10);
-      const absent = server.closed && (pid === null || groupAbsent(pid));
+      const absent = await waitForChildCollection(() => server.closed, server.closePromise, pid, collectEnd);
       const workspaceRemoved = absent ? await removeWorkspaceBounded(server.serverWorkspace, Math.max(deadline, performance.now() + 500)) : false;
       return Object.freeze({ groupAbsent: absent, workspaceRemoved, signalFailures });
     })();
@@ -709,11 +800,15 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       detached: true,
       stdio: 'pipe',
     });
+    let resolveClose!: () => void;
+    const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
     const server: WarmAcpServer = {
       executable,
       serverWorkspace,
       child,
       pid: child.pid ?? null,
+      closePromise,
+      resolveClose,
       exitCode: null,
       closed: false,
       broken: false,
@@ -807,9 +902,14 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     child.once('close', code => {
       server.exitCode = code;
       server.closed = true;
+      server.resolveClose();
       failServer(server, server.brokenReason ?? 'protocol-error');
     });
     child.once('error', () => {
+      if (server.pid === null) {
+        server.closed = true;
+        server.resolveClose();
+      }
       failServer(server, 'spawn-error');
     });
     child.stdin!.on('error', () => {
@@ -834,11 +934,12 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
     try {
       const initTimeout = Math.max(500, deadline - performance.now() - 4000);
+      const initSignal = AbortSignal.any([signal, runnerAbort.signal]);
       const { promise } = sendRpc(
         server,
         'initialize',
         { protocolVersion: 1, clientCapabilities: {} },
-        { timeoutMs: initTimeout, signal },
+        { timeoutMs: initTimeout, signal: initSignal },
       );
       const { msg, rawLine } = await promise;
       if (msg.error !== undefined || !isRecord(msg.result)) {
@@ -1119,6 +1220,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
         if (server) {
           const activeServer = server;
+          // If the turn failed before receiving a sessionId or flooded stdout, tear down the warm server rather than leaking an orphaned session.
+          if (turn.failure !== null && (turn.sessionId === null || turn.failure === 'output-limit')) {
+            failServer(activeServer, turn.failure);
+          }
           // Always close the session so turns never retain history or leak context on the warm server.
           if (turn.sessionId !== null && !activeServer.broken && !activeServer.closed) {
             const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, input.deadline - performance.now() - 500));
@@ -1186,6 +1291,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
     async close(): Promise<void> {
       runnerClosed = true;
+      if (!runnerAbort.signal.aborted) runnerAbort.abort();
       if (startingServer) {
         try {
           const booted = await startingServer;
