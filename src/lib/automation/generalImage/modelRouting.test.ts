@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { describe, expect, it } from 'vitest';
 import { isRepairableGeneralImageModelTurnFailure } from './errors';
-import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
+import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
 import { parseGeneralImageWorkerStatus, parseGeneralImageModelTurnResult } from './protocol';
 
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -47,11 +47,24 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerAdapterRevision: 'claude-cli-stream-json-v1' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerProvider: 'claude-cli' })).toBeNull();
   });
-  it('admits only the matched Antigravity CLI adapter pair', () => {
-    const agy = { ...policy, plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1' };
+  it('admits only the matched Antigravity CLI adapter pair and real subscription token bounds while keeping metered caps strict', () => {
+    const agy = { ...policy, plannerProvider: 'agy-cli' as const, plannerAdapterRevision: 'agy-cli-acp-v1' as const, maxInputTokens: 1_048_576, maxOutputTokens: 65_536 };
     expect(parseGeneralImageModelRoutingPolicy(agy)).toEqual(agy);
     expect(parseGeneralImageModelRoutingPolicy({ ...agy, plannerAdapterRevision: 'codex-cli-exec-json-v1' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...agy, plannerProvider: 'codex-cli' })).toBeNull();
+    // Metered providers keep strict 64,000 / 8,192 caps on policies, receipts, and usage admission.
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxInputTokens: 64_001 })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxOutputTokens: 8_193 })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, inputTokens: 64_001, estimatedCostMicros: 350 } })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, outputTokens: 8_193, estimatedCostMicros: 350 } })).toBeNull();
+    expect(isModelUsageWithinPolicy({ inputTokens: 64_001, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 }, policy)).toBe(false);
+    // Subscription ($0) receipts admit real counts for long turns without refusing them, while preserving cache invariants.
+    const longSubscriptionUsage = { inputTokens: 145_000, outputTokens: 24_500, cachedInputTokens: 62_000, cacheWriteTokens: 0, estimatedCostMicros: 0 };
+    const longSubscriptionReceipt = { ...receipt, reservedMicros: 1000, usage: longSubscriptionUsage };
+    expect(parseGeneralImageModelReceipt(longSubscriptionReceipt)).toEqual(longSubscriptionReceipt);
+    expect(isModelUsageWithinPolicy(longSubscriptionUsage, agy)).toBe(true);
+    expect(isModelUsageWithinPolicy({ inputTokens: 1_200_000, outputTokens: 90_000, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 }, agy)).toBe(true);
+    expect(parseGeneralImageModelReceipt({ ...longSubscriptionReceipt, usage: { ...longSubscriptionUsage, cachedInputTokens: 145_001 } })).toBeNull();
   });
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);

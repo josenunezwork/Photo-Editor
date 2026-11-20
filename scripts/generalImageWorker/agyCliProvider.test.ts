@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import {
   AGY_CLI_INACTIVITY_TIMEOUT_MS,
@@ -117,7 +117,7 @@ afterEach(() => { vi.resetAllMocks(); });
 describe('Agy CLI routing policy', () => {
   it('defaults to low/low/low/medium, applies family per-route efforts over model suffix unless explicit, and clamps models lacking low', () => {
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
-    expect(policy).toMatchObject({ plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1', maxInputTokens: 64_000, maxOutputTokens: 8192 });
+    expect(policy).toMatchObject({ plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1', maxInputTokens: 1_048_576, maxOutputTokens: 65_536 });
     expect(policy.routine).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
     expect(policy.repair).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
     expect(policy.critic).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
@@ -200,6 +200,47 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'low', chargedMicros: 0 });
     expect(vi.mocked(projectAgyRequest).mock.calls.at(-1)![0]).toBe(request);
     expect(vi.mocked(admitAgyStream).mock.calls.at(-1)![1]).toBe(request);
+  });
+
+  it('admits long completed Carbon turns with real token counts and $0 receipts admitted by the shared policy and receipt parsers', async () => {
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(success(stream(finish, {
+      inputTokens: 95_000,
+      outputTokens: 22_400,
+      cachedReadTokens: 48_000,
+      cachedWriteTokens: 0,
+      thoughtTokens: 14_000,
+      totalTokens: 165_400,
+    })));
+    const longResult = await backend().propose(request, signal());
+    expect(longResult.proposal).toEqual(finish.proposal);
+    expect(longResult.receipt.usage).toEqual({
+      inputTokens: 143_000,
+      outputTokens: 22_400,
+      cachedInputTokens: 48_000,
+      cacheWriteTokens: 0,
+      estimatedCostMicros: 0,
+    });
+    expect(parseGeneralImageModelReceipt(longResult.receipt)).toEqual(longResult.receipt);
+    expect(isModelUsageWithinPolicy(longResult.receipt.usage!, policy)).toBe(true);
+
+    // Even a completed turn exceeding 1M input / 64k output is recorded honestly and never refused for length.
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(success(stream(finish, {
+      inputTokens: 1_120_000,
+      outputTokens: 70_000,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      totalTokens: 1_190_000,
+    })));
+    const extremeResult = await backend().propose(request, signal());
+    expect(extremeResult.receipt.usage).toEqual({
+      inputTokens: 1_120_000,
+      outputTokens: 70_000,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      estimatedCostMicros: 0,
+    });
+    expect(parseGeneralImageModelReceipt(extremeResult.receipt)).toEqual(extremeResult.receipt);
+    expect(isModelUsageWithinPolicy(extremeResult.receipt.usage!, policy)).toBe(true);
   });
 
   it('reports auth and usage-limit failures once via onUnavailable and maps refusalCause', async () => {

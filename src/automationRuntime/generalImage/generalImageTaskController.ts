@@ -148,7 +148,7 @@ import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enfor
 import { renderRegionOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isRepairableGeneralImageModelTurnFailure, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
-import { generalImageModelCallCapacity, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { generalImageModelCallCapacity, isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
@@ -1791,7 +1791,7 @@ export function createGeneralImageTaskController(
       || receipt.policyId !== request.routingPolicyId || receipt.route !== request.routing.route
       || receipt.model !== policy[request.routing.route].model || receipt.reservedMicros > reservation.ceiling
       || (receipt.usage === null && receipt.reservedMicros !== reservation.ceiling)
-      || (receipt.usage !== null && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens))) {
+      || (receipt.usage !== null && !isModelUsageWithinPolicy(receipt.usage, policy))) {
       modelReceiptInvalid = true;
       throw new ModelAdmissionError(MODEL_COPY.invalidReceipt, 'invalid-receipt');
     }
@@ -3245,7 +3245,7 @@ export function createGeneralImageTaskController(
     }
     if (!result || result.outcome === 'uncertain' && result.receipt === null) return true;
     const receipt = parseGeneralImageModelReceipt(result.receipt);
-    if (!receipt || receipt.taskId !== taskId || receipt.intentEpoch !== revision || receipt.policyId !== policy.policyId || receipt.route !== 'expert-critic' || receipt.model !== policy['expert-critic'].model || receipt.reservedMicros > ceiling || receipt.usage === null && receipt.reservedMicros !== ceiling || receipt.usage !== null && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens)) { modelReceiptInvalid = true; return false; }
+    if (!receipt || receipt.taskId !== taskId || receipt.intentEpoch !== revision || receipt.policyId !== policy.policyId || receipt.route !== 'expert-critic' || receipt.model !== policy['expert-critic'].model || receipt.reservedMicros > ceiling || receipt.usage === null && receipt.reservedMicros !== ceiling || receipt.usage !== null && !isModelUsageWithinPolicy(receipt.usage, policy)) { modelReceiptInvalid = true; return false; }
     modelReserved -= ceiling - receipt.reservedMicros; taskModelReserved -= ceiling - receipt.reservedMicros;
     set({ modelCostMicros: modelReserved, modelReceipts: Object.freeze([...view.modelReceipts, receipt].slice(-modelCallCap * GENERAL_IMAGE_LIMITS.maxAssignmentTasks)) }); return true;
   };
