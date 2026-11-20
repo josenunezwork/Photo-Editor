@@ -7,6 +7,7 @@
  *
  * Pointer: threshold distance mirrors `thresholdDistance` in `scripts/catalogue/methodRun.ts`.
  */
+import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -17,17 +18,29 @@ import {
   PROJECT_METHODS_COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
   PROJECT_METHOD_SUBJECT_REASONS,
+  projectMethodCapabilityReasonText,
   projectMethodReasonText,
 } from './projectMethodsCopy';
 
 export type ProjectMethodNeedCheckGroupKind = keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS;
 
+export interface ProjectMethodNeedCheckCapabilityMeta {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly outputKind: CapabilityOutputKind;
+  readonly code: string;
+}
+
 export interface ProjectMethodNeedCheckGroup {
   readonly kind: ProjectMethodNeedCheckGroupKind;
+  /** Stable React key and identifier (`kind` for built-in groups, `'capability-held:<capabilityId>'` per step). */
+  readonly groupKey: string;
   readonly title: string;
   readonly fix: string;
   /** True when changing look settings (size, shape, margin, background or flush edges) can address this reason. */
   readonly canRetryWithSettings: boolean;
+  /** Populated when `kind === 'capability-held'`. */
+  readonly capability?: ProjectMethodNeedCheckCapabilityMeta;
   readonly rows: readonly ProjectMethodResultRow[];
 }
 
@@ -42,6 +55,7 @@ const SETTINGS_RETRYABLE_GROUPS = new Set<ProjectMethodNeedCheckGroupKind>([
   'logo-check',
   'source-changed',
   'not-processed',
+  'capability-held',
   'other-check',
 ]);
 
@@ -171,6 +185,7 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
     'peer-busy': new Set([
       PROJECT_METHODS_COPY.peerBusy,
     ]),
+    'capability-held': new Set(),
     'other-check': new Set([
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
@@ -193,6 +208,10 @@ export function needCheckCardDetail(
   terminal: boolean,
 ): string | null {
   if (row.state === 'stale') return PROJECT_METHODS_COPY.stalePhoto;
+  if (group.kind === 'capability-held' && row.state === 'needs-check' && !row.peerBusy && !row.missing) {
+    const specific = projectMethodCapabilityReasonText(row.failure) ?? row.reason?.trim() ?? null;
+    if (specific) return specific;
+  }
   const reason = row.peerBusy ? PROJECT_METHODS_COPY.peerBusy : row.missing ? PROJECT_METHODS_COPY.noResult
     : row.state === 'uncertain' ? PROJECT_METHODS_COPY.uncertain
       : row.state === 'needs-check' ? row.reason ?? PROJECT_METHODS_COPY.checkFailed
@@ -202,9 +221,12 @@ export function needCheckCardDetail(
   const normalized = normalizeNeedCheckLine(reason);
   if (!normalized) return null;
   if (
-    normalized === normalizeNeedCheckLine(group.title)
-    || normalized === normalizeNeedCheckLine(group.fix)
-    || getRedundantGroupCardReasons()[group.kind].has(reason)
+    group.kind !== 'capability-held'
+    && (
+      normalized === normalizeNeedCheckLine(group.title)
+      || normalized === normalizeNeedCheckLine(group.fix)
+      || getRedundantGroupCardReasons()[group.kind].has(reason)
+    )
   ) {
     return null;
   }
@@ -253,14 +275,14 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
 
   const failures = row.failure?.failures ?? [];
   const subjectRoute = row.failure?.subjectRoute;
-  if (row.failure?.failedCapability) return 'other-check';
+  if (row.failure?.failedCapability || row.failure?.capabilityVerdicts?.some(v => !v.pass)) return 'capability-held';
   if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') {
     return 'busy-background';
   }
   for (const failure of failures) {
     // Guard capability tokens before splitting or regexes so a step's human name can never
     // be misclassified as a built-in `multiple-products` or `busy-background` failure.
-    if (failure.startsWith('capability-')) return 'other-check';
+    if (failure.startsWith('capability-')) return 'capability-held';
     for (const token of failure.split('; ').reverse()) {
       if (token === 'source-enlargement-required') return 'would-enlarge';
       if (token === 'cropped-at-source-frame') return 'cropped-at-edge';
@@ -406,6 +428,64 @@ export function needCheckRowDistance(
   return null;
 }
 
+function resolveCapabilityMeta(row: ProjectMethodResultRow): ProjectMethodNeedCheckCapabilityMeta {
+  const failed = row.failure?.failedCapability;
+  if (failed) {
+    return {
+      capabilityId: failed.capabilityId,
+      name: failed.name,
+      outputKind: failed.outputKind,
+      code: failed.code,
+    };
+  }
+  const failedVerdict = row.failure?.capabilityVerdicts?.find(v => !v.pass);
+  if (failedVerdict) {
+    return {
+      capabilityId: failedVerdict.capabilityId,
+      name: failedVerdict.name,
+      outputKind: 'verdict',
+      code: `capability-verdict:${failedVerdict.name}`,
+    };
+  }
+  const token = row.failure?.failures.find(f => f.startsWith('capability-')) ?? 'capability-execution-failed';
+  if (token.startsWith('capability-verdict:')) {
+    const stepName = token.slice('capability-verdict:'.length).trim() || 'Step';
+    return { capabilityId: `verdict:${stepName}`, name: stepName, outputKind: 'verdict', code: token };
+  }
+  if (token === 'capability-mask-touched-product' || token === 'capability-mask-not-on-plain-background') {
+    return { capabilityId: 'exclusion-mask', name: 'Clean margin', outputKind: 'exclusion-mask', code: token };
+  }
+  if (token.startsWith('capability-subject-mask:')) {
+    return { capabilityId: 'subject-mask', name: 'Product cutout', outputKind: 'subject-mask', code: token };
+  }
+  if (token === 'capability-measurement-out-of-range') {
+    return { capabilityId: 'measurement', name: 'Range check', outputKind: 'measurement', code: token };
+  }
+  return { capabilityId: 'capability', name: 'Step', outputKind: 'verdict', code: token };
+}
+
+function capabilityGroupFix(meta: ProjectMethodNeedCheckCapabilityMeta): string {
+  if (
+    meta.outputKind === 'verdict'
+    && (meta.code === 'capability-verdict' || meta.code.startsWith('capability-verdict:') || meta.code === 'verdict-hold')
+  ) {
+    return PROJECT_METHODS_COPY.heldByStepVerdictFix;
+  }
+  if (
+    meta.outputKind === 'exclusion-mask'
+    && (meta.code === 'capability-mask-touched-product' || meta.code === 'capability-mask-not-on-plain-background')
+  ) {
+    return PROJECT_METHODS_COPY.heldByStepMaskGuardFix;
+  }
+  if (meta.outputKind === 'subject-mask' && meta.code.startsWith('capability-subject-mask:')) {
+    return PROJECT_METHODS_COPY.heldByStepSubjectGuardFix;
+  }
+  if (meta.outputKind === 'measurement' && meta.code === 'capability-measurement-out-of-range') {
+    return PROJECT_METHODS_COPY.heldByStepMeasureFix;
+  }
+  return PROJECT_METHODS_COPY.heldByStepLimitFix;
+}
+
 export function groupNeedCheckRows(
   rows: readonly ProjectMethodResultRow[],
   options: {
@@ -414,38 +494,68 @@ export function groupNeedCheckRows(
     readonly photoSizes?: ReadonlyMap<string, Size>;
   } = {},
 ): readonly ProjectMethodNeedCheckGroup[] {
-  const buckets = new Map<ProjectMethodNeedCheckGroupKind, {
+  const buckets = new Map<string, {
+    kind: ProjectMethodNeedCheckGroupKind;
+    capability?: ProjectMethodNeedCheckCapabilityMeta;
     firstOrdinal: number;
     entries: { row: ProjectMethodResultRow; distance: number | null }[];
   }>();
 
   for (const row of rows) {
     const kind = classifyNeedCheckRow(row);
+    const capability = kind === 'capability-held' ? resolveCapabilityMeta(row) : undefined;
+    const groupKey = capability ? `capability-held:${capability.capabilityId}` : kind;
     const distance = needCheckRowDistance(row, {
       lookDefinition: options.lookDefinition,
       parameters: options.parameters,
       photoSize: options.photoSizes?.get(row.documentRefId),
     });
-    const existing = buckets.get(kind);
+    const existing = buckets.get(groupKey);
     if (existing) {
       existing.entries.push({ row, distance });
     } else {
-      buckets.set(kind, { firstOrdinal: row.ordinal, entries: [{ row, distance }] });
+      buckets.set(groupKey, {
+        kind,
+        ...(capability ? { capability } : {}),
+        firstOrdinal: row.ordinal,
+        entries: [{ row, distance }],
+      });
     }
   }
 
   return [...buckets.entries()]
-    .sort(([, left], [, right]) => right.entries.length - left.entries.length || left.firstOrdinal - right.firstOrdinal)
-    .map(([kind, bucket]) => {
-      const meta = PROJECT_METHOD_NEED_CHECK_GROUPS[kind];
+    .sort(([, left], [, right]) => {
+      // Keep `other-check` behind named `capability-held` groups so step-attributed holds surface first.
+      const leftOther = left.kind === 'other-check' ? 1 : 0;
+      const rightOther = right.kind === 'other-check' ? 1 : 0;
+      if (left.kind === 'capability-held' && right.kind === 'other-check') return -1;
+      if (left.kind === 'other-check' && right.kind === 'capability-held') return 1;
+      return right.entries.length - left.entries.length
+        || leftOther - rightOther
+        || left.firstOrdinal - right.firstOrdinal;
+    })
+    .map(([groupKey, bucket]) => {
       const ordered = [...bucket.entries]
         .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity) || a.row.ordinal - b.row.ordinal)
         .map(entry => entry.row);
+      if (bucket.kind === 'capability-held' && bucket.capability) {
+        return {
+          kind: 'capability-held',
+          groupKey,
+          title: PROJECT_METHODS_COPY.heldByStepTitle(bucket.capability.name),
+          fix: capabilityGroupFix(bucket.capability),
+          canRetryWithSettings: SETTINGS_RETRYABLE_GROUPS.has('capability-held'),
+          capability: bucket.capability,
+          rows: ordered,
+        };
+      }
+      const meta = PROJECT_METHOD_NEED_CHECK_GROUPS[bucket.kind];
       return {
-        kind,
+        kind: bucket.kind,
+        groupKey,
         title: meta.title,
         fix: meta.fix,
-        canRetryWithSettings: SETTINGS_RETRYABLE_GROUPS.has(kind),
+        canRetryWithSettings: SETTINGS_RETRYABLE_GROUPS.has(bucket.kind),
         rows: ordered,
       };
     });

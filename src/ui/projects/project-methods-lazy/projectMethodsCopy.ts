@@ -10,6 +10,7 @@ import {
   STALE_PROJECT_RUN_MESSAGE,
 } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type {
+  LocalMethodAppliedCapability,
   LocalMethodCapabilityVerdictRecord,
   LocalMethodFailedCapability,
 } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -168,6 +169,38 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   removeApprovedMarginMarkLabel: (index: number) => `Remove approved mark ${index + 1}`,
   removingApprovedMarginMark: 'Updating the look…',
   removeApprovedMarginMarkFailed: 'Couldn’t update the look right now.',
+  stepsHeading: 'Steps in this look',
+  stepKindLabel: Object.freeze({
+    verdict: 'Hold check',
+    measurement: 'Range check',
+    'exclusion-mask': 'Clean margin',
+    'subject-mask': 'Product cutout',
+  }),
+  stepUsesSetSummary: 'Uses set summary',
+  stepOffBadge: 'Off',
+  stepOn: 'On',
+  stepOff: 'Off',
+  stepSwitchLabel: (name: string) => `Use “${name}” in this look`,
+  removeStep: 'Remove',
+  removeStepLabel: (name: string) => `Remove step “${name}”`,
+  stepProvenCounts: (samples: number, heldOut: number) =>
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')}`,
+  stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
+  stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
+  stepAddedInVersion: (version: number) => `Added in Version ${version}`,
+  lookUpdatedRelative: (relative: string) => `Updated ${relative.toLowerCase()}`,
+  updatingStep: 'Updating step…',
+  updateStepFailed: 'Couldn’t update this step right now.',
+  stepTurnedOffNotice: (step: string, look: string, version: number) =>
+    `Turned off “${step}” in “${look}” (Version ${version}).`,
+  stepTurnedOnNotice: (step: string, look: string, version: number) =>
+    `Turned on “${step}” in “${look}” (Version ${version}).`,
+  stepRemovedNotice: (step: string, look: string, version: number) =>
+    `Removed “${step}” from “${look}” (Version ${version}).`,
+  stepToggleNeedsSampleCheck: (name: string, failedCount: number) =>
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or keep the step on.`,
+  stepRemoveNeedsSampleCheck: (name: string, failedCount: number) =>
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or cancel.`,
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -375,6 +408,29 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
   cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
   cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
+  cardCleanedByStep: (name: string) => `Cleaned by “${name}”`,
+  cardCutOutByStep: (name: string) => `Cut out by “${name}”`,
+  cardStepPassed: (name: string) => `“${name}” passed`,
+  reviewStepActivity: (parts: readonly string[]) => `Steps in this run: ${parts.join(' · ')}.`,
+  reviewStepCleaned: (name: string, count: number) => `“${name}” cleaned ${countNoun(count, 'photo')}`,
+  reviewStepCutOut: (name: string, count: number) => `“${name}” cut out ${countNoun(count, 'photo')}`,
+  reviewStepHeld: (name: string, count: number) => `“${name}” held ${countNoun(count, 'photo')}`,
+  heldByStepHeading: (name: string, count: number) => `Held by “${name}” (${count})`,
+  heldByStepTitle: (name: string) => `Held by “${name}”`,
+  heldByStepVerdictFix: 'This step held these photos so the look wouldn’t change them.',
+  heldByStepMaskGuardFix: 'This step’s mask touched the product or a textured area, so nothing was erased.',
+  heldByStepSubjectGuardFix: 'This step proposed a product outline that didn’t pass safety checks.',
+  heldByStepMeasureFix: 'This step measured values outside its allowed range.',
+  heldByStepLimitFix: 'This step reached its safety limit on these photos.',
+  cardMaskViewOriginal: 'Original',
+  cardMaskViewStep: 'Step Mask',
+  cardMaskViewMargin: 'Margin Mask',
+  cardMaskLegend: 'Coral: step mask',
+  cardMaskOverlapLegend: 'Coral: step mask · Amber: touched product',
+  cardMaskLoading: 'Preparing step mask…',
+  cardMaskUnavailable: 'Couldn’t preview this step’s mask.',
+  turnOffStepForLook: (name: string) => `Turn Off “${name}” for This Look`,
+  turningOffStep: 'Turning off step…',
   noResult: 'No result for this photo',
   keep: 'Keep',
   kept: 'Kept',
@@ -518,6 +574,7 @@ export function formatMethodResultCardMarks(notes: {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
+  readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
 }): MethodResultCardMarks {
   const marks: string[] = [];
   const details: string[] = [];
@@ -535,6 +592,18 @@ export function formatMethodResultCardMarks(notes: {
     details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   }
   if (notes.marginTextLeftOut) marks.push(PROJECT_METHODS_COPY.marginTextLeftOut);
+  if (notes.appliedCapabilities?.length) {
+    for (const cap of notes.appliedCapabilities) {
+      if (!cap.acted) continue;
+      if (cap.outputKind === 'exclusion-mask') {
+        marks.push(PROJECT_METHODS_COPY.cardCleanedByStep(cap.name));
+      } else if (cap.outputKind === 'subject-mask') {
+        marks.push(PROJECT_METHODS_COPY.cardCutOutByStep(cap.name));
+      } else if (cap.outputKind === 'verdict' || cap.outputKind === 'measurement') {
+        details.push(PROJECT_METHODS_COPY.cardStepPassed(cap.name));
+      }
+    }
+  }
   if (notes.enlargementLabel) {
     marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));
   }
@@ -831,6 +900,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'peer-busy': {
     title: 'Being changed in another tab',
     fix: 'Wait a moment for the other tab to finish.',
+  },
+  'capability-held': {
+    title: 'Held by a step',
+    fix: 'This step held these photos so the look wouldn’t change them.',
   },
   'other-check': {
     title: 'Needs a closer look',

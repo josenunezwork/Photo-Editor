@@ -179,6 +179,7 @@ function makeFixture(count = 6, duplicateHeldOut = false) {
   const readyPhotoIds = docs.slice(Math.floor(count / 2)).map(d => d.id);
   const group: ProjectMethodNeedCheckGroup = {
     kind: 'multiple-products',
+    groupKey: 'multiple-products',
     title: 'More than one product',
     fix: 'Open in the editor to pick one product.',
     canRetryWithSettings: false,
