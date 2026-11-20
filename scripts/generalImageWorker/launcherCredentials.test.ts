@@ -11,7 +11,36 @@ describe('General Image launcher credential source', () => {
   it('asks the session cache for nothing when a CLI planner runs without an image service', async () => {
     const load = vi.fn(async () => { throw new Error('Must not load.'); });
     expect(await generalImageLauncherCredentials('photo-editor-session', configuration('codex-cli', 'openai', null), {}, load)).toEqual({});
+    expect(await generalImageLauncherCredentials('photo-editor-session', { ...configuration('codex-cli', 'openai', null), criticProvider: 'agy-cli' }, {}, load)).toEqual({});
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('requests session credentials for an API critic provider alongside a CLI or different API planner', async () => {
+    const getCachedSessionCredentials = vi.fn(async ({ aliases }: { profile: string; aliases: readonly string[] }) =>
+      Object.fromEntries(aliases.map(alias => [alias, 'fixture-' + alias])));
+    const environment = {
+      get OPENAI_API_KEY(): never { throw new Error('Inherited key accessed.'); },
+      get GEMINI_API_KEY(): never { throw new Error('Inherited key accessed.'); },
+      get GOOGLE_API_KEY(): never { throw new Error('Inherited key accessed.'); },
+    };
+    const load = async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials });
+    const cliPlusGemini = await generalImageLauncherCredentials(
+      'photo-editor-session',
+      { ...configuration('codex-cli', 'openai', null), criticProvider: 'gemini' },
+      environment,
+      load,
+    );
+    expect(getCachedSessionCredentials).toHaveBeenCalledWith({ profile: 'photo-editor', aliases: ['gemini'] });
+    expect(cliPlusGemini).toEqual({ GEMINI_API_KEY: 'fixture-gemini' });
+
+    const openaiPlusGemini = await generalImageLauncherCredentials(
+      'photo-editor-session',
+      { ...configuration('openai', 'openai', null), criticProvider: 'gemini' },
+      environment,
+      load,
+    );
+    expect(getCachedSessionCredentials).toHaveBeenLastCalledWith({ profile: 'photo-editor', aliases: ['openai', 'gemini'] });
+    expect(openaiPlusGemini).toEqual({ OPENAI_API_KEY: 'fixture-openai', GEMINI_API_KEY: 'fixture-gemini' });
   });
 
   it('preserves default environment selection and requires an explicit closed session flag', () => {

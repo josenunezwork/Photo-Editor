@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRec
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { matchesProviderRoutingPolicy } from './policyIdentity';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import {
   boundedGeminiJson, createGeminiRoutingPolicy, geminiPlannerPricingReady, parseGeminiProviderUsage, resolveGeminiRoutingPolicy, upperGeminiModelCostMicros,
@@ -128,7 +129,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       try { policy = await routing(signal); }
       catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }
       active();
-      if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
+      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : request.role !== 'planner' || !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused');
       const contract = prepareGeneralImageModelContract(request);
       const parts: Record<string, unknown>[] = generalImageModelInputParts(contract).map(part => {
         if ('text' in part) return { text: part.text };

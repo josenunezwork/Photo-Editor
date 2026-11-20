@@ -12,6 +12,7 @@ import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TI
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
+import { createGeneralImageHybridBackend } from './hybridBackend';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 import type { GeneralImageWorkerBackend } from './service';
 
@@ -34,7 +35,15 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerExecutable?: string;
   /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
   readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
-  /** CLI planners only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
+  /** Optional critic provider for `critic` and `expert-critic` routes; defaults to `plannerProvider` when omitted. */
+  readonly criticProvider?: GeneralImagePlannerProvider;
+  /** Optional critic model for `critic` and `expert-critic` routes; defaults to `model` when same provider or the critic provider's default otherwise. */
+  readonly criticModel?: string;
+  /** CLI critics only: the absolute executable path (required when `--critic-provider claude-cli` differs from planner). */
+  readonly criticExecutable?: string;
+  /** CLI critics only: approved executable profile `<bytes>:<sha256>[:<version line>]` for the critic CLI. */
+  readonly criticExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  /** CLI planners/critics only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
   readonly plannerTurnTimeoutSec?: number;
   /** Planner/critic service tier (default: 'fast'). */
   readonly modelServiceTier?: GeneralImageModelServiceTier;
@@ -47,6 +56,29 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
+}
+
+function allowedReasoningEffortsFor(provider: GeneralImagePlannerProvider): readonly string[] | null {
+  if (provider === 'openai') return ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
+  if (provider === 'codex-cli') return CODEX_CLI_EFFORTS;
+  if (provider === 'claude-cli') return CLAUDE_CLI_EFFORTS;
+  if (provider === 'agy-cli') return AGY_CLI_EFFORTS;
+  return null;
+}
+
+function parseExecutableProfile(
+  rawProfile: string | null,
+  provider: GeneralImagePlannerProvider,
+  flagName: string,
+): Readonly<{ bytes: number; sha256: string; versionLine?: string }> | null {
+  if (rawProfile === null) return null;
+  const cliProvider = generalImagePlannerUsesCli(provider);
+  const profileMatch = /^([1-9]\d{0,11}):([a-f0-9]{64})(?::([\x20-\x7e]{1,80}))?$/.exec(rawProfile);
+  const needsVersionLine = provider === 'codex-cli' || provider === 'agy-cli';
+  if (!cliProvider || !profileMatch || needsVersionLine !== (profileMatch[3] !== undefined)) {
+    throw new Error(`${flagName} takes <bytes>:<sha256> for claude-cli and <bytes>:<sha256>:<version line> for codex-cli and agy-cli.`);
+  }
+  return { bytes: Number(profileMatch[1]), sha256: profileMatch[2]!, ...(profileMatch[3] === undefined ? {} : { versionLine: profileMatch[3] }) };
 }
 
 export function generalImageLauncherBackendConfiguration(args: readonly string[]): GeneralImageLauncherBackendConfiguration {
@@ -64,15 +96,23 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const plannerExecutable = stringArgument('--planner-executable');
   if (plannerExecutable !== null && (!cliPlanner || !isAbsolute(plannerExecutable))) throw new Error('--planner-executable needs an absolute path and a CLI planner provider.');
   if (plannerProvider === 'claude-cli' && plannerExecutable === null) throw new Error('--planner-provider claude-cli needs --planner-executable.');
-  const rawProfile = stringArgument('--planner-executable-profile');
-  const profileMatch = rawProfile === null ? null : /^([1-9]\d{0,11}):([a-f0-9]{64})(?::([\x20-\x7e]{1,80}))?$/.exec(rawProfile);
-  const needsVersionLine = plannerProvider === 'codex-cli' || plannerProvider === 'agy-cli';
-  if (rawProfile !== null && (!cliPlanner || !profileMatch || needsVersionLine !== (profileMatch[3] !== undefined))) throw new Error('--planner-executable-profile takes <bytes>:<sha256> for claude-cli and <bytes>:<sha256>:<version line> for codex-cli and agy-cli.');
-  const plannerExecutableProfile = profileMatch ? { bytes: Number(profileMatch[1]), sha256: profileMatch[2]!, ...(profileMatch[3] === undefined ? {} : { versionLine: profileMatch[3] }) } : null;
+  const plannerExecutableProfile = parseExecutableProfile(stringArgument('--planner-executable-profile'), plannerProvider, '--planner-executable-profile');
+  const rawCriticProvider = stringArgument('--critic-provider');
+  if (rawCriticProvider !== null && !GENERAL_IMAGE_PLANNER_PROVIDERS.includes(rawCriticProvider as GeneralImagePlannerProvider)) {
+    throw new Error('Invalid --critic-provider value; select ' + GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ') + '.');
+  }
+  const criticProvider = rawCriticProvider === null ? undefined : rawCriticProvider as GeneralImagePlannerProvider;
+  const effectiveCriticProvider = criticProvider ?? plannerProvider;
+  const cliCritic = generalImagePlannerUsesCli(effectiveCriticProvider);
+  const criticExecutable = stringArgument('--critic-executable');
+  if (criticExecutable !== null && (!cliCritic || !isAbsolute(criticExecutable))) throw new Error('--critic-executable needs an absolute path and a CLI critic provider.');
+  if (effectiveCriticProvider === 'claude-cli' && effectiveCriticProvider !== plannerProvider && criticExecutable === null) throw new Error('--critic-provider claude-cli needs --critic-executable.');
+  const criticExecutableProfile = parseExecutableProfile(stringArgument('--critic-executable-profile'), effectiveCriticProvider, '--critic-executable-profile');
   const plannerModel = stringArgument('--planner-model');
   const routineModel = stringArgument('--routine-model');
   if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) throw new Error('Cannot set both --planner-model and --routine-model to different values.');
   const selectedModel = plannerModel ?? routineModel ?? undefined;
+  const criticModel = stringArgument('--critic-model') ?? undefined;
   const imageProvider = stringArgument('--image-provider') ?? 'openai';
   if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
   const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
@@ -84,72 +124,233 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageBestOf = rawBestOf === null ? null : Number(rawBestOf);
   if (imageBestOf !== null && (!Number.isSafeInteger(imageBestOf) || imageBestOf < 1 || imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS)) throw new Error('Invalid --image-best-of value.');
   if (imageBestOf !== null && imageBestOf >= 2 && (imageProvider !== 'gemini' || imageCost === null || originalReference === 'enabled')) throw new Error('Best-of image edit requires an admitted Gemini image service.');
-  const allowedEfforts: readonly string[] | null = plannerProvider === 'openai'
-    ? ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max']
-    : plannerProvider === 'codex-cli'
-      ? CODEX_CLI_EFFORTS
-      : plannerProvider === 'claude-cli'
-        ? CLAUDE_CLI_EFFORTS
-        : plannerProvider === 'agy-cli'
-          ? AGY_CLI_EFFORTS
-          : null;
   const reasoningEffort: Record<string, string> = {};
-  for (const route of ['routine', 'repair', 'critic', 'expert-critic']) {
+  for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
     const value = stringArgument(`--${route}-reasoning-effort`);
     if (value === null) continue;
+    const routeProvider = route === 'critic' || route === 'expert-critic' ? effectiveCriticProvider : plannerProvider;
+    const allowedEfforts = allowedReasoningEffortsFor(routeProvider);
     if (allowedEfforts === null || !allowedEfforts.includes(value)) {
-      throw new Error(`Invalid --${route}-reasoning-effort value for ${plannerProvider}.`);
+      throw new Error(`Invalid --${route}-reasoning-effort value for ${routeProvider}.`);
     }
     reasoningEffort[route] = value;
   }
   const rawTurnTimeoutSec = stringArgument('--planner-turn-timeout-sec');
   const plannerTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
-  if (plannerTurnTimeoutSec !== null && (!cliPlanner || !Number.isSafeInteger(plannerTurnTimeoutSec) || plannerTurnTimeoutSec < GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC || plannerTurnTimeoutSec > GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)) {
-    throw new Error(`Invalid --planner-turn-timeout-sec value; requires a CLI planner provider and an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)}.`);
+  if (plannerTurnTimeoutSec !== null && ((!cliPlanner && !cliCritic) || !Number.isSafeInteger(plannerTurnTimeoutSec) || plannerTurnTimeoutSec < GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC || plannerTurnTimeoutSec > GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)) {
+    throw new Error(`Invalid --planner-turn-timeout-sec value; requires a CLI planner or critic provider and an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)}.`);
   }
   const rawServiceTier = stringArgument('--model-service-tier');
   if (rawServiceTier !== null && !(GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)) throw new Error('Invalid --model-service-tier value; select ' + GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ') + '.');
   const modelServiceTier = rawServiceTier === null ? null : rawServiceTier as GeneralImageModelServiceTier;
+  const maxRepairCallsPerTask = boundedNumber('--model-repair-calls', 24, 24);
+  const maxConcurrentModelCalls = boundedNumber('--model-concurrency', 4, 8);
   const configuration: GeneralImageLauncherBackendConfiguration = {
     ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
-    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }), ...(modelServiceTier === null ? {} : { modelServiceTier }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: selectedModel,
-    maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
-    maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
+    plannerProvider,
+    ...(plannerExecutable === null ? {} : { plannerExecutable }),
+    ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }),
+    ...(criticProvider === undefined ? {} : { criticProvider }),
+    ...(criticModel === undefined ? {} : { criticModel }),
+    ...(criticExecutable === null ? {} : { criticExecutable }),
+    ...(criticExecutableProfile === null ? {} : { criticExecutableProfile }),
+    ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }),
+    ...(modelServiceTier === null ? {} : { modelServiceTier }),
+    imageProvider,
+    imageCost,
+    ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}),
+    ...(originalReference === 'enabled' ? { originalReference: true } : {}),
+    model: selectedModel,
+    maxRepairCallsPerTask,
+    maxConcurrentModelCalls,
   };
-  if (plannerProvider === 'gemini') createGeminiRoutingPolicy(configuration);
+  if (plannerProvider === 'gemini') {
+    createGeminiRoutingPolicy({
+      model: selectedModel,
+      ...(effectiveCriticProvider === 'gemini' && criticModel !== undefined ? { criticModel, expertCriticModel: criticModel } : {}),
+      maxRepairCallsPerTask,
+      maxConcurrentModelCalls,
+    });
+  }
+  if (effectiveCriticProvider === 'gemini' && effectiveCriticProvider !== plannerProvider) {
+    createGeminiRoutingPolicy({
+      ...(criticModel !== undefined ? { model: criticModel, repairModel: criticModel, criticModel, expertCriticModel: criticModel } : {}),
+      maxRepairCallsPerTask,
+      maxConcurrentModelCalls,
+    });
+  }
   return configuration;
 }
 
-/** Only the selected model recipient receives credentials (a CLI planner receives none); image recipients are selected independently. */
+function buildCliRoutes(options: Readonly<{
+  readonly plannerModel?: string;
+  readonly criticModel?: string;
+  readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
+}>): (ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration) | undefined {
+  const { plannerModel, criticModel, reasoningEffort } = options;
+  if (plannerModel === undefined && criticModel === undefined && reasoningEffort === undefined) return undefined;
+  const entries = (['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
+    const entry: { model?: string; effort?: string } = {};
+    const routeModel = route === 'critic' || route === 'expert-critic' ? criticModel : plannerModel;
+    if (routeModel !== undefined) entry.model = routeModel;
+    const routeEffort = reasoningEffort?.[route];
+    if (routeEffort !== undefined) entry.effort = routeEffort;
+    return Object.keys(entry).length > 0 ? [[route, entry]] : [];
+  });
+  return entries.length > 0
+    ? Object.fromEntries(entries) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration
+    : undefined;
+}
+
+function createSingleModelBackend(options: Readonly<{
+  readonly provider: GeneralImagePlannerProvider;
+  readonly environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>;
+  readonly workerId: string;
+  readonly fetcher?: typeof fetch;
+  readonly plannerModel?: string;
+  readonly criticModel?: string;
+  readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
+  readonly executable?: string;
+  readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  readonly modelServiceTier?: GeneralImageModelServiceTier;
+  readonly turnTimeoutMs?: number;
+  readonly maxRepairCallsPerTask: number;
+  readonly maxConcurrentModelCalls: number;
+  readonly openAIImageCost: number | null;
+}>): GeneralImageWorkerBackend {
+  const cliRoutes = buildCliRoutes({
+    plannerModel: options.plannerModel,
+    criticModel: options.criticModel,
+    reasoningEffort: options.reasoningEffort,
+  });
+  const approved = options.executableProfile;
+  const cli = {
+    workerId: options.workerId,
+    ...(cliRoutes ? { routes: cliRoutes } : {}),
+    ...(options.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: options.turnTimeoutMs }),
+    maxRepairCallsPerTask: options.maxRepairCallsPerTask,
+    maxConcurrentModelCalls: options.maxConcurrentModelCalls,
+    onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); },
+  };
+  if (options.provider === 'claude-cli') {
+    return createClaudeCliGeneralImageProviderBackend({
+      ...cli,
+      executablePath: options.executable ?? '',
+      ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
+    });
+  }
+  if (options.provider === 'codex-cli') {
+    return createCodexCliGeneralImageProviderBackend({
+      ...cli,
+      ...(options.modelServiceTier ? { serviceTier: options.modelServiceTier } : {}),
+      ...(options.executable ? { executablePath: options.executable } : {}),
+      ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
+    });
+  }
+  if (options.provider === 'agy-cli') {
+    return createAgyCliGeneralImageProviderBackend({
+      ...cli,
+      ...(options.executable ? { executablePath: options.executable } : {}),
+      ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
+    });
+  }
+  if (options.provider === 'gemini') {
+    return createGeminiGeneralImageProviderBackend({
+      workerId: options.workerId,
+      fetcher: options.fetcher,
+      model: options.plannerModel,
+      ...(options.criticModel !== undefined ? { criticModel: options.criticModel, expertCriticModel: options.criticModel } : {}),
+      maxRepairCallsPerTask: options.maxRepairCallsPerTask,
+      maxConcurrentModelCalls: options.maxConcurrentModelCalls,
+      environment: { GEMINI_API_KEY: options.environment.GEMINI_API_KEY?.trim() || options.environment.GOOGLE_API_KEY?.trim() },
+    });
+  }
+  return createGeneralImageProviderBackend({
+    workerId: options.workerId,
+    fetcher: options.fetcher,
+    model: options.plannerModel,
+    ...(options.criticModel !== undefined ? { criticModel: options.criticModel } : {}),
+    reasoningEffort: options.reasoningEffort,
+    maxRepairCallsPerTask: options.maxRepairCallsPerTask,
+    maxConcurrentModelCalls: options.maxConcurrentModelCalls,
+    environment: { OPENAI_API_KEY: options.environment.OPENAI_API_KEY },
+    imageService: options.openAIImageCost !== null ? { maxCostMicrosPerCall: options.openAIImageCost } : null,
+  });
+}
+
+/** Only the selected model recipient(s) receive credentials (a CLI provider receives none); image recipients are selected independently. */
 export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
   if (configuration.plannerProvider !== 'openai' && configuration.imageProvider === 'openai' && configuration.imageCost !== null) throw new Error('The OpenAI image service needs the OpenAI planner.');
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
-  const common = { workerId, fetcher, model: configuration.model, reasoningEffort: configuration.reasoningEffort, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
-  // Apply --planner-model / --routine-model and any explicit per-route --<route>-reasoning-effort overrides to CLI routes.
-  const effortConfig = configuration.reasoningEffort;
-  const cliRoutes = configuration.model === undefined && effortConfig === undefined
-    ? undefined
-    : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
-        const entry: { model?: string; effort?: string } = {};
-        if (configuration.model !== undefined) entry.model = configuration.model;
-        const routeEffort = effortConfig?.[route];
-        if (routeEffort !== undefined) entry.effort = routeEffort;
-        return Object.keys(entry).length > 0 ? [[route, entry]] : [];
-      })) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration;
-  const approved = configuration.plannerExecutableProfile;
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
-  const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), ...(turnTimeoutMs === undefined ? {} : { turnTimeoutMs }), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls, onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); } };
-  const planner = configuration.plannerProvider === 'claude-cli'
-    ? createClaudeCliGeneralImageProviderBackend({ ...cli, executablePath: configuration.plannerExecutable ?? '', ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
-    : configuration.plannerProvider === 'codex-cli'
-    ? createCodexCliGeneralImageProviderBackend({ ...cli, ...(configuration.modelServiceTier ? { serviceTier: configuration.modelServiceTier } : {}), ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}), ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
-    : configuration.plannerProvider === 'agy-cli'
-    ? createAgyCliGeneralImageProviderBackend({ ...cli, ...(configuration.plannerExecutable ? { executablePath: configuration.plannerExecutable } : {}), ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
-    : configuration.plannerProvider === 'gemini'
-    ? createGeminiGeneralImageProviderBackend({ ...common, environment: { GEMINI_API_KEY: environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() } })
-    : createGeneralImageProviderBackend({ ...common, environment: { OPENAI_API_KEY: environment.OPENAI_API_KEY }, imageService: configuration.imageProvider === 'openai' && configuration.imageCost !== null ? { maxCostMicrosPerCall: configuration.imageCost } : null });
-  if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return planner;
+  const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
+  const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
+  const openAIImageCost = configuration.imageProvider === 'openai' && configuration.imageCost !== null ? configuration.imageCost : null;
+  let modelBackend: GeneralImageWorkerBackend;
+  if (!isHybrid) {
+    modelBackend = createSingleModelBackend({
+      provider: configuration.plannerProvider,
+      environment,
+      workerId,
+      fetcher,
+      plannerModel: configuration.model,
+      criticModel: configuration.criticModel ?? configuration.model,
+      reasoningEffort: configuration.reasoningEffort,
+      executable: configuration.plannerExecutable,
+      executableProfile: configuration.plannerExecutableProfile,
+      modelServiceTier: configuration.modelServiceTier,
+      turnTimeoutMs,
+      maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
+      maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      openAIImageCost,
+    });
+  } else {
+    const plannerEfforts = configuration.reasoningEffort
+      ? Object.fromEntries((['routine', 'repair'] as const).flatMap(route =>
+          configuration.reasoningEffort?.[route] !== undefined ? [[route, configuration.reasoningEffort[route]]] : [],
+        )) as GeneralImageRoutingConfiguration['reasoningEffort']
+      : undefined;
+    const criticEfforts = configuration.reasoningEffort
+      ? Object.fromEntries((['critic', 'expert-critic'] as const).flatMap(route =>
+          configuration.reasoningEffort?.[route] !== undefined ? [[route, configuration.reasoningEffort[route]]] : [],
+        )) as GeneralImageRoutingConfiguration['reasoningEffort']
+      : undefined;
+    const planner = createSingleModelBackend({
+      provider: configuration.plannerProvider,
+      environment,
+      workerId,
+      fetcher,
+      plannerModel: configuration.model,
+      criticModel: configuration.model,
+      reasoningEffort: plannerEfforts && Object.keys(plannerEfforts).length > 0 ? plannerEfforts : undefined,
+      executable: configuration.plannerExecutable,
+      executableProfile: configuration.plannerExecutableProfile,
+      modelServiceTier: configuration.modelServiceTier,
+      turnTimeoutMs,
+      maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
+      maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      openAIImageCost,
+    });
+    const critic = createSingleModelBackend({
+      provider: effectiveCriticProvider,
+      environment,
+      workerId,
+      fetcher,
+      plannerModel: configuration.criticModel,
+      criticModel: configuration.criticModel,
+      reasoningEffort: criticEfforts && Object.keys(criticEfforts).length > 0 ? criticEfforts : undefined,
+      executable: configuration.criticExecutable,
+      executableProfile: configuration.criticExecutableProfile,
+      modelServiceTier: configuration.modelServiceTier,
+      turnTimeoutMs,
+      maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
+      maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
+      openAIImageCost: null,
+    });
+    modelBackend = createGeneralImageHybridBackend({ planner, critic });
+  }
+  if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return modelBackend;
   const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
   const unavailableImageService = { status: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); }, imageEdit: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); } };
   const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
@@ -163,5 +364,5 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
             : base;
         })())
     : unavailableImageService;
-  return createGeneralImageMixedBackend({ planner, imageService: geminiService });
+  return createGeneralImageMixedBackend({ planner: modelBackend, imageService: geminiService });
 }

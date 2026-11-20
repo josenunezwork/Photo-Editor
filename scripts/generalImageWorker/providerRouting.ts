@@ -23,6 +23,7 @@ export const DEFAULT_OPENAI_REASONING_EFFORT: Readonly<Partial<Record<GeneralIma
 
 export interface GeneralImageRoutingConfiguration {
   readonly model?: string;
+  readonly criticModel?: string;
   readonly reasoningEffort?: Readonly<Partial<Record<GeneralImageModelRoute, GeneralImageReasoningEffort | 'default'>>>;
   readonly maxRepairCallsPerTask?: number;
   readonly maxConcurrentModelCalls?: number;
@@ -85,9 +86,11 @@ export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, s
   // Every route runs the newest flagship; a configured routine model (one a person saved) is still honoured.
   const latest = resolveFamily(ids, 'sol');
   const routine = configuration.model?.trim() || latest;
+  const critic = configuration.criticModel?.trim() || latest;
   if (!ids.includes(routine) || !prices[routine]) throw new Error('Configured model or its price is unavailable.');
+  if (!ids.includes(critic) || !prices[critic]) throw new Error('Configured critic model or its price is unavailable.');
   if (signal.aborted) throw new DOMException('Model catalog cancelled.', 'AbortError');
-  return createRoutingPolicy(routine, latest, configuration, latest, latest);
+  return createRoutingPolicy(routine, latest, configuration, critic, critic);
 }
 export function parseProviderUsage(value: unknown, model: string, counted: number, outputLimit: number): GeneralImageModelUsage | null {
   if (!isRecord(value) || !Number.isSafeInteger(value.input_tokens) || !Number.isSafeInteger(value.output_tokens)) return null;

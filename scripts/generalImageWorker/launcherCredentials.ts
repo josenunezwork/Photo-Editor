@@ -62,8 +62,11 @@ export async function generalImageLauncherCredentials(
   if (source === 'environment') return environment;
   if (source !== 'photo-editor-session') throw new Error(launcherCredentialErrors.source);
   if (environment.NODE_DEBUG !== undefined || environment.NODE_DEBUG_NATIVE !== undefined || environment.NODE_OPTIONS !== undefined) throw new Error(launcherCredentialErrors.diagnostics);
-  // A CLI planner signs in on its own; only an API planner and an enabled image service name a credential.
+  // A CLI planner or critic signs in on its own; only API model providers and an enabled image service name a credential.
   const aliases: CredentialAlias[] = generalImagePlannerUsesCli(configuration.plannerProvider) ? [] : [configuration.plannerProvider];
+  if (configuration.criticProvider && !generalImagePlannerUsesCli(configuration.criticProvider) && !aliases.includes(configuration.criticProvider)) {
+    aliases.push(configuration.criticProvider);
+  }
   if (aliases.length === 0 && configuration.imageCost === null) return Object.freeze({});
   if (configuration.imageCost !== null && !aliases.includes(configuration.imageProvider)) aliases.push(configuration.imageProvider);
   const protocolError = new Error(launcherCredentialErrors.protocol);

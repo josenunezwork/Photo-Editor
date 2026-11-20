@@ -50,7 +50,8 @@ process.stdout.write(engineDoctorReport(checks));
 if (given.includes('--doctor')) process.exit(checks.every(check => check.ok) ? 0 : 1);
 if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not started. Fix the problems above, or run the raw worker with: npm run automation:image-worker\n'); process.exit(1); }
 const profileAt = args.indexOf('--planner-executable-profile');
-if (profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE) {
+const plannerUsesInstalledProfile = profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE;
+if (plannerUsesInstalledProfile) {
   const provider = args[args.indexOf('--planner-provider') + 1] ?? '';
   const executableAt = args.indexOf('--planner-executable');
   const executable = executableAt >= 0
@@ -61,6 +62,23 @@ if (profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE) {
   const profile = await installedPlannerProfile(provider, executable);
   args = [...args.slice(0, profileAt + 1), profile, ...args.slice(profileAt + 2)];
   process.stdout.write(`Using the planner build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
+}
+const criticProviderAt = args.indexOf('--critic-provider');
+const criticProvider = criticProviderAt >= 0 ? (args[criticProviderAt + 1] ?? '') : '';
+const criticProfileAt = args.indexOf('--critic-executable-profile');
+const criticIsCli = criticProvider === 'codex-cli' || criticProvider === 'agy-cli' || criticProvider === 'claude-cli';
+if (criticIsCli && ((criticProfileAt >= 0 && args[criticProfileAt + 1] === INSTALLED_PROFILE) || (criticProfileAt < 0 && plannerUsesInstalledProfile))) {
+  const criticExecutableAt = args.indexOf('--critic-executable');
+  const criticExecutable = criticExecutableAt >= 0
+    ? args[criticExecutableAt + 1]!
+    : criticProvider === 'agy-cli'
+      ? AGY_CLI_DEFAULT_EXECUTABLE
+      : CODEX_CLI_DEFAULT_EXECUTABLE;
+  const criticProfile = await installedPlannerProfile(criticProvider, criticExecutable);
+  args = criticProfileAt >= 0
+    ? [...args.slice(0, criticProfileAt + 1), criticProfile, ...args.slice(criticProfileAt + 2)]
+    : [...args, '--critic-executable-profile', criticProfile];
+  process.stdout.write(`Using the critic build that is installed, not the reviewed pin: ${criticProfile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
 }
 const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {

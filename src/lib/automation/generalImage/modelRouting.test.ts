@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { describe, expect, it } from 'vitest';
 import { isRepairableGeneralImageModelTurnFailure } from './errors';
-import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
+import { generalImageRouteAdapterRevision, generalImageRouteProvider, isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting, receiptMatchesRouteProvider } from './modelRouting';
 import { parseGeneralImageWorkerStatus, parseGeneralImageModelTurnResult } from './protocol';
 
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -65,6 +65,66 @@ describe('model routing wire contracts', () => {
     expect(isModelUsageWithinPolicy(longSubscriptionUsage, agy)).toBe(true);
     expect(isModelUsageWithinPolicy({ inputTokens: 1_200_000, outputTokens: 90_000, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 }, agy)).toBe(true);
     expect(parseGeneralImageModelReceipt({ ...longSubscriptionReceipt, usage: { ...longSubscriptionUsage, cachedInputTokens: 145_001 } })).toBeNull();
+  });
+  it('admits per-route provider and adapter pairs for hybrid planner/critic policies and validates receipts per route provider', () => {
+    const hybrid = {
+      policyId: 'b'.repeat(64),
+      plannerProvider: 'codex-cli' as const,
+      plannerAdapterRevision: 'codex-cli-exec-json-v1' as const,
+      routine: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1000, provider: 'codex-cli' as const, adapterRevision: 'codex-cli-exec-json-v1' as const },
+      repair: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1000, provider: 'codex-cli' as const, adapterRevision: 'codex-cli-exec-json-v1' as const },
+      critic: { model: 'gemini-4-carbon-low', maxCostMicrosPerCall: 1000, provider: 'agy-cli' as const, adapterRevision: 'agy-cli-acp-v1' as const },
+      'expert-critic': { model: 'gemini-4-carbon-medium', maxCostMicrosPerCall: 1000, provider: 'agy-cli' as const, adapterRevision: 'agy-cli-acp-v1' as const },
+      maxRepairCallsPerTask: 24,
+      maxConcurrentModelCalls: 2,
+      maxInputTokens: 1_048_576,
+      maxOutputTokens: 65_536,
+    };
+    const parsed = parseGeneralImageModelRoutingPolicy(hybrid);
+    expect(parsed).toEqual(hybrid);
+    expect(generalImageRouteProvider(parsed!, 'routine')).toBe('codex-cli');
+    expect(generalImageRouteProvider(parsed!, 'repair')).toBe('codex-cli');
+    expect(generalImageRouteProvider(parsed!, 'critic')).toBe('agy-cli');
+    expect(generalImageRouteProvider(parsed!, 'expert-critic')).toBe('agy-cli');
+    expect(generalImageRouteAdapterRevision(parsed!, 'critic')).toBe('agy-cli-acp-v1');
+
+    // Reject partial or mismatched per-route provider/adapter pairs.
+    expect(parseGeneralImageModelRoutingPolicy({ ...hybrid, critic: { model: 'gemini-4-carbon-low', maxCostMicrosPerCall: 1000, provider: 'agy-cli' } })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...hybrid, critic: { model: 'gemini-4-carbon-low', maxCostMicrosPerCall: 1000, provider: 'agy-cli', adapterRevision: 'codex-cli-exec-json-v1' } })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...hybrid, routine: { ...hybrid.routine, provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' } })).toBeNull();
+
+    // Hybrid metered + subscription policy keeps metered token caps on policy and metered routes while admitting $0 long subscription critic turns.
+    const meteredPlannerHybrid = {
+      policyId: 'c'.repeat(64),
+      plannerProvider: 'openai' as const,
+      plannerAdapterRevision: 'openai-responses-v1' as const,
+      routine: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 250_000, reasoningEffort: 'low' as const, provider: 'openai' as const, adapterRevision: 'openai-responses-v1' as const },
+      repair: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 250_000, provider: 'openai' as const, adapterRevision: 'openai-responses-v1' as const },
+      critic: { model: 'gemini-4-carbon-low', maxCostMicrosPerCall: 1000, provider: 'agy-cli' as const, adapterRevision: 'agy-cli-acp-v1' as const },
+      'expert-critic': { model: 'gemini-4-carbon-medium', maxCostMicrosPerCall: 1000, provider: 'agy-cli' as const, adapterRevision: 'agy-cli-acp-v1' as const },
+      maxRepairCallsPerTask: 24,
+      maxConcurrentModelCalls: 2,
+      maxInputTokens: 64_000,
+      maxOutputTokens: 8192,
+    };
+    expect(parseGeneralImageModelRoutingPolicy(meteredPlannerHybrid)).toEqual(meteredPlannerHybrid);
+    expect(parseGeneralImageModelRoutingPolicy({ ...meteredPlannerHybrid, maxInputTokens: 64_001 })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...meteredPlannerHybrid, critic: { ...meteredPlannerHybrid.critic, reasoningEffort: 'low' } })).toBeNull();
+    const longZeroUsage = { inputTokens: 120_000, outputTokens: 12_000, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 };
+    expect(isModelUsageWithinPolicy(longZeroUsage, meteredPlannerHybrid, 'routine')).toBe(false);
+    expect(isModelUsageWithinPolicy(longZeroUsage, meteredPlannerHybrid, 'critic')).toBe(true);
+
+    // Receipt provider field parses and binds strictly to the route's provider.
+    const criticReceipt = { taskId: 'task-1', intentEpoch: 0, policyId: hybrid.policyId, route: 'critic' as const, provider: 'agy-cli' as const, model: 'gemini-4-carbon-low', reservedMicros: 1000, usage: longZeroUsage };
+    expect(parseGeneralImageModelReceipt(criticReceipt)).toEqual(criticReceipt);
+    expect(parseGeneralImageModelReceipt({ ...criticReceipt, provider: 'other' })).toBeNull();
+    expect(receiptMatchesRouteProvider(criticReceipt, parsed!, 'critic')).toBe(true);
+    expect(receiptMatchesRouteProvider({ ...criticReceipt, provider: 'codex-cli' }, parsed!, 'critic')).toBe(false);
+    expect(receiptMatchesRouteProvider({ provider: undefined }, parsed!, 'critic')).toBe(false);
+    // Single-provider policies without per-route provider keep backwards compatibility.
+    expect(receiptMatchesRouteProvider({ provider: undefined }, policy, 'routine')).toBe(true);
+    expect(receiptMatchesRouteProvider({ provider: 'openai' }, policy, 'routine')).toBe(true);
+    expect(receiptMatchesRouteProvider({ provider: 'gemini' }, policy, 'routine')).toBe(false);
   });
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);

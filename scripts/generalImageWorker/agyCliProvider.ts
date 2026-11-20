@@ -13,7 +13,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createPlannerRoutingPolicy } from './policyIdentity';
+import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
 import { formatInvalidProposalRetryMessage } from './cliPlannerRetry';
 import {
@@ -233,7 +233,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
       if (
-        request.routingPolicyId !== policy.policyId
+        !matchesProviderRoutingPolicy(request, policy.policyId)
         || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))
       ) {
         throw new GeneralImageModelTurnError('provider-refused');
