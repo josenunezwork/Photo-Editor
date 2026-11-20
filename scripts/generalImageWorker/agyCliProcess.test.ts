@@ -745,4 +745,139 @@ describe('Agy warm ACP server runner', () => {
       await runner2.close().catch(() => undefined);
     }
   }, 15_000);
+
+  it('reuses one warm ACP session per sessionKey, sends continuationPromptBlocks only on matching sessionId, isolates keys, and evicts via closeSession or error', async () => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let nextSess = 0;
+      let setModelCount = 0;
+      const closedSessions = [];
+      const historyBySession = new Map();
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          const sid = 'keyed-sess-' + (++nextSess);
+          historyBySession.set(sid, []);
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', id: msg.id,
+            result: { sessionId: sid, configOptions: [{ id: 'thought_level', currentValue: 'low', options: [{ value: 'low' }, { value: 'medium' }] }] },
+          }));
+        } else if (msg.method === 'session/set_model') {
+          setModelCount += 1;
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/close') {
+          closedSessions.push(msg.params.sessionId);
+          historyBySession.delete(msg.params.sessionId);
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const sid = msg.params.sessionId;
+          const promptText = msg.params.prompt.map(b => b.text ?? '[img]').join('|');
+          const history = historyBySession.get(sid);
+          const priorTurns = history.length;
+          history.push(promptText);
+          if (promptText === 'trigger-error') {
+            console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'boom' } }));
+            return;
+          }
+          const payload = JSON.stringify({
+            proposal: {
+              kind: 'finish',
+              outcome: 'partial',
+              summary: JSON.stringify({ sid, promptText, priorTurns, nextSess, setModelCount, closedSessions: [...closedSessions] }),
+              unmet: ['none'],
+            },
+          });
+          const usage = priorTurns > 0
+            ? { inputTokens: 200, outputTokens: 20, cachedReadTokens: 20000, cachedWriteTokens: 0, totalTokens: 20220 }
+            : { inputTokens: 20000, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 20020 };
+          console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage } }));
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    const parse = (res: Awaited<ReturnType<typeof runner.runTurn>>) => {
+      expect(res.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+      const admitted = admitAgyStream(res.stdout, sampleRequest, 1_048_576, 65_536, res.expectedIds);
+      expect(admitted.error).toBeNull();
+      return {
+        summary: JSON.parse((admitted.proposal as { summary: string }).summary) as {
+          sid: string; promptText: string; priorTurns: number; nextSess: number; setModelCount: number; closedSessions: string[];
+        },
+        usage: admitted.usage!,
+      };
+    };
+
+    try {
+      // Turn 1: cold session for planner key.
+      const t1 = await runner.runTurn({
+        executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
+        sessionKey: 'planner:task-1',
+        promptBlocks: [{ type: 'text', text: 'full-turn-1' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(t1.sessionId).toBe('keyed-sess-1');
+      expect(t1.sessionReused).toBeUndefined();
+      const p1 = parse(t1);
+      expect(p1.summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'full-turn-1', priorTurns: 0, nextSess: 1, setModelCount: 1, closedSessions: [] });
+      expect(p1.usage).toMatchObject({ inputTokens: 20000, cachedInputTokens: 0 });
+
+      // Turn 2: same key + matching expectedSessionId reuses keyed-sess-1 without session/new or session/set_model and sends continuationPromptBlocks.
+      const t2 = await runner.runTurn({
+        executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
+        sessionKey: 'planner:task-1',
+        expectedSessionId: 'keyed-sess-1',
+        promptBlocks: [{ type: 'text', text: 'full-turn-2' }],
+        continuationPromptBlocks: [{ type: 'text', text: 'delta-turn-2' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(t2.sessionId).toBe('keyed-sess-1');
+      expect(t2.sessionReused).toBe(true);
+      const p2 = parse(t2);
+      expect(p2.summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'delta-turn-2', priorTurns: 1, nextSess: 1, setModelCount: 1, closedSessions: [] });
+      expect(p2.usage).toMatchObject({ inputTokens: 20200, cachedInputTokens: 20000 });
+
+      // Turn 3: mismatched expectedSessionId falls back to full promptBlocks even on a warm session.
+      const t3 = await runner.runTurn({
+        executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
+        sessionKey: 'planner:task-1',
+        expectedSessionId: 'stale-sess-id',
+        promptBlocks: [{ type: 'text', text: 'full-turn-3' }],
+        continuationPromptBlocks: [{ type: 'text', text: 'delta-turn-3' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(t3.sessionReused).toBe(true);
+      expect(parse(t3).summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'full-turn-3', priorTurns: 2, nextSess: 1 });
+
+      // Different sessionKey gets its own isolated session.
+      const c1 = await runner.runTurn({
+        executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'critic',
+        sessionKey: 'critic:task-1:cand-1',
+        promptBlocks: [{ type: 'text', text: 'critic-full-1' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(c1.sessionId).toBe('keyed-sess-2');
+      expect(c1.sessionReused).toBeUndefined();
+      expect(parse(c1).summary).toMatchObject({ sid: 'keyed-sess-2', priorTurns: 0, nextSess: 2 });
+
+      // closeSession closes only the named key; next turn on that key opens a fresh session with full promptBlocks.
+      await runner.closeSession!('planner:task-1');
+      const t4 = await runner.runTurn({
+        executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
+        sessionKey: 'planner:task-1',
+        expectedSessionId: 'keyed-sess-1',
+        promptBlocks: [{ type: 'text', text: 'full-turn-4' }],
+        continuationPromptBlocks: [{ type: 'text', text: 'delta-turn-4' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(t4.sessionId).toBe('keyed-sess-3');
+      expect(t4.sessionReused).toBeUndefined();
+      expect(parse(t4).summary).toMatchObject({ sid: 'keyed-sess-3', promptText: 'full-turn-4', priorTurns: 0, closedSessions: ['keyed-sess-1'] });
+    } finally {
+      await runner.close();
+    }
+  }, 15_000);
 });

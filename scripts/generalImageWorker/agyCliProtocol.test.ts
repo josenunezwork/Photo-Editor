@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import {
   AGY_ACP_ID_INITIALIZE,
   AGY_ACP_ID_PROMPT,
@@ -12,7 +15,9 @@ import {
   admitAgyStream,
   agyCliModelUsage,
   extractAgyJsonText,
+  initialAgySessionPromptState,
   projectAgyRequest,
+  projectAgySessionContinuation,
 } from './agyCliProtocol';
 
 const request: GeneralImageModelRequest = {
@@ -283,5 +288,233 @@ describe('Agy ACP protocol projection and admission', () => {
       diagnostic: { admission: 'turn-failed' },
       error: { reason: 'provider-refused', detail: 'agy-cli:turn-failed' },
     });
+  });
+
+  it('pins byte-identical leading prefix across multi-turn planner and critic sequences of one task', () => {
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,c291cmNl' };
+    const candidatePreview = { assetId: 'cand-1', role: 'candidate' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,Y2FuZDE=' };
+    const regionOverlay = { assetId: 'reg-1-overlay', role: 'region' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,cmVnMQ==' };
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'e'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const region: GeneralImageRegionReference = {
+      id: 'reg-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
+      width: 100, height: 100, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.4, parentIds: [],
+      overlayPreviewId: 'reg-1-overlay', provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null,
+    };
+
+    const makePlanner = (overrides: Partial<GeneralImageModelRequest> & Record<string, unknown>): GeneralImageModelRequest => {
+      const req = {
+        ...request,
+        assets: [{ id: 'source', name: 'source', role: 'source' as const, width: 100, height: 100 }],
+        shareEvidence: true,
+        previews: [sourcePreview],
+        ...overrides,
+      } as GeneralImageModelRequest;
+      bindGeneralImagePythonToolContext(req, toolkit, () => true);
+      return req;
+    };
+
+    const p1 = projectAgyRequest(makePlanner({
+      step: 1, planAllowed: true, planRequired: true, remainingExperiments: 8, remainingModelCalls: 24,
+      remainingTaskMs: 600_000, cycleEstimateMs: 120_000,
+      requirements: [{ id: 'req-0', text: 'Recolor the chair.', status: 'open' }],
+    }));
+    const p2 = projectAgyRequest(makePlanner({
+      step: 2, planAllowed: false, planRequired: false, remainingExperiments: 8, remainingModelCalls: 23,
+      remainingTaskMs: 540_000, cycleEstimateMs: 120_000,
+      journal: [{ step: 1, kind: 'plan', summary: 'Planned recolor.' }],
+      requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'open' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'open' }],
+    }));
+    const p3 = projectAgyRequest(makePlanner({
+      step: 4, planAllowed: false, planRequired: false, remainingExperiments: 6, remainingModelCalls: 20,
+      remainingTaskMs: 420_000, cycleEstimateMs: 120_000,
+      regions: [region], previews: [sourcePreview, regionOverlay], feedback: 'SAM region created.',
+      requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'open' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'open' }],
+    }));
+    const p4 = projectAgyRequest(makePlanner({
+      step: 6, routing: { route: 'repair', reason: 'repair' }, planAllowed: false, planRequired: false,
+      remainingExperiments: 4, remainingModelCalls: 16, remainingTaskMs: 180_000, cycleEstimateMs: 120_000,
+      regions: [region], previews: [sourcePreview, regionOverlay, { ...candidatePreview, assetId: 'previous-candidate' }],
+      feedback: 'Pale rim remains along the left edge.',
+      requirements: [{ id: 'req-1', text: 'Recolor the chair body.', status: 'met' }, { id: 'req-2', text: 'Keep legs untouched.', status: 'unmet' }],
+    }));
+
+    for (const turn of [p2, p3, p4]) {
+      expect(turn.systemAppend).toBe(p1.systemAppend);
+      expect(turn.stableMetadata).toBe(p1.stableMetadata);
+      expect(turn.promptBlocks.slice(0, 3)).toEqual(p1.promptBlocks.slice(0, 3));
+    }
+    // No per-turn value (budgets, timings, step, ledger, or mutable requirement statuses) leaks into stableMetadata.
+    for (const forbidden of ['remainingTaskMs', 'remainingModelCalls', 'remainingExperiments', '"step":', '"journal":', '"feedback":', '"requirements":']) {
+      expect(p1.stableMetadata).not.toContain(forbidden);
+    }
+
+    // Critic Turn 1 (overview) -> Turn 2 (after inspect with 100% crops and a new viewSetDigest) keeps prefix byte-identical.
+    const makeQuality = (digest: string, withCrop: boolean): GeneralImageQualityReviewContext => ({
+      version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+      taskId: 'task-1',
+      intentEpoch: 0,
+      reviewUnitId: 'cand-1',
+      sourceSha256: 'a'.repeat(64),
+      candidateSha256: 'c'.repeat(64),
+      sourceWidth: 100,
+      sourceHeight: 100,
+      detailAvailability: 'available',
+      viewSetDigest: digest,
+      views: [
+        { viewId: 'quality-view-0', previewIndex: 0, assetId: 'source', role: 'source', kind: 'individual-full', width: 100, height: 100, sourceRect: { x: 0, y: 0, width: 100, height: 100 }, scale: 'native', previewSha256: 'd'.repeat(64) },
+        { viewId: 'quality-view-1', previewIndex: 1, assetId: 'cand-1', role: 'candidate', kind: 'individual-full', width: 100, height: 100, sourceRect: { x: 0, y: 0, width: 100, height: 100 }, scale: 'native', previewSha256: 'e'.repeat(64) },
+        ...(withCrop ? [
+          { viewId: 'quality-view-2', previewIndex: 2, assetId: 'source', role: 'source' as const, kind: 'native-detail' as const, width: 20, height: 20, sourceRect: { x: 10, y: 10, width: 20, height: 20 }, scale: 'native' as const, previewSha256: 'f'.repeat(64) },
+          { viewId: 'quality-view-3', previewIndex: 3, assetId: 'cand-1', role: 'candidate' as const, kind: 'native-detail' as const, width: 20, height: 20, sourceRect: { x: 10, y: 10, width: 20, height: 20 }, scale: 'native' as const, previewSha256: '0'.repeat(64) },
+        ] : []),
+      ],
+    });
+    const cropSrc = { assetId: 'source', role: 'source' as const, width: 20, height: 20, crop: { x: 10, y: 10, width: 20, height: 20, sourceWidth: 100, sourceHeight: 100 }, dataUrl: 'data:image/png;base64,Y3JvcHM=' };
+    const cropCand = { assetId: 'cand-1', role: 'candidate' as const, width: 20, height: 20, crop: { x: 10, y: 10, width: 20, height: 20, sourceWidth: 100, sourceHeight: 100 }, dataUrl: 'data:image/png;base64,Y3JvcGM=' };
+    const cBase: GeneralImageModelRequest = {
+      ...request,
+      role: 'critic',
+      routing: { route: 'critic', reason: 'critic' },
+      planAllowed: false,
+      assets: [{ id: 'source', name: 'source', role: 'source', width: 100, height: 100 }],
+      shareEvidence: true,
+      previews: [sourcePreview, candidatePreview],
+      qualityEvidence: makeQuality('1'.repeat(64), false),
+      remainingInspections: 2,
+      step: 3,
+    };
+    const c1 = projectAgyRequest(cBase);
+    const c2 = projectAgyRequest({
+      ...cBase,
+      step: 4,
+      remainingInspections: 1,
+      previews: [sourcePreview, candidatePreview, cropSrc, cropCand],
+      qualityEvidence: makeQuality('2'.repeat(64), true),
+    });
+    expect(c2.systemAppend).toBe(c1.systemAppend);
+    expect(c2.stableMetadata).toBe(c1.stableMetadata);
+    expect(c2.stableMetadata).not.toContain('1'.repeat(64));
+    expect(c2.stableMetadata).not.toContain('2'.repeat(64));
+    // Leading blocks [0..4] (stableMetadata + source meta/image + candidate meta/image) stay byte-identical on Turn 2.
+    expect(c2.promptBlocks.slice(0, 5)).toEqual(c1.promptBlocks.slice(0, 5));
+    expect(c2.turnMetadata).toContain('2'.repeat(64));
+  });
+
+  it('omits unchanged stable metadata, previews, guidance, and schema in warm-session continuation deltas and re-emits when changed', () => {
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,c291cmNl' };
+    const candPreview = { assetId: 'previous-candidate', role: 'candidate' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,Y2FuZDE=' };
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'e'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const req1 = {
+      ...request,
+      assets: [{ id: 'source', name: 'source', role: 'source' as const, width: 100, height: 100 }],
+      shareEvidence: true,
+      planAllowed: false,
+      previews: [sourcePreview],
+      step: 2,
+    };
+    bindGeneralImagePythonToolContext(req1, toolkit, () => true);
+    const turn1 = projectAgyRequest(req1);
+    const state1 = initialAgySessionPromptState(turn1);
+
+    const req2 = {
+      ...req1,
+      step: 3,
+      feedback: 'Continue from previous candidate.',
+      previews: [sourcePreview, candPreview],
+    };
+    bindGeneralImagePythonToolContext(req2, toolkit, () => true);
+    const turn2 = projectAgyRequest(req2);
+    const cont2 = projectAgySessionContinuation(turn2, state1);
+
+    expect(cont2.omittedImages).toBe(1);
+    const cont2Images = cont2.promptBlocks.filter(b => b.type === 'image');
+    expect(cont2Images).toEqual([{ type: 'image', mimeType: 'image/png', data: 'Y2FuZDE=' }]);
+    const cont2Text = cont2.promptBlocks.filter((b): b is { type: 'text'; text: string } => b.type === 'text').map(b => b.text).join('\n');
+    expect(cont2Text).toContain('Task-stable metadata');
+    expect(cont2Text).not.toContain('defringe_subject_edges');
+    expect(cont2Text).toContain('exact same JSON Schema from the previous turn');
+    expect(cont2Text).toContain('Continue from previous candidate.');
+    const fullBytes = turn2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
+    const deltaBytes = cont2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
+    expect(deltaBytes).toBeLessThan(fullBytes * 0.1);
+
+    // When the schema changes (e.g. planAllowed flips), schemaLead is sent in full again.
+    const req3 = { ...req2, step: 4, planAllowed: true };
+    bindGeneralImagePythonToolContext(req3, toolkit, () => true);
+    const turn3 = projectAgyRequest(req3);
+    const cont3 = projectAgySessionContinuation(turn3, cont2.nextState);
+    expect(cont3.omittedImages).toBe(2);
+    expect(cont3.promptBlocks.filter(b => b.type === 'image')).toEqual([]);
+    const lastBlock3 = cont3.promptBlocks.at(-1);
+    expect(lastBlock3?.type).toBe('text');
+    expect((lastBlock3 as { text: string }).text).toContain(turn3.schemaText);
+  });
+
+  it('parses recorded live agy 1.5.13 gemini-4-carbon-low warm-session cachedReadTokens usage accurately across cold and cached turns', () => {
+    // Recorded usage from live agy 1.5.13 (gemini-4-carbon-low) warm-session probe:
+    // Turn 1 (cold session/new): inputTokens 20006, cachedReadTokens 0, outputTokens 9, totalTokens 20015
+    // Turn 2 (same ACP session): inputTokens 5199, cachedReadTokens 20007, outputTokens 9, totalTokens 25215
+    const coldTurn = admit(acpFrames([answer], {
+      inputTokens: 20_006,
+      outputTokens: 9,
+      cachedReadTokens: 0,
+      cachedWriteTokens: 0,
+      thoughtTokens: 0,
+      totalTokens: 20_015,
+    }));
+    expect(coldTurn).toMatchObject({
+      proposal: { kind: 'finish', outcome: 'partial' },
+      error: null,
+      diagnostic: { admission: 'accepted' },
+      usage: { inputTokens: 20_006, outputTokens: 9, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+
+    // Turn 2 replays handshake frames (ids 1, 2, 3) with a new prompt id (7) on the same warm sessionId.
+    const warmFrames = [
+      { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } },
+      { jsonrpc: '2.0', id: 2, result: { sessionId: 'sess-warm-1' } },
+      { jsonrpc: '2.0', id: 3, result: {} },
+      {
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: 'sess-warm-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } } },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        result: {
+          stopReason: 'end_turn',
+          usage: { inputTokens: 5199, outputTokens: 9, cachedReadTokens: 20_007, cachedWriteTokens: 0, thoughtTokens: 0, totalTokens: 25_215 },
+        },
+      },
+    ];
+    const warmTurn = admitAgyStream(
+      Buffer.from(warmFrames.map(f => JSON.stringify(f)).join('\n') + '\n'),
+      request,
+      1_048_576,
+      65_536,
+      { initializeId: 1, sessionNewId: 2, setModelId: 3, setEffortId: null, promptId: 7 },
+    );
+    expect(warmTurn).toMatchObject({
+      proposal: { kind: 'finish', outcome: 'partial' },
+      error: null,
+      diagnostic: { admission: 'accepted', toolCalls: 0, permissionRequests: 0 },
+      usage: { inputTokens: 25_206, outputTokens: 9, cachedInputTokens: 20_007, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+    expect(warmTurn.usage!.cachedInputTokens / warmTurn.usage!.inputTokens).toBeGreaterThan(0.79);
+
+    // Reused-session transcripts still fail closed on any tool call attempt.
+    const warmWithTool = admitAgyStream(
+      Buffer.from([
+        ...warmFrames.slice(0, 3),
+        { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-warm-1', update: { sessionUpdate: 'tool_call', name: 'read_file' } } },
+        ...warmFrames.slice(3),
+      ].map(f => JSON.stringify(f)).join('\n') + '\n'),
+      request,
+      1_048_576,
+      65_536,
+      { initializeId: 1, sessionNewId: 2, setModelId: 3, setEffortId: null, promptId: 7 },
+    );
+    expect(warmWithTool).toMatchObject({ proposal: null, diagnostic: { admission: 'tool-refused', toolCalls: 1 } });
   });
 });

@@ -1,5 +1,6 @@
 /** Projects the shared model contract and admits only bound, tool-free Antigravity CLI ACP turns. */
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
 import {
@@ -32,11 +33,35 @@ export type AgyPromptBlock =
   | Readonly<{ type: 'text'; text: string }>
   | Readonly<{ type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; data: string }>;
 
+export interface AgyProjectedPreview {
+  readonly metadata: string;
+  readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  readonly data: string;
+  /** Cryptographic digest binding preview metadata, mimeType, and base64 bytes for warm-session deduplication. */
+  readonly digest: string;
+}
+
 export interface AgyCliProjectedRequest {
   readonly systemAppend: string;
   readonly schemaText: string;
+  readonly stableMetadata: string;
+  readonly previews: readonly AgyProjectedPreview[];
+  readonly turnMetadata: string;
+  readonly turnGuidance: string;
+  readonly schemaLead: string;
   readonly promptBlocks: readonly AgyPromptBlock[];
   readonly imageCount: number;
+}
+
+export interface AgySessionPromptState {
+  readonly lastStableMetadata: string;
+  readonly lastTurnGuidance: string;
+  readonly lastSchemaText: string;
+  readonly sentPreviewDigests: ReadonlySet<string>;
+}
+
+function previewDigest(metadata: string, mimeType: string, data: string): string {
+  return createHash('sha256').update(metadata).update('\0').update(mimeType).update('\0').update(data).digest('hex');
 }
 
 /**
@@ -58,12 +83,15 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   // dynamic schema transitions between turns do not invalidate the prompt-cache prefix over stable metadata and images.
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
   const promptBlocks: AgyPromptBlock[] = [];
+  const previews: AgyProjectedPreview[] = [];
   let imageCount = 0;
   let totalBytes = Buffer.byteLength(systemAppend) + Buffer.byteLength(schemaLead);
+  let pendingPreviewMetadata: string | null = null;
   for (const part of generalImageModelInputParts(contract)) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);
       promptBlocks.push(Object.freeze({ type: 'text', text: part.text }));
+      pendingPreviewMetadata = part.text;
       continue;
     }
     const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
@@ -77,12 +105,111 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     const data = match[2]!;
     totalBytes += Buffer.byteLength(data);
     promptBlocks.push(Object.freeze({ type: 'image', mimeType, data }));
+    const meta = pendingPreviewMetadata ?? '';
+    previews.push(Object.freeze({
+      metadata: meta,
+      mimeType,
+      data,
+      digest: previewDigest(meta, mimeType, data),
+    }));
+    pendingPreviewMetadata = null;
   }
   promptBlocks.push(Object.freeze({ type: 'text', text: schemaLead }));
   if (totalBytes > MAX_INPUT_BYTES) {
     throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:input-bound', 'request-too-large');
   }
-  return Object.freeze({ systemAppend, schemaText, promptBlocks: Object.freeze(promptBlocks), imageCount });
+  return Object.freeze({
+    systemAppend,
+    schemaText,
+    stableMetadata: contract.metadata,
+    previews: Object.freeze(previews),
+    turnMetadata: contract.turnMetadata,
+    turnGuidance: contract.turnGuidance,
+    schemaLead,
+    promptBlocks: Object.freeze(promptBlocks),
+    imageCount,
+  });
+}
+
+/** Captures the sent prompt state after a cold first turn on a fresh ACP session. */
+export function initialAgySessionPromptState(projected: AgyCliProjectedRequest): AgySessionPromptState {
+  return Object.freeze({
+    lastStableMetadata: projected.stableMetadata,
+    lastTurnGuidance: projected.turnGuidance,
+    lastSchemaText: projected.schemaText,
+    sentPreviewDigests: new Set(projected.previews.map(preview => preview.digest)),
+  });
+}
+
+/**
+ * Projects a follow-up turn for an already-warm ACP session whose earlier turns stay in the KV cache.
+ * Byte-identical stable metadata (including pythonTools), already-attached preview images, unchanged turn guidance,
+ * and an unchanged JSON Schema are referenced briefly rather than resent verbatim; any new or modified piece is sent in full.
+ */
+export function projectAgySessionContinuation(
+  projected: AgyCliProjectedRequest,
+  prior: AgySessionPromptState,
+): Readonly<{ promptBlocks: readonly AgyPromptBlock[]; nextState: AgySessionPromptState; omittedImages: number }> {
+  const blocks: AgyPromptBlock[] = [];
+  if (projected.stableMetadata === prior.lastStableMetadata) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: 'Task-stable metadata (role, pythonTools, regionCapabilities, experimentContract, taskId, goal, assets) is unchanged from earlier in this session.',
+    }));
+  } else {
+    blocks.push(Object.freeze({ type: 'text' as const, text: projected.stableMetadata }));
+  }
+
+  const sentPreviewDigests = new Set(prior.sentPreviewDigests);
+  let omittedImages = 0;
+  for (const preview of projected.previews) {
+    if (sentPreviewDigests.has(preview.digest)) {
+      omittedImages += 1;
+      blocks.push(Object.freeze({
+        type: 'text' as const,
+        text: `Previously attached preview (unchanged in this session): ${preview.metadata}`,
+      }));
+    } else {
+      sentPreviewDigests.add(preview.digest);
+      blocks.push(Object.freeze({ type: 'text' as const, text: preview.metadata }));
+      blocks.push(Object.freeze({ type: 'image' as const, mimeType: preview.mimeType, data: preview.data }));
+    }
+  }
+
+  blocks.push(Object.freeze({ type: 'text' as const, text: projected.turnMetadata }));
+
+  if (projected.turnGuidance) {
+    if (projected.turnGuidance === prior.lastTurnGuidance) {
+      blocks.push(Object.freeze({
+        type: 'text' as const,
+        text: 'Additional guidance for this turn is unchanged from the previous turn in this session.',
+      }));
+    } else {
+      blocks.push(Object.freeze({ type: 'text' as const, text: projected.turnGuidance }));
+    }
+  } else if (prior.lastTurnGuidance) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: 'No additional conditional guidance applies for this turn.',
+    }));
+  }
+
+  if (projected.schemaText === prior.lastSchemaText) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: 'Return ONLY one raw JSON object conforming strictly to the exact same JSON Schema from the previous turn in this session. Do not wrap it in prose and do not call any tool.',
+    }));
+  } else {
+    blocks.push(Object.freeze({ type: 'text' as const, text: projected.schemaLead }));
+  }
+
+  const nextState: AgySessionPromptState = Object.freeze({
+    lastStableMetadata: projected.stableMetadata,
+    lastTurnGuidance: projected.turnGuidance,
+    lastSchemaText: projected.schemaText,
+    sentPreviewDigests,
+  });
+  return Object.freeze({ promptBlocks: Object.freeze(blocks), nextState, omittedImages });
 }
 
 /**

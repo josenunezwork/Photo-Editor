@@ -63,8 +63,8 @@ describe('prompt-cache layout', () => {
   it('sends task-stable metadata first, the previews next, per-turn metadata and guidance last', () => {
     const first = prepareGeneralImageModelContract(planner), later = prepareGeneralImageModelContract(laterPlanner());
     expect(later.metadata).toBe(first.metadata);
-    expect(Object.keys(JSON.parse(later.metadata) as object)).toEqual(['role', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
-    expect(JSON.parse(later.turnMetadata)).toMatchObject({ step: 7, feedback: expect.stringContaining('pale halo'), remainingTaskMs: 300_000, cycleEstimateMs: 200_000 });
+    expect(Object.keys(JSON.parse(later.metadata) as object)).toEqual(['role', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets']);
+    expect(JSON.parse(later.turnMetadata)).toMatchObject({ requirements: planner.requirements, step: 7, feedback: expect.stringContaining('pale halo'), remainingTaskMs: 300_000, cycleEstimateMs: 200_000 });
     expect(generalImageModelInputParts(later)).toEqual([
       { text: later.metadata },
       { text: later.previews[0]!.metadata }, { image: sourcePreview.dataUrl },
@@ -72,6 +72,18 @@ describe('prompt-cache layout', () => {
       { text: later.turnMetadata },
       { text: later.turnGuidance },
     ]);
+    // Turn 1 (planRequired with pythonTools + initial requirement) shares byte-identical stable metadata with Turn 2+ (planned requirements + flipped statuses).
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'e'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const planTurn = { ...planner, step: 1, planAllowed: true, planRequired: true, requirements: [{ id: 'req-0', text: 'Initial raw goal.', status: 'open' as const }] };
+    const repairTurn = { ...laterPlanner(), requirements: [{ id: 'req-1', text: 'Recolor the truck.', status: 'met' as const }, { id: 'req-2', text: 'Clean left rim.', status: 'unmet' as const }] };
+    bindGeneralImagePythonToolContext(planTurn, toolkit, () => true);
+    bindGeneralImagePythonToolContext(repairTurn, toolkit, () => true);
+    const planContract = prepareGeneralImageModelContract(planTurn);
+    const repairContract = prepareGeneralImageModelContract(repairTurn);
+    expect(repairContract.instructions).toBe(planContract.instructions);
+    expect(repairContract.metadata).toBe(planContract.metadata);
+    expect(repairContract.previews[0]).toEqual(planContract.previews[0]);
+
     const one = prepareGeneralImageModelContract(critic('candidate-1', '1'.repeat(64))), two = prepareGeneralImageModelContract(critic('candidate-2', '2'.repeat(64)));
     expect(two.metadata).toBe(one.metadata);
     expect(one.metadata).not.toContain('1'.repeat(64));
