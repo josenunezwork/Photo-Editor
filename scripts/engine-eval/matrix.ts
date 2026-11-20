@@ -10,8 +10,19 @@ import {
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
-import { computeCriticJudgeAgreement, type CriticJudgeAgreement, type CriticVerdictKind } from './compare';
+import type { CriticJudgeAgreement, CriticVerdictKind } from './compare';
 import type { EvalTaskRunRecord } from './types';
+
+function computeCriticJudgeAgreement(input: {
+  readonly phase: string;
+  readonly criticVerdict: CriticVerdictKind;
+  readonly judge: EvalTaskRunRecord['judge'];
+}): CriticJudgeAgreement {
+  if (!input.judge) return input.phase === 'unsupported' ? 'n/a-unsupported' : 'n/a-no-critic';
+  if (input.criticVerdict === 'none') return 'n/a-no-critic';
+  if (input.criticVerdict === 'accept') return input.judge.overallPass ? 'both-pass' : 'critic-false-accept';
+  return input.judge.overallPass ? 'critic-false-revise' : 'both-fail';
+}
 
 export interface MatrixPlannerConfig {
   readonly id: string;
@@ -497,7 +508,7 @@ async function main(): Promise<void> {
   process.stdout.write(`[matrix] Wrote ${join(outRoot, 'matrix-comparison.md')} and matrix-comparison.json\n`);
 }
 
-if (!process.env.VITEST && process.argv[1]?.endsWith('matrix.ts')) {
+if (!process.env.VITEST) {
   void main().catch(error => {
     process.stderr.write(`[matrix] Fatal error: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
