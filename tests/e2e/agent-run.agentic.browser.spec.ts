@@ -1234,7 +1234,7 @@ test('CP3 project brief in the agentic artifact persists and clears without prov
     .toBe(true);
   const beforeHandoff = await agenticStatus(page);
 
-  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  await page.locator('[data-tab-return-project="true"]').click();
   const hubDetail = await openAgenticProjectDetail(page, project.id);
   const editor = await openAgenticBriefEditor(hubDetail);
 
@@ -1303,7 +1303,7 @@ test('CP3 saving another project brief in the agentic artifact leaves the curren
   await expect
     .poll(async () => (await agenticStatus(page)).document !== null, { timeout: 30_000 })
     .toBe(true);
-  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  await page.locator('[data-tab-return-project="true"]').click();
 
   const project = await createAgenticProject(page, AGENTIC_BRIEF_PROJECT);
   const detail = await openAgenticProjectDetail(page, project.id);

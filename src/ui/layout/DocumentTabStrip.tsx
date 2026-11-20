@@ -1,13 +1,17 @@
-import { ChevronLeft, ChevronRight, FilePlus2, Files, Home, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
+import { shortenName } from '@/lib/shell/copyFormat';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -36,6 +40,9 @@ export function DocumentTabStrip() {
   const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const savedProjectTabIds = useSavedProjectTabIds();
+  const activeDocumentId = useEditorStore((state) => state.document?.id ?? null);
+  const projects = useLibraryStore((state) => state.projects);
+  useProjectDocumentLinkStore((state) => state.epoch);
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
   // Gateway reads deliberately materialize a fresh summary array. Membership
@@ -223,6 +230,21 @@ export function DocumentTabStrip() {
   // retained" the most frequent thing the product says. Mounted at rest and
   // empty, it speaks only while the strip is genuinely changing documents.
   const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : '';
+  const activeLink = activeDocumentId ? getProjectDocumentLink(activeDocumentId) : undefined;
+  const linkedProject = activeLink
+    ? projects.find((project) => project.id === activeLink.projectId
+      && project.deletedAt === undefined
+      && (activeLink.projectCreatedAt === undefined || project.createdAt === activeLink.projectCreatedAt))
+    : undefined;
+  const returnText = linkedProject
+    ? shortenName(linkedProject.name, 18)
+    : DOCUMENT_TAB_STRIP_COPY.projects;
+  const returnLabel = linkedProject
+    ? DOCUMENT_TAB_STRIP_COPY.backToProject(linkedProject.name)
+    : DOCUMENT_TAB_STRIP_COPY.backToProjects;
+  const returnTarget = linkedProject
+    ? { section: 'projects' as const, projectId: linkedProject.id }
+    : undefined;
 
   return (
     <nav
@@ -232,16 +254,18 @@ export function DocumentTabStrip() {
     >
       <div className="flex shrink-0 items-center border-r border-strong px-1">
         <button
-          aria-label="Back to the Project Hub"
-          className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          aria-label={returnLabel}
+          className="focus-ring inline-flex h-6 max-w-[168px] items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-tab-return-project={linkedProject ? 'true' : undefined}
           onClick={() => {
-            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
-            else useEditorStore.getState().setHubOpen(true);
+            if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(returnTarget);
+            else openProjectHub(returnTarget);
           }}
-          title="Back to the Project Hub"
+          title={returnLabel}
           type="button"
         >
-          <Home aria-hidden="true" className="h-3.5 w-3.5" />
+          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{returnText}</span>
         </button>
       </div>
       <div className="relative min-w-0 flex-1">

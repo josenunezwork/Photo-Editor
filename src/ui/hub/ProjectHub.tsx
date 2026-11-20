@@ -14,11 +14,14 @@ import {
 import { clsx } from 'clsx';
 import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
 
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
+import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -233,10 +236,24 @@ export function ProjectHub(props: ProjectHubProps) {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
 
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
-  // the search surface is pointless against a provably-empty corpus. Both are pure
-  // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
-  const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
+  // the search surface is pointless against a provably-empty corpus. Inside a project's
+  // detail page, Find a photo… already sits directly below, so Hub-wide Search hides there.
+  const inProjectDetail = hubSection === 'projects' && hubProjectId !== null;
+  const searchVisible = showHubSearch(projectCount, props.recentPreview.length) && !inProjectDetail;
   const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
+  const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
+  const tabSessions = useDocumentTabsStore((state) => state.tabs);
+  const projectLinkEpoch = useProjectDocumentLinkStore((state) => state.epoch);
+  const visibleContinueTabs = useMemo(() => {
+    void projectLinkEpoch;
+    if (!inProjectDetail) return continueTabs;
+    return continueTabs.filter((tab) => {
+      const docId = tab.id === (props.activeTabId ?? null)
+        ? liveDocumentId
+        : tabSessions.find((entry) => entry.id === tab.id)?.session?.document?.id ?? null;
+      return docId !== null && getProjectDocumentLink(docId)?.projectId === hubProjectId;
+    });
+  }, [continueTabs, hubProjectId, inProjectDetail, liveDocumentId, projectLinkEpoch, props.activeTabId, tabSessions]);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -255,6 +272,26 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchListRef = useRef<HTMLDivElement | null>(null);
   const searchHitTimerRef = useRef<number | null>(null);
   const continueRequestRef = useRef(0);
+  const hubRootRef = useRef<HTMLElement | null>(null);
+
+  // Preserve project grid scroll position when leaving the Hub for the Editor
+  // (or switching projects) and restore it synchronously on return.
+  useLayoutEffect(() => {
+    if (hubSection !== 'projects' || hubProjectId === null) return;
+    const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(hubProjectId)
+      : hubProjectId.replace(/["\\]/g, '\\$&');
+    const findDetailPane = () => hubRootRef.current?.querySelector<HTMLElement>(`[data-project-detail="${escapedProjectId}"]`) ?? null;
+    const savedScroll = readProjectGridView(hubProjectId).scrollTop;
+    const pane = findDetailPane();
+    if (pane && savedScroll > 0) pane.scrollTop = savedScroll;
+    return () => {
+      const departing = findDetailPane();
+      if (departing && Number.isFinite(departing.scrollTop)) {
+        writeProjectGridView(hubProjectId, { scrollTop: departing.scrollTop });
+      }
+    };
+  }, [hubProjectId, hubSection]);
 
   useEffect(() => {
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
@@ -664,6 +701,7 @@ export function ProjectHub(props: ProjectHubProps) {
       aria-busy={props.documentTabsBusy ?? false}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
+      ref={hubRootRef}
       onDragEnter={warmEditorEntry}
       // The hub overlays the canvas section, whose pointer handlers run whenever
       // a document is live; without this, real pointerdowns inside the hub reach
@@ -905,10 +943,10 @@ export function ProjectHub(props: ProjectHubProps) {
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
         </div>
 
-        {/* Header quick actions — hidden on Start, whose tiles already carry these
-            three actions (IMP10 dedup). `ml-auto` when the search field is absent
-            keeps them right-aligned in the header. */}
-        {showHubQuickActions(hubSection) && !(hubSection === 'projects' && hubProjectId === null) ? (
+        {/* Header quick actions — hidden on Start (whose tiles carry them) and on
+            Projects (All projects has HubPhotoEntry, and ProjectDetail has Add Photos…
+            and Options). */}
+        {showHubQuickActions(hubSection) && hubSection !== 'projects' ? (
         <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
@@ -980,7 +1018,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button className="focus-ring mx-3 my-1 min-h-9 self-start rounded border border-control bg-input px-3 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               onClick={props.onReviewRecovery} type="button">{RECOVERY_REVIEW_LABEL}</button>
           ) : null}
-          <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={continueTabs} />
+          <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />
 
           {hubSection === 'projects' ? (

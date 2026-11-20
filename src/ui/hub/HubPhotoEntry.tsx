@@ -1,4 +1,4 @@
-import { ClipboardPaste, FilePlus2, FolderOpen } from 'lucide-react';
+import { ClipboardPaste, FilePlus2, FolderOpen, FolderPlus } from 'lucide-react';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
@@ -11,10 +11,11 @@ export interface HubPhotoEntryProps {
   compact?: boolean;
   onPasteImage: () => void;
   onOpenNewDocumentSetup: () => void;
+  onNewProject?: () => void;
 }
 
 /** The same photo entry on an empty device and above the saved-project grid. */
-export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, prominent = true, compact = false }: HubPhotoEntryProps) {
+export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, prominent = true, compact = false }: HubPhotoEntryProps) {
   const open = emptyCanvasActionMeta('open');
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
@@ -31,6 +32,13 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             <FolderOpen aria-hidden="true" className="h-4 w-4" /><span>{open.label}</span>
           </button>
         </Tooltip>
+        {onNewProject ? (
+          <Tooltip content={START_SECTION_COPY.projectsDescription} side="bottom">
+            <button className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11" data-start-new-project="true" onClick={onNewProject} type="button">
+              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5 text-secondary" /><span>{START_SECTION_COPY.newProject}</span>
+            </button>
+          </Tooltip>
+        ) : null}
         <button aria-label={paste.ariaLabel} className="focus-ring inline-flex h-7 items-center gap-2 rounded px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={onPasteImage} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
           <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
         </button>

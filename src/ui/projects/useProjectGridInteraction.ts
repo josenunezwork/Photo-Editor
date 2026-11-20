@@ -210,7 +210,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     return () => {
       if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
       persistTimer.current = null;
-      if (pane) writeProjectGridView(ports.projectId, { scrollTop: scrollTop.current });
+      if (pane) writeProjectGridView(ports.projectId, { scrollTop: pendingRestore.current ?? (pane.scrollTop || scrollTop.current) });
     };
   }, [ports.projectId, ports.pane]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
@@ -438,7 +438,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     setSort: (sort: typeof scope.sort) => setScope(current => ({ ...current, sort })),
     onScroll: () => {
       const pane = ports.pane.current;
-      if (!pane) return;
+      if (!pane || pendingRestore.current !== null) return;
       scrollTop.current = pane.scrollTop;
       if (syncViewport()) scrolledRef.current = true;
       // Persisting reads and rewrites the whole saved view, so it waits for the scroll to settle.

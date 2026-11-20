@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { PROJECT_HUB_SEARCH_COPY } from '@/ui/hub/projectHubSearchCopy';
+import { PROJECTS_SECTION_COPY } from '@/ui/hub/projectsSectionCopy';
 
 import { collectBrowserErrors, expectProjectHub, libraryApi, openFreshEditor } from './helpers';
 
@@ -62,7 +63,7 @@ test.describe('Hub search controls on coarse pointers', () => {
     await libraryApi(page).createProject('UX14 touch project');
     await expectProjectHub(page);
     await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    const newProject = page.getByRole('button', { name: 'New project', exact: true });
+    const newProject = page.getByRole('button', { name: PROJECTS_SECTION_COPY.newProject, exact: true });
     const newProjectBox = await newProject.boundingBox();
     expect(newProjectBox?.height).toBeGreaterThanOrEqual(44);
 

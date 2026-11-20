@@ -6,6 +6,9 @@ export const DOCUMENT_TAB_STRIP_COPY = {
     const source = origin.kind === 'recovered' ? 'Recovered' : origin.kind === 'project' ? 'Opened project' : 'Opened file';
     return source + (origin.name ? ': ' + origin.name : '');
   },
+  projects: 'Projects',
+  backToProjects: 'Back to Projects',
+  backToProject: (projectName: string) => `Back to ${projectName}`,
   loadingStatus: 'Document tabs are loading',
   overflowHint: 'More open documents are available in this row.',
   previous: 'Show previous document tabs',

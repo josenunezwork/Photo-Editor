@@ -108,7 +108,7 @@ export function GeneralImageConnectionStatus({
 
   if (!header) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
-  const badgeClass = 'focus-ring inline-flex h-8 w-fit min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
+  const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
   const labelContent = <>{dot}<span aria-live="polite" className="truncate" title={label}>{label}</span></>;
 
   return <Popover.Root open={open} onOpenChange={next => {

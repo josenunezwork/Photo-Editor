@@ -2704,16 +2704,15 @@ it('updates Ask’s selection label live when the grid selection shrinks without
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
   expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5))).toBeTruthy();
-  await waitFor(() => expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
-    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5)));
+  await waitFor(() => expect(rendered.container.querySelector('[data-ask-set-start="true"]')).not.toBeNull());
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
 
   act(() => {
     rememberProjectPhotoSelection(project.id, ['shot-3']);
   });
 
   expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeTruthy();
-  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
-    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1));
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
   expect(detectAvailableAskSetContext()).toMatchObject({
     availableCount: 1,
     scope: 'selection',
@@ -2764,4 +2763,38 @@ it('restores document Ask on an unrelated editor tab when leaving Hub Ask', asyn
   expect(within(header()).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
   expect(actions.createCreativePartnerSession).toHaveBeenCalled();
+});
+
+it('keeps Editor Ask scoped to This Photo even when a project tile left a 1-photo grid selection behind', async () => {
+  sessionFixture();
+  const openedPhoto = createBlankDocument(1000, 1000, 'Mailbox');
+  const project = {
+    id: 'catalogue-editor-scope',
+    name: 'Catalogue',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: [1, 2, 3].map(n => ({
+      id: `item-${n}`,
+      title: `Item ${n}`,
+      width: 1000,
+      height: 1000,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `item-tile-${n}` },
+    })),
+  };
+  useEditorStore.setState({ document: openedPhoto, hubOpen: false });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id });
+  rememberProjectDocumentLink(openedPhoto.id, { projectId: project.id, refId: 'item-1', projectCreatedAt: 1 });
+  rememberProjectPhotoSelection(project.id, ['item-1']);
+  useAgentWorkspaceStore.setState({ open: true, surface: 'ask', projectScopeId: null, hubAskProjectId: null });
+
+  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
+  expect(within(header).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
+  expect(within(header).queryByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeNull();
+  expect(rendered.container.querySelector('[data-ask-set-start]')).toBeNull();
+  expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
 });

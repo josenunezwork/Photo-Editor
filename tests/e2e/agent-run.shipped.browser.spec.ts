@@ -945,7 +945,7 @@ test('saves and clears a project brief without changing the member document', as
     .toBe(true);
   const beforeHandoff = await shippedStatus(page);
 
-  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  await page.locator('[data-tab-return-project="true"]').click();
   const hubDetail = await openShippedProjectDetail(page, project.id);
   const editor = await openShippedBriefEditor(hubDetail);
 
@@ -1018,7 +1018,7 @@ test('saving another project brief leaves the current document and hub unchanged
   await expect
     .poll(async () => (await shippedStatus(page)).document !== null, { timeout: 30_000 })
     .toBe(true);
-  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  await page.locator('[data-tab-return-project="true"]').click();
 
   const project = await createShippedProject(page, SHIPPED_BRIEF_PROJECT);
   const detail = await openShippedProjectDetail(page, project.id);
