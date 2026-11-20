@@ -30,8 +30,9 @@ import {
   formatMatrixMarkdown,
   parseMatrixConfigSpec,
 } from './matrix';
+import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
+import { buildDisclosedEvalReferences, buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -105,10 +106,10 @@ describe('EvalBudgetTracker', () => {
 });
 
 describe('parseEvalTaskFile', () => {
-  it('parses the committed tasks.json with all 12 benchmark tasks', async () => {
+  it('parses the committed tasks.json with all 13 benchmark tasks', async () => {
     const file = await loadEvalTasks(resolve(process.cwd(), 'scripts/engine-eval/tasks.json'));
     expect(file.version).toBe(1);
-    expect(file.tasks).toHaveLength(12);
+    expect(file.tasks).toHaveLength(13);
     expect(file.tasks.map(t => t.id)).toEqual([
       'T1-glass',
       'T2-composite',
@@ -122,7 +123,14 @@ describe('parseEvalTaskFile', () => {
       'T10-upscale-02',
       'T11-recolor-92',
       'T12-recolor-95',
+      'T13-glass-reference',
     ]);
+    const t1 = file.tasks.find(t => t.id === 'T1-glass')!;
+    const t13 = file.tasks.find(t => t.id === 'T13-glass-reference')!;
+    expect(t13.photoPaths).toEqual(t1.photoPaths);
+    expect(t13.prompt).toBe(t1.prompt);
+    expect(t13.rubric).toEqual(t1.rubric);
+    expect(t13.referencePhotoPaths).toEqual(['reference/lockers-see-through-4tier-3wide-new-logo.png']);
     for (const task of file.tasks) {
       expect(task.paidCallCap).toBe(3);
       expect(task.rubric.length).toBeGreaterThanOrEqual(3);
@@ -1214,5 +1222,46 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(quota).toContain('quota-blocked');
     expect(quota).toContain('provider-rate-limited');
     expect(detectAgyQuotaBlock({ runKey: 'T1-glass', plannerTurns: [] })).toBeNull();
+  });
+
+  it('validates optional referencePhotoPaths and builds disclosed approvedImageReferences matching the Send card', () => {
+    const baseTask = {
+      id: 'T-ref',
+      category: 'glass',
+      photoPaths: ['composites/warehouse-lockers-composite.webp'],
+      referencePhotoPaths: ['reference/lockers-see-through-4tier-3wide-new-logo.png'],
+      prompt: 'Fix glass',
+      approvedArea: 'engine-finds-it',
+      cropBoxes: [{ label: 'crop', x: 0, y: 0, width: 10, height: 10 }],
+      paidCallCap: 3,
+      rubric: [
+        { id: 'c1', check: 'Check 1' },
+        { id: 'c2', check: 'Check 2' },
+        { id: 'c3', check: 'Check 3' },
+      ],
+    };
+    const parsed = parseEvalTaskFile({ version: 1, defaultPhotoRoot: '/tmp', tasks: [baseTask] });
+    expect(parsed.tasks[0]?.referencePhotoPaths).toEqual(['reference/lockers-see-through-4tier-3wide-new-logo.png']);
+    expect(() => parseEvalTaskFile({
+      version: 1,
+      defaultPhotoRoot: '/tmp',
+      tasks: [{ ...baseTask, referencePhotoPaths: [] }],
+    })).toThrow(/referencePhotoPaths/);
+
+    const encoded = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(180))!;
+    const refAsset = { id: 'reference-1', name: 'lockers-see-through-4tier-3wide-new-logo.png', role: 'reference' as const, ...encoded };
+    const geminiService = { provider: 'gemini' as const, model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'v1' };
+    const openaiService = { provider: 'openai' as const, model: 'gpt-image-1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'v1' };
+
+    expect(buildDisclosedEvalReferences([refAsset], geminiService, false)).toEqual([
+      {
+        assetId: 'reference-1',
+        purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+        disclosed: true,
+      },
+    ]);
+    expect(buildDisclosedEvalReferences([refAsset], geminiService, true)).toEqual([]);
+    expect(buildDisclosedEvalReferences([refAsset], openaiService, false)).toEqual([]);
+    expect(buildDisclosedEvalReferences([refAsset], null, false)).toEqual([]);
   });
 });

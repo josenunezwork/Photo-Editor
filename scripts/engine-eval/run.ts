@@ -2,10 +2,15 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
+import {
+  boundGeneralImageReferencePixels,
+  GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+  imageServiceSupportsApprovedReferences,
+} from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
   GeneralImageImageServiceError,
@@ -14,6 +19,7 @@ import {
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LIMITS,
+  type GeneralImageApprovedReferenceInput,
   type GeneralImageAsset,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
@@ -86,6 +92,24 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
     }
   }
   return null;
+}
+
+/** Builds disclosed approvedImageReferences matching the app's Send card after the person ticks each reference (ADR 0164). */
+export function buildDisclosedEvalReferences(
+  referenceAssets: readonly GeneralImageAsset[],
+  imageService: GeneralImageWorkerStatus['imageService'],
+  dryRun: boolean,
+): readonly GeneralImageApprovedReferenceInput[] {
+  if (dryRun || !imageServiceSupportsApprovedReferences(imageService)) return [];
+  return Object.freeze(
+    referenceAssets
+      .filter(asset => asset.role === 'reference')
+      .map(asset => Object.freeze({
+        assetId: asset.id,
+        purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+        disclosed: true as const,
+      })),
+  );
 }
 
 /** Classifies how an image service call was priced from its receipt and dispatch state. */
@@ -644,6 +668,23 @@ async function runSingleTask(input: {
     await writePngRgba(join(outRoot, effectiveMaskFile), buildBoxMaskRgba(nativeSource.width, nativeSource.height, task.approvedArea.boxes));
   }
 
+  const referenceAssets: GeneralImageAsset[] = [];
+  const resolvedReferencePaths: string[] = [];
+  for (let index = 0; index < (task.referencePhotoPaths?.length ?? 0); index += 1) {
+    const refPath = resolveEvalPhotoPath(task.referencePhotoPaths![index]!, input.photoRoot);
+    const refImg = await readImageRgba(refPath);
+    const boundedRef = boundGeneralImageReferencePixels(refImg.width, refImg.height, refImg.data);
+    if (!boundedRef) throw new Error(`Failed to bound reference photo ${refPath} for ${task.id}.`);
+    referenceAssets.push({
+      id: `reference-${String(index + 1)}`,
+      name: basename(refPath),
+      role: 'reference',
+      ...boundedRef,
+    });
+    resolvedReferencePaths.push(refPath);
+  }
+  const approvedImageReferences = buildDisclosedEvalReferences(referenceAssets, status.imageService, dryRun);
+
   const plannerTurns: RecordedPlannerTurn[] = [];
   const regions: RecordedRegionCall[] = [];
   const experiments: RecordedExperimentCall[] = [];
@@ -894,7 +935,8 @@ async function runSingleTask(input: {
               maskOrigin: request.maskOrigin ?? null,
               targetRegionId: request.targetRegionId ?? null,
               targetRects: request.targetRects ? [...request.targetRects] : null,
-              hasReference: request.reference !== undefined,
+              hasReference: request.reference !== undefined || request.approvedReference !== undefined || (request.approvedReferences?.length ?? 0) > 0,
+              approvedReferenceDigests: request.approvedReferenceDigests ? [...request.approvedReferenceDigests] : null,
               hasWorkingInput: request.workingInput !== undefined,
               hasRepairInput: request.repairInput !== undefined,
               reservedMicros: request.maxCostMicros,
@@ -935,7 +977,8 @@ async function runSingleTask(input: {
               maskOrigin: request.maskOrigin ?? null,
               targetRegionId: request.targetRegionId ?? null,
               targetRects: request.targetRects ? [...request.targetRects] : null,
-              hasReference: request.reference !== undefined,
+              hasReference: request.reference !== undefined || request.approvedReference !== undefined || (request.approvedReferences?.length ?? 0) > 0,
+              approvedReferenceDigests: request.approvedReferenceDigests ? [...request.approvedReferenceDigests] : null,
               hasWorkingInput: request.workingInput !== undefined,
               hasRepairInput: request.repairInput !== undefined,
               reservedMicros: request.maxCostMicros,
@@ -978,7 +1021,8 @@ async function runSingleTask(input: {
               maskOrigin: request.maskOrigin ?? null,
               targetRegionId: request.targetRegionId ?? null,
               targetRects: request.targetRects ? [...request.targetRects] : null,
-              hasReference: request.reference !== undefined,
+              hasReference: request.reference !== undefined || request.approvedReference !== undefined || (request.approvedReferences?.length ?? 0) > 0,
+              approvedReferenceDigests: request.approvedReferenceDigests ? [...request.approvedReferenceDigests] : null,
               hasWorkingInput: request.workingInput !== undefined,
               hasRepairInput: request.repairInput !== undefined,
               reservedMicros: request.maxCostMicros,
@@ -1139,9 +1183,15 @@ async function runSingleTask(input: {
     if (!dryRun && status.imageService && allowedImageMicros < input.imageCostMicros) {
       throw new EvalBudgetExceededError(budget.settledMicros(), budget.heldMicros(), input.imageCostMicros, budget.capMicros);
     }
+    const taskAssets: GeneralImageAsset[] = [
+      sourceAsset,
+      ...(maskAsset ? [maskAsset] : []),
+      ...referenceAssets,
+    ];
     await controller.start({
       goal: task.prompt,
-      assets: maskAsset ? [sourceAsset, maskAsset] : [sourceAsset],
+      assets: taskAssets,
+      ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
       binding: { documentId: `eval-${runKey}`, revision: 1, generation: 1 },
       sourceKey: null,
       sharePreviews: true,
@@ -1347,6 +1397,10 @@ async function runSingleTask(input: {
     startedAt: startedIso,
     finishedAt: new Date().toISOString(),
     sourcePhoto: sourcePhotoPath,
+    ...(resolvedReferencePaths.length > 0 ? { referencePhotos: resolvedReferencePaths } : {}),
+    ...(view.sentApprovedReferenceDigests && view.sentApprovedReferenceDigests.length > 0
+      ? { sentApprovedReferenceDigests: [...view.sentApprovedReferenceDigests] }
+      : {}),
     sourceWidth: nativeSource.width,
     sourceHeight: nativeSource.height,
     workingWidth,
