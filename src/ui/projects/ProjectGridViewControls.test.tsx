@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup();
 });
 
-it('surfaces Group by product inside the View popover and toggles it cleanly', async () => {
+it('surfaces By Product beside View and keeps the View popover checkbox synced', async () => {
   const onGroupByProductChange = vi.fn();
   const user = userEvent.setup();
 
@@ -27,6 +27,13 @@ it('surfaces Group by product inside the View popover and toggles it cleanly', a
     </TooltipProvider>,
   );
 
+  const directToggle = screen.getByRole('button', { name: COPY.byProduct });
+  expect(directToggle.getAttribute('data-project-group-toggle')).toBe('true');
+  expect(directToggle.getAttribute('aria-pressed')).toBe('false');
+  await user.click(directToggle);
+  expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(true);
+
+  onGroupByProductChange.mockClear();
   await user.click(screen.getByRole('button', { name: COPY.view }));
   const checkbox = screen.getByRole('checkbox', { name: COPY.groupByProduct }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);

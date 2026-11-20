@@ -112,7 +112,7 @@ describe('Project Detail saved recovery', () => {
   it('retains an actionable archive receipt when snapshot pixels are missing and allows a fresh export', async () => {
     const user = userEvent.setup();
     mount();
-    await chooseProjectOption(user, 'Export project');
+    await chooseProjectOption(user, PROJECT_DETAIL_COPY.backupProjectName);
     let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
     expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');

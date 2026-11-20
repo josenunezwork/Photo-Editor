@@ -6,6 +6,7 @@ import type { ProjectImportUpgradeStripProps } from '@/ui/projects/organization-
 import { importResultText, projectImportResult, PROJECT_IMPORT_RESULT_LIMITS,
   type ProjectImportResult, type ProjectImportResultTicket, type ProjectImportRoute,
   type ProjectImportSettlement, type ProjectImportUpgradeState } from './projectImportResultModel';
+import { isCleanImportResult } from './projectImportResultCopy';
 
 export interface ProjectImportResultPublisher {
   capture: (projectId: string, route: ProjectImportRoute) => ProjectImportResultTicket | null;
@@ -289,6 +290,17 @@ export function useProjectImportResults(): ProjectImportResults {
           owner.upgradeRunControllers.get(owner.review.id)?.abort();
         }
         owner.review = null; owner.focus = null;
+        // Clean zero-issue notices expire once the person navigates away to another project or back to the project grid.
+        const retained = owner.reports.filter(entry => {
+          if (!isCleanImportResult(entry) || entry.projectId === next.hubProjectId) return true;
+          owner.matchControllers.get(entry.id)?.abort();
+          owner.matchControllers.delete(entry.id);
+          return false;
+        });
+        if (retained.length !== owner.reports.length) {
+          owner.reports = retained;
+          if (visit.current === owner) setReports(owner.reports);
+        }
         if (visit.current === owner) setReview(null);
       }
     });

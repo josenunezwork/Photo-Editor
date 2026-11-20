@@ -11,9 +11,10 @@ import {
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProductFamilyOverride } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
@@ -32,9 +33,16 @@ const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 const MENU_ITEM_CLASS =
   'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
+const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoLookState, 'none'>, string> = {
+  'needs-check': 'border-warn-border bg-warn-surface text-primary',
+  ready: 'border-accent bg-accent-surface text-primary',
+  kept: 'border-border bg-panel-raised text-secondary',
+};
+
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
   readonly photos: readonly LibraryDocumentRef[];
+  readonly lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly selectedIds: ReadonlySet<string>;
   readonly selectionMode: boolean;
   readonly showProductSlot?: boolean;
@@ -103,6 +111,7 @@ function readDraggedPhotoId(event: DragEvent, expectedProjectId: string): string
 export function ProjectProductFamiliesGrid({
   projectId,
   photos,
+  lookStates,
   selectedIds,
   selectionMode,
   showProductSlot,
@@ -377,7 +386,9 @@ export function ProjectProductFamiliesGrid({
 
   const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null) => {
     const selected = selectedIds.has(photo.id);
-    const cardMeta = projectPhotoCardMetaLine(photo);
+    const lookState: ProjectPhotoLookState = lookStates?.get(photo.id) ?? 'none';
+    const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion: lookState === 'kept' });
+    const visibleTitle = shortenName(photo.title, 26);
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
@@ -475,6 +486,14 @@ export function ProjectProductFamiliesGrid({
               {flagLabel}
             </span>
           ) : null}
+          {lookState !== 'none' ? (
+            <span
+              className={'pointer-events-none absolute bottom-1.5 right-1.5 rounded border px-1.5 py-0.5 text-[9px] font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
+              data-project-look-state={lookState}
+            >
+              {PROJECT_GRID_COPY.lookStates[lookState]}
+            </span>
+          ) : null}
           {rating !== null ? (
             <span
               className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
@@ -499,7 +518,7 @@ export function ProjectProductFamiliesGrid({
                 title={projectPhotoCardTooltip(photo)}
                 type="button"
               >
-                {photo.title}
+                {visibleTitle}
               </button>
               {productLabel ? (
                 <span
@@ -520,7 +539,7 @@ export function ProjectProductFamiliesGrid({
               title={projectPhotoCardTooltip(photo)}
               type="button"
             >
-              {photo.title}
+              {visibleTitle}
             </button>
           )}
           {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
@@ -565,7 +584,7 @@ export function ProjectProductFamiliesGrid({
                   className={MENU_ITEM_CLASS}
                   onSelect={() => { renameTargetRef.current = photo; }}
                 >
-                  {PROJECT_GRID_COPY.rename}
+                  {PROJECT_GRID_COPY.renameOne}
                 </DropdownMenu.Item>
                 {hasGroupingItems ? (
                   <>

@@ -3,10 +3,52 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { recordProjectCollectionSave } from './projectCollectionSaveState';
+import { clearProjectDocumentLinks, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { writeProjectGridView } from './projectGridViewState';
 import { useProjectDocumentSelection } from './useProjectDocumentSelection';
 
 const photo = (id: string): LibraryDocumentRef => ({ id, title: id, addedAt: 1, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'placeholder', reason: 'remote-pending' } });
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); clearProjectDocumentLinks(); useEditorStore.setState({ document: null, dirty: false }); });
+
+it('clears a leftover 1-photo click selection when returning from a clean saved single-photo edit', () => {
+  const doc = createBlankDocument(1000, 1000, 'Mailbox');
+  const ref: LibraryDocumentRef = {
+    ...photo('ref-1'),
+    source: { kind: 'snapshot', tileDocumentId: 'tile-saved', fidelity: 'editable' },
+  };
+  const project = { id: 'cat', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [ref, photo('ref-2')] };
+  useLibraryStore.setState({ projects: [project] });
+  useEditorStore.setState({ document: doc, dirty: false, hubOpen: true });
+  rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'ref-1', projectCreatedAt: 1 });
+  recordProjectCollectionSave(doc, {
+    projectId: project.id, projectName: project.name, refId: 'ref-1',
+    tileDocumentId: 'tile-saved', fidelity: 'editable', savedAt: 1,
+  });
+  writeProjectGridView(project.id, { selected: ['ref-1'], selectionMode: false });
+
+  const { result } = renderHook(() => useProjectDocumentSelection(project.id, project.documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  expect([...result.current.ids]).toEqual([]);
+  expect(result.current.enabled).toBe(false);
+});
+
+it('keeps explicit selectionMode or multi-photo selections on return', () => {
+  const doc = createBlankDocument(1000, 1000, 'Mailbox');
+  const project = { id: 'cat', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [photo('ref-1'), photo('ref-2')] };
+  useLibraryStore.setState({ projects: [project] });
+  useEditorStore.setState({ document: doc, dirty: false, hubOpen: true });
+  rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'ref-1', projectCreatedAt: 1 });
+  writeProjectGridView(project.id, { selected: ['ref-1'], selectionMode: true });
+
+  const { result } = renderHook(() => useProjectDocumentSelection(project.id, project.documents,
+    { claim: () => true, release: () => {}, busy: () => false }));
+  expect([...result.current.ids]).toEqual(['ref-1']);
+  expect(result.current.enabled).toBe(true);
+});
 
 it('selects reviewed photos in the mounted grid, ignores other projects and excludes removed photos', () => {
   const documents = [photo('first'), photo('second')];
@@ -70,7 +112,8 @@ it('clears product details on selected photos through Selection Actions and rest
   const { loadProject, saveProject } = await import('@/lib/library/libraryDb');
   const { useLibraryStore } = await import('@/state/libraryStore');
   const { useEditorStore } = await import('@/state/editorStore');
-  const { fireEvent, render, screen } = await import('@testing-library/react');
+  const { render, screen } = await import('@testing-library/react');
+  const userEvent = (await import('@testing-library/user-event')).default;
   const { ProjectDocumentSelectionToolbar } = await import('./ProjectDocumentSelectionToolbar');
   const { PROJECT_DOCUMENT_SELECTION_COPY } = await import('./projectDetailCopy');
 
@@ -131,8 +174,9 @@ it('clears product details on selected photos through Selection Actions and rest
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-  fireEvent.click(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
 
   await vi.waitFor(() => expect(result.current.result).not.toBeNull());
   expect(result.current.result!.outcomes.map(o => o.status)).toEqual(['changed', 'no-op']);

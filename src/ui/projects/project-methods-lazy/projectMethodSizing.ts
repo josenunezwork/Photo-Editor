@@ -113,7 +113,7 @@ export function representativeProjectMethodSize(photos: readonly Size[]): Size |
     || b.size.width * b.size.height - a.size.width * a.size.height || b.size.width - a.size.width)[0]?.size;
 }
 
-export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefined {
+export function smallestFittingProjectMethodSize(photos: readonly Size[]): Size | undefined {
   const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
   const sizes = new Map<string, { size: Size; count: number }>();
   for (const { width, height } of valid) {
@@ -127,6 +127,37 @@ export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefine
   if (!mode) return undefined;
   const factor = valid.reduce((scale, photo) => Math.min(scale, photo.width / mode.width, photo.height / mode.height), 1);
   return { width: Math.max(1, Math.floor(mode.width * factor)), height: Math.max(1, Math.floor(mode.height * factor)) };
+}
+
+/**
+ * Picks the clear modal photo size when one exists so a few smaller thumbnails do not shrink full-size photos.
+ * Falls back to the smallest fitting size when every photo has a different dimension.
+ */
+export function projectMethodPhotoSize(photos: readonly Size[]): Size | undefined {
+  const valid = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height) && photo.width > 0 && photo.height > 0);
+  if (!valid.length) return undefined;
+  const mode = representativeProjectMethodSize(valid);
+  if (!mode) return undefined;
+  const modalCount = valid.filter(photo => sameProjectMethodSize(photo, mode)).length;
+  if (modalCount > 1 || valid.length === 1) return mode;
+  return smallestFittingProjectMethodSize(valid);
+}
+
+/**
+ * Keeps initial sample suggestions inside the modal size group when enough distinct photos exist there,
+ * so a mixed-size catalogue does not trip sample proof on a small outlier.
+ */
+export function preferModalSizeProjectMethodOptions<
+  T extends { readonly sample: Size & { readonly originalByteDigest: string } },
+>(options: readonly T[], allSizes: readonly Size[], minDistinct = 3): readonly T[] {
+  const modal = representativeProjectMethodSize(allSizes);
+  if (!modal) return options;
+  const distinctCount = (items: readonly T[]) => new Set(items.map(item => item.sample.originalByteDigest)).size;
+  const exact = options.filter(option => sameProjectMethodSize(option.sample, modal));
+  if (distinctCount(exact) >= minDistinct) return exact;
+  const grouped = options.filter(option => withinProjectMethodSizeGroup(option.sample, modal));
+  if (distinctCount(grouped) >= minDistinct) return grouped;
+  return options;
 }
 
 export function projectMethodFits(framing: ProjectMethodSubjectFraming, size: Size, margin: number): boolean {
@@ -175,7 +206,7 @@ export type ProjectMethodSizingFix = { readonly size: Size; readonly margin?: ne
 
 export function projectMethodSizingFix(photos: readonly Size[], framings: readonly ProjectMethodSubjectFraming[], size: Size, margin: number): ProjectMethodSizingFix | undefined {
   if (!framings.length) return undefined;
-  const photoSize = projectMethodPhotoSize(photos);
+  const photoSize = smallestFittingProjectMethodSize(photos);
   if (photoSize && !sameProjectMethodSize(photoSize, size) && !handBuiltSizeIssue(photoSize)
     && photoSize.width <= size.width && photoSize.height <= size.height && framings.every(framing => projectMethodFits(framing, photoSize, margin))) return { size: photoSize };
   const wider = fittingMargin(framings, size, margin + 0.0001, 100);

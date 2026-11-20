@@ -1,9 +1,19 @@
 import { expect, it, vi } from 'vitest';
 import type { LibraryProject, LibraryDocumentRef } from '@/lib/library/types';
-import { projectContinueSources, projectContinueTarget, reopenProjectSources } from './projectContinueModel';
+import { hasProjectContinueHistory, projectContinueSources, projectContinueTarget, reopenProjectSources } from './projectContinueModel';
 import type { ProjectOpenSessionTarget } from './projectOpenSessionModel';
 const ref = (id: string, lastOpenedAt = 0): LibraryDocumentRef => ({ id, title: id, addedAt: 1, lastOpenedAt, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: id } });
+const unopenedRef = (id: string): LibraryDocumentRef => ({ id, title: id, addedAt: 1, width: 4000, height: 3000, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: id } });
 const project: LibraryProject = { id: 'p', name: 'Project', createdAt: 1, updatedAt: 1, documents: [ref('one', 10), ref('two', 20)] };
+
+it('detects continue history only from editingSession, live sessions, or previously opened photos', () => {
+  const fresh: LibraryProject = { id: 'fresh', name: 'Fresh', createdAt: 1, updatedAt: 1, documents: [unopenedRef('a'), unopenedRef('b')] };
+  const emptySessions = new Map<string, readonly ProjectOpenSessionTarget[]>();
+  expect(hasProjectContinueHistory(fresh, emptySessions)).toBe(false);
+  expect(hasProjectContinueHistory({ ...fresh, editingSession: { documentIds: ['a'] } }, emptySessions)).toBe(true);
+  expect(hasProjectContinueHistory(fresh, new Map([['a', [{ refId: 'a', current: false } as ProjectOpenSessionTarget]]]))).toBe(true);
+  expect(hasProjectContinueHistory({ ...fresh, documents: [unopenedRef('a'), ref('b', 100)] }, emptySessions)).toBe(true);
+});
 it('reopens the remembered photos with the last active photo last', async () => {
   const sources = projectContinueSources({ ...project, editingSession: { documentIds: ['one', 'two'], activeDocumentId: 'one' } });
   expect(sources.map(item => item.id)).toEqual(['two', 'one']);

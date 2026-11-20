@@ -635,7 +635,7 @@ export function ProjectMethodNeedCheckGroups({
                                 data-project-method-margin-mark-ambiguous="true"
                                 key={option.id}
                               >
-                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
                                   <img
                                     alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                     className="max-h-full max-w-full object-contain"
@@ -661,6 +661,7 @@ export function ProjectMethodNeedCheckGroups({
                                 <input
                                   aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
                                   checked={checked}
+                                  className="focus-ring accent-accent"
                                   disabled={busy}
                                   onChange={event => {
                                     const isChecked = event.currentTarget.checked;
@@ -673,7 +674,7 @@ export function ProjectMethodNeedCheckGroups({
                                   }}
                                   type="checkbox"
                                 />
-                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
                                   <img
                                     alt={COPY.marginMarkCropAlt(index, option.photoCount)}
                                     className="max-h-full max-w-full object-contain"

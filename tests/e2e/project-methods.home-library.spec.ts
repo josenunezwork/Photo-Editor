@@ -244,7 +244,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   });
   await expect(review.locator('[data-project-method-keep-refusal="keep-storage"]')).toHaveCount(5);
   await expect(footer.getByText(COPY.bulkStorageFit(0, 5))).toBeInViewport();
-  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toBeDisabled();
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toHaveCount(0);
   const firstResult = review.locator(`[data-project-method-result="${changed[0]}"]`);
   const checkAgain = firstResult.getByRole('button', { name: COPY.checkAgain, exact: true });
   await checkAgain.scrollIntoViewIfNeeded();
@@ -269,6 +269,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
   await expect(footer.getByText(COPY.keptCount(5, 5))).toBeVisible({ timeout: 600_000 });
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await expect(review.getByRole('region', { name: COPY.keptSection(5), exact: true })).toBeVisible();
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);
@@ -294,17 +295,19 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(dialog).toHaveCount(0);
   await expect(detail).toBeVisible();
 
-  // The waiting line still prioritizes review. The saved look can apply to the exact new arrivals.
+  // The waiting line surfaces the new arrivals ahead of lingering checks while keeping checks beside it.
   await dropPhotos(page, detail, photos.slice(8, 10));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(10, { timeout: 180_000 });
   const beforeRerun = await storedRefs(page, project.id);
   const ids = beforeRerun.map(ref => ref.id).filter(id => !before.some(ref => ref.id === id));
   expect(ids).toHaveLength(2);
-  await expect(detail.locator('[data-project-waiting]')).toHaveAccessibleName(WAITING.checks(3));
+  const postDropWaiting = detail.locator('[data-project-waiting]');
+  await expect(postDropWaiting).toHaveAccessibleName(WAITING.newPhotos(2, 'White Catalogue'));
+  await expect(postDropWaiting).toContainText(WAITING.checks(3));
+  await expect(postDropWaiting.locator('[data-project-method-review-open]')).toHaveText(WAITING.reviewWaiting);
   await page.screenshot({ path: testInfo.outputPath('project-grid-1440.png') });
-  await detail.getByRole('button', { name: PROJECT_METHODS_LAUNCH }).click();
+  await postDropWaiting.getByRole('button', { name: WAITING.applyToPhotos(2) }).click();
   const rerun = page.getByRole('dialog', { name: COPY.title });
-  await rerun.getByRole('button', { name: COPY.applyNew(2) }).click();
   await expect(rerun.getByRole('heading', { name: COPY.runTitle })).toBeVisible();
   await expect(rerun.getByText(COPY.runNew(2))).toBeVisible();
   await rerun.getByRole('button', { name: COPY.run }).click();

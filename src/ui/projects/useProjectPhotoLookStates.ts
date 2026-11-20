@@ -33,5 +33,9 @@ export function useProjectPhotoLookStates(project: LibraryProject): ReadonlyMap<
     return () => { controller.abort(); };
   }, [jobRevision, project]);
   if (jobRevision === '[]') return EMPTY_LOOK_STATES;
-  return snapshot?.project === project && snapshot.jobRevision === jobRevision ? snapshot.states : EMPTY_LOOK_STATES;
+  // Keep settled badges across metadata-only project updates (rating, flag, rename, added photos)
+  // while the background ledger read refreshes, so tile pills do not flash empty.
+  return snapshot?.project.id === project.id && snapshot.project.createdAt === project.createdAt
+    ? snapshot.states
+    : EMPTY_LOOK_STATES;
 }

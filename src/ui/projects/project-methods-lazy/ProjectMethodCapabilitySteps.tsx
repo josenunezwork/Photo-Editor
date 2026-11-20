@@ -177,7 +177,7 @@ export function ProjectMethodCapabilitySteps({
                   data-project-method-approved-margin-mark={mark.sha256}
                   key={mark.sha256}
                 >
-                  <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
+                  <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
                     <img
                       alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
                       className="max-h-full max-w-full object-contain"

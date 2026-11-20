@@ -230,3 +230,18 @@ it('probes on header open and checks before it offers an explicit connection', a
   expect(onConnected).toHaveBeenCalledOnce();
   expect(generalImageConnection.connect).toHaveBeenCalledOnce();
 });
+
+it('uses consistent Title Case labels and a stable header badge width across probe states', async () => {
+  absent.phase = 'checking';
+  vi.mocked(generalImageConnection.discover).mockImplementationOnce(async () => { absent.phase = 'absent'; });
+  render(<GeneralImageConnectionStatus variant="header" />);
+  const badge = screen.getByRole('button', { name: COPY.idle });
+  expect(badge.className).toContain('min-w-[');
+  fireEvent.click(badge);
+  await screen.findByText(COPY.absent);
+  expect(badge.textContent).toBe('Engine Off');
+  for (const { label } of Object.values(ENGINE_CONNECTION_STATES)) {
+    expect(label).toMatch(/^[A-Z]/);
+    expect(label).not.toMatch(/engine (off|ready|found|blocked|needs|working|interrupted|full|replay)/);
+  }
+});

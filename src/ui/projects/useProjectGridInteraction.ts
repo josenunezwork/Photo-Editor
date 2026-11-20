@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
-  projectGridColumns, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
+  isMostlySquareProject, projectGridColumns, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
   type ProjectGridLayout, type ProjectGridRange,
 } from './projectGridViewState';
 
 interface GridPorts {
   projectId: string;
+  documents?: readonly LibraryDocumentRef[];
   shown: readonly LibraryDocumentRef[];
   reset?: number;
   renameOpen: boolean;
@@ -70,14 +71,17 @@ export function useProjectGridInteraction(ports: GridPorts) {
     renameOrigin.current = null;
   }
   const size = PROJECT_GRID_SIZES[scope.size];
+  const squareSource = ports.documents ?? ports.shown;
+  const autoSquare = useMemo(() => isMostlySquareProject(squareSource), [squareSource]);
+  const effectiveSquare = scope.squareExplicit ? scope.square : autoSquare;
 
   // ── Window over the shown photos ──
   const hasProducts = useMemo(() => ports.shown.some(photo => Boolean(photo.product?.sku || photo.product?.handle)), [ports.shown]);
   const columns = viewport ? projectGridColumns(viewport.width, size.width) : 1;
-  const metricsKey = `${scope.size}:${scope.square ? Math.round(viewport?.width ?? 0) : 'fixed'}:${columns}:${hasProducts ? 'sku' : 'plain'}`;
+  const metricsKey = `${scope.size}:${effectiveSquare ? Math.round(viewport?.width ?? 0) : 'fixed'}:${columns}:${hasProducts ? 'sku' : 'plain'}`;
   const tileHeight = measured?.key === metricsKey && measured.tile > 0
     ? measured.tile
-    : estimatedProjectGridTileHeight(size.height, scope.square, viewport?.width ?? 0, columns);
+    : estimatedProjectGridTileHeight(size.height, effectiveSquare, viewport?.width ?? 0, columns);
   const reasonHeight = measured?.key === metricsKey && measured.reason > 0 ? measured.reason : PROJECT_GRID_REASON_HEIGHT;
   const windowed = viewport !== null;
   const layout = useMemo<ProjectGridLayout | null>(
@@ -206,7 +210,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     return () => {
       if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
       persistTimer.current = null;
-      if (pane) writeProjectGridView(ports.projectId, { scrollTop: scrollTop.current });
+      if (pane) writeProjectGridView(ports.projectId, { scrollTop: pendingRestore.current ?? (pane.scrollTop || scrollTop.current) });
     };
   }, [ports.projectId, ports.pane]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
@@ -265,7 +269,13 @@ export function useProjectGridInteraction(ports: GridPorts) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- syncViewport reads only refs and functional state updates, so the first render's copy stays correct for the pane's lifetime.
   }, [ports.pane]);
   useEffect(() => {
-    if (scope.projectId === ports.projectId) writeProjectGridView(ports.projectId, { size: scope.size, square: scope.square, groupByProduct: scope.groupByProduct, sort: scope.sort });
+    if (scope.projectId !== ports.projectId) return;
+    writeProjectGridView(ports.projectId, {
+      size: scope.size,
+      ...(scope.squareExplicit ? { square: scope.square, squareExplicit: true } : {}),
+      groupByProduct: scope.groupByProduct,
+      sort: scope.sort,
+    });
   }, [ports.projectId, scope]);
   const focusPhoto = (index: number, extendRange = false) => {
     const photo = ports.shown[index];
@@ -419,15 +429,16 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const keepMountedRoving = gridFocused && rovingIndex >= start && rovingIndex < end;
   const keepVisibleRoving = rovingIndex >= visibleStart && rovingIndex < visibleEnd;
   const tabStopId = keepMountedRoving || keepVisibleRoving ? roving : visibleFallbackId;
+  const effectiveScope = useMemo(() => ({ ...scope, square: effectiveSquare }), [scope, effectiveSquare]);
   return {
-    gridRef, scope, size,
+    gridRef, scope: effectiveScope, size,
     setSize: (next: number) => setScope(current => ({ ...current, size: next })),
-    setSquare: (square: boolean) => setScope(current => ({ ...current, square })),
+    setSquare: (square: boolean) => setScope(current => ({ ...current, square, squareExplicit: true })),
     setGroupByProduct: (groupByProduct: boolean) => setScope(current => ({ ...current, groupByProduct })),
     setSort: (sort: typeof scope.sort) => setScope(current => ({ ...current, sort })),
     onScroll: () => {
       const pane = ports.pane.current;
-      if (!pane) return;
+      if (!pane || pendingRestore.current !== null) return;
       scrollTop.current = pane.scrollTop;
       if (syncViewport()) scrolledRef.current = true;
       // Persisting reads and rewrites the whole saved view, so it waits for the scroll to settle.

@@ -13,7 +13,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentTabSession, DocumentTabSummary } from '@/lib/document/documentTabs';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
@@ -24,8 +26,9 @@ import {
   type AgentCanvasGatewayCommands,
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { TooltipProvider } from '@/ui/primitives';
+import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { DocumentTabStrip } from './DocumentTabStrip';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { dimensionText, shortenName } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 
@@ -147,7 +150,9 @@ function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
 
 afterEach(() => {
   cleanup();
-  useEditorStore.setState({ hubOpen: false });
+  clearProjectDocumentLinks();
+  useEditorStore.setState({ hubOpen: false, document: null });
+  useLibraryStore.setState({ projects: [], hubProjectId: null, hubSection: 'start' });
   vi.clearAllMocks();
 });
 
@@ -275,8 +280,32 @@ describe('DocumentTabStrip', () => {
       width: 1600,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Back to the Project Hub' }));
+    const backButton = screen.getByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProjects });
+    expect(backButton.textContent).toContain(DOCUMENT_TAB_STRIP_COPY.projects);
+    expect(backButton.getAttribute('data-tab-return-project')).toBeNull();
+    await user.click(backButton);
     expect(useEditorStore.getState().hubOpen).toBe(true);
+  });
+
+  it('labels the return button with the linked project name and returns straight to that project', async () => {
+    const user = userEvent.setup();
+    const doc = createBlankDocument(1000, 1000, 'Mailbox');
+    const longProjectName = 'Lockers & Mailboxes Catalogue';
+    useEditorStore.setState({ hubOpen: false, document: doc });
+    useLibraryStore.setState({
+      hubSection: 'start',
+      hubProjectId: null,
+      projects: [{ id: 'proj-cat', name: longProjectName, createdAt: 1, updatedAt: 1, documents: [] }],
+    });
+    rememberProjectDocumentLink(doc.id, { projectId: 'proj-cat', refId: 'ref-1', projectCreatedAt: 1 });
+    const leaveEditorForProjectHub = vi.fn(async () => undefined);
+    renderStrip(makeActions({ leaveEditorForProjectHub } as Partial<CanvasActions>));
+
+    const backButton = await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProject(longProjectName) });
+    expect(backButton.getAttribute('data-tab-return-project')).toBe('true');
+    expect(backButton.textContent).toBe(shortenName(longProjectName, 18));
+    await user.click(backButton);
+    expect(leaveEditorForProjectHub).toHaveBeenCalledWith({ section: 'projects', projectId: 'proj-cat' });
   });
 
   it('follows the committed active tab after a strip-initiated keyboard switch', async () => {
@@ -431,7 +460,7 @@ describe('DocumentTabStrip', () => {
     renderStrip(actions);
     const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
     await userEvent.setup().click(second);
-    const home = screen.getByRole('button', { name: 'Back to the Project Hub' });
+    const home = screen.getByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProjects });
     home.focus();
 
     act(() => completion.resolve());
@@ -455,7 +484,7 @@ describe('DocumentTabStrip', () => {
     const scrollIntoView = HTMLElement.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
     const first = makeActions();
     const view = renderStrip(first);
-    const home = await screen.findByRole('button', { name: 'Back to the Project Hub' });
+    const home = await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProjects });
     home.focus();
     scrollIntoView.mockClear();
 

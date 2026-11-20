@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CULL_COMPARE, CULL_COMPARE_PIN, CULL_LOCK_ZOOM } from '@/ui/projects/cullModeCopy';
 import { photoQueryCullTooltip } from '@/ui/projects/detailModel';
 import { addFolderTooltip, importFolderTooltip } from '@/ui/projects/folderScanCopy';
+import { BATCH_EXPORT_REVIEW_COPY } from '@/ui/projects/batch-export-review-lazy/batchExportReviewCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
@@ -186,22 +187,25 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   await expect(page.locator('[data-cull-mode]')).toBeHidden();
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
 
-  // The settled export receipt and actual download must name only the shown pick.
+  // Export picks routes through the unified batch export dialog; the settled receipt
+  // and actual download must name only the shown pick.
   const downloadedNames: string[] = [];
   page.on('download', download => downloadedNames.push(download.suggestedFilename()));
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.exportPicks }).click();
+  const exportDialog = page.getByRole('dialog', { name: BATCH_EXPORT_REVIEW_COPY.title });
+  await expect(exportDialog).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.exportPicks }).click(),
+    exportDialog.getByRole('button', { exact: true, name: BATCH_EXPORT_REVIEW_COPY.confirm(1) }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('bravo.png');
+  expect(download.suggestedFilename()).toBe('bravo.jpg');
   expect(await download.failure()).toBeNull();
-  const exportStatus = page.getByRole('region', { exact: true, name: PROJECT_BATCH_EXPORT_COPY.status });
+  const exportStatus = page.getByRole('region', { exact: true, name: PROJECT_DOCUMENT_SELECTION_COPY.results });
   await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.requestedPhotos(1));
   await expect(exportStatus.locator('details')).not.toHaveAttribute('open');
   await exportStatus.locator('summary').click();
-  await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.scope(project.name, PROJECT_PHOTO_QUERY_COPY.exportPicks, 1));
-  await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.result(1, 0, 0));
-  await expect.poll(() => downloadedNames).toEqual(['bravo.png']);
+  await expect(exportStatus).toContainText('“bravo”');
+  await expect.poll(() => downloadedNames).toEqual(['bravo.jpg']);
 
   // Reload (localStorage cleared by the init script; IndexedDB — and the rating /
   // flag — persist) → both editorial decisions survive.
@@ -376,7 +380,7 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(selectionCount).toContainText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0));
 
   await page.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions, exact: true }).click();
-  await page.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.remove, exact: true }).click();
+  await page.getByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.remove, exact: true }).click();
   const removal = page.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeTitle });
   await expect(removal).toHaveAccessibleDescription(PROJECT_DOCUMENT_SELECTION_COPY.removeBody(3, 'Cull Overlay'));
   const targets = removal.getByRole('list', { name: PROJECT_DOCUMENT_SELECTION_COPY.targets, includeHidden: true });
@@ -564,6 +568,7 @@ test('searches the hub across notes snippets and document titles, then jumps to 
   await gotoProjects(page);
   await openProjectDetail(page, project.id);
   await seedDocumentsByDrop(page, project.id, ['sunrise-ridge.png', 'valley-floor.png']);
+  await page.locator('[data-project-detail-back]').click();
 
   const search = page.locator('[data-hub-search]');
   const results = page.locator('[data-hub-search-results]');
@@ -735,12 +740,14 @@ test('a hub-search jump inside the open project reveals a document the active fi
     });
   });
 
+  await page.locator('[data-project-detail-back]').click();
   const search = page.locator('[data-hub-search]');
   await search.fill('hidden-cove');
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
   await search.press('Enter');
 
-  // The search reveal clears obstructing criteria within the same project detail.
+  // The search reveal clears obstructing criteria when jumping back into the project detail.
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
   await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);
@@ -764,14 +771,16 @@ test('both folder affordances state the bound their directory walk enforces', as
   const api = libraryApi(page);
 
   const project = await api.createProject('Folder Bounds');
-  await gotoProjects(page);
-  await openProjectDetail(page, project.id);
+  await page.locator('[data-hub-nav="recents"]').click();
 
   await expectTooltip(
     page,
     page.getByRole('button', { exact: true, name: 'Import folder' }),
     importFolderTooltip(),
   );
+
+  await gotoProjects(page);
+  await openProjectDetail(page, project.id);
 
   // "Add folder…" is Chromium-only and falls back to an honest refusal sentence
   // elsewhere. Pin the precondition rather than let this pass against the

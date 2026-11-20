@@ -74,4 +74,28 @@ it('skips item reads when a project has no look jobs and settles look states whe
     expect(result.current.get('p-ready')).toBe('ready');
   });
   expect(listItemsSpy).toHaveBeenCalledWith('job-1');
+
+  // A metadata-only project update keeps the settled badges visible while the background read refreshes.
+  let resolveRefresh: ((value: { items: AutomationJobItem[]; corruptCount: number }) => void) | undefined;
+  listItemsSpy.mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
+  const ratedProject: LibraryProject = {
+    ...project,
+    updatedAt: 250,
+    documents: project.documents.map(doc => doc.id === 'p-kept' ? { ...doc, rating: 5 } : doc),
+  };
+  rerender({ current: ratedProject });
+  expect(result.current.get('p-kept')).toBe('kept');
+  expect(result.current.get('p-ready')).toBe('ready');
+
+  await waitFor(() => expect(resolveRefresh).toBeDefined());
+  expect(result.current.get('p-kept')).toBe('kept');
+  resolveRefresh!({ items, corruptCount: 0 });
+  await waitFor(() => {
+    expect(result.current.get('p-kept')).toBe('kept');
+  });
+
+  // Switching to a different project never leaks the previous project's badges.
+  const otherProject: LibraryProject = { ...project, id: 'shop-2', createdAt: 300, documents: [] };
+  rerender({ current: otherProject });
+  expect(result.current.size).toBe(0);
 });

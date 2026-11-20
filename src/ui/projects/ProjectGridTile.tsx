@@ -1,8 +1,9 @@
 import { memo, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -53,6 +54,7 @@ export interface ProjectGridTileProps {
   preview: string | null;
   edited: boolean;
   edits: number | null;
+  lookState?: ProjectPhotoLookState;
   detailsOpen: boolean;
   /** Reserves a uniform second footer line across the grid when any photo in the project carries a matched SKU. */
   showProductSlot?: boolean;
@@ -60,19 +62,27 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
+const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoLookState, 'none'>, string> = {
+  'needs-check': 'border-warn-border bg-warn-surface text-primary',
+  ready: 'border-accent bg-accent-surface text-primary',
+  kept: 'border-border bg-panel-raised text-secondary',
+};
+
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
-  triageReason, preview, edited, edits, detailsOpen, showProductSlot = false, details,
+  triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
-  const cardMeta = projectPhotoCardMetaLine(ref);
+  const cardMeta = projectPhotoCardMetaLine(ref, { hideVersion: lookState === 'kept' });
+  const visibleTitle = shortenName(ref.title, 26);
   const productLabel = projectPhotoProductLabel(ref);
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
   const flag = documentFlag(ref);
   const flagLabel = flagBadge(ref);
+  const showEditedBadge = edited || (edits !== null && edits > 0);
   const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
     <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
@@ -112,9 +122,27 @@ function ProjectGridTileView({
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
           </span>
         ) : null}
-        {edited || (edits !== null && edits > 0) ? <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
-          data-project-edited={edited ? ref.id : undefined} data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}>
-          {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}</span> : null}
+        {showEditedBadge || lookState !== 'none' ? (
+          <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
+            {lookState !== 'none' ? (
+              <span
+                className={'rounded border px-1.5 py-0.5 text-[9px] font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
+                data-project-look-state={lookState}
+              >
+                {PROJECT_GRID_COPY.lookStates[lookState]}
+              </span>
+            ) : null}
+            {showEditedBadge ? (
+              <span
+                className="rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
+                data-project-edited={edited ? ref.id : undefined}
+                data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
+              >
+                {[edited ? PROJECT_LINKED_COPY.edited : null, edits !== null && edits > 0 ? countNoun(edits, 'edit') : null].filter(Boolean).join(' · ')}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
             so Chromium discarded the "Flagged …" name these badges carried.
             The word itself stays in the accessible tree, and the flag toggle
@@ -155,13 +183,13 @@ function ProjectGridTileView({
           <div className="min-w-0 flex-1">
             <button className="focus-ring block w-full truncate rounded text-left text-[11px] font-medium leading-4 text-primary" data-project-doc-title={ref.id}
               tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
-              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{visibleTitle}</button>
             {productLabel ? <span className="block truncate text-[10px] leading-3.5 text-secondary" data-project-doc-sku={ref.id} title={ref.product?.title ? `${productLabel} · ${ref.product.title}` : productLabel}>{productLabel}</span> : null}
           </div>
         ) : (
           <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
             tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
-            onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{ref.title}</button>
+            onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{visibleTitle}</button>
         )}
         {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>

@@ -229,8 +229,8 @@ describe('ProjectPanel save-version document identity', () => {
       render(<ProjectEditorPhotoConflictNotice actions={actions} />);
       expect(screen.queryByRole('alert')).toBeNull();
       await act(async () => { expect(await saveCurrentDocument(actions)).toBe(false); });
-      expect((await screen.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
-      expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.stalePhoto);
       expect(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveAsNewVersion })).toBeTruthy();
       expect(actions.saveProject).not.toHaveBeenCalled();
       expect(await loadProject(CAMPAIGN.id)).toEqual(peer.project);
@@ -475,7 +475,8 @@ describe('ProjectPanel save-version document identity', () => {
       render(<><main aria-label="Canvas"><ProjectEditorPhotoConflictNotice actions={actions} /></main><ProjectPanel /></>);
       await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
       const canvas = within(screen.getByRole('main', { name: 'Canvas' }));
-      expect((await canvas.findByRole('alert')).textContent).toBe(PROJECT_LINKED_COPY.stalePhotoLocal);
+      expect(await canvas.findByRole('button', { name: PROJECT_LINKED_COPY.reloadLatest })).toBeTruthy();
+      expect(canvas.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.stalePhotoLocal);
       expect(screen.getAllByText(PROJECT_LINKED_COPY.stalePhotoLocal)).toHaveLength(1);
       const conflictLink = screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_LINKED_COPY.reviewSaveConflict });
       await waitFor(() => expect(conflictLink.disabled).toBe(false));

@@ -467,6 +467,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Re-read the external photo selection when either Ask reopens or the grid selection changes.
     void scopeNavigation;
     void selectionRevision;
+    // Inside the single-photo editor, Ask stays bound to the open photo rather than
+    // adopting a 1-photo grid selection left behind by double-clicking a project tile.
+    if (!hubOpen && currentDocumentId !== null) {
+      return { availableCount: 0, label: null };
+    }
     const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
     const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
     const project = pid ? libraryProjects.find(item => item.id === pid) ?? null : null;
@@ -495,7 +500,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       };
     }
     return { availableCount: 0, label: null };
-  }, [currentDocumentId, documentTabsCount, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
+  }, [currentDocumentId, documentTabsCount, hubOpen, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
@@ -1782,7 +1787,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           useLibraryStore.getState().selectHubProject(projectScopeId);
           useEditorStore.getState().setHubOpen(true);
         } : undefined}
-        projectSetLabel={availableSet.label}
+        projectSetLabel={askSet.view.open || projectScopeId ? null : availableSet.label}
         projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}

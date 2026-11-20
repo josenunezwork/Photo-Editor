@@ -1,15 +1,38 @@
 import { expect, it } from 'vitest';
-import { isMuchSmallerProjectMethodResult, matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
+import { isMuchSmallerProjectMethodResult, matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodFits, projectMethodPhotoSize, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, smallerProjectMethodPhotos, smallestFittingProjectMethodSize } from './projectMethodSizing';
 
 const mailbox = { width: 1000, height: 1000 };
 const locker = { width: 320, height: 320 };
 const subject = (sourceSize: typeof mailbox, width: number, height: number) => ({ sourceSize, bounds: { x: 8, y: 8, width, height } });
 
-it('takes the common size and caps both axes to every chosen photo without distorting its proportions', () => {
+it('picks the modal photo size on mixed sets while keeping smallestFittingProjectMethodSize for fitting fixes', () => {
   expect(projectMethodPhotoSize([mailbox, mailbox])).toEqual(mailbox);
-  expect(projectMethodPhotoSize([mailbox, mailbox, locker])).toEqual(locker);
-  expect(projectMethodPhotoSize([mailbox, mailbox, { width: 500, height: 250 }])).toEqual({ width: 250, height: 250 });
+  expect(projectMethodPhotoSize([mailbox, mailbox, locker])).toEqual(mailbox);
+  expect(projectMethodPhotoSize([mailbox, mailbox, { width: 500, height: 250 }])).toEqual(mailbox);
+  expect(projectMethodPhotoSize([mailbox, { width: 800, height: 800 }, locker])).toEqual(locker);
+  expect(smallestFittingProjectMethodSize([mailbox, mailbox, locker])).toEqual(locker);
+  expect(smallestFittingProjectMethodSize([mailbox, mailbox, { width: 500, height: 250 }])).toEqual({ width: 250, height: 250 });
   expect(smallerProjectMethodPhotos([mailbox, locker, locker], mailbox)).toEqual([locker, locker]);
+});
+
+it('prefers options from the modal size group when suggesting initial samples', () => {
+  const makeOpt = (id: string, width: number, height: number) => ({
+    sample: { id, width, height, originalByteDigest: `digest-${id}` },
+  });
+  const options = [
+    makeOpt('m1', 1000, 1000),
+    makeOpt('m2', 1000, 1000),
+    makeOpt('m3', 1000, 1000),
+    makeOpt('s1', 320, 320),
+    makeOpt('s2', 320, 320),
+  ];
+  expect(preferModalSizeProjectMethodOptions(options, options.map(o => o.sample)).map(o => o.sample.id))
+    .toEqual(['m1', 'm2', 'm3']);
+
+  // Falls back to all options when fewer than 3 distinct modal photos exist.
+  const sparse = [makeOpt('m1', 1000, 1000), makeOpt('m2', 1000, 1000), makeOpt('s1', 320, 320)];
+  expect(preferModalSizeProjectMethodOptions(sparse, sparse.map(o => o.sample)).map(o => o.sample.id))
+    .toEqual(['m1', 'm2', 's1']);
 });
 
 it('uses the tightest half-point margin that fits all measured products on the same canvas', () => {

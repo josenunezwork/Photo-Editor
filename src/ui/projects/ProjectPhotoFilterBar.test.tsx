@@ -6,16 +6,17 @@ import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 
 afterEach(cleanup);
 
-function Filters({ photosOnly = true, shown }: { photosOnly?: boolean; shown?: number }) {
+function Filters({ photosOnly = true, shown, docs = [] }: { photosOnly?: boolean; shown?: number; docs?: readonly LibraryDocumentRef[] }) {
   const [query, setQuery] = useState({ ...EMPTY_PROJECT_PHOTO_QUERY });
   const [expanded, setExpanded] = useState(false);
   const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
   return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={[]} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
-    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory([])}
+    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
     titleInputRef={createRef<HTMLInputElement>()} total={2} />;
 }
 
@@ -89,5 +90,28 @@ describe('compact photo filters', () => {
     expect(smallChip.getAttribute('aria-pressed')).toBe('false');
     expect(needsCheckChip.getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('button', { name: COPY.clear })).toBeNull();
+  });
+
+  it('hides Saved Sources jargon on ordinary on-device projects and shows it when linked files or placeholders exist', () => {
+    const snapshotOnly: LibraryDocumentRef = {
+      id: 'snap-1', title: 'locker-1', width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 't-1', fidelity: 'editable' },
+    };
+    const { container, unmount } = render(<Filters docs={[snapshotOnly]} />);
+    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).toContain('border-border');
+    expect(screen.getByRole('textbox', { name: COPY.titleLabel }).className).not.toContain('border-control');
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
+    expect(container.querySelector('[data-project-source-filters]')).toBeNull();
+    unmount();
+
+    const linkedFile: LibraryDocumentRef = {
+      id: 'link-1', title: 'locker-2', width: 1000, height: 1000, layerCount: 1, thumbnail: null, addedAt: 2,
+      source: { kind: 'handle', handle: { kind: 'file', name: 'locker-2.jpg' } as FileSystemFileHandle },
+    };
+    const linked = render(<Filters docs={[snapshotOnly, linkedFile]} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.moreFilters }));
+    expect(linked.container.querySelector('[data-project-source-filters]')).not.toBeNull();
   });
 });

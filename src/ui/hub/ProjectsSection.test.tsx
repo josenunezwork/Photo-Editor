@@ -124,7 +124,20 @@ it('keeps the welcome on an empty device and uses one compact entry row above ex
 
 it('opens the exact review from the waiting line and opens plain detail from the rest of the card', async () => {
   const id = 'waiting-review';
-  const shown = project({ id, name: 'Catalogue' });
+  const shown = project({
+    id,
+    name: 'Catalogue',
+    documents: [{
+      id: 'photo',
+      title: 'Product',
+      width: 10,
+      height: 10,
+      addedAt: 1,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: 'product' },
+    }],
+  });
   const record = { id: 'look-result', createdAt: 3, updatedAt: 3, status: 'succeeded', plan: { kind: 'project-method-v1',
     target: { kind: 'project', projectId: id }, projectMethod: { projectCreatedAt: shown.createdAt, targets: [{ documentRefId: 'photo' }] } },
   } as unknown as AutomationJobRecord;

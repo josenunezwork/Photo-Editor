@@ -9,7 +9,7 @@ export function projectTitleRowLayout(
   return available >= withAddLabel ? 'continue-in-options' : 'icon-import';
 }
 
-export function useProjectTitleRow(hasPhotos: boolean) {
+export function useProjectTitleRow(hasPhotos: boolean, hasContinue = hasPhotos) {
   const row = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const addLabel = useRef<HTMLSpanElement>(null);
@@ -46,7 +46,7 @@ export function useProjectTitleRow(hasPhotos: boolean) {
     for (const child of header.children) observer.observe(child);
     observer.observe(label);
     return () => observer.disconnect();
-  }, [hasPhotos]);
+  }, [hasContinue, hasPhotos]);
 
   return { row, title, addLabel, continueButton, layout };
 }

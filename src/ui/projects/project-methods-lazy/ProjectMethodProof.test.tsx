@@ -313,3 +313,39 @@ it('shows acted capability marks on passing samples and supports Original | Step
   await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="HeldDiagram"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
   expect(loadMask).toHaveBeenCalledTimes(1);
 });
+
+it('preserves the mark-overlap reason when rendering a one-click Remove Logo and Try Again fix', async () => {
+  const { trial, result } = await passedSample();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const retry = vi.fn();
+  const reason = projectMethodReasonText(['mark-overlap']);
+  render(
+    <ul>
+      <ProjectMethodSampleCard
+        accepted={false}
+        busy={false}
+        fix={{ label: COPY.fixSampleRemoveLogo, retry }}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onReplace={vi.fn()}
+        photo={undefined}
+        rejected={false}
+        trial={{
+          refId: 'OverlapLocker',
+          witness: trial.sample,
+          trial: {
+            ...trial,
+            result: { status: 'needs-check', receipt: { ...result.receipt, checks: [], failures: ['mark-overlap'] } },
+          },
+          reason,
+        }}
+      />
+    </ul>,
+  );
+  expect(document.querySelector('[data-project-method-sample-reason="true"]')?.textContent).toBe(reason);
+  expect(screen.queryByText(COPY.sampleWouldEnlarge)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.fixSampleRemoveLogo }));
+  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
+});

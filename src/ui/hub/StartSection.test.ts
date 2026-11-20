@@ -89,9 +89,11 @@ describe('StartSection', () => {
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
     const user = userEvent.setup();
     await user.click(open);
+    await user.click(within(entry).getByRole('button', { name: START_SECTION_COPY.newProject }));
     await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));
     await user.click(within(entry).getByRole('button', { name: input.newMeta.ariaLabel }));
     expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
+    expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
     expect(input.onPasteImage).toHaveBeenCalledTimes(1);
     expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
   });

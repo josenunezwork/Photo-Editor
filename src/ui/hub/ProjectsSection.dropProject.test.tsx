@@ -109,7 +109,7 @@ afterEach(() => {
 });
 
 describe('several photos dropped on the hub', () => {
-  it('creates one project, imports into it, stays on its grid with the photos selected and opens set Ask beside it', async () => {
+  it('creates one project, imports into it, and lands on its full-width grid without auto-selecting or opening Ask', async () => {
     localStorage.clear();
     useAgentWorkspaceStore.getState().setShowAskOnPhotoOpen(false);
     const pending = deferredIngest();
@@ -140,20 +140,19 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(created).toHaveLength(1));
     const [project] = created;
     expect(status).toBe(START_SECTION_COPY.dropProjectAdding(0, 5, project!.name));
-    await waitFor(() => expect(useAgentWorkspaceStore.getState()).toMatchObject({
-      open: true,
-      surface: 'ask',
-      projectScopeId: project!.id,
-    }));
+    await waitFor(() => expect(document.querySelector('[data-hub-drop-project="landed"] [role="status"]')?.textContent)
+      .toBe(START_SECTION_COPY.dropProjectAdded(5, project!.name)));
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(project!.id);
-    expect(projectPhotoSelection(project!.id)).toEqual(['doc-0', 'doc-1', 'doc-2', 'doc-3', 'doc-4']);
-    expect(readProjectGridView(project!.id)).toMatchObject({
-      selected: ['doc-0', 'doc-1', 'doc-2', 'doc-3', 'doc-4'],
-      selectionMode: true,
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({
+      open: false,
+      projectScopeId: null,
     });
-    expect(document.querySelector('[data-hub-drop-project="landed"] [role="status"]')?.textContent)
-      .toBe(START_SECTION_COPY.dropProjectAdded(5, project!.name));
+    expect(projectPhotoSelection(project!.id)).toEqual([]);
+    expect(readProjectGridView(project!.id)).toMatchObject({
+      selected: [],
+      selectionMode: false,
+    });
     expect(document.querySelector('[data-project-import-results]')).toBeNull();
     expect(takeDropProjectRequest()).toBeNull();
 
@@ -207,8 +206,9 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(created).toHaveLength(1));
     expect(useLibraryStore.getState().createProject).toHaveBeenCalledWith('Studio', staged, expect.objectContaining({ name: 'Studio' }));
     expect(created[0]!.documents.map((document) => document.id)).toEqual(['doc-a', 'doc-b', 'doc-c']);
-    await waitFor(() => expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, projectScopeId: created[0]!.id }));
-    expect(projectPhotoSelection(created[0]!.id)).toEqual(['doc-a', 'doc-b', 'doc-c']);
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[0]!.id));
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
+    expect(projectPhotoSelection(created[0]!.id)).toEqual([]);
   });
 
   it('shows read progress and stops at the next file boundary, keeping the photos it read', async () => {
@@ -233,7 +233,8 @@ describe('several photos dropped on the hub', () => {
 
     await waitFor(() => expect(created[0]?.documents.map((document) => document.id)).toEqual(['first']));
     expect(discard).not.toHaveBeenCalled();
-    await waitFor(() => expect(useAgentWorkspaceStore.getState().projectScopeId).toBe(created[0]!.id));
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[0]!.id));
+    expect(useAgentWorkspaceStore.getState().projectScopeId).toBeNull();
   });
 
   it('explains the omitted photos and reports an empty Stop without making a project', async () => {
@@ -266,7 +267,8 @@ describe('several photos dropped on the hub', () => {
     act(() => useLibraryStore.setState({ hydrated: true }));
 
     await waitFor(() => expect(created.map((project) => project.name)).toEqual(['First', 'Second']));
-    await waitFor(() => expect(useAgentWorkspaceStore.getState().projectScopeId).toBe(created[1]!.id));
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[1]!.id));
+    expect(useAgentWorkspaceStore.getState().projectScopeId).toBeNull();
   });
 
   it('leaves no project behind when none of the dropped photos could be read', async () => {
@@ -403,7 +405,7 @@ describe('several photos dropped on the hub', () => {
     expect(created.map((project) => project.name)).toEqual(['Shoot', 'Shoot (2)']);
     const newest = created[1]!;
     await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(newest.id));
-    await waitFor(() => expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, projectScopeId: newest.id }));
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
   });
 
   it('announces the saved name when a queued drop takes over the banner', async () => {
