@@ -702,6 +702,47 @@ class RecolorToTarget(unittest.TestCase):
         self.assertTrue((out[~panel] == image[~panel]).all(), "white background must stay untouched")
         self.assertLess(m["deltaE2000After"], 2.0)
 
+    def test_covers_full_height_missed_upright_and_warm_vent_rims_on_studio_white_while_guarding_background(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        panel = np.zeros((H, W), bool)
+        panel[15:105, 25:125] = True
+        image[panel, :3] = (220, 188, 152)
+        # 1 px specular highlight line along the door seam where SAM stops short of the outer upright.
+        image[20:100, 115, :3] = (248, 232, 205)
+        # 1 px anti-aliased tan+white outer edge next to studio white.
+        image[15:105, 124, :3] = (205, 186, 168)
+        # Interior studio-white diamond-like vent cutouts ringed by 1 px anti-aliased tan+white rim pixels.
+        holes = np.zeros((H, W), bool)
+        vent_rims = np.zeros((H, W), bool)
+        for y0 in (28, 52, 76):
+            for x0 in (92, 104):
+                holes[y0:y0 + 4, x0:x0 + 4] = True
+                ring = np.zeros((H, W), bool)
+                ring[y0 - 1:y0 + 5, x0 - 1:x0 + 5] = True
+                vent_rims |= ring & ~holes
+        image[vent_rims, :3] = (237, 227, 214)
+        image[holes, :3] = (255, 255, 255)
+        # Separate badge of the same tan colour across a 3 px studio-white gap (inside the 12 px outer-edge envelope) must never be reached.
+        badge = np.zeros((H, W), bool)
+        badge[85:105, 128:150] = True
+        image[badge, :3] = (220, 188, 152)
+        # SAM mask stops 10 px short on the right upright over y=20..100 and leaves vent cutouts out.
+        sam = panel.copy()
+        sam[20:100, 115:125] = False
+        sam &= ~holes & ~vent_rims
+        result = recolor(image, sam, (22, 46, 88))
+        out, m = result["pixels"], result["measurements"]
+        out_lab = lab(out[..., :3])
+        upright = np.zeros((H, W), bool)
+        upright[20:100, 116:124] = True
+        blue = out[..., 2].astype(int) > out[..., 0].astype(int) + 20
+        self.assertTrue(blue[upright].all(), "full-height missed right upright must turn dark blue")
+        self.assertEqual(m["outerEdgeSourceHuePixels"], 0)
+        self.assertLessEqual(float(out_lab[..., 2][vent_rims].max()), 4.0, "anti-aliased tan vent rims must not remain warm tan")
+        self.assertTrue((out[holes] == image[holes]).all(), "pure studio-white vent holes must stay untouched")
+        self.assertTrue((out[~panel & ~badge] == image[~panel & ~badge]).all(), "studio-white background must stay untouched")
+        self.assertTrue((out[badge] == image[badge]).all(), "detached object across white gap must stay untouched")
+
     def test_does_not_exclude_a_white_product_on_a_white_background(self):
         image = np.full((H, W, 4), 255, np.uint8)
         product = np.zeros((H, W), bool)

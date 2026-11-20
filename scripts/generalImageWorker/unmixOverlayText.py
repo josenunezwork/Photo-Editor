@@ -217,11 +217,13 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
     near_ext_bg = ndimage.binary_dilation(ext_bg, iterations=4)
     # Exclude the narrow 2 px stroke edge ring from bright-plate closing so JPEG ringing on metal cannot bridge into a white plate.
     stroke_edge = ndimage.binary_dilation(stroke_fringe, iterations=2) & ~ndimage.binary_erosion(stroke_seed, iterations=2)
+    # Light-surface envelope encloses interior dark ink while excluding dark exterior cabinet pixels around white tags.
+    light_surface = ndimage.binary_closing(luma_u > np.float32(145.0), iterations=3)
 
     plate_mask = np.zeros((h, w), dtype=bool)
-    boxes = []
+    raw_boxes = []
 
-    # Compact white or light nameplates/stickers (e.g. U.S. MAIL, 1P) containing dark printed ink.
+    # Compact white or light nameplates/stickers (e.g. U.S. MAIL, 1P) containing interior dark printed ink.
     bright_px = (luma_u > np.float32(205.0)) & ~near_ext_bg & ~stroke_edge
     bright_closed = ndimage.binary_closing(bright_px, iterations=3) & ~near_ext_bg
     del bright_px
@@ -236,18 +238,26 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
         ph = sl[0].stop - sl[0].start
         pw = sl[1].stop - sl[1].start
         area = int(comp.sum())
-        if 150 <= area <= 12000 and pw <= 180 and ph <= 120 and int((luma_u[sl][comp] < np.float32(120.0)).sum()) >= 15:
+        if not (150 <= area <= 12000 and pw <= 180 and ph <= 120):
+            continue
+        dark_in = int((luma_u[sl][comp] < np.float32(120.0)).sum())
+        interior = ndimage.binary_erosion(comp, iterations=1)
+        dark_interior = int((luma_u[sl][interior] < np.float32(135.0)).sum()) if np.any(interior) else 0
+        if dark_in >= 15 and dark_interior >= 10:
             y0, y1 = max(0, sl[0].start - 2), min(h, sl[0].stop + 2)
             x0, x1 = max(0, sl[1].start - 2), min(w, sl[1].stop + 2)
             sub = np.zeros((y1 - y0, x1 - x0), dtype=bool)
             sub[sl[0].start - y0:sl[0].stop - y0, sl[1].start - x0:sl[1].stop - x0] = comp
-            plate_mask[y0:y1, x0:x1] |= ndimage.binary_dilation(sub, iterations=2)
-            boxes.append((int(x0 + off_x), int(y0 + off_y), int(x1 + off_x), int(y1 + off_y), area))
+            tight = sub | (ndimage.binary_dilation(sub, iterations=2) & light_surface[y0:y1, x0:x1])
+            plate_mask[y0:y1, x0:x1] |= tight
+            ty, tx = np.where(tight)
+            if len(ty) > 0:
+                raw_boxes.append((int(tx.min() + x0 + off_x), int(ty.min() + y0 + off_y), int(tx.max() + 1 + x0 + off_x), int(ty.max() + 1 + y0 + off_y), int(tight.sum())))
     del bp_lbl
 
-    # Fine dark printed/embossed lettering on light metal (e.g. OUTGOING MAIL), filtered by glyph size to reject door seams and slots.
+    # Fine dark printed/embossed lettering on light metal (e.g. OUTGOING MAIL), kept inside light_surface to reject dark cabinet rims.
     local_bg = ndimage.percentile_filter(luma_u, percentile=85, size=11)
-    dark_local = (local_bg > np.float32(170.0)) & (luma_u < np.float32(128.0)) & ((local_bg - luma_u) > np.float32(48.0)) & ~near_ext_bg
+    dark_local = (local_bg > np.float32(170.0)) & (luma_u < np.float32(128.0)) & ((local_bg - luma_u) > np.float32(48.0)) & ~near_ext_bg & light_surface
     del local_bg, near_ext_bg
     g_lbl, _ = ndimage.label(dark_local)
     del dark_local
@@ -283,16 +293,32 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
         oe_ids = np.unique(g_lbl[sl][comp & off_edge_glyphs[sl]])
         oe_ids = oe_ids[oe_ids > 0]
         if len(g_ids) >= 4 and len(oe_ids) >= 3 and 5 <= wh <= 32 and 18 <= ww <= 160:
-            y0, y1 = max(0, sl[0].start - 3), min(h, sl[0].stop + 3)
-            x0, x1 = max(0, sl[1].start - 3), min(w, sl[1].stop + 3)
-            sub = np.zeros((y1 - y0, x1 - x0), dtype=bool)
-            sub[sl[0].start - y0:sl[0].stop - y0, sl[1].start - x0:sl[1].stop - x0] = comp
-            plate_mask[y0:y1, x0:x1] |= ndimage.binary_dilation(sub, iterations=3)
-            boxes.append((int(x0 + off_x), int(y0 + off_y), int(x1 + off_x), int(y1 + off_y), int(comp.sum())))
+            y0, y1 = max(0, sl[0].start - 2), min(h, sl[0].stop + 2)
+            x0, x1 = max(0, sl[1].start - 2), min(w, sl[1].stop + 2)
+            word_glyphs = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+            word_glyphs[sl[0].start - y0:sl[0].stop - y0, sl[1].start - x0:sl[1].stop - x0] = comp & glyphs[sl]
+            g_pad = ndimage.binary_dilation(word_glyphs, structure=np.ones((5, 7), dtype=bool))
+            tight = word_glyphs | (g_pad & light_surface[y0:y1, x0:x1])
+            plate_mask[y0:y1, x0:x1] |= tight
+            ty, tx = np.where(tight)
+            if len(ty) > 0:
+                raw_boxes.append((int(tx.min() + x0 + off_x), int(ty.min() + y0 + off_y), int(tx.max() + 1 + x0 + off_x), int(ty.max() + 1 + y0 + off_y), int(tight.sum())))
     del g_lbl, glyphs, off_edge_glyphs, w_lbl
 
+    # Merge overlapping or nearly touching detections of the same plate into one deduplicated rectangle.
+    boxes = []
+    for box in sorted(raw_boxes, key=lambda item: -item[4]):
+        bx0, by0, bx1, by1, area = box
+        merged = False
+        for i, (mx0, my0, mx1, my1, marea) in enumerate(boxes):
+            if bx0 <= mx1 + 4 and bx1 + 4 >= mx0 and by0 <= my1 + 4 and by1 + 4 >= my0:
+                boxes[i] = (min(mx0, bx0), min(my0, by0), max(mx1, bx1), max(my1, by1), marea + area)
+                merged = True
+                break
+        if not merged:
+            boxes.append(box)
     boxes.sort(key=lambda item: -item[4])
-    return plate_mask, ext_bg, boxes
+    return plate_mask, ext_bg, light_surface, boxes
 
 
 def _uot_measure_shadow_companion(luma_src, luma_u, stroke_seed, stroke_fringe, full_min_dim):
@@ -505,20 +531,24 @@ def unmix_overlay_text(
         unmixed[collar] = np.clip((col_rgb - ac * overlay_o) / np.maximum(np.float32(1.0) - ac, np.float32(1.0) - alpha_core), np.float32(0.0), np.float32(255.0))
         del col_rgb, col_dc, ac
 
-    # Suppress residual opposing cyan/red 4:2:0 JPEG chroma ringing along the overlay chroma axis on near-neutral pixels.
+    # Suppress residual opposing cyan/red 4:2:0 JPEG chroma ringing along the overlay chroma axis on active pixels only,
+    # so unstroked warm-coloured cabinet metal around a white tag keeps its natural hue.
     u_neutral = unmixed.copy()
-    u_mean = u_neutral.mean(axis=-1, keepdims=True)
-    proj = ((u_neutral - u_mean) * d_o).sum(axis=-1, keepdims=True) / d_o2
-    u_neutral = np.clip(u_neutral - proj * d_o[None, None, :], np.float32(0.0), np.float32(255.0))
-    del u_mean, proj
+    if np.any(active):
+        act_u = unmixed[active]
+        act_mean = act_u.mean(axis=-1, keepdims=True)
+        proj = ((act_u - act_mean) * d_o).sum(axis=-1, keepdims=True) / d_o2
+        u_neutral[active] = np.clip(act_u - proj * d_o[None, :], np.float32(0.0), np.float32(255.0))
+        del act_u, act_mean, proj
 
     luma_u = _uot_luma(u_neutral)
     has_drop_shadow = _uot_measure_shadow_companion(_uot_luma(rgb), luma_u, stroke_seed, stroke_fringe, min(h, w))
     unmix_first_allowed = 1 if (int(est["isTranslucent"]) == 1 and has_drop_shadow == 0) else 0
-    det_plates, ext_bg, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
+    det_plates, ext_bg, light_surface, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
     if user_pm_full is not None:
         user_pm = user_pm_full[cy0:cy1, cx0:cx1]
         det_plates |= user_pm
+        light_surface |= user_pm
         if np.any(user_pm):
             ys_u, xs_u = np.where(user_pm)
             plate_boxes.insert(0, (int(xs_u.min() + cx0), int(ys_u.min() + cy0), int(xs_u.max() + 1 + cx0), int(ys_u.max() + 1 + cy0), int(user_pm.sum())))
@@ -528,9 +558,29 @@ def unmix_overlay_text(
     if mode == "plates":
         pm_active = det_plates & perm
         if np.any(pm_active):
-            w_soft = (ndimage.gaussian_filter(pm_active.astype(np.float32), sigma=0.8) * perm)[..., None]
-            out_c = out_c * (np.float32(1.0) - w_soft) + u_neutral * w_soft
-            del w_soft
+            # Neutralize orthogonal green/cyan 4:2:0 JPEG chroma ringing on stroked pixels of achromatic white/silver plates.
+            plate_rgb = u_neutral.copy()
+            pm_lbl, _ = ndimage.label(pm_active)
+            for cid, sl in enumerate(ndimage.find_objects(pm_lbl), 1):
+                if sl is None:
+                    continue
+                comp = pm_lbl[sl] == cid
+                clean_p = comp & ~active[sl]
+                if int(clean_p.sum()) >= 8:
+                    c_rgb = rgb[sl][clean_p]
+                    c_chroma = float(np.median(np.abs(c_rgb - c_rgb.mean(axis=-1, keepdims=True)).max(axis=-1)))
+                else:
+                    u_rgb = u_neutral[sl][comp]
+                    c_chroma = float(np.median(np.abs(u_rgb - u_rgb.mean(axis=-1, keepdims=True)).max(axis=-1)))
+                if c_chroma < 10.0:
+                    stroked_p = comp & active[sl]
+                    if np.any(stroked_p):
+                        plate_rgb[sl][stroked_p] = np.repeat(luma_u[sl][stroked_p][..., None], 3, axis=-1)
+            del pm_lbl
+            w_core = pm_active.astype(np.float32)
+            w_soft = np.maximum(w_core, ndimage.gaussian_filter(w_core, sigma=0.7) * (light_surface & perm).astype(np.float32))[..., None]
+            out_c = out_c * (np.float32(1.0) - w_soft) + plate_rgb * w_soft
+            del w_core, w_soft, plate_rgb
         if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
             bg_clean = ov_c & perm & ndimage.binary_erosion(ext_bg, iterations=1) & ~det_plates
             if np.any(bg_clean):
@@ -582,7 +632,7 @@ def unmix_overlay_text(
             white_cleaned_px = int(np.any(np.round(filled[bg_clean]) < 255, axis=-1).sum())
             filled[bg_clean] = np.float32(255.0)
         out_c[active] = filled[active]
-    del unmixed, u_neutral, luma_u, rgb
+    del unmixed, u_neutral, luma_u, rgb, light_surface
 
     out_c_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
     del out_c

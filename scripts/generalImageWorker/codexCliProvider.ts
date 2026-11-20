@@ -11,9 +11,10 @@ import { createPlannerRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
 import {
-  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
+  CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, runCodexCliProcess, verifyCodexExecutable,
   type CodexCliEffort, type CodexCliExecutableProfile, type CodexCliServiceTier, type CodexProcessReceipt, type VerifiedClaudeExecutable,
 } from './codexCliProcess';
+export { CODEX_CLI_INACTIVITY_TIMEOUT_MS } from './codexCliProcess';
 
 export const CODEX_CLI_PLANNER_PROVIDER = 'codex-cli' as const;
 export const CODEX_CLI_USAGE_LIMIT = 'The Codex CLI has reached its usage limit, so every planner and critic turn is refused. Run the codex command to see when it resets, or choose another --planner-provider.';
@@ -58,6 +59,8 @@ export interface CodexCliGeneralImageProviderOptions {
   readonly nominalCeilingMicros?: number;
   /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
   readonly turnTimeoutMs?: number;
+  /** Maximum silence on the CLI output stream before retrying a hung turn once (default 120 s). */
+  readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: CodexCliExecutableProfile;
   readonly onDiagnostic?: (value: CodexCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
@@ -100,6 +103,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
   if (!CODEX_CLI_SERVICE_TIERS.includes(serviceTier)) throw new Error('Invalid Codex CLI routing configuration.');
   const routes = resolveCodexCliRoutes(options.routes), policy = createCodexCliRoutingPolicy(options);
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
+  const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, CODEX_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0, halted = false;
   let reported = '';
@@ -143,33 +147,51 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:verify-deadline');
           verified = null; throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
-        stage = 'process';
-        let result: Awaited<ReturnType<typeof runCodexCliProcess>>;
-        // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
-        try { result = await runCodexCliProcess({ executable: admitted, model, effort, serviceTier, prompt: projected.prompt, schemaText: projected.schemaText, images: projected.images, deadline, onStart, beforeDispatch }, signal); }
-        catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
-        process = result.receipt;
-        if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
-        if (process.failure === 'spawn-error' && process.pid === null) verified = null;
-        if (signal.aborted) throw aborted();
-        if (process.failure !== null || process.exitCode !== 0) {
-          // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
-          if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : null);
+        let currentPrompt = projected.prompt;
+        let invalidProposalRetries = 0;
+        let inactivityRetries = 0;
+        for (;;) {
+          stage = 'process';
+          let result: Awaited<ReturnType<typeof runCodexCliProcess>>;
+          // Setup refusals before any spawn (deadline, argv bound, workspace) are this turn's refusal with no hold, never a plain Error.
+          try { result = await runCodexCliProcess({ executable: admitted, model, effort, serviceTier, prompt: currentPrompt, schemaText: projected.schemaText, images: projected.images, deadline, inactivityTimeoutMs, onStart, beforeDispatch }, signal); }
+          catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:process:setup'); }
+          process = result.receipt;
+          if (!process.groupAbsent || !process.workspaceRemoved) halted = true;
+          if (process.failure === 'spawn-error' && process.pid === null) verified = null;
+          if (signal.aborted) throw aborted();
+          if (process.failure !== null || process.exitCode !== 0) {
+            // A silent CLI hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
+            if (process.failure === 'inactivity' && inactivityRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              inactivityRetries += 1;
+              continue;
+            }
+            // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
+            if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
+            throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : null);
+          }
+          stage = 'admission';
+          const admission = admitCodexStream(result.stdout, result.lastMessage, request);
+          stream = admission.diagnostic; usage = admission.usage;
+          const receipt: GeneralImageModelReceipt = { ...hold, usage };
+          if (admission.error || admission.proposal === null) {
+            const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+            // Feed the validator's structural reason back once on invalid-proposal so a repairable schema or capability mismatch can recover in this turn.
+            if (error.reason === 'invalid-proposal' && invalidProposalRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              invalidProposalRetries += 1;
+              const detail = error.detail?.trim() || 'The proposal did not match the output schema or request capabilities.';
+              currentPrompt = `${projected.prompt}\n\nYour previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${request.role} JSON object matching the output schema and allowed capabilities for this request.`;
+              continue;
+            }
+            throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
+          }
+          if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
+          if (signal.aborted) throw aborted();
+          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline');
+          delivered = true; stage = 'validated';
+          turnResult = { proposal: admission.proposal, receipt };
+          break;
         }
-        stage = 'admission';
-        const admission = admitCodexStream(result.stdout, result.lastMessage, request);
-        stream = admission.diagnostic; usage = admission.usage;
-        const receipt: GeneralImageModelReceipt = { ...hold, usage };
-        if (admission.error || admission.proposal === null) {
-          const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
-        }
-        if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
-        if (signal.aborted) throw aborted();
-        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline');
-        delivered = true; stage = 'validated';
-        turnResult = { proposal: admission.proposal, receipt };
       } finally {
         inFlight -= 1;
         const diagnostic: CodexCliTurnDiagnostic = Object.freeze({ version: 1, taskId: request.taskId, route, model, effort, stage, process, stream, usage, chargedMicros: 0, delivery: delivered ? 'pending' : 'refused' });
