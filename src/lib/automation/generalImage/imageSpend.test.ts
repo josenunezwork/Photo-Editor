@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { generalImageSpendCopy, generalImageSpendMoney, generalImageStopSettlementCopy } from './imageSpend';
-import { parseGeneralImageImageReceipt } from './imageReceipt';
+import { isGeneralImageUpstreamSafetyOrPolicyBlock, parseGeneralImageImageReceipt } from './imageReceipt';
 import { formatGeneralImageMoney } from './money';
 import { parseGeneralImageServiceResult } from './protocol';
 
@@ -125,4 +125,20 @@ it('formats stopped settlement as one sentence without repeating Stopped, includ
     overage: { reportedMicros: 2_100_000, heldMicros: 1_500_000 },
   });
   expect(overage).toContain('The service reported $2.10 for a $1.50 hold.');
+});
+
+it('classifies upstream safety and policy blocks separately from transient 5xx and timeout failures', () => {
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock(undefined)).toBe(false);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, message: 'Image generation blocked due to safety violations. Please modify your input and retry.' })).toBe(true);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, finishReason: 'CUSTOM', blockReason: 'IMAGE_SAFETY', message: 'Edit blocked due to watermark policy.' })).toBe(true);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, finishReason: 'SAFETY' })).toBe(true);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, blockReason: 'PROHIBITED_CONTENT' })).toBe(true);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, blockReason: 'HARM_CATEGORY_DANGEROUS_CONTENT' })).toBe(true);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, message: 'Request violates our usage policy.' })).toBe(true);
+
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 500, blockReason: 'INTERNAL', message: 'Internal server error.' })).toBe(false);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 503, blockReason: 'UNAVAILABLE', message: 'Service temporarily unavailable.' })).toBe(false);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 504, blockReason: 'DEADLINE_EXCEEDED', message: 'Request timed out.' })).toBe(false);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 408, message: 'Request timeout.' })).toBe(false);
+  expect(isGeneralImageUpstreamSafetyOrPolicyBlock({ httpStatus: 400, blockReason: 'INVALID_ARGUMENT', message: 'Malformed request envelope.' })).toBe(false);
 });

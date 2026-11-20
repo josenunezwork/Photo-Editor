@@ -268,3 +268,44 @@ it('permits one retry of a region-chain image-edit after a not-billed HTTP 400 p
   expect((await call('image-edit', edit)).status).toBe(422);
   expect(backend.imageEdit).toHaveBeenCalledTimes(2);
 });
+
+it('does NOT keep a region-chain image-edit target open for automatic retry after a safety or policy block', async () => {
+  const { backend, call, turn } = await setup(chain());
+  expect((await turn()).status).toBe(200);
+  const chainRes = await call('region-chain', chainRequest);
+  expect(chainRes.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await chainRes.json());
+  const edit = { ...imageRequest, targetRegionId: local?.targetRegionId };
+
+  const upstreamFailure = {
+    httpStatus: 400,
+    message: 'Image generation blocked due to safety violations. Please modify your input and retry.',
+  };
+  backend.imageEdit.mockImplementation(async () => {
+    const receipt = {
+      chargedMicros: 0,
+      costStatus: 'reported' as const,
+      reservedMicros: context.maxImageCostMicros,
+      usageStatus: 'not-billed-provider-docs' as const,
+      upstreamFailure,
+    };
+    throw attachAdapterSettlementEvidence(
+      new ImageServiceFailure('input', 'sent', 'The image service could not complete the request.', undefined, undefined, receipt),
+      { quoteMicros: context.maxImageCostMicros, failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, upstreamFailure, invalidUsageFlag: false },
+    );
+  });
+
+  const first = await call('image-edit', edit);
+  expect(first.status).toBe(422);
+  expect(await first.json()).toMatchObject({
+    code: 'image-service-failed',
+    kind: 'input',
+    dispatch: 'sent',
+    receipt: { chargedMicros: 0, costStatus: 'reported', usageStatus: 'not-billed-provider-docs', upstreamFailure },
+  });
+
+  // A second immediate image-edit reusing the same region-chain target must be refused without calling backend.imageEdit again.
+  const second = await call('image-edit', edit);
+  expect(second.status).toBe(422);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+});

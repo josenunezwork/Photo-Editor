@@ -4,6 +4,7 @@ import { createMethodAuthoringRoute } from './methodAuthoringRoute';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
@@ -3185,6 +3186,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             || failure.diagnostic.reason === 'response-envelope'
             || failure.diagnostic.reason === 'image-count'
           )
+          && failure.kind !== 'content'
+          && !isGeneralImageUpstreamSafetyOrPolicyBlock(callOutcome.receipt.upstreamFailure)
           && (
             (
               callOutcome.receipt.usageStatus === 'not-billed-provider-docs'

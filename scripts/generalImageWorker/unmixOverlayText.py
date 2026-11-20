@@ -517,9 +517,10 @@ def unmix_overlay_text(
     d_o = overlay_o - overlay_o.mean()
     d_o2 = np.float32(max(float((d_o * d_o).sum()), 1.0))
 
-    active = ndimage.binary_dilation(stroke_fringe, iterations=4) & perm
+    ov_perm = ov_c & perm
+    active = ndimage.binary_dilation(stroke_fringe, iterations=4) & ov_perm
     deep_it = 4 if min(h, w) >= 400 else 2
-    deep_interior = ndimage.binary_erosion(stroke_seed, iterations=deep_it) & perm
+    deep_interior = ndimage.binary_erosion(stroke_seed, iterations=deep_it) & ov_perm
     collar = active & ~deep_interior
 
     unmixed = rgb.copy()
@@ -595,20 +596,51 @@ def unmix_overlay_text(
             white_cleaned_px = int(np.any(np.round(out_c[bg_clean]) < 255, axis=-1).sum())
             out_c[bg_clean] = np.float32(255.0)
     else:
-        # Full on-device recovery: in-place per-channel harmonic collar cleanup on smooth panels, crisp alpha-unmix on plates and structural edges.
+        # Full on-device recovery: harmonic collar fill + bounded 1-2 px rim clean-up strictly inside ov_perm,
+        # preserving crisp alpha-unmix on plates and real structural edges (seams, locks, rivets).
+        luma_u_med = ndimage.median_filter(luma_u, size=3)
+        u_edge_range = ndimage.maximum_filter(luma_u_med, size=5) - ndimage.minimum_filter(luma_u_med, size=5)
+        struct_guard = (u_edge_range > np.float32(26.0)) | det_plates
+        del luma_u_med, u_edge_range
+
         filled = unmixed
-        if np.any(collar):
-            _, idx = ndimage.distance_transform_edt(collar, return_indices=True)
-            filled[collar] = filled[idx[0][collar], idx[1][collar]]
+        if np.any(deep_interior):
+            # Despike 1/(1-alpha)-amplified JPEG ringing impulses along the inner transition of deep_interior,
+            # sparing coherent structural edges and recovered plates.
+            deep_ring = deep_interior & ~ndimage.binary_erosion(deep_interior, iterations=4) & ~struct_guard
+            if np.any(deep_ring):
+                for ch in range(3):
+                    med = ndimage.median_filter(filled[..., ch], size=5)
+                    diff = np.abs(filled[..., ch] - med)
+                    w_imp = np.clip((diff - np.float32(3.5)) / np.float32(8.0), np.float32(0.0), np.float32(1.0))
+                    filled[deep_ring, ch] = (np.float32(1.0) - w_imp[deep_ring]) * filled[deep_ring, ch] + w_imp[deep_ring] * med[deep_ring]
+                del med, diff, w_imp
+            del deep_ring
+
+        # Bounded 1-2 px rim clean-up inside overlay_mask & edit_mask only (never crosses outside ov_perm).
+        deep_inner_rim = deep_interior & ~ndimage.binary_erosion(deep_interior, iterations=2) & ~struct_guard
+        outer_rim = ndimage.binary_dilation(active, iterations=2) & ~active & ov_perm & ~struct_guard
+        active_ext = active | outer_rim
+        work_collar = (collar | deep_inner_rim | outer_rim) & ~det_plates
+        del struct_guard, deep_inner_rim, outer_rim
+
+        if np.any(work_collar):
+            _, idx = ndimage.distance_transform_edt(work_collar, return_indices=True)
+            filled[work_collar] = filled[idx[0][work_collar], idx[1][work_collar]]
             del idx
             buf = np.empty(ov_c.shape, dtype=np.float32)
             for _ in range(55):
                 for ch in range(3):
                     ndimage.uniform_filter(filled[..., ch], size=3, output=buf)
-                    filled[collar, ch] = buf[collar]
+                    filled[work_collar, ch] = buf[work_collar]
             del buf
+        del work_collar
+
+        # Compute edge range on 3x3 median-despiked luma_f so flat panels never false-trigger on ringing impulses.
         luma_f = _uot_luma(filled)
-        f_range = ndimage.maximum_filter(luma_f, size=7) - ndimage.minimum_filter(luma_f, size=7)
+        luma_f_med = ndimage.median_filter(luma_f, size=3)
+        f_range = ndimage.maximum_filter(luma_f_med, size=7) - ndimage.minimum_filter(luma_f_med, size=7)
+        del luma_f_med
         sc = collar & ~det_plates
         if np.any(sc):
             sw = np.clip((f_range[sc] - np.float32(22.0)) / np.float32(25.0), np.float32(0.0), np.float32(0.85))[..., None]
@@ -616,24 +648,42 @@ def unmix_overlay_text(
             filled[sc] = (np.float32(1.0) - sw) * filled[sc] + sw * u_sc
             del sw, u_sc
         del luma_f, f_range, sc
+
         pm_active = det_plates & active
         if np.any(pm_active):
             filled[pm_active] = u_neutral[pm_active]
-        sur_clean = ndimage.binary_dilation(active, iterations=10) & ~active
-        if np.any(sur_clean):
-            sc_rgb = rgb[sur_clean]
-            sur_chroma = np.abs(sc_rgb - sc_rgb.mean(axis=-1, keepdims=True)).max(axis=-1)
-            if float(np.median(sur_chroma)) < 8.0:
-                act_rgb = filled[active]
-                p_out = ((act_rgb - act_rgb.mean(axis=-1, keepdims=True)) * d_o).sum(axis=-1, keepdims=True) / d_o2
-                filled[active] = np.clip(act_rgb - np.float32(0.90) * p_out * d_o[None, :], np.float32(0.0), np.float32(255.0))
-                del act_rgb, p_out
-            del sc_rgb, sur_chroma
+
+        # Local per-pixel achromatic surround check via nearest clean exterior pixel: damps both red/cyan and
+        # orthogonal green/magenta 4:2:0 JPEG ringing on neutral/white/silver surfaces while keeping warm product hues intact.
+        if np.any(active_ext) and np.any(~active_ext):
+            _, c_idx = ndimage.distance_transform_edt(active_ext, return_indices=True)
+            ref_rgb = rgb[c_idx[0][active_ext], c_idx[1][active_ext]]
+            del c_idx
+            ref_chroma = np.abs(ref_rgb - ref_rgb.mean(axis=-1, keepdims=True)).max(axis=-1)
+            del ref_rgb
+            w_neutral = np.clip((np.float32(12.0) - ref_chroma) / np.float32(6.0), np.float32(0.0), np.float32(1.0))[..., None]
+            del ref_chroma
+            act_rgb = filled[active_ext]
+            act_mean = act_rgb.mean(axis=-1, keepdims=True)
+            damped = np.clip(act_mean + np.float32(0.15) * (act_rgb - act_mean), np.float32(0.0), np.float32(255.0))
+            filled[active_ext] = (np.float32(1.0) - w_neutral) * act_rgb + w_neutral * damped
+            del w_neutral, act_rgb, act_mean, damped
+
         if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
-            bg_clean = active & ndimage.binary_erosion(ext_bg, iterations=1)
+            # Re-trace border-connected studio white on cleaned filled luma so 1-2 px ringing dips at stroke edges snap cleanly to 255.
+            luma_clean = _uot_luma(filled)
+            bw_lbl, _ = ndimage.label(luma_clean > np.float32(238.0))
+            border_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
+            ext_bg_clean = np.isin(bw_lbl, list(border_ids)) if border_ids else ext_bg
+            del luma_clean, bw_lbl
+            bg_clean = ov_perm & ndimage.binary_erosion(ext_bg_clean, iterations=1) & ~det_plates
+            del ext_bg_clean
             white_cleaned_px = int(np.any(np.round(filled[bg_clean]) < 255, axis=-1).sum())
             filled[bg_clean] = np.float32(255.0)
-        out_c[active] = filled[active]
+            active_ext = active_ext | bg_clean
+            del bg_clean
+        out_c[active_ext] = filled[active_ext]
+        del active_ext
     del unmixed, u_neutral, luma_u, rgb, light_surface
 
     out_c_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
