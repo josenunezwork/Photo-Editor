@@ -40,8 +40,9 @@ export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
 export interface GeneralImageAsset extends GeneralImagePixels { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole }
 export interface GeneralImageAssetInfo { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole; readonly width: number; readonly height: number }
+export type GeneralImageInspectionZoom = 1 | 2;
 export interface GeneralImageInspectionRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number }
+export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number; readonly zoom?: GeneralImageInspectionZoom }
 export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate' | 'region' | 'diagnostic' | 'diagnostic-output' | 'diagnostic-map'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
 /** Deterministic byte-level facts computed from native source, candidate, and permission-mask rasters. */
@@ -344,7 +345,7 @@ export type GeneralImageProposal =
   | Readonly<{ kind: 'image-edit'; reference?: GeneralImageOriginalReferenceSelection; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'compose'; plan: GeneralImageCompositionPlan; explanation: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
-  | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect }>[] }>
+  | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
   | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
 export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readonly string[]; readonly currentRegionInput?: GeneralImageCurrentRegionInput; readonly localRepairInput?: GeneralImageLocalRepairInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }

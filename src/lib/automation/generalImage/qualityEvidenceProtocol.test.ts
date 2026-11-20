@@ -56,6 +56,12 @@ describe('host-bound localized diagnostic evidence', () => {
     expect(await verifyGeneralImageQualityReviewContext(context, [previews[0], { ...previews[1], crop: { ...previews[1].crop!, x: 1 } }], identity)).toBeNull();
     const mismatched = { ...context, detailAvailability: 'unavailable' as const, views: context.views.map(view => view.role === 'candidate' ? { ...view, sourceRect: { ...rect, x: 1 } } : view) };
     expect(validateGeneralImageQualityEvidence({ version, viewSetDigest: context.viewSetDigest, findings: [{ ...finding, bbox: { x: 0.25, y: 0.25, width: 0.25, height: 0.25 } }] }, mismatched, requirements)).toBe(false);
+    // 200% zoomed crops keep source-coordinate native detail coverage while rendering 2x pixels within the 512 px bound.
+    const zoomed = [await createGeneralImagePreviewCrop(pixels, 'source', 'source', rect, 2), await createGeneralImagePreviewCrop(pixels, 'candidate', 'candidate', rect, 2)];
+    const zoomedContext = (await createGeneralImageQualityReviewContext(identity, zoomed, selection.map(item => ({ ...item, kind: 'native-detail' }))))!;
+    expect(zoomedContext).not.toBeNull();
+    expect(zoomedContext.views.map(v => [v.width, v.height, v.scale])).toEqual([[8, 8, 'native'], [8, 8, 'native']]);
+    expect(generalImageQualityCoverage(zoomedContext).nativeDetail).toBe(true);
   });
   it('bounds decimal rounding at all four crop edges without rewriting boxes', () => {
     for (const [sourceWidth, sourceHeight] of [[1000, 1000], [10000, 400], [400, 10000]] as const) {

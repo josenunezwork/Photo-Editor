@@ -410,7 +410,7 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
     const pixels = requested.role === 'source' && requested.assetId === source.id ? source : requested.role === 'candidate' && requested.assetId === candidateId ? candidate : null;
     if (!pixels) return null;
     if (!requested.crop) { if (requested.role === 'source') sourceBase += 1; else candidateBase += 1; }
-    const canonical = requested.crop ? await createGeneralImagePreviewCrop(pixels, requested.assetId, requested.role, requested.crop) : await createGeneralImagePreview(pixels, requested.assetId, requested.role);
+    const canonical = requested.crop ? await createGeneralImagePreviewCrop(pixels, requested.assetId, requested.role, requested.crop, requested.crop.zoom) : await createGeneralImagePreview(pixels, requested.assetId, requested.role);
     if (!current() || !isDeepStrictEqual(requested, canonical)) return null;
     previews.push(Object.freeze(canonical));
   }
@@ -433,11 +433,11 @@ export async function reconstructWorkingInputReview(request: GeneralImageModelRe
   if (!current()) return null;
   const rects = new Set<string>();
   for (const preview of previews) if (preview.role === 'candidate' && preview.crop) {
-    const { x, y, width, height } = preview.crop, rect = { x, y, width, height };
-    const key = JSON.stringify(rect);
+    const { x, y, width, height, zoom } = preview.crop, rect = { x, y, width, height };
+    const key = JSON.stringify({ ...rect, zoom: zoom ?? 1 });
     if (rects.has(key)) continue;
     rects.add(key);
-    parentPreviews.push(await createGeneralImagePreviewCrop(parent.pixels, 'working-parent', 'reference', rect));
+    parentPreviews.push(await createGeneralImagePreviewCrop(parent.pixels, 'working-parent', 'reference', rect, zoom));
     if (!current()) return null;
   }
   if (previews.length + parentPreviews.length > GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews) return null;
@@ -471,7 +471,7 @@ export async function verifyWorkerQualityReview(request: GeneralImageModelReques
       const expectedId = preview.role === 'source' ? sourceId : reviewUnitId;
       if (preview.assetId !== expectedId) return null;
       const pixels = preview.role === 'source' ? source : candidate;
-      const canonical = preview.crop ? await createGeneralImagePreviewCrop(pixels, preview.assetId, preview.role, preview.crop) : await createGeneralImagePreview(pixels, preview.assetId, preview.role);
+      const canonical = preview.crop ? await createGeneralImagePreviewCrop(pixels, preview.assetId, preview.role, preview.crop, preview.crop.zoom) : await createGeneralImagePreview(pixels, preview.assetId, preview.role);
       if (!current() || !isDeepStrictEqual(preview, canonical)) return null;
     }
     return await verifyGeneralImageQualityReviewContext(request.qualityEvidence, request.previews, { taskId: request.taskId, intentEpoch: request.intentEpoch, reviewUnitId, sourceSha256, candidateSha256, sourceWidth: source.width, sourceHeight: source.height }, current);
@@ -487,7 +487,7 @@ export async function verifyWorkerQualitySourcePreviews(request: GeneralImageMod
   try {
     for (const preview of previews) {
       if (!current() || preview.assetId !== source.id) return false;
-      const canonical = preview.crop ? await createGeneralImagePreviewCrop(source, source.id, 'source', preview.crop) : await createGeneralImagePreview(source, source.id, 'source');
+      const canonical = preview.crop ? await createGeneralImagePreviewCrop(source, source.id, 'source', preview.crop, preview.crop.zoom) : await createGeneralImagePreview(source, source.id, 'source');
       if (!current() || !isDeepStrictEqual(preview, canonical)) return false;
     }
     return current();

@@ -18,6 +18,7 @@ const maxCrops = () => GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMIT
 /** Host-attached crops (source/overlay pairs) fill only room model-requested crops leave. */
 const MAX_HOST_CROPS = 4;
 const sameRect = (left: GeneralImageInspectionRect, right: GeneralImageInspectionRect) => left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height;
+const sameZoomedRect = (left: Pick<NonNullable<GeneralImagePreview['crop']>, 'x' | 'y' | 'width' | 'height' | 'zoom'>, right: Pick<NonNullable<GeneralImagePreview['crop']>, 'x' | 'y' | 'width' | 'height' | 'zoom'>) => sameRect(left, right) && (left.zoom ?? 1) === (right.zoom ?? 1);
 const sameScope = (left: GeneralImagePlannerEvidenceBinding, right: GeneralImagePlannerEvidenceBinding) => left.taskId === right.taskId && left.intentEpoch === right.intentEpoch && left.source === right.source && left.mask === right.mask;
 
 /** Rectangle strips establish complete native coverage without treating overlap as proof. */
@@ -79,26 +80,30 @@ export class GeneralImagePlannerEvidence {
     this.sync(binding);
     if (proposal.views.some(view => view.assetId.startsWith('diagnostic-'))) return { proposal, focused: [] };
     const focused: string[] = [];
-    const views = proposal.views.filter(({ assetId, rect }, index) => {
-      if (proposal.views.slice(0, index).some(view => view.assetId === assetId && sameRect(view.rect, rect))) return false;
+    const views = proposal.views.filter(({ assetId, rect, zoom }, index) => {
+      const requestedZoom = zoom ?? 1;
+      if (proposal.views.slice(0, index).some(view => view.assetId === assetId && sameRect(view.rect, rect) && (view.zoom ?? 1) === requestedZoom)) return false;
       const asset = binding.assets.find(item => item.id === assetId);
       if (!asset) return true;
       const captures = this.records.filter(record => record.assetId === assetId);
-      if (captures.some(crop => sameRect(crop.crop, rect))) {
-        const reusable = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && sameRect(crop.crop!, rect));
+      if (captures.some(crop => sameZoomedRect(crop.crop, { ...rect, zoom }))) {
+        const reusable = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && sameZoomedRect(crop.crop!, { ...rect, zoom }));
         if (reusable) { this.promote(reusable); return false; }
-        const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameRect(preview.crop, rect));
+        const attached = request.previews.some(preview => preview.assetId === assetId && preview.crop && sameZoomedRect(preview.crop, { ...rect, zoom }));
         return !attached;
       }
-      // A zoom inside a retained or attached native crop of the same asset shows no new pixels; reattach the container instead.
-      const container = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && contains(crop.crop!, rect));
+      // A zoom inside a retained or attached native crop of equal or higher zoom on the same asset shows no new detail; reattach the container instead.
+      const container = [...this.crops, ...this.hostCrops].find(crop => crop.assetId === assetId && (crop.crop!.zoom ?? 1) >= requestedZoom && contains(crop.crop!, rect));
       if (container) { this.promote(container); return false; }
-      if (request.previews.some(preview => preview.assetId === assetId && preview.crop && preview.crop.sourceWidth === asset.pixels.width && preview.crop.sourceHeight === asset.pixels.height && contains(preview.crop, rect))) return false;
+      if (request.previews.some(preview => preview.assetId === assetId && preview.crop && (preview.crop.zoom ?? 1) >= requestedZoom && preview.crop.sourceWidth === asset.pixels.width && preview.crop.sourceHeight === asset.pixels.height && contains(preview.crop, rect))) return false;
       const native = request.previews.flatMap<GeneralImageInspectionRect>(preview => {
         if (preview.assetId !== assetId) return [];
         const crop = preview.crop;
-        if (crop) return crop.sourceWidth === asset.pixels.width && crop.sourceHeight === asset.pixels.height && preview.width === crop.width && preview.height === crop.height ? [crop] : [];
-        return preview.width === asset.pixels.width && preview.height === asset.pixels.height ? [{ x: 0, y: 0, width: preview.width, height: preview.height }] : [];
+        if (crop) {
+          const z = crop.zoom ?? 1;
+          return z >= requestedZoom && crop.sourceWidth === asset.pixels.width && crop.sourceHeight === asset.pixels.height && preview.width === crop.width * z && preview.height === crop.height * z ? [crop] : [];
+        }
+        return requestedZoom === 1 && preview.width === asset.pixels.width && preview.height === asset.pixels.height ? [{ x: 0, y: 0, width: preview.width, height: preview.height }] : [];
       });
       if (!covered(rect, native)) return true;
       if (native.some(item => sameRect(item, rect)) || this.focused.has(assetId) || focused.includes(assetId)) return false;
@@ -112,10 +117,10 @@ export class GeneralImagePlannerEvidence {
     const records = [...this.records];
     for (const capture of captures) {
       if (!capture.crop || !binding.assets.some(asset => asset.id === capture.assetId)) continue;
-      if (!records.some(record => record.assetId === capture.assetId && sameRect(record.crop, capture.crop!))) records.push({ assetId: capture.assetId, crop: Object.freeze({ ...capture.crop }), width: capture.width, height: capture.height });
-      const host = this.hostCrops.find(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!));
+      if (!records.some(record => record.assetId === capture.assetId && sameZoomedRect(record.crop, capture.crop!))) records.push({ assetId: capture.assetId, crop: Object.freeze({ ...capture.crop }), width: capture.width, height: capture.height });
+      const host = this.hostCrops.find(crop => crop.assetId === capture.assetId && sameZoomedRect(crop.crop!, capture.crop!));
       if (host) this.hostCrops = Object.freeze(this.hostCrops.filter(crop => crop !== host));
-      if (!retained.some(crop => crop.assetId === capture.assetId && sameRect(crop.crop!, capture.crop!))) retained.push(host ?? Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
+      if (!retained.some(crop => crop.assetId === capture.assetId && sameZoomedRect(crop.crop!, capture.crop!))) retained.push(host ?? Object.freeze({ ...capture, crop: Object.freeze({ ...capture.crop }) }));
     }
     this.crops = Object.freeze(retained.slice(-maxCrops()));
     this.records = Object.freeze(records.slice(-maxRecords()));

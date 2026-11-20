@@ -95,7 +95,7 @@ export function generalImageAutoEvidenceRects(prior: readonly GeneralImageInspec
   return rects;
 }
 
-const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight].join(':');
+const cropKey = (preview: GeneralImagePreview) => [preview.assetId, preview.role, preview.crop?.x, preview.crop?.y, preview.crop?.width, preview.crop?.height, preview.crop?.sourceWidth, preview.crop?.sourceHeight, preview.crop?.zoom ?? 1].join(':');
 const candidateCropCount = (crops: readonly GeneralImagePreview[], candidateId: string) => new Set(crops.filter(preview => preview.role === 'candidate' && preview.assetId === candidateId).map(cropKey)).size;
 interface EvidenceBinding { readonly taskId: string; readonly intentEpoch: number; readonly source: GeneralImageAsset; readonly candidateId: string; readonly pixels: GeneralImagePixels; readonly parentOutputId?: string; readonly parent?: GeneralImagePixels }
 type Inspection = Extract<GeneralImageProposal, { kind: 'inspect' }>;
@@ -119,14 +119,17 @@ function covered(rect: GeneralImageInspectionRect, coverage: readonly GeneralIma
   }
   return boundaries.length > 1;
 }
-function nativeCoverage(binding: EvidenceBinding, request: InspectionRequest, assetId: string): readonly GeneralImageInspectionRect[] {
+function nativeCoverage(binding: EvidenceBinding, request: InspectionRequest, assetId: string, minZoom: 1 | 2 = 1): readonly GeneralImageInspectionRect[] {
   const asset = assetId === binding.candidateId ? binding.pixels : request.assets.find(item => item.id === assetId);
   if (!asset) return [];
   return request.previews.flatMap<GeneralImageInspectionRect>(preview => {
     if (preview.assetId !== assetId) return [];
     const crop = preview.crop;
-    if (crop) return crop.sourceWidth === asset.width && crop.sourceHeight === asset.height && preview.width === crop.width && preview.height === crop.height ? [crop] : [];
-    return preview.width === asset.width && preview.height === asset.height ? [{ x: 0, y: 0, width: asset.width, height: asset.height }] : [];
+    if (crop) {
+      const zoom = crop.zoom ?? 1;
+      return zoom >= minZoom && crop.sourceWidth === asset.width && crop.sourceHeight === asset.height && preview.width === crop.width * zoom && preview.height === crop.height * zoom ? [crop] : [];
+    }
+    return minZoom === 1 && preview.width === asset.width && preview.height === asset.height ? [{ x: 0, y: 0, width: asset.width, height: asset.height }] : [];
   });
 }
 /** Actual captures stay stable within one review binding; no serialized preview restores this lifetime. */
@@ -144,14 +147,18 @@ export class GeneralImageCriticEvidence {
   inspection(binding: EvidenceBinding, proposal: Inspection, request: InspectionRequest): InspectionAdmission {
     const retained = this.read(binding);
     const captureId = (assetId: string) => assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? binding.candidateId : assetId;
-    // Exact repeats and zooms inside a retained native crop of the same asset show no new pixels.
-    const contained = proposal.views.every(({ assetId, rect }) => retained.some(preview => preview.assetId === captureId(assetId) && preview.crop !== undefined && generalImageRectContains(preview.crop, rect)));
+    // Exact repeats and zooms inside a retained native crop of equal or higher zoom on the same asset show no new detail.
+    const contained = proposal.views.every(({ assetId, rect, zoom }) => {
+      const requestedZoom = zoom ?? 1;
+      return retained.some(preview => preview.assetId === captureId(assetId) && preview.crop !== undefined && (preview.crop.zoom ?? 1) >= requestedZoom && generalImageRectContains(preview.crop, rect));
+    });
     if (contained) return 'redundant';
-    const gainsDetail = proposal.views.some(({ assetId, rect }) => {
+    const gainsDetail = proposal.views.some(({ assetId, rect, zoom }) => {
+      const requestedZoom = zoom ?? 1;
       // Candidate crops also reveal native parent detail that the Node review adds separately.
       const coverage = binding.parent && (assetId === binding.candidateId || assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID)
-        ? retained.filter(preview => preview.assetId === binding.candidateId && preview.crop).map(preview => preview.crop!)
-        : nativeCoverage(binding, request, assetId);
+        ? retained.filter(preview => preview.assetId === binding.candidateId && preview.crop && (preview.crop.zoom ?? 1) >= requestedZoom).map(preview => preview.crop!)
+        : nativeCoverage(binding, request, assetId, requestedZoom);
       return !covered(rect, coverage);
     });
     return gainsDetail ? 'detail' : this.focused ? 'redundant' : 'focus';
@@ -192,7 +199,7 @@ export function generalImageCriticEvidenceCapacity(crops: readonly GeneralImageP
 export function pairGeneralImageCriticInspection(proposal: Extract<GeneralImageProposal, { kind: 'inspect' }>, sourceId: string, candidateId: string): Extract<GeneralImageProposal, { kind: 'inspect' }> {
   const first = proposal.views[0];
   if (proposal.views.length !== 1 || !first || first.assetId !== sourceId && first.assetId !== candidateId) return proposal;
-  return { ...proposal, views: [...proposal.views, { assetId: first.assetId === sourceId ? candidateId : sourceId, rect: first.rect }] };
+  return { ...proposal, views: [...proposal.views, { assetId: first.assetId === sourceId ? candidateId : sourceId, rect: first.rect, ...(first.zoom === 2 ? { zoom: 2 as const } : {}) }] };
 }
 /** Capacity includes this call and reserves a final verdict plus any still-available malformed correction. */
 export function generalImageCriticInspectionCapacity(input: Readonly<{

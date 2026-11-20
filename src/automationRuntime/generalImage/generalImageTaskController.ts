@@ -2478,10 +2478,10 @@ export function createGeneralImageTaskController(
       if (overlay !== null) admitted.set(region.overlayPreviewId, { pixels: overlay, role: 'region' });
     }
     try {
-      const crops = await Promise.all(proposal.views.map(({ assetId, rect }) => {
+      const crops = await Promise.all(proposal.views.map(({ assetId, rect, zoom }) => {
         const asset = assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID && parent && candidate ? { pixels: candidate.pixels, role: 'candidate' as const } : admitted.get(assetId);
         if (asset === undefined) throw new Error('unadmitted inspection asset');
-        return createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect);
+        return createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect, zoom);
       }));
       if (!live(run) || revision !== view.intentRevision || current && currentRegionCandidate()?.pixels !== current.pixels) return null;
       if (proposal.views.some(item => item.assetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID) && localParent !== localRepairParent()) return null;

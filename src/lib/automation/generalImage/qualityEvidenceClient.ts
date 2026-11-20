@@ -18,7 +18,8 @@ export async function createGeneralImageQualityReviewContext(identity: GeneralIm
     let previewSha256: string;
     try { previewSha256 = await digestGeneralImageQualityPreview(preview); } catch { return null; }
     if (!isCurrent()) return null;
-    const view = parseGeneralImageQualityView({ ...selection, assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, sourceRect, scale: sourceRect && sourceRect.width === preview.width && sourceRect.height === preview.height ? 'native' : 'downsampled', previewSha256 });
+    const isNative = sourceRect !== null && ((sourceRect.width === preview.width && sourceRect.height === preview.height) || (selection.kind === 'native-detail' && sourceRect.width * 2 === preview.width && sourceRect.height * 2 === preview.height));
+    const view = parseGeneralImageQualityView({ ...selection, assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, sourceRect, scale: isNative ? 'native' : 'downsampled', previewSha256 });
     if (!view) return null; views.push(view);
   }
   const native = views.some(source => source.role === 'source' && source.scale === 'native' && source.sourceRect && views.some(candidate => candidate.role === 'candidate' && candidate.scale === 'native' && JSON.stringify(source.sourceRect) === JSON.stringify(candidate.sourceRect)));

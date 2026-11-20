@@ -47,12 +47,21 @@ describe('general image pixels', () => {
     expect(preview.dataUrl.startsWith('data:image/png;base64,iVBOR')).toBe(true);
     expect(source.width).toBe(1024);
   });
-  it('creates an exact straight-alpha inspection crop with coordinate metadata', async () => {
+  it('creates an exact straight-alpha inspection crop with coordinate metadata and supports bounded 200% zoom', async () => {
     const source = encodeGeneralImagePixels(3, 2, Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]))!;
     const preview = await createGeneralImagePreviewCrop(source, 'source', 'source', { x: 1, y: 0, width: 2, height: 2 });
     expect(preview.crop).toEqual({ x: 1, y: 0, width: 2, height: 2, sourceWidth: 3, sourceHeight: 2 });
     expect(preview.width).toBe(2);
+    const zoomed = await createGeneralImagePreviewCrop(source, 'source', 'source', { x: 1, y: 0, width: 2, height: 2 }, 2);
+    expect(zoomed.crop).toEqual({ x: 1, y: 0, width: 2, height: 2, sourceWidth: 3, sourceHeight: 2, zoom: 2 });
+    expect(zoomed.width).toBe(4);
+    expect(zoomed.height).toBe(4);
+    const decodedZoom = await decodeRgba8Png(Uint8Array.from(atob(zoomed.dataUrl.slice(zoomed.dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0)));
+    expect(Array.from(decodedZoom.data.slice(0, 8))).toEqual([5, 6, 7, 8, 5, 6, 7, 8]);
+    expect(Array.from(decodedZoom.data.slice(16, 24))).toEqual([5, 6, 7, 8, 5, 6, 7, 8]);
     await expect(createGeneralImagePreviewCrop(source, 'source', 'source', { x: 2, y: 0, width: 2, height: 1 })).rejects.toThrow('Invalid inspection crop');
+    const big = encodeGeneralImagePixels(300, 300, new Uint8Array(300 * 300 * 4).fill(128))!;
+    await expect(createGeneralImagePreviewCrop(big, 'source', 'source', { x: 0, y: 0, width: 257, height: 10 }, 2)).rejects.toThrow('Invalid inspection crop');
   });
   it('derives only opaque changed pixels and refuses transparent replacements', () => {
     const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]))!;
