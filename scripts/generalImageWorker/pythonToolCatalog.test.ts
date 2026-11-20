@@ -189,8 +189,8 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(helper.inputs).toContain('edit_mask');
     const overview = describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
     expect(overview).toHaveProperty('compositeFloorShadow');
-    expect(overview.compositeFloorShadow).not.toHaveProperty('returns');
-    expect(overview.compositeFloorShadow).not.toHaveProperty('handoff');
+    expect((overview as Record<string, unknown>).compositeFloorShadow).not.toHaveProperty('returns');
+    expect((overview as Record<string, unknown>).compositeFloorShadow).not.toHaveProperty('handoff');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME);
     for (const key of ['floorPixels', 'changedPixels', 'shadowPixels', 'meanDarkening', 'maxDarkening', 'meanLumaDelta', 'maxChannelDelta']) expect(source).toContain(`"${key}":`);
   });
