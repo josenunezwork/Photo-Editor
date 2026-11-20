@@ -29,7 +29,8 @@ const saved = args.includes('--saved');
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : undefined;
 if (!runDir || !existsSync(path.join(runDir, 'controllers'))) throw new Error('usage: cachePrefixBench.ts <lean run dir> [--saved] [--json out.json]');
 
-function imageTokens(dataUrl: string): number {
+function imageTokens(dataUrl: string, detail?: 'low' | 'high'): number {
+  if (detail === 'low') return 85;
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const bytes = Buffer.from(base64.slice(0, 64), 'base64');
   let width = 512, height = 512;
@@ -44,7 +45,7 @@ const segmentTokens = (segment: Segment) => segment.kind === 'text' ? textTokens
 const segmentBytes = (segment: Segment) => segment.kind === 'text' ? segment.text.length : segment.url.length;
 
 /** Provider-neutral parts in send order; the new contract exports its own builder, the old one is metadata then previews. */
-type Part = { readonly text: string } | { readonly image: string };
+type Part = { readonly text: string } | { readonly image: string; readonly detail?: 'low' | 'high' };
 function contractParts(contract: ReturnType<typeof contractModule.prepareGeneralImageModelContract>): readonly Part[] {
   const builder = (contractModule as Record<string, unknown>).generalImageModelInputParts as ((value: typeof contract) => readonly Part[]) | undefined;
   if (builder) return builder(contract);
@@ -55,7 +56,7 @@ function bodySegments(schema: unknown, instructions: string, parts: readonly Par
   return [
     { kind: 'text', text: JSON.stringify({ type: 'json_schema', name: 'general_image_proposal', strict: true, schema }) },
     { kind: 'text', text: instructions },
-    ...parts.map((part): Segment => 'text' in part ? { kind: 'text', text: part.text } : { kind: 'image', url: part.image, tokens: imageTokens(part.image) }),
+    ...parts.map((part): Segment => 'text' in part ? { kind: 'text', text: part.text } : { kind: 'image', url: part.image, tokens: imageTokens(part.image, part.detail) }),
   ];
 }
 
