@@ -253,10 +253,14 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
 
   const failures = row.failure?.failures ?? [];
   const subjectRoute = row.failure?.subjectRoute;
+  if (row.failure?.failedCapability) return 'other-check';
   if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') {
     return 'busy-background';
   }
   for (const failure of failures) {
+    // Guard capability tokens before splitting or regexes so a step's human name can never
+    // be misclassified as a built-in `multiple-products` or `busy-background` failure.
+    if (failure.startsWith('capability-')) return 'other-check';
     for (const token of failure.split('; ').reverse()) {
       if (token === 'source-enlargement-required') return 'would-enlarge';
       if (token === 'cropped-at-source-frame') return 'cropped-at-edge';
