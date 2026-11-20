@@ -213,13 +213,13 @@ function selectBoundedRecords(
  */
 export function formatGeneralImageAttemptLedger(input: GeneralImageAttemptLedgerRenderInput): string {
   const maxChars = input.maxCharacters ?? GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxFeedbackCharacters;
-  const current = input.records.filter(entry => entry.intentRevision === input.intentRevision);
+  const current = input.records;
   const advice = input.plateauAdvice ?? [];
   if (current.length === 0) return advice.join('\n').slice(0, maxChars);
 
   const byId = new Map(input.candidates.map(candidate => [candidate.id, candidate]));
   const { bestId, rankByCandidateId } = buildRankMap(input);
-  const selected = selectBoundedRecords(current, bestId, GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxJournalEntries);
+  const selected = selectBoundedRecords(current, bestId, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackLines);
 
   const header = `Attempt ledger (best=${bestId ?? 'none'}; repair-parent=${input.repairParentId ?? 'none'}):`;
   const rendered = selected.map(record => {
@@ -255,7 +255,7 @@ export function formatGeneralImageAttemptLedger(input: GeneralImageAttemptLedger
 export function buildGeneralImagePlannerJournal(
   input: GeneralImageAttemptLedgerRenderInput,
 ): readonly GeneralImageJournalEntry[] {
-  const current = input.records.filter(entry => entry.intentRevision === input.intentRevision);
+  const current = input.records;
   if (current.length === 0) return Object.freeze([]);
   const byId = new Map(input.candidates.map(candidate => [candidate.id, candidate]));
   const { bestId, rankByCandidateId } = buildRankMap(input);

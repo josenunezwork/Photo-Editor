@@ -1762,9 +1762,12 @@ export function createGeneralImageTaskController(
     };
   };
   const preferredPreviousProgram = (): string | null => {
-    const best = currentIncumbent() ?? bestEffortNow()?.pick?.candidate ?? null;
-    const bestProgram = best ? candidatePrograms.get(best.id) : null;
-    if (typeof bestProgram === 'string' && bestProgram.length > 0) return bestProgram;
+    const lastGateFailed = deliveryGate !== undefined && lastCandidate !== null && settledGate(lastCandidate)?.pass === false;
+    if (lastGateFailed) {
+      const best = currentIncumbent() ?? bestEffortNow()?.pick?.candidate ?? null;
+      const bestProgram = best ? candidatePrograms.get(best.id) : null;
+      if (typeof bestProgram === 'string' && bestProgram.length > 0) return bestProgram;
+    }
     if (lastProgram.length > 0) return lastProgram;
     if (lastFailedProgram.length > 0) return lastFailedProgram;
     return null;
