@@ -30,7 +30,7 @@ import {
   formatMatrixMarkdown,
   parseMatrixConfigSpec,
 } from './matrix';
-import { buildManagedEngineArgs, loopbackHttpFetch, parseCliArgs } from './run';
+import { buildManagedEngineArgs, classifyImagePricingBasis, loopbackHttpFetch, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -1077,5 +1077,16 @@ describe('eval runner flags and planner matrix comparison', () => {
       controller.dispose();
       await service.close();
     }
+  });
+
+  it('classifies paid image call pricing basis across reported, estimated, not-billed, not-sent, and fail-closed receipts', () => {
+    expect(classifyImagePricingBasis({ costStatus: 'actual' })).toBe('reported');
+    expect(classifyImagePricingBasis({ costStatus: 'reported' })).toBe('reported');
+    expect(classifyImagePricingBasis({ costStatus: 'reported', usageStatus: 'not-billed-provider-docs' })).toBe('not-billed');
+    expect(classifyImagePricingBasis({ costStatus: 'upper-bound', usageStatus: 'estimated-failed-no-image' })).toBe('estimated');
+    expect(classifyImagePricingBasis({ costStatus: 'upper-bound', usageStatus: 'unavailable' })).toBe('estimated');
+    expect(classifyImagePricingBasis({ costStatus: 'upper-bound' })).toBe('estimated');
+    expect(classifyImagePricingBasis(null, 'notSent')).toBe('not-sent');
+    expect(classifyImagePricingBasis(null, 'sent')).toBe('fail-closed');
   });
 });

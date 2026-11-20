@@ -53,6 +53,7 @@ import type {
   RecordedDeliveryGateCall,
   RecordedExperimentCall,
   RecordedImageEditCall,
+  RecordedImagePricingBasis,
   RecordedPlannerTurn,
   RecordedRegionCall,
   RecordedRegionItem,
@@ -62,6 +63,19 @@ const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
+
+/** Classifies how an image service call was priced from its receipt and dispatch state. */
+export function classifyImagePricingBasis(
+  receipt: Readonly<{ costStatus: string; usageStatus?: string }> | null | undefined,
+  dispatch?: string | null,
+): RecordedImagePricingBasis {
+  if (dispatch === 'notSent') return 'not-sent';
+  if (!receipt) return 'fail-closed';
+  if (receipt.usageStatus === 'not-billed-provider-docs') return 'not-billed';
+  if (receipt.costStatus === 'actual' || receipt.costStatus === 'reported') return 'reported';
+  if (receipt.costStatus === 'upper-bound') return 'estimated';
+  return 'fail-closed';
+}
 
 export interface CliOptions {
   readonly tasksPath: string;
@@ -829,6 +843,8 @@ async function runSingleTask(input: {
               reservedMicros: request.maxCostMicros,
               chargedMicros: 0,
               costStatus: 'not-sent',
+              usageStatus: null,
+              pricingBasis: 'not-sent',
               usage: null,
               summary: null,
               measurements: null,
@@ -842,8 +858,10 @@ async function runSingleTask(input: {
           paidImageCalls += 1;
           try {
             const res = await target.imageEdit(...callArgs);
+            const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
-              budget.settle(budgetCallId, res.chargedMicros, `${task.id} call #${callIndex} (${res.costStatus})`);
+              const statusNote = res.usageStatus ? `${res.costStatus}/${res.usageStatus}` : res.costStatus;
+              budget.settle(budgetCallId, res.chargedMicros, `${task.id} call #${callIndex} (${statusNote}, ${pricingBasis})`);
               settledImageMicros += res.chargedMicros;
             } else {
               budget.settleFailClosed(budgetCallId, `${task.id} call #${callIndex} unknown costStatus`);
@@ -866,6 +884,8 @@ async function runSingleTask(input: {
               reservedMicros: request.maxCostMicros,
               chargedMicros: res.chargedMicros,
               costStatus: res.costStatus,
+              usageStatus: res.usageStatus ?? null,
+              pricingBasis,
               usage: res.usage ?? null,
               summary: res.summary,
               measurements: res.measurements,
@@ -876,11 +896,15 @@ async function runSingleTask(input: {
             return res;
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
               budget.releaseUnsent(budgetCallId, `${task.id} call #${callIndex} notSent`);
               paidImageCalls -= 1;
             } else if (classified?.receipt) {
-              budget.settle(budgetCallId, classified.receipt.chargedMicros, `${task.id} call #${callIndex} error receipt`);
+              const statusNote = classified.receipt.usageStatus
+                ? `${classified.receipt.costStatus}/${classified.receipt.usageStatus}`
+                : classified.receipt.costStatus;
+              budget.settle(budgetCallId, classified.receipt.chargedMicros, `${task.id} call #${callIndex} error receipt (${statusNote}, ${pricingBasis})`);
               settledImageMicros += classified.receipt.chargedMicros;
             } else {
               budget.settleFailClosed(budgetCallId, `${task.id} call #${callIndex} error fail-closed`);
@@ -902,7 +926,11 @@ async function runSingleTask(input: {
               hasRepairInput: request.repairInput !== undefined,
               reservedMicros: request.maxCostMicros,
               chargedMicros: classified?.receipt?.chargedMicros ?? null,
-              costStatus: classified?.dispatch === 'notSent' ? 'not-sent' : 'failed',
+              costStatus: classified?.dispatch === 'notSent'
+                ? 'not-sent'
+                : (classified?.receipt?.costStatus ?? 'failed'),
+              usageStatus: classified?.receipt?.usageStatus ?? null,
+              pricingBasis,
               usage: classified?.receipt?.usage ?? null,
               summary: null,
               measurements: null,
