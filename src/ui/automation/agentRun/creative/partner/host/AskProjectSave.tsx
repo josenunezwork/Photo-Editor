@@ -6,19 +6,28 @@ import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
+import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
+
+const PRIMARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded bg-action px-2.5 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
   const noticeOnCanvas = useContext(ProjectPhotoConflictCanvasContext);
   const canvasConflictTarget = useCanvasConflictTarget();
   const document = useEditorStore(state => state.document);
+  const editorDirty = useEditorStore(state => state.dirty);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
+  const tabs = useDocumentTabsStore(state => state.tabs);
   const projects = useLibraryStore(state => state.projects);
+  const savedProjectTabIds = useSavedProjectTabIds();
+  useProjectCollectionSaveStore(state => state.epoch);
+  useProjectDocumentLinkStore(state => state.epoch);
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
   const ref = project?.documents.find(item => item.id === link?.refId);
@@ -33,7 +42,12 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
+  const activeTab = tabs.find(tab => tab.id === tabId);
+  const tabDirty = activeTab ? activeTab.dirty : editorDirty;
+  const dirtyInProject = !savedProjectTabIds.has(tabId)
+    && documentTabHasUnsavedWork({ dirty: tabDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
+  if (!dirtyInProject && !stale && !notice) return null;
   const save = async (expectedHead?: ProjectPhotoHead) => {
     if (running.current) return;
     running.current = true; setBusy(true); setNotice(null);
@@ -51,10 +65,10 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       setNotice(isProjectPhotoConflictMessage(message) || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
     } finally { running.current = false; setBusy(false); }
   };
-  return <section data-ask-project-save="true" className="grid shrink-0 gap-1 border-b border-border px-3 py-2 text-[11px] text-secondary">
-    <p>{COPY.meaning(project.name)}</p>
+  return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
+    {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
-      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.save}</button>}
+      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.saveToProject(project.name)}</button> : null}
     {notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
   </section>;
 }
