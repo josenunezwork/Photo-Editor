@@ -69,6 +69,14 @@ import type {
   RecordedRegionItem,
 } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. CLI Defaults and Options              — Defaults, error formatting, disclosed references, pricing basis and argument parsing.
+//   2. Managed Engine and Loopback Transport — Starting the worker, pairing, and the loopback fetch the controller uses.
+//   3. Single Task Run                       — One bench task end to end: controller, budget, receipts, judge and records.
+//   4. Entry Point                           — Task selection, repeats, ledger and report writing.
+// Search for "── N." to jump.
+
+// ── 1. CLI Defaults and Options ──────────────────────────────────────────────
 const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
@@ -244,6 +252,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   });
 }
 
+// ── 2. Managed Engine and Loopback Transport ─────────────────────────────────
 const runExecFile = promisify(execFile);
 
 async function resolveClaudeExecutableFallback(): Promise<string | null> {
@@ -575,6 +584,7 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort): Promise<Gener
   throw new Error('Timed out waiting for image engine runtime and SAM 3.1 readiness.');
 }
 
+// ── 3. Single Task Run ───────────────────────────────────────────────────────
 async function fileExists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -1454,6 +1464,7 @@ async function runSingleTask(input: {
   return record;
 }
 
+// ── 4. Entry Point ───────────────────────────────────────────────────────────
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   const taskFile = await loadEvalTasks(options.tasksPath);
