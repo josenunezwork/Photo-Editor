@@ -1016,8 +1016,10 @@ export async function runCapabilityAuthorCli(
         io.stdout(formatAttemptLine(rec, maxAttempts));
       },
     });
-    if (lastSpend) {
-      io.stdout(`spend: calls=${lastSpend.calls} actualMicros=${lastSpend.actualMicros} unsettledMicros=${lastSpend.unsettledMicros}`);
+    // Assigned inside the author callback, which control-flow narrowing cannot see.
+    const settledSpend = lastSpend as ProjectCapabilityAuthoringSpend | null;
+    if (settledSpend) {
+      io.stdout(`spend: calls=${settledSpend.calls} actualMicros=${settledSpend.actualMicros} unsettledMicros=${settledSpend.unsettledMicros}`);
     }
 
     // Reject if the output parent was replaced by a symlink, then perform the device+inode-anchored
