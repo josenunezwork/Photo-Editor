@@ -853,7 +853,7 @@ it('keys unkept prepared and attempted coverage by look contentDigest so changed
   const v2 = { ...v1, version: 2, parentDigest: v1.contentDigest, definition: v2Def, contentDigest: await digestGeneralImageMethodDefinition(v2Def) };
   expect(v2.contentDigest).not.toBe(v1.contentDigest);
 
-  const [keptRef, preparedRef, attemptedRef] = base.project.documents;
+  const [, preparedRef, attemptedRef] = base.project.documents;
   const witnesses = await Promise.all(base.sources.map(source => methodSampleWitness(source.identity, source)));
   const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cov-${crypto.randomUUID()}`, readProject: async () => base.project });
   await db.submit(await createProjectMethodSubmission({
