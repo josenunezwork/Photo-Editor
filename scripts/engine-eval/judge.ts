@@ -55,6 +55,7 @@ export function judgeHoldMicros(model: string = GEMINI_LATEST_MODEL): number {
 export async function runMultimodalJudge(input: {
   readonly task: EvalTaskDefinition;
   readonly runKey: string;
+  readonly budgetTaskRunId?: string;
   readonly source: RgbaImage;
   readonly result: RgbaImage;
   readonly budget: EvalBudgetTracker;
@@ -82,7 +83,7 @@ export async function runMultimodalJudge(input: {
 
   const holdMicros = judgeHoldMicros(model);
   const callId = input.budget.reserve({
-    taskRunId: input.runKey,
+    taskRunId: input.budgetTaskRunId ?? input.runKey,
     kind: 'judge',
     holdMicros,
     note: `judge ${model}`,

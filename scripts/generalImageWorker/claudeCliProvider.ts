@@ -56,7 +56,7 @@ export interface ClaudeCliGeneralImageProviderOptions {
   readonly maxConcurrentModelCalls?: number;
   /** Per-route nominal reservation in micros (default 1000); receipts settle at 0. */
   readonly nominalCeilingMicros?: number;
-  /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 240 s). */
+  /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
   readonly turnTimeoutMs?: number;
   /** The CLI's own --max-budget-usd guard per turn (default 2). */
   readonly maxBudgetUsdPerTurn?: number;
@@ -99,7 +99,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
   if (!isAbsolute(options.executablePath)) throw new Error('The planner executable path must be absolute.');
   const path = options.executablePath, profile = options.executableProfile ?? CLAUDE_CLI_PROFILE;
   const routes = resolveClaudeCliRoutes(options.routes), policy = createClaudeCliRoutingPolicy(options);
-  const turnTimeoutMs = bounded(options.turnTimeoutMs, 240_000, 10_000, 900_000);
+  const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
   const maxBudgetUsd = options.maxBudgetUsdPerTurn ?? 2;
   if (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0 || maxBudgetUsd > 10) throw new Error('Invalid Claude CLI routing configuration.');
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;

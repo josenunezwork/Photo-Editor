@@ -20,7 +20,17 @@ import { CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
-import { GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER, GENERAL_IMAGE_MODEL_SERVICE_TIERS, GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImageModelServiceTier, type GeneralImagePlannerProvider } from './launcherBackend';
+import {
+  GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
+  GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_MODEL_SERVICE_TIERS,
+  GENERAL_IMAGE_PLANNER_PROVIDERS,
+  generalImagePlannerUsesCli,
+  type GeneralImageLauncherBackendConfiguration,
+  type GeneralImageModelServiceTier,
+  type GeneralImagePlannerProvider,
+} from './launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -29,7 +39,7 @@ const run = promisify(execFile);
 /** Every flag a settings file may carry: the worker's own value flags, by name. */
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
-  'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
+  'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model', 'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
@@ -71,7 +81,7 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
-    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
+    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile' || flag === 'planner-turn-timeout-sec')) continue;
     if (cliSpecifiedModel && (flag === 'planner-model' || flag === 'routine-model')) continue;
     if (providerOverridden && (flag === 'planner-executable' || flag === 'planner-model' || flag === 'routine-model')) continue;
     merged.push('--' + flag, value);
@@ -280,6 +290,18 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     : planner === 'codex-cli'
       ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
       : ` Service tier: ${serviceTier}.`;
+  const rawTurnTimeoutSec = flag(args, 'planner-turn-timeout-sec');
+  const parsedTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
+  const turnTimeoutValid = rawTurnTimeoutSec === null
+    || (planner !== null
+      && generalImagePlannerUsesCli(planner)
+      && parsedTurnTimeoutSec !== null
+      && Number.isSafeInteger(parsedTurnTimeoutSec)
+      && parsedTurnTimeoutSec >= GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC
+      && parsedTurnTimeoutSec <= GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC);
+  const turnTimeoutNote = parsedTurnTimeoutSec !== null && turnTimeoutValid
+    ? ` Turn timeout: ${String(parsedTurnTimeoutSec)}s.`
+    : '';
   const imageConfig = parseImageServiceConfig(args, rawProvider);
   const credentials = await resolveDoctorCredentials(args, planner, imageConfig, ports);
   let credentialFailureReported = false;
@@ -287,6 +309,13 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`, fix: `Set planner-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.` });
   } else if (serviceTier === null) {
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --model-service-tier value (${rawServiceTier}); select ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ')}.`, fix: `Set model-service-tier to ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(' or ')}, or remove model-service-tier.` });
+  } else if (!turnTimeoutValid) {
+    checks.push({
+      name: 'Planner',
+      ok: false,
+      detail: `Invalid --planner-turn-timeout-sec value (${rawTurnTimeoutSec ?? ''}).`,
+      fix: `Set planner-turn-timeout-sec to an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)} with a CLI planner provider, or remove planner-turn-timeout-sec.`,
+    });
   } else if (generalImagePlannerUsesCli(planner)) {
     const executable = flag(args, 'planner-executable') ?? (
       planner === 'codex-cli'
@@ -316,7 +345,7 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
         const modelNote = uniqueModels.size === 1
           ? ` Model: ${resolved.routine.model} (routine/${resolved.routine.effort}, repair/${resolved.repair.effort}, critic/${resolved.critic.effort}, expert-critic/${resolved['expert-critic'].effort}).`
           : ` Models: routine=${resolved.routine.model}/${resolved.routine.effort}, repair=${resolved.repair.model}/${resolved.repair.effort}, critic=${resolved.critic.model}/${resolved.critic.effort}, expert-critic=${resolved['expert-critic'].model}/${resolved['expert-critic'].effort}.`;
-        checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+        checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
       } catch {
         checks.push({ name: 'Planner', ok: false, detail: `Invalid model (${selectedModel ?? ''}) for ${planner}.`, fix: `Choose a valid model slug for ${planner} with --planner-model.` });
       }

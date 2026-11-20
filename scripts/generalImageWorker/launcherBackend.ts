@@ -21,6 +21,10 @@ export function generalImagePlannerUsesCli(provider: GeneralImagePlannerProvider
 export const GENERAL_IMAGE_MODEL_SERVICE_TIERS = CODEX_CLI_SERVICE_TIERS;
 export type GeneralImageModelServiceTier = CodexCliServiceTier;
 export const GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER: GeneralImageModelServiceTier = CODEX_CLI_DEFAULT_SERVICE_TIER;
+/** Per-turn timeout bounds (in seconds) for CLI planner/critic providers; default remains 300 s. */
+export const GENERAL_IMAGE_DEFAULT_PLANNER_TURN_TIMEOUT_SEC = 300;
+export const GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC = 10;
+export const GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC = 900;
 
 export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerProvider: GeneralImagePlannerProvider;
@@ -28,6 +32,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly plannerExecutable?: string;
   /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
   readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  /** CLI planners only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
+  readonly plannerTurnTimeoutSec?: number;
   /** Planner/critic service tier (default: 'fast'). */
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly imageProvider: 'openai' | 'gemini';
@@ -83,12 +89,17 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     if (plannerProvider !== 'openai' || !['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
     reasoningEffort[route] = value;
   }
+  const rawTurnTimeoutSec = stringArgument('--planner-turn-timeout-sec');
+  const plannerTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
+  if (plannerTurnTimeoutSec !== null && (!cliPlanner || !Number.isSafeInteger(plannerTurnTimeoutSec) || plannerTurnTimeoutSec < GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC || plannerTurnTimeoutSec > GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)) {
+    throw new Error(`Invalid --planner-turn-timeout-sec value; requires a CLI planner provider and an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)}.`);
+  }
   const rawServiceTier = stringArgument('--model-service-tier');
   if (rawServiceTier !== null && !(GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)) throw new Error('Invalid --model-service-tier value; select ' + GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ') + '.');
   const modelServiceTier = rawServiceTier === null ? null : rawServiceTier as GeneralImageModelServiceTier;
   const configuration: GeneralImageLauncherBackendConfiguration = {
     ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
-    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), ...(modelServiceTier === null ? {} : { modelServiceTier }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: selectedModel,
+    plannerProvider, ...(plannerExecutable === null ? {} : { plannerExecutable }), ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }), ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }), ...(modelServiceTier === null ? {} : { modelServiceTier }), imageProvider, imageCost, ...(imageBestOf !== null && imageBestOf >= 2 ? { imageBestOf } : {}), ...(originalReference === 'enabled' ? { originalReference: true } : {}), model: selectedModel,
     maxRepairCallsPerTask: boundedNumber('--model-repair-calls', 24, 24),
     maxConcurrentModelCalls: boundedNumber('--model-concurrency', 4, 8),
   };
@@ -105,7 +116,8 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   // One --planner-model / --routine-model value names the model for every CLI route while leaving route efforts unchanged.
   const cliRoutes = configuration.model === undefined ? undefined : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => [route, { model: configuration.model }])) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration;
   const approved = configuration.plannerExecutableProfile;
-  const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls, onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); } };
+  const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
+  const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), ...(turnTimeoutMs === undefined ? {} : { turnTimeoutMs }), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls, onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); } };
   const planner = configuration.plannerProvider === 'claude-cli'
     ? createClaudeCliGeneralImageProviderBackend({ ...cli, executablePath: configuration.plannerExecutable ?? '', ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) })
     : configuration.plannerProvider === 'codex-cli'
@@ -118,11 +130,12 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return planner;
   const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
   const unavailableImageService = { status: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); }, imageEdit: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); } };
+  const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
   const geminiService = key
     ? (configuration.originalReference
-      ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher })
+      ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, ...imageRequestTimeout })
       : (() => {
-          const base = createGeminiFullFrameImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true });
+          const base = createGeminiFullFrameImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true, ...imageRequestTimeout });
           return configuration.imageBestOf !== undefined
             ? createImageEditBestOfService({ arm: base, arms: configuration.imageBestOf, ranker: createGeminiVariantRanker({ apiKey: key, fetcher }) })
             : base;

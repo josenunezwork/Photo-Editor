@@ -181,4 +181,20 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--planner-model', 'claude-opus-5-5', '--routine-model', 'claude-fable-5-2'])).toThrow('Cannot set both');
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it('parses --planner-turn-timeout-sec for all CLI planner providers and refuses invalid or non-CLI usage', () => {
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli']).plannerTurnTimeoutSec).toBeUndefined();
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    for (const bad of [
+      ['--planner-provider', 'openai', '--planner-turn-timeout-sec', '600'],
+      ['--planner-provider', 'gemini', '--planner-turn-timeout-sec', '600'],
+      ['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '9'],
+      ['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '901'],
+      ['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', 'abc'],
+    ]) {
+      expect(() => generalImageLauncherBackendConfiguration(bad), bad.join(' ')).toThrow('--planner-turn-timeout-sec');
+    }
+  });
 });

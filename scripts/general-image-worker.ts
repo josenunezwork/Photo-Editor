@@ -61,7 +61,18 @@ const collectionJournal = await openCollectionJournal(port === 48732
 });
 const methodAuthor = backendConfiguration.plannerProvider === 'openai' && backendEnvironment.OPENAI_API_KEY
   ? (await import('./generalImageWorker/methodAuthoringProvider')).createOpenAIMethodAuthor({ key: backendEnvironment.OPENAI_API_KEY }) : undefined;
+const rawTaskTimeoutSec = stringArgument('--task-timeout-sec');
+const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
+  const value = Number(rawTaskTimeoutSec);
+  if (!Number.isSafeInteger(value) || value < 10 || value > 7200) throw new Error('Invalid --task-timeout-sec value.');
+  return value * 1000;
+})();
+const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
+  ? backendConfiguration.plannerTurnTimeoutSec * 1000
+  : undefined;
 const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor,
+  ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
+  ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
   reservationLedgerPath: join(stateDirectory, 'image-reservations.json') });
 async function closeWorkerResources(): Promise<void> {

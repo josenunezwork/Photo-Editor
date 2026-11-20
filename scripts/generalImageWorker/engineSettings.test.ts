@@ -80,6 +80,32 @@ describe('engine settings', () => {
       '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high', '--docker-socket', '/run/d.sock', '--planner-executable-profile', 'installed',
     ]);
   });
+
+  it('persists planner-turn-timeout-sec for CLI planners, omits it for API planners, and validates it in doctor', async () => {
+    expect(parseEngineSettings('{"planner-provider":"agy-cli","planner-turn-timeout-sec":600}')).toEqual({
+      'planner-provider': 'agy-cli',
+      'planner-turn-timeout-sec': '600',
+    });
+    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
+      'planner-provider': 'codex-cli',
+      'planner-turn-timeout-sec': '600',
+    });
+    const saved = { 'planner-provider': 'codex-cli', 'planner-turn-timeout-sec': '600' } as const;
+    expect(mergeEngineSettings(['--planner-provider', 'agy-cli'], saved)).toEqual([
+      '--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600',
+    ]);
+    expect(mergeEngineSettings(['--planner-provider', 'openai'], saved)).toEqual([
+      '--planner-provider', 'openai',
+    ]);
+    const valid = (await engineDoctor(['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600'], ports({ defaultAgyExecutable: '/opt/agy' }))).find(c => c.name === 'Planner');
+    expect(valid?.ok).toBe(true);
+    expect(valid?.detail).toContain('Turn timeout: 600s.');
+    const tooHigh = (await engineDoctor(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '901'], ports())).find(c => c.name === 'Planner');
+    expect(tooHigh?.ok).toBe(false);
+    expect(tooHigh?.detail).toContain('--planner-turn-timeout-sec');
+    const apiPlanner = (await engineDoctor(['--planner-provider', 'openai', '--planner-turn-timeout-sec', '600'], ports({ environment: { OPENAI_API_KEY: 'present' } }))).find(c => c.name === 'Planner');
+    expect(apiPlanner?.ok).toBe(false);
+  });
 });
 
 describe('engine startup check', () => {

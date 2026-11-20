@@ -194,4 +194,25 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
   it('refuses image edits like the Gemini text backend', async () => {
     await expect(backend().imageEdit({} as never, signal())).rejects.toThrow('unavailable');
   });
+  it('defaults turnTimeoutMs to 300s and allows a 9-minute turn when configured with turnTimeoutMs=600s', async () => {
+    vi.useFakeTimers();
+    try {
+      const startNow = performance.now();
+      await backend().propose(request, signal(), Date.now() + 3_600_000);
+      const defaultDeadline = vi.mocked(runCodexCliProcess).mock.calls[0]![0].deadline;
+      expect(defaultDeadline - startNow).toBeGreaterThanOrEqual(299_000);
+      expect(defaultDeadline - startNow).toBeLessThanOrEqual(301_000);
+
+      vi.mocked(runCodexCliProcess).mockImplementationOnce(async input => {
+        await new Promise<void>(resolve => setTimeout(resolve, 9 * 60_000));
+        expect(performance.now()).toBeLessThan(input.deadline - 4000);
+        return success();
+      });
+      const turnPromise = backend({ turnTimeoutMs: 600_000 }).propose(request, signal(), Date.now() + 3_600_000);
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+      await expect(turnPromise).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

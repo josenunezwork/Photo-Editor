@@ -31,6 +31,7 @@ export interface MatrixPlannerConfig {
   readonly plannerModel?: string;
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly plannerExecutable?: string;
+  readonly blockedReason?: string;
 }
 
 /** Standard owner comparison set across Codex CLI, Claude CLI, and Antigravity CLI. */
@@ -86,8 +87,13 @@ export interface MatrixConfigSummary {
   readonly observedPlannerModel: string | null;
   readonly modelServiceTier: string | null;
   readonly subDir: string;
+  readonly blockedReason: string | null;
   readonly tasksRun: number;
   readonly intendedOutcomes: number;
+  readonly baselineTasksRun: number;
+  readonly baselineIntendedOutcomes: number;
+  readonly baselineJudgeTasks: number;
+  readonly baselineJudgePassedTasks: number;
   readonly phaseCounts: Readonly<Record<string, number>>;
   readonly judgeTasks: number;
   readonly judgePassedTasks: number;
@@ -95,6 +101,7 @@ export interface MatrixConfigSummary {
   readonly rubricChecksTotal: number;
   readonly criticJudgeCounts: Readonly<Record<CriticJudgeAgreement, number>>;
   readonly criticJudgeAgreementPct: number | null;
+  readonly falseAccepts: number;
   readonly paidImageCalls: number;
   readonly imageSpendUsd: number;
   readonly judgeSpendUsd: number;
@@ -105,6 +112,9 @@ export interface MatrixConfigSummary {
   readonly meanPlannerSecPerTurn: number | null;
   readonly criticTurns: number;
   readonly meanCriticSecPerTurn: number | null;
+  readonly longestTurnSec: number | null;
+  readonly longestTurnRole: 'planner' | 'critic' | null;
+  readonly longestTurnRunKey: string | null;
   readonly failuresByCause: Readonly<Record<string, number>>;
   readonly runnerExitCode: number | null;
 }
@@ -182,6 +192,10 @@ export function aggregateConfigMetrics(input: {
   };
 
   let intendedOutcomes = 0;
+  let baselineTasksRun = 0;
+  let baselineIntendedOutcomes = 0;
+  let baselineJudgeTasks = 0;
+  let baselineJudgePassedTasks = 0;
   let judgeTasks = 0;
   let judgePassedTasks = 0;
   let rubricChecksPassed = 0;
@@ -194,14 +208,23 @@ export function aggregateConfigMetrics(input: {
   let plannerTotalMs = 0;
   let criticTurnsCount = 0;
   let criticTotalMs = 0;
+  let longestTurnMs = -1;
+  let longestTurnRole: 'planner' | 'critic' | null = null;
+  let longestTurnRunKey: string | null = null;
   let observedModel: string | null = config.plannerModel ?? null;
   let observedTier: string | null = config.modelServiceTier ?? null;
 
   for (const record of records) {
     if (record.plannerModel) observedModel = record.plannerModel;
     if (record.modelServiceTier) observedTier = record.modelServiceTier;
+    const isBaseline = !record.runTag && !record.runKey.includes('__');
     phaseCounts[record.finalPhase] = (phaseCounts[record.finalPhase] ?? 0) + 1;
-    if (isIntendedOutcome(record)) intendedOutcomes += 1;
+    const intended = isIntendedOutcome(record);
+    if (intended) intendedOutcomes += 1;
+    if (isBaseline) {
+      baselineTasksRun += 1;
+      if (intended) baselineIntendedOutcomes += 1;
+    }
 
     paidImageCalls += record.paidImageCalls;
     imageMicros += record.settledImageMicros;
@@ -211,6 +234,10 @@ export function aggregateConfigMetrics(input: {
     if (record.judge && !record.judge.error) {
       judgeTasks += 1;
       if (record.judge.overallPass) judgePassedTasks += 1;
+      if (isBaseline) {
+        baselineJudgeTasks += 1;
+        if (record.judge.overallPass) baselineJudgePassedTasks += 1;
+      }
       rubricChecksTotal += record.judge.checks.length;
       rubricChecksPassed += record.judge.checks.filter(c => c.pass).length;
     }
@@ -223,11 +250,16 @@ export function aggregateConfigMetrics(input: {
     criticTotalMs += criticTurns.reduce((sum, t) => sum + t.durationMs, 0);
 
     for (const turn of record.plannerTurns) {
+      if (turn.durationMs > longestTurnMs) {
+        longestTurnMs = turn.durationMs;
+        longestTurnRole = turn.role;
+        longestTurnRunKey = record.runKey;
+      }
       if (turn.error) bumpFailure(turn.error);
     }
     if (record.error) bumpFailure(record.error);
     else if (record.cappedReason) bumpFailure(record.cappedReason);
-    else if (!isIntendedOutcome(record)) {
+    else if (!intended) {
       bumpFailure(record.terminalReason ?? record.finalPhase);
     }
 
@@ -246,7 +278,9 @@ export function aggregateConfigMetrics(input: {
     criticJudgeCounts[agreement] += 1;
   }
 
-  if (records.length === 0 && runnerExitCode !== null && runnerExitCode !== 0) {
+  if (records.length === 0 && config.blockedReason) {
+    bumpFailure(config.blockedReason);
+  } else if (records.length === 0 && runnerExitCode !== null && runnerExitCode !== 0) {
     bumpFailure(`runner-exit-${String(runnerExitCode)}`);
   }
 
@@ -266,8 +300,13 @@ export function aggregateConfigMetrics(input: {
     observedPlannerModel: observedModel,
     modelServiceTier: observedTier,
     subDir,
+    blockedReason: config.blockedReason ?? null,
     tasksRun: records.length,
     intendedOutcomes,
+    baselineTasksRun,
+    baselineIntendedOutcomes,
+    baselineJudgeTasks,
+    baselineJudgePassedTasks,
     phaseCounts: Object.freeze(phaseCounts),
     judgeTasks,
     judgePassedTasks,
@@ -275,6 +314,7 @@ export function aggregateConfigMetrics(input: {
     rubricChecksTotal,
     criticJudgeCounts: Object.freeze(criticJudgeCounts),
     criticJudgeAgreementPct,
+    falseAccepts: criticJudgeCounts['critic-false-accept'],
     paidImageCalls,
     imageSpendUsd: round6(imageMicros),
     judgeSpendUsd: round6(judgeMicros),
@@ -285,6 +325,9 @@ export function aggregateConfigMetrics(input: {
     meanPlannerSecPerTurn: plannerTurnsCount > 0 ? round2(plannerTotalMs / 1000 / plannerTurnsCount) : null,
     criticTurns: criticTurnsCount,
     meanCriticSecPerTurn: criticTurnsCount > 0 ? round2(criticTotalMs / 1000 / criticTurnsCount) : null,
+    longestTurnSec: longestTurnMs >= 0 ? round1(longestTurnMs / 1000) : null,
+    longestTurnRole,
+    longestTurnRunKey,
     failuresByCause: Object.freeze(failuresByCause),
     runnerExitCode,
   });
@@ -301,15 +344,25 @@ export function formatMatrixMarkdown(report: MatrixComparisonReport): string {
     '',
     `Generated: ${report.generatedAt}`,
     '',
-    '| Config | Planner / Model | Intended Outcomes | Rubric Checks | Critic vs Judge | Paid Calls | Spend | Wall Time (total / mean) | Planner s/turn | Critic s/turn | Failures by Cause |',
-    '| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |',
+    '| Config | Planner / Model | Intended Outcomes | Rubric Checks | Critic vs Judge | False Accepts | Paid Calls | Spend | Wall Time (total / mean) | Planner s/turn | Critic s/turn | Longest Turn | Failures by Cause |',
+    '| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
   ];
 
   for (const row of report.configs) {
     const modelLabel = `${row.plannerProvider}/${row.observedPlannerModel ?? '?'}${row.modelServiceTier ? ` (${row.modelServiceTier})` : ''}`;
-    const outcomes = `${row.intendedOutcomes}/${row.tasksRun}`;
+    if (row.blockedReason && row.tasksRun === 0) {
+      lines.push(
+        `| ${row.id} | ${modelLabel} | — | — | — | — | 0 | $0.0000 | — | — | — | — | ${row.blockedReason.replace(/\|/g, '/')} |`,
+      );
+      continue;
+    }
+    const outcomes = row.baselineTasksRun > 0 && row.baselineTasksRun !== row.tasksRun
+      ? `${row.baselineIntendedOutcomes}/${row.baselineTasksRun} (${row.intendedOutcomes}/${row.tasksRun} all)`
+      : `${row.intendedOutcomes}/${row.tasksRun}`;
     const rubric = row.rubricChecksTotal > 0
-      ? `${row.judgePassedTasks}/${row.judgeTasks} tasks (${row.rubricChecksPassed}/${row.rubricChecksTotal} checks)`
+      ? (row.baselineJudgeTasks > 0 && row.baselineJudgeTasks !== row.judgeTasks
+          ? `${row.baselineJudgePassedTasks}/${row.baselineJudgeTasks} (${row.judgePassedTasks}/${row.judgeTasks} all; ${row.rubricChecksPassed}/${row.rubricChecksTotal} checks)`
+          : `${row.judgePassedTasks}/${row.judgeTasks} tasks (${row.rubricChecksPassed}/${row.rubricChecksTotal} checks)`)
       : 'n/a';
     const cj = row.criticJudgeAgreementPct === null
       ? 'n/a'
@@ -317,8 +370,11 @@ export function formatMatrixMarkdown(report: MatrixComparisonReport): string {
     const wall = row.meanWallSec === null ? '—' : `${row.totalWallSec}s / ${row.meanWallSec}s`;
     const plannerRate = row.meanPlannerSecPerTurn === null ? '—' : `${row.meanPlannerSecPerTurn}s (${row.plannerTurns}t)`;
     const criticRate = row.meanCriticSecPerTurn === null ? '—' : `${row.meanCriticSecPerTurn}s (${row.criticTurns}t)`;
+    const longest = row.longestTurnSec === null
+      ? '—'
+      : `${row.longestTurnSec}s (${row.longestTurnRole ?? '?'}, ${row.longestTurnRunKey ?? '?'})`;
     lines.push(
-      `| ${row.id} | ${modelLabel} | ${outcomes} | ${rubric} | ${cj} | ${row.paidImageCalls} | $${row.totalSpendUsd.toFixed(4)} | ${wall} | ${plannerRate} | ${criticRate} | ${formatFailures(row.failuresByCause).replace(/\|/g, '/')} |`,
+      `| ${row.id} | ${modelLabel} | ${outcomes} | ${rubric} | ${cj} | ${row.falseAccepts} | ${row.paidImageCalls} | $${row.totalSpendUsd.toFixed(4)} | ${wall} | ${plannerRate} | ${criticRate} | ${longest} | ${formatFailures(row.failuresByCause).replace(/\|/g, '/')} |`,
     );
   }
 
@@ -378,10 +434,11 @@ export async function buildMatrixComparisonReport(options: {
       runnerExitCode: options.exitCodes?.[config.id] ?? null,
     }));
     for (const record of records) {
-      let row = taskMap.get(record.taskId);
+      const key = record.runKey || record.taskId;
+      let row = taskMap.get(key);
       if (!row) {
         row = {};
-        taskMap.set(record.taskId, row);
+        taskMap.set(key, row);
       }
       const judge = record.judge
         ? (record.judge.error ? 'err' : `${record.judge.overallPass ? 'PASS' : 'FAIL'} ${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length}`)
@@ -460,8 +517,17 @@ async function main(): Promise<void> {
       const plannerModel = typeof obj.plannerModel === 'string' ? obj.plannerModel : undefined;
       const modelServiceTier = obj.modelServiceTier === 'default' || obj.modelServiceTier === 'fast' ? obj.modelServiceTier : undefined;
       const plannerExecutable = typeof obj.plannerExecutable === 'string' ? obj.plannerExecutable : undefined;
+      const blockedReason = typeof obj.blockedReason === 'string' ? obj.blockedReason : undefined;
       const label = typeof obj.label === 'string' ? obj.label : `${provider}${plannerModel ? ` / ${plannerModel}` : ' (default)'}`;
-      return Object.freeze({ id, label, plannerProvider: provider, ...(plannerModel ? { plannerModel } : {}), ...(modelServiceTier ? { modelServiceTier } : {}), ...(plannerExecutable ? { plannerExecutable } : {}) });
+      return Object.freeze({
+        id,
+        label,
+        plannerProvider: provider,
+        ...(plannerModel ? { plannerModel } : {}),
+        ...(modelServiceTier ? { modelServiceTier } : {}),
+        ...(plannerExecutable ? { plannerExecutable } : {}),
+        ...(blockedReason ? { blockedReason } : {}),
+      });
     });
   } else if (repeatedSpecs.length > 0) {
     configs = repeatedSpecs.map(parseMatrixConfigSpec);
@@ -474,32 +540,53 @@ async function main(): Promise<void> {
   if (!Number.isSafeInteger(basePort) || basePort < 1024 || basePort > 65000) throw new Error('Invalid --port value.');
 
   const passthrough: string[] = [];
-  for (const flag of ['--tasks', '--only', '--run-tag', '--budget-micros', '--image-cost-micros', '--task-timeout-sec']) {
+  for (const flag of ['--tasks', '--only', '--run-tag', '--budget-micros', '--image-cost-micros', '--task-timeout-sec', '--planner-turn-timeout-sec']) {
     const value = val(flag);
     if (value !== null) passthrough.push(flag, value);
   }
   for (const boolFlag of ['--dry-run', '--force', '--skip-judge']) {
     if (args.includes(boolFlag)) passthrough.push(boolFlag);
   }
+  const sharedBudgetLedger = join(outRoot, 'budget-ledger.json');
+  const repeatOnly = val('--repeat-only');
+  const repeatTag = val('--repeat-tag') ?? 'r2';
 
   const exitCodes: Record<string, number | null> = {};
   if (!reportOnly) {
     for (let index = 0; index < configs.length; index += 1) {
       const config = configs[index]!;
+      if (config.blockedReason) {
+        process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Skipping ${config.id}: ${config.blockedReason} ===\n`);
+        exitCodes[config.id] = null;
+        continue;
+      }
       const subDir = join(outRoot, config.id);
       process.stdout.write(`\n[matrix] === (${index + 1}/${configs.length}) Running ${config.id}: ${config.label} ===\n`);
-      const runArgs = [
+      const commonRunArgs = [
         '--out', subDir,
         '--port', String(basePort + index),
+        '--budget-ledger', sharedBudgetLedger,
+        '--budget-scope', config.id,
         '--planner-provider', config.plannerProvider,
         ...(config.plannerModel ? ['--planner-model', config.plannerModel] : []),
         ...(config.modelServiceTier ? ['--model-service-tier', config.modelServiceTier] : []),
         ...(config.plannerExecutable ? ['--planner-executable', config.plannerExecutable] : []),
-        ...passthrough,
       ];
-      const code = await runSingleConfig(runArgs);
+      const code = await runSingleConfig([...commonRunArgs, ...passthrough]);
       exitCodes[config.id] = code;
-      process.stdout.write(`[matrix] === Finished ${config.id} (exit=${String(code)}) ===\n`);
+      if (code === 0 && repeatOnly) {
+        const repeatPassthrough = passthrough.filter((_, i, arr) =>
+          arr[i] !== '--only' && arr[i - 1] !== '--only' && arr[i] !== '--run-tag' && arr[i - 1] !== '--run-tag');
+        process.stdout.write(`[matrix] --- Running repeats (${repeatTag}: ${repeatOnly}) for ${config.id} ---\n`);
+        const repeatCode = await runSingleConfig([
+          ...commonRunArgs,
+          ...repeatPassthrough,
+          '--only', repeatOnly,
+          '--run-tag', repeatTag,
+        ]);
+        if (repeatCode !== 0) exitCodes[config.id] = repeatCode;
+      }
+      process.stdout.write(`[matrix] === Finished ${config.id} (exit=${String(exitCodes[config.id])}) ===\n`);
     }
   }
 
