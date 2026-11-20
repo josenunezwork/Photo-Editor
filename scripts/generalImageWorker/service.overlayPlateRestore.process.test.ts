@@ -2,9 +2,12 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as revision } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE as feature } from '@/lib/automation/generalImage/localCriticTypes';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { createGeneralImageHostQualityReview } from '@/automationRuntime/generalImage/generalImageQualityReview';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { getVerifiedOverlayPlateReview } from './workingInputReview';
 
 const W = 40;
 const H = 40;
@@ -183,6 +186,110 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     expect([out[plateOff], out[plateOff + 1], out[plateOff + 2]]).toEqual([245, 245, 245]);
     // Pixel (0, 0) outside mask remained locked to original source bytes (never [1, 2, 3]).
     expect([out[0], out[1], out[2], out[3]]).toEqual([80, 60, 45, 255]);
+  });
+
+  it('binds recovered plateRects onto the subsequent critic turn so the critic contract sees them', async () => {
+    let observedPlates: ReturnType<typeof getVerifiedOverlayPlateReview> = null;
+    const { backend, call } = await startFixture(
+      'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      async () => ({
+        kind: 'candidate',
+        pixels: plateRestoredPixels,
+        report: {
+          summary: 'Restored overlay-text plates on device.',
+          measurements: {
+            overlayPlateRestoreApplied: 1,
+            overlayPlateIsTranslucent: 1,
+            overlayPlateHasDropShadow: 0,
+            overlayPlateCount: 1,
+            overlayPlatePixels: 100,
+            overlayPlateWhiteCleanedPx: 25,
+            overlayPlateChangedPixels: 125,
+            overlayPlate1X0: 14,
+            overlayPlate1Y0: 14,
+            overlayPlate1X1: 24,
+            overlayPlate1Y1: 24,
+          },
+        },
+      }),
+    );
+
+    const editResp = await call(`image-edit?features=${revision},${feature}`, {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      prompt: 'LOCAL EDIT: Erase the red promotional text across the mailbox.',
+      source,
+      mask,
+      maskOrigin: 'person',
+      imageService: descriptor,
+      maxCostMicros: 100,
+    });
+    expect(editResp.status).toBe(200);
+    const editBody = await editResp.json() as { pixels: { width: number; height: number; rgbaBase64: string } };
+
+    vi.mocked(backend.propose).mockImplementationOnce(async request => {
+      observedPlates = getVerifiedOverlayPlateReview(request);
+      return {
+        proposal: { kind: 'inspect' as const, views: [{ assetId: 'candidate-1', rect: { x: 10, y: 10, width: 20, height: 20 } }] },
+        receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: 10, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+      };
+    });
+
+    const sourcePreview = await createGeneralImagePreview(source, 'source', 'source');
+    const candidatePreview = await createGeneralImagePreview(editBody.pixels, 'candidate-1', 'candidate');
+    const qualityEvidence = await createGeneralImageHostQualityReview({
+      capability: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      reviewUnitId: 'candidate-1',
+      source,
+      candidate: editBody.pixels,
+      previews: [sourcePreview, candidatePreview],
+      isCurrent: () => true,
+    });
+    expect(qualityEvidence).not.toBeNull();
+    expect(qualityEvidence!.version).toBe(GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA);
+
+    const criticTurn: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      role: 'critic',
+      routingPolicyId: policy.policyId,
+      routing: { route: 'critic', reason: 'critic' },
+      maxModelCostMicros: 1000,
+      planAllowed: false,
+      goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      assets: [
+        { id: source.id, name: source.name, role: source.role, width: W, height: H },
+        { id: mask.id, name: mask.name, role: mask.role, width: W, height: H },
+      ],
+      journal: [],
+      previews: [sourcePreview, candidatePreview],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 8,
+      remainingInspections: 2,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      imageService: descriptor,
+      maxImageCostMicros: 1000,
+      requirements: [{ id: 'req-1', text: 'Remove the red promotional text. Keep the mailbox exactly as it is.' }],
+      step: 2,
+      qualityEvidence: qualityEvidence!,
+    };
+    const criticResp = await call('turn', criticTurn);
+    expect(criticResp.status).toBe(200);
+    expect(observedPlates).toMatchObject({
+      schema: 'overlay-plate-review-v1',
+      platesRecovered: 1,
+      restoreApplied: true,
+      hasDropShadow: false,
+      plateRects: [{ x: 14, y: 14, width: 10, height: 10 }],
+    });
   });
 
   it('skips post-edit plate compositing on non-overlay-text tasks without invoking the runner', async () => {

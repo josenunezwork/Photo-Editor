@@ -14,7 +14,8 @@ import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/
 import { parseGeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputProtocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
-import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedPartialApplicationReview } from './workingInputReview';
+import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedOverlayPlateReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedOverlayPlateReview, type VerifiedPartialApplicationReview } from './workingInputReview';
+import { isOverlayTextRemovalTask } from './overlayPlateRestore';
 import { parseGeneralImageQualityReviewContext, sanitizeGeneralImageQualityEvidence, validateGeneralImageQualityEvidence, generalImageQualityCoverage } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_ORIGINS, GENERAL_IMAGE_QUALITY_DISPOSITIONS, GENERAL_IMAGE_QUALITY_SEVERITIES, GENERAL_IMAGE_QUALITY_CONFIDENCES, GENERAL_IMAGE_QUALITY_INTERVENTIONS, type GeneralImageQualityBox, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { nativeAdjustmentPlanning, nativeAdjustmentProposalAllowed, nativeAdjustmentSchemas, nativeAdjustmentMetadata, NATIVE_ADJUSTMENT_PLANNER_GUIDANCE, type NativeAdjustmentPlanning } from './nativeAdjustmentPlanner';
@@ -33,7 +34,7 @@ import { generalImageMethodSchemas } from './methodSchema';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MAX_MASK_REGIONS, generalImageRegionChainCapacity, generalImageRegionChainProposalAllowed, parseGeneralImageProposal, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
 
 const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits image-edit-variants only when maxVariantsNow is at least two. It is one optional batch of two or three meaningfully differentiated prompts over the exact ORIGINAL source and original task mask. Single image-edit remains available. Do not use CURRENT, REPAIR, references, methods, regions, intermediate artifacts, cohorts or collections. Every prompt must independently describe the full requested result and relevant preservation requirements; no arm may depend on another. All image calls, first expert reviews and one restricted selection call must fit existing task allowances before generation. Extra inspections or malformed reviews still use remaining capacity. A selector can express preference only among canonically accepted variants; it cannot establish acceptance or visual superiority. Capacity is advisory, never execution authority or a guarantee of improvement. Do not silently shrink a requested batch, retry an arm, create child tasks, choose a first arrival or claim unreviewed output succeeded.';
 
@@ -401,7 +402,113 @@ export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageMo
   });
 }
 
-function criticIntentGuidance(request: GeneralImageModelRequest): string {
+interface EvaluatedOverlayPlateEntry {
+  readonly bbox: GeneralImageInspectionRect;
+  readonly normalizedBbox: GeneralImageQualityBox;
+  readonly coveredByNativeView: boolean;
+  readonly coveringNativeViewPairs: readonly (readonly [string, string])[];
+  readonly recommendedViewIds: readonly string[];
+}
+
+interface OverlayTextPlateInspectionState {
+  readonly fullIsNative: boolean;
+  readonly plates: readonly EvaluatedOverlayPlateEntry[];
+  readonly uncoveredPlates: readonly EvaluatedOverlayPlateEntry[];
+  readonly missingAnyNativeView: boolean;
+  readonly overlayPlateReview: VerifiedOverlayPlateReview | null;
+}
+
+function rectCoversPlate(outer: GeneralImageInspectionRect, inner: GeneralImageInspectionRect): boolean {
+  return outer.x <= inner.x
+    && outer.y <= inner.y
+    && outer.x + outer.width >= inner.x + inner.width
+    && outer.y + outer.height >= inner.y + inner.height;
+}
+
+function nativePairedPreviewRects(request: GeneralImageModelRequest): Readonly<{ fullIsNative: boolean; rects: readonly GeneralImageInspectionRect[] }> {
+  const source = request.assets.find(asset => asset.role === 'source');
+  const fullSourceNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
+  const fullCandidateNative = source !== undefined && request.previews.some(preview => preview.role === 'candidate' && !preview.crop && preview.width === source.width && preview.height === source.height);
+  const fullIsNative = fullSourceNative && fullCandidateNative;
+  const sourceCrops = new Map<string, GeneralImageInspectionRect>();
+  const candidateCropKeys = new Set<string>();
+  for (const preview of request.previews) {
+    if (!preview.crop) continue;
+    if (preview.width !== preview.crop.width || preview.height !== preview.crop.height) continue;
+    const key = `${preview.crop.x}:${preview.crop.y}:${preview.crop.width}:${preview.crop.height}:${preview.crop.sourceWidth}:${preview.crop.sourceHeight}`;
+    if (preview.role === 'source') {
+      sourceCrops.set(key, { x: preview.crop.x, y: preview.crop.y, width: preview.crop.width, height: preview.crop.height });
+    } else if (preview.role === 'candidate') {
+      candidateCropKeys.add(key);
+    }
+  }
+  const rects: GeneralImageInspectionRect[] = [];
+  if (fullIsNative && source) rects.push({ x: 0, y: 0, width: source.width, height: source.height });
+  for (const [key, rect] of sourceCrops) {
+    if (candidateCropKeys.has(key)) rects.push(rect);
+  }
+  return { fullIsNative, rects };
+}
+
+function coveringNativeQualityViewPairs(
+  quality: GeneralImageQualityReviewContext | null,
+  plate: GeneralImageInspectionRect,
+): readonly (readonly [string, string])[] {
+  if (!quality) return [];
+  const pairs: (readonly [string, string])[] = [];
+  for (const view of quality.views) {
+    if (view.role !== 'source' || view.kind === 'sheet-triage' || view.scale !== 'native' || view.sourceRect === null) continue;
+    if (!rectCoversPlate(view.sourceRect, plate)) continue;
+    const peer = quality.views.find(other =>
+      other.role === 'candidate'
+      && other.kind !== 'sheet-triage'
+      && other.scale === 'native'
+      && other.sourceRect !== null
+      && JSON.stringify(other.sourceRect) === JSON.stringify(view.sourceRect),
+    );
+    if (peer) pairs.push([view.viewId, peer.viewId]);
+  }
+  return pairs;
+}
+
+function evaluateOverlayTextPlateInspection(
+  request: GeneralImageModelRequest,
+  quality: GeneralImageQualityReviewContext | null,
+  overlayPlateReview: VerifiedOverlayPlateReview | null,
+): OverlayTextPlateInspectionState | null {
+  if (request.role !== 'critic' || !request.shareEvidence) return null;
+  if (overlayPlateReview === null && !isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return null;
+  const source = request.assets.find(asset => asset.role === 'source');
+  const width = overlayPlateReview?.width ?? source?.width ?? 1;
+  const height = overlayPlateReview?.height ?? source?.height ?? 1;
+  const native = nativePairedPreviewRects(request);
+  const plates: EvaluatedOverlayPlateEntry[] = (overlayPlateReview?.plateRects ?? []).map(bbox => {
+    const coveredByNativeView = native.fullIsNative || native.rects.some(rect => rectCoversPlate(rect, bbox));
+    const coveringNativeViewPairs = coveringNativeQualityViewPairs(quality, bbox);
+    const normalizedBbox: GeneralImageQualityBox = {
+      x: Math.max(0, Math.min(1, bbox.x / width)),
+      y: Math.max(0, Math.min(1, bbox.y / height)),
+      width: Math.max(0, Math.min(1 - Math.max(0, bbox.x / width), bbox.width / width)),
+      height: Math.max(0, Math.min(1 - Math.max(0, bbox.y / height), bbox.height / height)),
+    };
+    return {
+      bbox,
+      normalizedBbox,
+      coveredByNativeView,
+      coveringNativeViewPairs,
+      recommendedViewIds: coveringNativeViewPairs[0] ?? [],
+    };
+  });
+  const uncoveredPlates = plates.filter(plate => !plate.coveredByNativeView);
+  const missingAnyNativeView = plates.length === 0 && !native.fullIsNative && native.rects.length === 0;
+  return { fullIsNative: native.fullIsNative, plates, uncoveredPlates, missingAnyNativeView, overlayPlateReview };
+}
+
+function formatPlateRects(plates: readonly EvaluatedOverlayPlateEntry[]): string {
+  return plates.map(({ bbox }) => `[x=${bbox.x}, y=${bbox.y}, w=${bbox.width}, h=${bbox.height}]`).join(', ');
+}
+
+function criticIntentGuidance(request: GeneralImageModelRequest, quality: GeneralImageQualityReviewContext | null, overlayPlateReview: VerifiedOverlayPlateReview | null): string {
   if (request.role !== 'critic') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
@@ -409,9 +516,19 @@ function criticIntentGuidance(request: GeneralImageModelRequest): string {
   const source = request.assets.find(asset => asset.role === 'source');
   const fullIsNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
   const pairedCrops = countPairedNativeCrops(request.previews);
+  const overlayInspection = evaluateOverlayTextPlateInspection(request, quality, overlayPlateReview);
   const missingCropNote = !fullIsNative && pairedCrops === 0 && request.shareEvidence && request.remainingInspections > 0
     ? ' No 100% native source/candidate target crop pair is attached yet on this downsampled image: inspect a 100% target crop before accepting.'
     : '';
+  const overlayPlateNote = overlayInspection === null
+    ? ''
+    : overlayInspection.uncoveredPlates.length > 0
+      ? ` Overlay-text inspection gate: you MUST NOT return accept until at least one 100% native view covers every recovered plate/label area. Uncovered plate/label areas (source pixels): ${formatPlateRects(overlayInspection.uncoveredPlates)}. Request an inspect view covering these areas before accepting.`
+      : overlayInspection.missingAnyNativeView
+        ? ' Overlay-text inspection gate: no 100% native source/candidate crop pair is attached yet on this downsampled photo. You MUST inspect at least one 100% view of the erased text and overlapped plate/label area before returning accept.'
+        : overlayInspection.plates.length > 0
+          ? ` Overlay-text plate verification: compare every recovered plate/label area at 100% native resolution (${formatPlateRects(overlayInspection.plates)}) and include one localized finding in sourceComparison.localizedEvidence.findings overlapping each listed area citing a covering 100% native source/candidate view pair (disposition nonissue when crisp and legible, or defect if blurred, garbled, or tinted). Accepting without verifying every listed plate/label area at 100% is not permitted.`
+          : '';
   const barelyChangedNote = change?.belowMinimum
     ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
     : '';
@@ -419,17 +536,17 @@ function criticIntentGuidance(request: GeneralImageModelRequest): string {
 
   switch (intent) {
     case 'composite-realism':
-      return ` Intent: composite and glass realism.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the content behind glass have depth and darkening toward the back (recessed interior shadow falloff and shelf contact), or do objects still read as flat, overly bright pasted cutouts washed out by a grey veil? (2) Are reflections varied, crisp, and angle-dependent across panes rather than a repeated streak, repetitive milky grey haze, or cloudy diagonal smear? (3) Was every intended pane/target edited (including corners, edge panes, and lower recesses), or were any panes left untouched as pasted cutouts? (4) Are frames, hardware, labels, people, and the room untouched? If ANY 100% crop fails (1), (2), or (3) — including repetitive milky grey streaks or bright un-recessed cutouts — you MUST return verdict revise and cite the exact failing question and location in issues.`;
+      return ` Intent: composite and glass realism.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the content behind glass have depth and darkening toward the back (recessed interior shadow falloff and shelf contact), or do objects still read as flat, overly bright pasted cutouts washed out by a grey veil? (2) Are reflections varied, crisp, and angle-dependent across panes rather than a repeated streak, repetitive milky grey haze, or cloudy diagonal smear? (3) Was every intended pane/target edited (including corners, edge panes, and lower recesses), or were any panes left untouched as pasted cutouts? (4) Are frames, hardware, labels, people, and the room untouched? If ANY 100% crop fails (1), (2), or (3) — including repetitive milky grey streaks or bright un-recessed cutouts — you MUST return verdict revise and cite the exact failing question and location in issues.`;
     case 'composite-grounding':
-      return ` Intent: composite room grounding.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the object cast a contact shadow onto the floor matching the light direction — darkest right where the base meets the floor and fading smoothly across the floor texture — or is the shadow missing, barely visible, detached, or a hard black band/outline covering the object's own lower metal? (2) Does the subject's exterior lighting, contrast, and colour temperature visibly match the room compared side by side against the 100% source crop, or is it virtually unchanged / still flat and mismatched? (3) Do the outer edges sit naturally in the scene without harsh pasted-on cutout edges or obscured surface/interior detail? If the contact shadow is missing, barely changed, detached, or a hard black band, or the subject lighting shows no clear shift from source, you MUST return verdict revise and cite the exact failing question in issues.`;
+      return ` Intent: composite room grounding.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the object cast a contact shadow onto the floor matching the light direction — darkest right where the base meets the floor and fading smoothly across the floor texture — or is the shadow missing, barely visible, detached, or a hard black band/outline covering the object's own lower metal? (2) Does the subject's exterior lighting, contrast, and colour temperature visibly match the room compared side by side against the 100% source crop, or is it virtually unchanged / still flat and mismatched? (3) Do the outer edges sit naturally in the scene without harsh pasted-on cutout edges or obscured surface/interior detail? If the contact shadow is missing, barely changed, detached, or a hard black band, or the subject lighting shows no clear shift from source, you MUST return verdict revise and cite the exact failing question in issues.`;
     case 'erase-reconstruct':
-      return ` Intent: erase and reconstruct.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary at the exact coordinates where the removed mark sat: (1) Check for ghost outlines at 100% — faint desaturated grey/pink letter traces, embossed edges, leftover red flecks, drop-shadow remnants, or broken border specks on the surface or background. (2) Verify the erased area shows continuous underlying surface texture (uninterrupted painted metal, brushed doors, seams, or spotless uniform background) with no grey patch border; when Flat-panel uniformity reports status=uneven (elevated inside variance or luminance shift versus the surrounding smooth panel), inspect that flat panel closely at 100% for faint grey drop-shadow blotches or tonal patching. (3) Confirm legitimate original signage, plates, numbers, and locks remain sharp and legible with no garbled AI lettering. If ANY 100% crop shows ghost outlines, residual flecks, broken border specks, uneven grey shadow blotches on a flat panel, or garbled original signage, return verdict revise naming the exact location in issues; if the 100% crops show clean complete removal with zero ghost outlines or surrounding damage, return verdict accept with empty issues.`;
+      return ` Intent: erase and reconstruct.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary at the exact coordinates where the removed mark sat: (1) Check for ghost outlines at 100% — faint desaturated grey/pink letter traces, embossed edges, leftover red flecks, drop-shadow remnants, or broken border specks on the surface or background. (2) Verify the erased area shows continuous underlying surface texture (uninterrupted painted metal, brushed doors, seams, or spotless uniform background) with no grey patch border; when Flat-panel uniformity reports status=uneven (elevated inside variance or luminance shift versus the surrounding smooth panel), inspect that flat panel closely at 100% for faint grey drop-shadow blotches or tonal patching. (3) Confirm legitimate original signage, plates, numbers, and locks remain sharp and legible with no garbled AI lettering. If ANY 100% crop shows ghost outlines, residual flecks, broken border specks, uneven grey shadow blotches on a flat panel, or garbled original signage, return verdict revise naming the exact location in issues; if the 100% crops show clean complete removal with zero ghost outlines or surrounding damage, return verdict accept with empty issues.`;
     case 'recolor':
-      return ` Intent: product recolour.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary: (1) Check outer uprights, corners, feet, legs, and panel seams at 100% for missed original-colour strips, patchy edges, or bright halo seams. (2) Check unpainted metallic handles, pulls, locks, and number plates at 100% to verify they kept their original metallic finish without colour bleed. (3) Check vents/louvers and surrounding background for stray tinting. Any missed edge strip, tinted metallic hardware, or background colour bleed requires verdict revise.`;
+      return ` Intent: product recolour.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary: (1) Check outer uprights, corners, feet, legs, and panel seams at 100% for missed original-colour strips, patchy edges, or bright halo seams. (2) Check unpainted metallic handles, pulls, locks, and number plates at 100% to verify they kept their original metallic finish without colour bleed. (3) Check vents/louvers and surrounding background for stray tinting. Any missed edge strip, tinted metallic hardware, or background colour bleed requires verdict revise.`;
     case 'upscale-detail':
-      return ` Intent: upscale and sharpen detail.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate crop side by side alongside targetChangeSummary: reject imperceptible edits (barely changed), invented hardware, warped proportions, or garbled original markings.`;
+      return ` Intent: upscale and sharpen detail.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate crop side by side alongside targetChangeSummary: reject imperceptible edits (barely changed), invented hardware, warped proportions, or garbled original markings.`;
     case 'general':
-      return ` Intent: general image edit.${floorNote}${missingCropNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary before accepting.`;
+      return ` Intent: general image edit.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary before accepting.`;
   }
 }
 
@@ -823,6 +940,21 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const quality = qualityReviewContext(request);
   const boundaryReview = quality && request.role === 'critic' && request.shareEvidence ? getVerifiedMaskBoundaryReview(request) : null;
   const partialReview = quality && request.role === 'critic' && request.shareEvidence ? getVerifiedPartialApplicationReview(request) : null;
+  const overlayPlateReview = request.role === 'critic' && request.shareEvidence ? getVerifiedOverlayPlateReview(request) : null;
+  const overlayInspection = evaluateOverlayTextPlateInspection(request, quality, overlayPlateReview);
+  const overlayPlateMetadata = overlayInspection?.overlayPlateReview ? {
+    schema: overlayInspection.overlayPlateReview.schema,
+    platesRecovered: overlayInspection.overlayPlateReview.platesRecovered,
+    restoreApplied: overlayInspection.overlayPlateReview.restoreApplied,
+    hasDropShadow: overlayInspection.overlayPlateReview.hasDropShadow,
+    uncoveredCount: overlayInspection.uncoveredPlates.length,
+    plates: overlayInspection.plates.map(plate => ({
+      bbox: plate.bbox,
+      normalizedBbox: plate.normalizedBbox,
+      coveredByNativeView: plate.coveredByNativeView,
+      recommendedViewIds: plate.recommendedViewIds,
+    })),
+  } : null;
   const continuation=continuationReviewContext(request);
   const revision = criteriaRevisionContext(request);
   const common = {
@@ -843,7 +975,7 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const composition = critic && request.shareEvidence ? request.browserCompositionEvidence : undefined;
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
   const targetChange = critic ? evaluateGeneralImageMinimumVisibleChange(request) : null;
-  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
+  const review = critic ? { ...common, ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(overlayPlateMetadata ? { overlayPlateReview: overlayPlateMetadata } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), ...(pythonTools ? { pythonTools: request.role === 'planner' && request.planRequired === true && request.criteriaRevision === undefined ? describeGeneralImagePythonToolOverview(pythonTools) : describeGeneralImagePythonTools(pythonTools) } : {}), ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     ...(currentRegions !== null ? { currentRegionInput: { ...parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)!, sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, pythonSource: 'accepted CURRENT with a CURRENT-bound target region', originalProtectionPreserved: true } } : {}),
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
@@ -994,6 +1126,29 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   if (surfacedUnaddressed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not address every surfaced partial-application finding.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
   // An accept that silently drops a still-open finding from the prior review is not established (s01, s07: findings vanished between reviews).
   if (priorUndisposed && parsed.verdict === 'accept') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence does not dispose every open finding from the prior review.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  // On overlay-text tasks the critic may not accept without inspecting at least one 100% view covering each recovered plate/label area.
+  const overlayPlateReview = request.role === 'critic' && request.shareEvidence ? getVerifiedOverlayPlateReview(request) : null;
+  const overlayInspection = evaluateOverlayTextPlateInspection(request, qualityContext, overlayPlateReview);
+  if (overlayInspection && parsed.verdict === 'accept') {
+    if (overlayInspection.uncoveredPlates.length > 0 || overlayInspection.missingAnyNativeView) {
+      if (request.remainingInspections > 0 && inspectionAssetIds(request).length > 0) {
+        return fail('overlay-text accept requires at least one 100% native view covering each recovered plate/label area');
+      }
+      return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Overlay-text acceptance requires at least one 100% native view covering each recovered plate or label area.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+    }
+    if (overlayInspection.plates.length > 0 && localized) {
+      const plateVerifiedAtNative = (plate: EvaluatedOverlayPlateEntry) => localized.findings.some(finding =>
+        overlaps(finding.bbox, plate.normalizedBbox)
+        && plate.coveringNativeViewPairs.some(([srcId, candId]) => finding.viewIds.includes(srcId) && finding.viewIds.includes(candId)),
+      );
+      if (overlayInspection.plates.some(plate => !plateVerifiedAtNative(plate))) {
+        if (localized.findings.length < overlayInspection.plates.length) {
+          return fail(`overlay-text accept lists ${localized.findings.length} localized findings for ${overlayInspection.plates.length} recovered plate/label areas`);
+        }
+        return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Localized evidence must verify every recovered plate or label area using a covering 100% native view before accepting.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+      }
+    }
+  }
   // An edit whose visible change inside the target is below the named minimum for its intent cannot be accepted as done ("barely changed").
   const minimumChange = evaluateGeneralImageMinimumVisibleChange(request);
   if (minimumChange?.belowMinimum && parsed.verdict === 'accept') {
@@ -1141,6 +1296,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const quality = qualityReviewContext(request);
   const boundaryReview = quality && request.role === 'critic' && request.shareEvidence ? getVerifiedMaskBoundaryReview(request) : null;
   const partialReview = quality && request.role === 'critic' && request.shareEvidence ? getVerifiedPartialApplicationReview(request) : null;
+  const overlayPlateReview = request.role === 'critic' && request.shareEvidence ? getVerifiedOverlayPlateReview(request) : null;
   const continuation=continuationReviewContext(request);
   const repair = repairInputContext(request);
   const localRepair = localRepairInputContext(request);
@@ -1159,7 +1315,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const guidance = [
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
     plannerIntentGuidance(request, pythonTools),
-    criticIntentGuidance(request),
+    criticIntentGuidance(request, quality, overlayPlateReview),
     (imageEditPreference(request) && !hasRecolorToolkit ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
     (imageVariantsPlanning(request) ? IMAGE_VARIANTS_GUIDANCE : ''),
