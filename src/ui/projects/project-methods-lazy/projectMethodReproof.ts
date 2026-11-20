@@ -1,10 +1,44 @@
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
-import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import {
+  computeInstalledCapabilityRuntimeDigest,
+  installedLocalMethodCatalog,
+  SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS,
+} from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import {
+  buildMethodCapabilityBinding,
+  verifyMethodCapabilityBindingDigests,
+} from '@/lib/automation/generalImage/methodRecipeProtocol';
+import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { successorProjectMethod } from './projectMethodFlow';
 import { HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
 import type { SavedProjectMethod } from './projectMethodSavedLooks';
+
+async function rebindCapabilitiesForInstalledRuntime(
+  capabilities: readonly GeneralImageMethodCapabilityBinding[] | undefined,
+): Promise<readonly GeneralImageMethodCapabilityBinding[] | null | undefined> {
+  if (!capabilities?.length) return undefined;
+  const installedRuntimeDigest = await computeInstalledCapabilityRuntimeDigest();
+  const rebound: GeneralImageMethodCapabilityBinding[] = [];
+  for (const binding of capabilities) {
+    if (binding.runtime !== 'capability-js-v1'
+      || !(SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS as readonly string[]).includes(binding.stdRevision)
+      || !await verifyMethodCapabilityBindingDigests(binding)) {
+      return null;
+    }
+    if (binding.runtimeDigest === installedRuntimeDigest) {
+      rebound.push(binding);
+    } else {
+      const { contentDigest: _oldContentDigest, sourceDigest: _oldSourceDigest, ...rest } = binding;
+      rebound.push(await buildMethodCapabilityBinding({
+        ...rest,
+        runtimeDigest: installedRuntimeDigest,
+      }));
+    }
+  }
+  return rebound;
+}
 
 export async function prepareProjectLookReproof(method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) {
   const { version, proof } = entry;
@@ -27,9 +61,10 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
     identity?.revision === step.revision ? { ...step, digest: identity.digest } : null;
   const helpers = artifact.helpers.map(step => withIdentity(step, catalog.helpers.find(current => current.op === step.op)));
   const checks = artifact.checks.map(step => withIdentity(step, catalog.checks.find(current => current.metric === step.metric)));
+  const capabilities = await rebindCapabilitiesForInstalledRuntime(artifact.capabilities);
   // Browser source intake cannot supply reference evidence. Rebinding cannot recreate an unavailable operation.
   if (artifact.targetProfile.tone.mode === 'reference' || artifact.capabilityRevision !== catalog.revision
-    || helpers.some(step => !step) || checks.some(step => !step)) return { settings, next: null };
+    || helpers.some(step => !step) || checks.some(step => !step) || capabilities === null) return { settings, next: null };
   const invocation = await resolveLocalMethodInvocation({
     ...definition,
     artifact: {
@@ -38,6 +73,7 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
       checks,
       logos: artifact.logos ?? HAND_BUILT_LOGOS_DEFAULT,
       maxEnlargement: artifact.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
+      ...(capabilities !== undefined ? { capabilities } : {}),
     },
   }).catch(() => null);
   if (!invocation) return { settings, next: null };

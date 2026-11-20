@@ -219,11 +219,15 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   const previewUrl = options?.samplePreviewDataUrl ?? issuedSamplePreviews.get(proof);
   const markLearningDocumentIds = options?.markLearningDocumentIds?.length ? options.markLearningDocumentIds : undefined;
   const provedWithLearnedMarks = options?.provedWithLearnedMarks ? true as const : undefined;
-  const saveOptions = trimmedSource || previewUrl || markLearningDocumentIds || provedWithLearnedMarks ? {
+  const capabilityProofs = options?.capabilityProofs;
+  const capabilityVerificationBundles = options?.capabilityVerificationBundles;
+  const saveOptions = trimmedSource || previewUrl || markLearningDocumentIds || provedWithLearnedMarks || capabilityProofs || capabilityVerificationBundles ? {
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
+    ...(capabilityProofs ? { capabilityProofs } : {}),
+    ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
   } : undefined;
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'

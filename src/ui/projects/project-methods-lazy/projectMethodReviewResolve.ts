@@ -388,6 +388,8 @@ async function saveUpdatedMarginTextSettingToLook(input: {
     ...(savedMethod.sourceProjectName ? { sourceProjectName: savedMethod.sourceProjectName } : {}),
     ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
     ...(latest.provedWithLearnedMarks ? { provedWithLearnedMarks: true as const } : {}),
+    ...(latest.capabilityProofs ? { capabilityProofs: latest.capabilityProofs } : {}),
+    ...(latest.capabilityVerificationBundles ? { capabilityVerificationBundles: latest.capabilityVerificationBundles } : {}),
   });
   if (saveOutcome !== 'saved') return { status: 'failed' };
   return { status: 'saved', name: next.definition.name, version: next.version };
