@@ -9,13 +9,16 @@ import unittest
 
 import numpy as np
 
-HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "floorShadowComposite.py")
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_helper():
     ns = {}
-    with open(HELPER, encoding="utf-8") as fh:
-        exec(compile(fh.read(), HELPER, "exec"), ns)
+    # The host ships merge_candidate_regions with composite_floor_shadow (pythonPreludes HELPER_DEPENDENCIES).
+    for name in ("mergeCandidateRegions.py", "floorShadowComposite.py"):
+        path = os.path.join(HERE, name)
+        with open(path, encoding="utf-8") as fh:
+            exec(compile(fh.read(), path, "exec"), ns)
     return ns["composite_floor_shadow"], ns["FLOOR_SHADOW_COMPOSITE_REVISION"]
 
 
