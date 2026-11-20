@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CODEX_CLI_DISABLED_FEATURES, codexCliArguments, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -97,4 +97,16 @@ describe('Codex process owner', () => {
   it('refuses oversized stdout', async () => { const executable = await fixture('process.stdout.write(Buffer.alloc(4194305));setInterval(()=>{},1000)'); const result = await invoke(executable); expect(result.receipt).toMatchObject({ failure: 'output-limit', workspaceRemoved: true }); expect(result.stdout.length).toBe(0); });
   it('refuses an oversized last message', async () => { const executable = await fixture("require('node:fs').writeFileSync(process.argv[process.argv.indexOf('-o')+1],Buffer.alloc(262145))"); const result = await invoke(executable); expect(result.receipt).toMatchObject({ failure: 'last-message-limit', workspaceRemoved: true }); expect(result.lastMessage.length).toBe(0); });
   it('returns no output on nonzero exit', async () => { const executable = await fixture("console.log('private');process.exitCode=1"); const result = await invoke(executable); expect(result.receipt).toMatchObject({ exitCode: 1, workspaceRemoved: true }); expect(result.stdout.length).toBe(0); });
+  it('defaults the inactivity watchdog to 120 s, aborts a silent hung turn, and lets a slow-streaming turn finish', async () => {
+    expect(CODEX_CLI_INACTIVITY_TIMEOUT_MS).toBe(120_000);
+    const silent = await fixture('setInterval(()=>{},1000)');
+    const hung = await runCodexCliProcess({ executable: silent, model: args.model, effort: args.effort, prompt: 'fixture-only', schemaText: '{}', images: [], deadline: performance.now() + 8000, inactivityTimeoutMs: 350 }, new AbortController().signal);
+    expect(hung.receipt).toMatchObject({ failure: 'inactivity', groupAbsent: true, workspaceRemoved: true });
+    expect(hung.receipt.seconds).toBeLessThan(3);
+    const slow = await fixture("const fs=require('node:fs');const last=process.argv[process.argv.indexOf('-o')+1];let n=0;process.stdout.write(JSON.stringify({tick:0})+'\\n');const t=setInterval(()=>{n+=1;process.stdout.write(JSON.stringify({tick:n})+'\\n');if(n>=6){clearInterval(t);fs.writeFileSync(last,'{}',{mode:0o600});}},100);");
+    const streamed = await runCodexCliProcess({ executable: slow, model: args.model, effort: args.effort, prompt: 'fixture-only', schemaText: '{}', images: [], deadline: performance.now() + 8000, inactivityTimeoutMs: 350 }, new AbortController().signal);
+    expect(streamed.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+    expect(streamed.receipt.seconds).toBeGreaterThanOrEqual(0.5);
+    expect(Buffer.from(streamed.lastMessage).toString()).toBe('{}');
+  });
 });

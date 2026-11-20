@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
-import { CODEX_CLI_USAGE_LIMIT, createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
+import { CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_USAGE_LIMIT, createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy, type CodexCliGeneralImageProviderOptions, type CodexCliTurnDiagnostic } from './codexCliProvider';
 import { admitCodexStream, projectCodexRequest } from './codexCliProtocol';
 import { CodexCliCleanupUncertainError, runCodexCliProcess, verifyCodexExecutable, type CodexProcessResult, type VerifiedClaudeExecutable } from './codexCliProcess';
 
@@ -152,6 +152,23 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
   it('maps a nonzero exit to a provider refusal', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });
     await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });
+  });
+  it('forwards the 120 s inactivity watchdog without lowering the overall turn timeout and retries once on inactivity', async () => {
+    expect(CODEX_CLI_INACTIVITY_TIMEOUT_MS).toBe(120_000);
+    const inactive: CodexProcessResult = { stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, failure: 'inactivity' } };
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce(inactive).mockResolvedValueOnce(success());
+    const before = performance.now();
+    const recovered = await backend({ turnTimeoutMs: 600_000 }).propose(request, signal());
+    expect(recovered.proposal).toEqual(finish.proposal);
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+    const firstCall = vi.mocked(runCodexCliProcess).mock.calls[0]![0];
+    expect(firstCall.inactivityTimeoutMs).toBe(120_000);
+    expect(firstCall.deadline - before).toBeGreaterThan(590_000);
+    vi.mocked(runCodexCliProcess).mockClear();
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce(inactive).mockResolvedValueOnce(inactive);
+    await expect(backend({ inactivityTimeoutMs: 60_000 }).propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', detail: 'codex-cli:process:inactivity' });
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runCodexCliProcess).mock.calls[0]![0].inactivityTimeoutMs).toBe(60_000);
   });
   it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });
