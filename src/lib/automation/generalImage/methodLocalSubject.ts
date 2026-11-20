@@ -46,6 +46,12 @@ export function methodRequiresSubject(artifact: GeneralImageMethodRecipeArtifact
     || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
 }
 
+export interface LocalSubjectExcludedMask {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+}
+
 export interface LocalSubjectEvidence {
   readonly alpha: Uint8Array | null;
   /** Deterministic admission score, not an empirical probability of photographic correctness. */
@@ -55,6 +61,28 @@ export interface LocalSubjectEvidence {
   readonly borderContact: number;
   /** Admitted piece count for a verified multi-piece `capability-subject-mask` product set (`1..16`). */
   readonly allowedPieces?: number;
+  /** Person/animal exclusion masks returned by local SAM (`[]` = checked, none found; `undefined` = not checked). */
+  readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+}
+
+export function resampleSubjectExcludedMasks(
+  excludedMasks: readonly LocalSubjectExcludedMask[] | undefined,
+  targetWidth: number,
+  targetHeight: number,
+): { readonly ok: true; readonly masks: readonly Uint8Array[] | undefined } | { readonly ok: false } {
+  if (excludedMasks === undefined) return { ok: true, masks: undefined };
+  if (!Array.isArray(excludedMasks)) return { ok: false };
+  const masks: Uint8Array[] = [];
+  for (const entry of excludedMasks) {
+    if (!entry || typeof entry !== 'object'
+      || !Number.isSafeInteger(entry.width) || !Number.isSafeInteger(entry.height)
+      || entry.width < 1 || entry.height < 1
+      || !(entry.alpha instanceof Uint8Array) || entry.alpha.length !== entry.width * entry.height) {
+      return { ok: false };
+    }
+    masks.push(resampleAlphaArea(entry.alpha, entry.width, entry.height, targetWidth, targetHeight));
+  }
+  return { ok: true, masks };
 }
 export function localMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, maxEdge = 768) {
   const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
@@ -142,12 +170,23 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
+    const resampledExcluded = resampleSubjectExcludedMasks(admitted.excludedMasks, width, height);
+    if (!resampledExcluded.ok) {
+      return {
+        alpha: null,
+        confidence: 0,
+        reason: 'capability-subject-mask:invalid-excluded-masks',
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 1,
+      };
+    }
     const consolidated = consolidateCapabilitySubjectMatte(admitted.alpha, source.width, source.height, CAPABILITY_MAX_PRODUCT_SET_PIECES);
     const workingCap = resampleAlphaArea(consolidated.mask, source.width, source.height, width, height);
     const assessed = assessCapabilitySubjectMatte(working, workingCap, {
       pieces: consolidated.pieces,
       maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
       anchorClipped,
+      excluded: resampledExcluded.masks,
     });
     if (assessed.reason) {
       return {

@@ -3187,6 +3187,79 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
     );
     expect(personHeld.status).toBe('needs-check');
     expect(personHeld.receipt.failures).toEqual(['person-or-animal']);
+
+    // 5. Claim 6: SAM person/animal excludedMasks carried on evidence gate post-subject subject-mask
+    //    even when SAM refused for a non-person reason (e.g. subject-prompt-not-found), and SAM-routed
+    //    evidence without excludedMasks fails closed instead of running blind.
+    const studioDigest = await sha256Bytes(studio.rgba);
+    const personOverlapRes = await runLocalMethod(
+      { ...base, artifact: { ...base.artifact, capabilities: [exactCap] } },
+      {
+        ...studio,
+        evidence: {
+          width: w,
+          height: h,
+          pixelDigest: studioDigest,
+          refusalReason: 'subject-prompt-not-found',
+          route: 'sam31-text',
+          excludedMasks: [{ width: w, height: h, alpha: exactMask }],
+        },
+      },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(personOverlapRes.status).toBe('needs-check');
+    expect(personOverlapRes.receipt.failures).toEqual(['capability-subject-mask:person-or-animal']);
+
+    const samWithoutExclusionsRes = await runLocalMethod(
+      { ...base, artifact: { ...base.artifact, capabilities: [exactCap] } },
+      {
+        ...studio,
+        evidence: {
+          width: w,
+          height: h,
+          pixelDigest: studioDigest,
+          refusalReason: 'subject-prompt-not-found',
+          route: 'sam31-text',
+        },
+      },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(samWithoutExclusionsRes.status).toBe('needs-check');
+    expect(samWithoutExclusionsRes.receipt.failures).toEqual(['subject-prompt-not-found']);
+
+    // 6. Claim 6 (anchor-flush): with SAM excludedMasks: [] confirming zero people/animals, an anchored
+    //    clipped product mask is admitted on an anchor-flush look.
+    const anchorLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        helpers: base.artifact.helpers.map(hp => hp.op === 'frame-subject' ? { ...hp, edgeClipped: 'anchor-flush' as const } : hp),
+        capabilities: [edgeCap],
+      },
+    };
+    const anchorAdmitted = await runLocalMethod(
+      anchorLook,
+      {
+        ...edgePhoto,
+        evidence: {
+          width: w,
+          height: h,
+          pixelDigest: await sha256Bytes(edgePhoto.rgba),
+          refusalReason: 'subject-prompt-not-found',
+          route: 'sam31-text',
+          excludedMasks: [],
+        },
+      },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(anchorAdmitted.status).toBe('checks-passed');
+    expect(anchorAdmitted.receipt.subject?.route).toBe(CAPABILITY_SUBJECT_ROUTE);
   }, 30_000);
 
   it.skipIf(!smbRoot)('real SMB photos: post-subject subject-mask promotes 47-CellPhoneLockerLocks (5 pieces) and mailboxes/12 (12 pieces) to checks-passed while abstaining cleanly on single-product 01', async () => {

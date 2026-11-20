@@ -43,12 +43,14 @@ import {
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
+  resampleSubjectExcludedMasks,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
   type LocalSubjectEvidence,
+  type LocalSubjectExcludedMask,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 import {
@@ -87,6 +89,11 @@ export interface LocalMethodSource {
     readonly refusalReason?: string;
     /** Which local route produced the supplied matte, recorded in the receipt; defaults to `admitted-matte`. */
     readonly route?: string;
+    /**
+     * Person/animal exclusion masks from local SAM (`[]` means SAM ran and found none; `undefined`
+     * means no person/animal detector ran). Forwarded to `post-subject` `subject-mask` admission.
+     */
+    readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   };
   toneEvidence?: {
     readonly width: number;
@@ -524,7 +531,24 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const localCapabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
   try {
     const markEvidenceSnapshot = cloneMarkEvidence(input.markEvidence);
-    input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
+    const clonedExcludedMasks = Array.isArray(input.evidence?.excludedMasks)
+      ? input.evidence.excludedMasks.map(m => (m && typeof m === 'object'
+          ? { width: m.width, height: m.height, alpha: m.alpha instanceof Uint8Array ? m.alpha.slice() : m.alpha }
+          : m))
+      : input.evidence?.excludedMasks;
+    input = {
+      ...input,
+      ...(input.evidence
+        ? {
+            evidence: {
+              ...input.evidence,
+              alpha: input.evidence.alpha?.slice(),
+              ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: clonedExcludedMasks } : {}),
+            },
+          }
+        : {}),
+      ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}),
+    };
     const method = parseStoredGeneralImageMethodDefinition(raw);
     if (!method || method.schema !== 'general-image-method-v6') return refuse('invalid-local-method');
     requestedChecks = method.artifact.checks;
@@ -734,7 +758,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           const cleared = clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
           if (!cleared.ok) return refuse(cleared.reason);
         }
-        admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
+        admitted = {
+          alpha: admittedAlpha,
+          confidence: input.evidence.confidence ?? 0,
+          reason: input.evidence.refusalReason ?? null,
+          route: input.evidence.route ?? 'admitted-matte',
+          borderContact: 0,
+          ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: input.evidence.excludedMasks } : {}),
+        };
       }
     }
     const requiresSubject = methodRequiresSubject(artifact);
@@ -747,7 +778,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const postSubjectCap = boundCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
     if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
       const personRefused = subject?.reason?.includes('person-or-animal') === true;
-      if (!personRefused) {
+      // Fail-closed: if local SAM ran (`sam31*`) and did not attach its `excludedMasks`, never admit a
+      // post-subject capability mask blind to SAM's person/animal detections.
+      const samRanWithoutExclusions = input.evidence !== undefined
+        && typeof input.evidence.route === 'string'
+        && input.evidence.route.startsWith('sam31')
+        && input.evidence.excludedMasks === undefined;
+      if (!personRefused && !samRanWithoutExclusions) {
         const exec = await executeBoundCapability(postSubjectCap, cleanSource);
         if (!exec.ok) return refuse(exec.reason);
         if (exec.result.kind !== 'subject-mask') return refuse('capability-output-invalid');
@@ -759,6 +796,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             CAPABILITY_MAX_PRODUCT_SET_PIECES,
           );
           const capWorking = localMethodWorkingSource(cleanSource);
+          const resampledExcluded = resampleSubjectExcludedMasks(
+            input.evidence?.excludedMasks,
+            capWorking.width,
+            capWorking.height,
+          );
+          if (!resampledExcluded.ok) return refuse('capability-subject-mask:invalid-excluded-masks');
           const workingCapMask = resampleAlphaArea(
             consolidated.mask,
             source.width,
@@ -770,6 +813,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
             pieces: consolidated.pieces,
             maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
             anchorClipped,
+            excluded: resampledExcluded.masks,
           });
           if (assessed.reason) {
             receipt = {
@@ -795,7 +839,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       }
     }
     if (subject) {
-      const { alpha: _alpha, allowedPieces: _allowedPieces, ...summary } = subject;
+      const { alpha: _alpha, allowedPieces: _allowedPieces, excludedMasks: _excludedMasks, ...summary } = subject;
       receipt = { ...receipt, subject: summary };
     }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');

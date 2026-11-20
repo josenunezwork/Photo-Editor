@@ -184,20 +184,79 @@ describe('applyCapabilityExclusionMask host guards', () => {
 });
 
 describe('assessCapabilitySubjectMatte and deriveLocalSubjectEvidence person/animal exclusions', () => {
-  it('Claim 6: deriveLocalSubjectEvidence preserves excluded-mask checks when re-validating a capability-subject-mask', () => {
+  it('Claim 6: deriveLocalSubjectEvidence forwards excludedMasks for person/animal refusal and anchor-flush eligibility', () => {
     const photo = makeSolidPhoto(200, 200);
     // Clipped product touching the left frame edge
     paintRect(photo, 0, 50, 100, 100, [70, 90, 120]);
     const mask = maskRect(200, 200, 0, 50, 100, 100);
     const working = localMethodWorkingSource(photo);
-    // With excluded: [] (SAM confirmed no person/animal), anchorClipped=true admits it directly
     expect(assessCapabilitySubjectMatte(working, mask, { pieces: 1, anchorClipped: true, excluded: [] }).reason).toBeNull();
-    // Without excluded passed through deriveLocalSubjectEvidence, anchoring fails today
-    const ev = deriveLocalSubjectEvidence(
+
+    // Without excludedMasks, anchorClipped stays fail-closed (cropped-at-source-frame)
+    const noExclusions = deriveLocalSubjectEvidence(
       photo,
       { alpha: mask, confidence: 0.99, reason: null, route: CAPABILITY_SUBJECT_ROUTE, borderContact: 0.5 },
       true,
     );
-    expect(ev.reason).toBe('capability-subject-mask:cropped-at-source-frame');
+    expect(noExclusions.reason).toBe('capability-subject-mask:cropped-at-source-frame');
+
+    // With excludedMasks: [] (SAM confirmed zero people/animals), anchorClipped admits it
+    const confirmedNoPeople = deriveLocalSubjectEvidence(
+      photo,
+      { alpha: mask, confidence: 0.99, reason: null, route: CAPABILITY_SUBJECT_ROUTE, borderContact: 0.5, excludedMasks: [] },
+      true,
+    );
+    expect(confirmedNoPeople.reason).toBeNull();
+    expect(confirmedNoPeople.alpha).not.toBeNull();
+
+    // With an overlapping SAM person exclusion mask on an unclipped subject, refuses with person-or-animal
+    const centered = makeSolidPhoto(200, 200);
+    paintRect(centered, 50, 50, 100, 100, [70, 90, 120]);
+    const centeredMask = maskRect(200, 200, 50, 50, 100, 100);
+    const personRefused = deriveLocalSubjectEvidence(
+      centered,
+      {
+        alpha: centeredMask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0,
+        excludedMasks: [{ width: 200, height: 200, alpha: centeredMask }],
+      },
+      false,
+    );
+    expect(personRefused.reason).toBe('capability-subject-mask:person-or-animal');
+    expect(personRefused.alpha).toBeNull();
+
+    // Clipped photo with overlapping SAM person mask cannot anchor and is refused
+    const clippedPersonRefused = deriveLocalSubjectEvidence(
+      photo,
+      {
+        alpha: mask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0.5,
+        excludedMasks: [{ width: 200, height: 200, alpha: mask }],
+      },
+      true,
+    );
+    expect(clippedPersonRefused.alpha).toBeNull();
+    expect(clippedPersonRefused.reason).not.toBeNull();
+
+    // Malformed excludedMasks fail closed
+    const badExcluded = deriveLocalSubjectEvidence(
+      photo,
+      {
+        alpha: mask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0.5,
+        excludedMasks: [{ width: 10, height: 10, alpha: new Uint8Array(5) }],
+      },
+      true,
+    );
+    expect(badExcluded.reason).toBe('capability-subject-mask:invalid-excluded-masks');
   });
 });
