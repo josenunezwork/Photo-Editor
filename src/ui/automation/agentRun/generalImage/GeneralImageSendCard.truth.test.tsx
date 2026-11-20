@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { GeneralImageSendCard, buildGeneralImageSendCardRegionData } from './GeneralImageSendCard';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -118,4 +119,80 @@ it('counts disjoint areas directly from a send mask asset when no detectionUnion
     inferredCount: 0,
     summary: '46 areas found',
   });
+});
+
+it('renders the image-service choice unticked on the Send card with honest worker-derived hold and optional settled typical cost', () => {
+  const onAllowImageServicesChange = vi.fn();
+  const geminiWorker: GeneralImageWorkerStatus = {
+    ...readyWorker(),
+    imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'rev-1' },
+  };
+  const { container, rerender } = render(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={geminiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={false}
+      onAllowImageServicesChange={onAllowImageServicesChange}
+      typicalImageMicros={50_000}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+
+  const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
+  expect(checkbox.checked).toBe(false);
+  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).toBe(
+    'Sends the marked area of this photo to gemini / gemini-nano-banana-2.1. Usually about $0.05 an image; up to $1.50 is held per image until the service reports the cost.',
+  );
+  expect(screen.queryByRole('spinbutton', { name: GENERAL_IMAGE_SETUP_COPY.maximumCost })).toBeNull();
+  fireEvent.click(checkbox);
+  expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
+
+  // Without settled receipts and with a different worker hold ($0.30), no typical amount is invented and the hold follows worker status.
+  const otherServiceWorker: GeneralImageWorkerStatus = {
+    ...readyWorker(),
+    imageService: { provider: 'openai', model: 'gpt-image-test', maxCostMicrosPerCall: 300_000, executionRevision: 'rev-2' },
+  };
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={otherServiceWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      onAllowImageServicesChange={onAllowImageServicesChange}
+      maxImageCostMicros={2_000_000}
+      onMaxImageCostMicrosChange={vi.fn()}
+      typicalImageMicros={null}
+      imageCostDisclosure="$2.00 total image-service allowance."
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).toBe(
+    'Sends the marked area of this photo to openai / gpt-image-test. Up to $0.30 is held per image until the service reports the cost.',
+  );
+  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).not.toContain('$0.05');
+  expect((screen.getByRole('spinbutton', { name: GENERAL_IMAGE_SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
+
+  // When the worker offers no image service, no image-service choice renders on the card.
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={{ ...readyWorker(), imageService: null }}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  expect(container.querySelector('[data-general-image-send-card-image-service]')).toBeNull();
 });

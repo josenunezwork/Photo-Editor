@@ -1217,7 +1217,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
-    if (allowed && maxCostMicros === 0) setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
+    if (allowed && maxCostMicros === 0) {
+      setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, state.worker?.imageService?.maxCostMicrosPerCall ?? 0));
+    }
   }
   const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
@@ -1376,7 +1378,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
-            imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
+            allowImageServices={allowImageServices}
+            onAllowImageServicesChange={changeAllowImageServices}
+            maxImageCostMicros={maxCostMicros}
+            onMaxImageCostMicrosChange={setMaxCostMicros}
+            typicalImageMicros={typicalImageMicros}
+            imageCostDisclosure={costDisclosure}
             paidHoldSummary={sendCardHoldSummary}
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}

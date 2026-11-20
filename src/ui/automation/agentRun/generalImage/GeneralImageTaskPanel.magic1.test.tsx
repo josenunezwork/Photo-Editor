@@ -383,12 +383,41 @@ describe('starter send review with remembered choices', () => {
     expect(screen.queryByText(CARD.sendWithoutPhotoMeaning)).toBeNull();
     expect(screen.getByText(SETUP_COPY.imageServicesOn)).toBeTruthy();
     expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
-    expect(screen.getByText(text => text.includes(SETUP_COPY.imageServiceConsentMeaning('gemini / image-model')) && text.includes('$1.00'))).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(CARD.imageServiceMeaning('gemini / image-model', '$0.25', null))).toBeTruthy();
+    expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('1');
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
     await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
     expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ sharePreviews: false, maxModelCostMicros: 900_000, maxImageCostMicros: 1_000_000 }));
+  });
+
+  it('starts unticked on the Send card for an offered engine with an image service, then opts in and remembers on Send', async () => {
+    offer();
+    const service = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-v4' as const };
+    const { controller } = liveController();
+    panel({ pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
+    const checkbox = await screen.findByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(screen.getByText(CARD.imageServiceMeaning('gemini / gemini-nano-banana-2.1', '$1.50', null))).toBeTruthy();
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')).toBeNull();
+
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 held');
+
+    const send = screen.getByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ sharePreviews: true, maxImageCostMicros: 2_000_000 }));
+    await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({
+      allowImageServices: true,
+      maxImageCostMicros: 2_000_000,
+      imageServiceName: 'gemini / gemini-nano-banana-2.1',
+    })));
   });
 
   it('returns to setup without sending when the remembered image service changes', async () => {
