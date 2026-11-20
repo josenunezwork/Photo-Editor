@@ -623,7 +623,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     expect(view.candidates).toHaveLength(4);
   });
 
-  it('stops with stalled-no-progress and delivers the best gated candidate after two planner repair-turn deadlines in one task', async () => {
+  it('stops immediately on the first post-candidate repair-turn deadline when a gate-passing candidate is already in hand', async () => {
     let plannerTurn = 0;
     let expIndex = 0;
     const worker: GeneralImageWorkerPort = {
@@ -655,24 +655,8 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
               requirementIds: ['req-1'],
             });
           }
-          // Turn 2 (repair #1): hits turn-deadline -> controller retries once.
+          // Turn 2 (repair #1): hits turn-deadline -> stops immediately with candidate-1 in hand.
           if (plannerTurn === 2) {
-            expect(request.routing.route).toBe('repair');
-            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
-          }
-          // Turn 3 (repair #2): succeeds and produces candidate-2 (gate FAIL).
-          if (plannerTurn === 3) {
-            expect(request.routing.route).toBe('repair');
-            expect(request.feedback).toContain('timed out');
-            return generalImageTestTurn(request, {
-              kind: 'experiment',
-              program: 'def edit(images, context):\n    return images  # pass 2',
-              explanation: 'Second local pass.',
-              requirementIds: ['req-1'],
-            });
-          }
-          // Turn 4 (repair #3): second repair-turn deadline in the same task -> stop immediately.
-          if (plannerTurn === 4) {
             expect(request.routing.route).toBe('repair');
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
           }
@@ -691,9 +675,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
       cancel: vi.fn(async () => undefined),
     };
-    const gate = vi.fn(async (cand: { id: string }) => cand.id === 'candidate-1'
-      ? { pass: true, failures: [], measured: ['de_p95'] }
-      : { pass: false, failures: ['product-drift'], measured: ['de_p95'] });
+    const gate = vi.fn(async () => ({ pass: true, failures: [], measured: ['de_p95'] }));
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
@@ -713,7 +695,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     const view = controller.getSnapshot();
     controller.dispose();
-    expect(plannerTurn).toBe(4);
+    expect(plannerTurn).toBe(2);
     expect(view.phase).toBe('partial');
     expect(view.terminalReason).toBe('stalled-no-progress');
     expect(view.selectedCandidateId).toBe('candidate-1');
@@ -723,5 +705,252 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
       stopReason: 'stalled-no-progress',
       gate: { pass: true },
     });
+  });
+
+  it('retries once on a repair-turn deadline when no gate-passing candidate is in hand yet, then stops on the second deadline', async () => {
+    let plannerTurn = 0;
+    let expIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-repair-deadlines-no-pass',
+        runtime: 'ready' as const,
+        provider: 'agy-cli',
+        model: 'gemini-4-carbon-low',
+        providerReady: true,
+        modelRouting: {
+          ...GENERAL_IMAGE_TEST_POLICY,
+          plannerProvider: 'agy-cli' as const,
+          plannerAdapterRevision: 'agy-cli-acp-v1' as const,
+          maxRepairCallsPerTask: 10,
+        },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1 || plannerTurn === 3) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: `def edit(images, context):\n    return images  # pass ${plannerTurn}`,
+              explanation: `Local pass ${plannerTurn}.`,
+              requirementIds: ['req-1'],
+            });
+          }
+          if (plannerTurn === 2 || plannerTurn === 4) {
+            expect(request.routing.route).toBe('repair');
+            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+          }
+          throw new Error(`unexpected planner turn ${String(plannerTurn)}`);
+        }
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Needs further revision.',
+          issues: ['Contact shading incomplete.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: shadowProgressPixels(++expIndex),
+        report: { summary: `Pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate = vi.fn(async () => ({ pass: false, failures: ['product-drift'], measured: ['de_p95'] }));
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'repair-deadlines-no-pass',
+      deliveryPolicy: { gate },
+    });
+
+    await controller.start({
+      goal: 'Make the edited photo look realistic.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    expect(plannerTurn).toBe(4);
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+  });
+
+  it('does not reset reviseStall on a regression or a restart from source after a paid image-edit', async () => {
+    let planTurn = 0;
+    let expIndex = 0;
+    const maskBytes = new Uint8Array(W * H * 4);
+    for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) maskBytes[(y * W + x) * 4 + 3] = 255;
+    const mask: GeneralImageAsset = { id: 'mask', name: 'panes', role: 'mask', ...encodeGeneralImagePixels(W, H, maskBytes)! };
+    const maskedPixels = (step: number) => {
+      const bytes = new Uint8Array(sourceBytes);
+      // Large pixel shifts on each pass that previously tricked visualImproved into resetting reviseStall.
+      const v = Math.max(0, 150 - step * 35);
+      for (let y = 6; y < 14; y++) for (let x = 6; x < 14; x++) bytes.set([v, v, v, 255], (y * W + x) * 4);
+      return encodeGeneralImagePixels(W, H, bytes)!;
+    };
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-revise-stall-no-reset',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          planTurn += 1;
+          if (planTurn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              sourceAssetId: 'source',
+              maskAssetId: 'mask',
+              prompt: 'LOCAL EDIT: Clean panel.',
+              explanation: 'Initial paid edit.',
+              requirementIds: ['req-1'],
+            });
+          }
+          // Subsequent turns restart from source instead of refining REPAIR.
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # restart ${planTurn}`,
+            explanation: `Restart from source ${planTurn}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        // Critic reports equal or worse findings while pixels shift strongly.
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Panel still defective.',
+          issues: ['Defect persists.', 'Added speck on bezel.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: maskedPixels(++expIndex + 1),
+        report: { summary: `Restart pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: maskedPixels(1),
+        summary: 'Initial image-edit candidate.',
+        measurements: {},
+        chargedMicros: 50_000,
+        reservedMicros: 1_500_000,
+        costStatus: 'actual' as const,
+      })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate = vi.fn(async (cand: { id: string }) => cand.id === 'candidate-1'
+      ? { pass: true, failures: [], measured: ['de_p95'] }
+      : { pass: false, failures: ['product-drift'], measured: ['de_p95'] });
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'revise-stall-no-reset',
+      maxAutoImageRepairs: 1,
+      maxFruitlessOnDeviceExperiments: null,
+      maxStalledReviseRounds: 2,
+      deliveryPolicy: { gate },
+    });
+
+    await controller.start({
+      goal: 'Remove the red promotional text.',
+      assets: [source, mask],
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 3_000_000,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    // Baseline candidate-1 + 2 stalled source-restart regressions -> stop at 3 candidates and deliver candidate-1.
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.candidates).toHaveLength(3);
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
+  });
+
+  it('stops on repeated sandbox refusals of the same kind and delivers the best gate-passing candidate', async () => {
+    let plannerTurn = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-repeated-refusals',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'replay-planner',
+        providerReady: true,
+        modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 10 },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # turn ${plannerTurn}`,
+            explanation: `Attempt ${plannerTurn}.`,
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Needs minor repair.',
+          issues: ['Faint haze remains.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn()
+        .mockResolvedValueOnce({
+          kind: 'candidate' as const,
+          pixels: shadowProgressPixels(1),
+          report: { summary: 'Initial clean candidate.', measurements: {} },
+        })
+        .mockResolvedValue({
+          kind: 'refused' as const,
+          diagnostic: { stage: 'compile' as const, code: 'resource-limit' as const, exceptionClass: null, programLine: null },
+        }),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate = vi.fn(async () => ({ pass: true, failures: [], measured: ['de_p95'] }));
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'repeated-sandbox-refusal',
+      deliveryPolicy: { gate },
+    });
+
+    await controller.start({
+      goal: 'Remove the red promotional text.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    // Turn 1 -> candidate-1 (gate PASS); Turn 2 -> compile:resource-limit (#1); Turn 3 -> compile:resource-limit (#2) -> stop!
+    expect(plannerTurn).toBe(3);
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.summary).toContain('compile:resource-limit');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
   });
 });

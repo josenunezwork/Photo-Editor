@@ -168,7 +168,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             }
             // The runner keeps one fact from a failed stream: whether the CLI said its usage limit was reached.
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
-            throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : null);
+            throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `codex-cli:process:${process.failure ?? 'exit'}`, result.usageLimited ? 'provider-rate-limited' : process.failure === 'deadline' ? 'turn-deadline' : null);
           }
           stage = 'admission';
           const admission = admitCodexStream(result.stdout, result.lastMessage, request);
@@ -187,7 +187,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           }
           if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
           if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline');
+          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline', 'turn-deadline');
           delivered = true; stage = 'validated';
           turnResult = { proposal: admission.proposal, receipt };
           break;

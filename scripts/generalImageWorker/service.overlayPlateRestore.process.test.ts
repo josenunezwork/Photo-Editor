@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalI
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { createGeneralImageHostQualityReview } from '@/automationRuntime/generalImage/generalImageQualityReview';
-import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { createGeneralImageWorkerService, GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { getVerifiedOverlayPlateReview } from './workingInputReview';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
@@ -568,5 +568,24 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     expect(Array.from(out.subarray((12 * FW + 12) * 4, (12 * FW + 12) * 4 + 4))).toEqual([135, 133, 131, 255]);
     // Pixel (44, 44) outside finding_mask (inside the wider edit mask) was clamped bit-exact to REPAIR ([120,118,116,255]), not [255,255,255,255].
     expect(Array.from(out.subarray((44 * FW + 44) * 4, (44 * FW + 44) * 4 + 4))).toEqual([120, 118, 116, 255]);
+
+    // A subsequent post-candidate planner repair turn is capped at GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS (90 s).
+    let observedDeadlineAt: number | undefined;
+    const beforeCall = Date.now();
+    vi.mocked(backend.propose).mockImplementationOnce(async (request, _signal, deadlineAt) => {
+      observedDeadlineAt = deadlineAt;
+      return {
+        proposal: { kind: 'finish' as const, outcome: 'partial' as const, summary: 'Done.', unmet: [] },
+        receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+      };
+    });
+    const repairTurnResp = await call('turn', {
+      ...plannerTurn,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      step: 3,
+    });
+    expect(repairTurnResp.status).toBe(200);
+    expect(observedDeadlineAt).toBeDefined();
+    expect(observedDeadlineAt! - beforeCall).toBeLessThanOrEqual(GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS + 2_000);
   });
 });

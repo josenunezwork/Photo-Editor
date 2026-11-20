@@ -880,6 +880,28 @@ function preserveLocalRepairOutcome(
   return verifyWorkingImagePreservation(sourceAsset, localRepair.pixels, result.pixels, permissionMask, localRepair.effectiveMask) ? result : null;
 }
 
+/** Cap on post-candidate planner repair turns so runaway thinking settles promptly when a candidate exists. */
+export const GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS = 90_000;
+
+/** Bounds the deadline handed to a model turn, capping post-candidate planner repair turns to 90 s. */
+function resolveModelTurnDeadline(
+  requestDeadline: number,
+  grant: { readonly expires: number; readonly successfulImageCalls: number; readonly experiments: number },
+  parsed: GeneralImageModelRequest,
+): number {
+  const base = Math.min(requestDeadline, grant.expires);
+  const isPostCandidateRepair = parsed.role === 'planner'
+    && parsed.routing.route === 'repair'
+    && (
+      grant.successfulImageCalls > 0
+      || grant.experiments > 0
+      || parsed.localRepairInput !== undefined
+      || parsed.repairInput !== undefined
+      || parsed.previews.some(preview => preview.role === 'candidate')
+    );
+  return isPostCandidateRepair ? Math.min(base, Date.now() + GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS) : base;
+}
+
 function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageRegionCapability[] {
   return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }] : [];
 }
@@ -2691,7 +2713,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         grant.repairCalls += Number(parsed.routing.route === 'repair');
         armTaskDeadline(grant);
         try {
-          const rawResult=await options.backend.propose(backendRequest, opSignal, Math.min(requestDeadline, grant.expires));
+          const rawResult=await options.backend.propose(backendRequest, opSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed));
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);

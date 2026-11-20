@@ -2529,8 +2529,8 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }
   });
 
-  it('retries a chain image-edit once on a not-billed pre-image upstream failure (both HTTP 5xx and HTTP 400) on the same targetRegionId', async () => {
-    for (const kind of ['unknown', 'input'] as const) {
+  it('retries a chain image-edit once on a transient not-billed pre-image upstream failure (HTTP 5xx / rate) but never auto-retries HTTP 400 input/invalid prompts identically', async () => {
+    for (const kind of ['unknown', 'rate', 'input', 'invalid'] as const) {
       const f = makeTaskFixture({ criticVerdict: 'accept' });
       const checkpointSha256 = 'c'.repeat(64);
       const regionCapabilities = [{
@@ -2581,9 +2581,14 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
         targetRegionId: 'region_1_1',
         feedback: 'Region chain completed.',
       }));
+      let plannerCalls = 0;
       vi.mocked(f.worker.propose).mockImplementation(async request => {
         if (request.role === 'critic') {
           return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Clean.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+        }
+        plannerCalls += 1;
+        if (plannerCalls > 1) {
+          return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stop after non-retryable 400.', unmet: ['req-1'] });
         }
         return generalImageTestTurn(request, {
           kind: 'chain',
@@ -2631,10 +2636,15 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
           maxModelCostMicros: 5_000_000,
         });
         const snap = f.controller.getSnapshot();
-        expect(snap.phase).toBe('ready');
-        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
-        expect(snap.imageCostMicros).toBe(49_000);
-        expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(true);
+        if (kind === 'unknown' || kind === 'rate') {
+          expect(snap.phase).toBe('ready');
+          expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+          expect(snap.imageCostMicros).toBe(49_000);
+          expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(true);
+        } else {
+          expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+          expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(false);
+        }
       } finally {
         f.controller.dispose();
       }

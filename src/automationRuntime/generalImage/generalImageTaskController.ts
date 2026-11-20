@@ -261,9 +261,8 @@ function isRetryablePreImageUpstreamFailure(classified: GeneralImageImageService
     return false;
   }
   if (classified.receipt?.usageStatus === 'not-billed-provider-docs') {
-    // Provider-documented $0 pre-image failures (transient 5xx, timeouts, rate, or non-policy 400, no usage, no local refusal reason)
-    // retry once unless the failure blocks the provider or signals a safety/policy refusal.
-    return classified.kind === 'unknown' || classified.kind === 'invalid' || classified.kind === 'input' || classified.kind === 'rate';
+    // Provider-documented $0 pre-image failures retry once only for transient unknown/rate failures, never HTTP 400 invalid/input prompts.
+    return classified.kind === 'unknown' || classified.kind === 'rate';
   }
   if (classified.kind !== 'unknown' && classified.kind !== 'invalid') return false;
   if (classified.receipt?.usageStatus === 'estimated-failed-no-image') {
@@ -628,10 +627,13 @@ export function createGeneralImageTaskController(
     bestPeopleSsim: number | null;
     bestProductsSsim: number | null;
     anchorPixels: GeneralImagePixels;
+    anchorCitedBoxes: readonly GeneralImageInspectionRect[];
     lastPixels: GeneralImagePixels;
     cumStepMeanDe: number;
     stalled: number;
   } | null = null;
+  const candidateRestartedFromSource = new Set<string>();
+  const sandboxRefusalCounts = new Map<string, number>();
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage and per-target crop measurements per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
@@ -1599,6 +1601,7 @@ export function createGeneralImageTaskController(
     candidateRegions.clear();
     personRegionIds.clear();
     candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear();
+    candidateRestartedFromSource.clear(); sandboxRefusalCounts.clear();
     regionState = releaseGeneralImageTaskRegions(regionState);
     regionPreviews = [];
     set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, notice: null, regions: Object.freeze([]), regionPreviews });
@@ -1846,12 +1849,23 @@ export function createGeneralImageTaskController(
     journal('failure', error);
   };
 
-  const stopForRepairTurnDeadlines = async (run: number) => {
+  const hasGatePassingDeliverable = async (run: number): Promise<boolean> => {
+    if (!live(run) || disposed) return false;
+    if (currentIncumbent() !== null) return true;
+    let effort = bestEffortNow();
+    if (effort && effort.pending.length > 0) {
+      await Promise.allSettled(effort.pending);
+      if (!live(run) || disposed) return false;
+      effort = bestEffortNow();
+    }
+    return effort?.pick !== null && effort?.pick !== undefined;
+  };
+
+  const settleStalledConvergence = async (run: number, explanation: string) => {
     if (!live(run) || disposed) return;
     if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
     releaseHeld(); running = false; endDeadline();
     restoreIncumbent();
-    const explanation = 'Stopped early after two planner repair turns reached their time limit without returning a reply.';
     const unmetList = Object.freeze([...new Set([...view.unmet, explanation])]);
     const incumbent = currentIncumbent();
     if (incumbent !== null) {
@@ -1886,6 +1900,18 @@ export function createGeneralImageTaskController(
     journal('failure', explanation);
     recordTask('partial');
     if (effort) followPendingGates(effort.pending, 'stalled-no-progress', 'stalled-no-progress');
+  };
+
+  const stopForRepairTurnDeadlines = async (run: number) => {
+    const explanation = repairTurnDeadlines <= 1
+      ? 'Stopped early after a post-candidate planner repair turn reached its time limit; delivering the best gate-passing candidate.'
+      : 'Stopped early after two planner repair turns reached their time limit without returning a reply.';
+    await settleStalledConvergence(run, explanation);
+  };
+
+  const stopForRepeatedSandboxRefusals = async (run: number, refusalKey: string, count: number) => {
+    const explanation = `Stopped early after ${count} repeated local sandbox refusals of the same kind (${refusalKey}).`;
+    await settleStalledConvergence(run, explanation);
   };
 
   class ModelAdmissionError extends Error { constructor(message: string, readonly reason: GeneralImageTaskTerminalReason, readonly refusalCause: GeneralImageModelRefusalCause | null = null) { super(message); } }
@@ -3297,6 +3323,12 @@ export function createGeneralImageTaskController(
         }
 
         if (maxStalledReviseRounds !== null && maxStalledReviseRounds > 0) {
+        const citedBoxes = openFindings.map(({ bbox }) => ({
+          x: bbox.x * revisioned.pixels.width,
+          y: bbox.y * revisioned.pixels.height,
+          width: bbox.width * revisioned.pixels.width,
+          height: bbox.height * revisioned.pixels.height,
+        }));
         if (reviseStall === null || reviseStall.taskId !== view.taskId || reviseStall.revision !== revision) {
           reviseStall = {
             taskId: view.taskId,
@@ -3313,11 +3345,22 @@ export function createGeneralImageTaskController(
             bestPeopleSsim: peopleSsim,
             bestProductsSsim: productsSsim,
             anchorPixels: revisioned.pixels,
+            anchorCitedBoxes: citedBoxes,
             lastPixels: revisioned.pixels,
             cumStepMeanDe: 0,
             stalled: 0,
           };
         } else {
+          const restartedFromSource = candidateRestartedFromSource.has(revisioned.id);
+          const gateRegressed = gateSettled && (
+            (reviseStall.bestGatePass && !gatePass)
+            || gateFailureCount > reviseStall.bestGateFailures
+          );
+          const criticRegressed = met.length < reviseStall.bestMet || (hasQuality && (
+            criticalCount > reviseStall.bestCritical
+            || (criticalCount === reviseStall.bestCritical && majorCount > reviseStall.bestMajor)
+            || (criticalCount === reviseStall.bestCritical && majorCount === reviseStall.bestMajor && openCount > reviseStall.bestOpen)
+          ));
           // 1. Critic score progress: more requirements met, fewer critical/major/open findings, or smaller finding area.
           const criticImproved = met.length > reviseStall.bestMet
             || (hasQuality && (
@@ -3335,24 +3378,26 @@ export function createGeneralImageTaskController(
             || (peopleSsim !== null && reviseStall.bestPeopleSsim !== null && peopleSsim >= reviseStall.bestPeopleSsim + 0.01)
             || (productsSsim !== null && reviseStall.bestProductsSsim !== null && productsSsim >= reviseStall.bestProductsSsim + 0.01)
           );
-          // 3. Monotonic cited-area visual progress (even when critic wording repeats while pixels measurably improve).
-          const citedBoxes = openFindings.map(({ bbox }) => ({
-            x: bbox.x * revisioned.pixels.width,
-            y: bbox.y * revisioned.pixels.height,
-            width: bbox.width * revisioned.pixels.width,
-            height: bbox.height * revisioned.pixels.height,
-          }));
-          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, citedBoxes);
+          // 3. Monotonic cited-area visual progress measured on the anchor's cited boxes, never reset on regression or source restart.
+          const measureBoxes = reviseStall.anchorCitedBoxes.length > 0 ? reviseStall.anchorCitedBoxes : citedBoxes;
+          const stepChange = generalImageCitedAreaChange(reviseStall.lastPixels, revisioned.pixels, measureBoxes);
           const nextCumStep = reviseStall.cumStepMeanDe + (stepChange?.meanDeltaE ?? 0);
-          const netChange = generalImageCitedAreaChange(reviseStall.anchorPixels, revisioned.pixels, citedBoxes);
+          const netChange = generalImageCitedAreaChange(reviseStall.anchorPixels, revisioned.pixels, measureBoxes);
           const monotonicity = netChange && nextCumStep > 1e-6 ? netChange.meanDeltaE / nextCumStep : 0;
-          const visualImproved = netChange !== null
+          const visualImproved = !restartedFromSource
+            && !gateRegressed
+            && !criticRegressed
+            && netChange !== null
             && monotonicity >= 0.7
             && (netChange.meanDeltaE >= 1.5 || (netChange.activePixels > 0 && netChange.activeMeanDeltaE >= 5.0));
 
           const minOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.min(a, b);
           const maxOpt = (a: number | null, b: number | null) => a === null ? b : b === null ? a : Math.max(a, b);
-          if (criticImproved || gateImproved || visualImproved) {
+          const mayResetStall = !gateRegressed
+            && !criticRegressed
+            && (!restartedFromSource || (gateSettled && gatePass && !reviseStall.bestGatePass))
+            && (criticImproved || gateImproved || visualImproved);
+          if (mayResetStall) {
             reviseStall = {
               taskId: view.taskId,
               revision,
@@ -3368,6 +3413,7 @@ export function createGeneralImageTaskController(
               bestPeopleSsim: maxOpt(reviseStall.bestPeopleSsim, peopleSsim),
               bestProductsSsim: maxOpt(reviseStall.bestProductsSsim, productsSsim),
               anchorPixels: revisioned.pixels,
+              anchorCitedBoxes: citedBoxes,
               lastPixels: revisioned.pixels,
               cumStepMeanDe: 0,
               stalled: 0,
@@ -3641,7 +3687,9 @@ export function createGeneralImageTaskController(
             && error.refusalCause === 'turn-deadline'
           ) {
             repairTurnDeadlines += 1;
-            if (repairTurnDeadlines < MAX_REPAIR_TURN_DEADLINES_PER_TASK) {
+            const hasPassingCandidate = await hasGatePassingDeliverable(runEpoch);
+            if (!live(runEpoch)) return;
+            if (!hasPassingCandidate && repairTurnDeadlines < MAX_REPAIR_TURN_DEADLINES_PER_TASK) {
               const note = 'A planner repair turn reached its time limit before returning a reply; trying one more repair turn.';
               journal('failure', note);
               feedback = 'Your previous repair turn timed out before replying. Return one concise, bounded repair action or finish now.';
@@ -4618,6 +4666,7 @@ export function createGeneralImageTaskController(
       let localRepairCandidate: GeneralImageCandidate | null = null;
       let continuationParent: GeneralImageContinuationParent | null = null;
       let attemptKind: 'experiment' | 'image-edit';
+      let attemptRestartedFromSource = false;
       const claimed = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? requirementIds(proposal.requirementIds, view.requirements) : [];
       if ((proposal.kind === 'experiment' || proposal.kind === 'image-edit') && proposal.targetRegionId !== undefined) {
         const targetRegion = regionState.resources.get(proposal.targetRegionId);
@@ -4701,6 +4750,7 @@ export function createGeneralImageTaskController(
                 ? 'source(restart)'
                 : 'source';
         activeAttemptMeta = { baseLabel: experimentBaseLabel, helpers: extractGeneralImageHelperNames(candidateProgram) };
+        attemptRestartedFromSource = !localSelection && !regionSelection && (paidImageCandidateIds.size > 0 || repairCandidate() !== null);
         attemptKind = 'experiment';
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const active = beginRequest('experiment');
@@ -4759,6 +4809,7 @@ export function createGeneralImageTaskController(
         if (!live(runEpoch)) return;
         if (usesCurrent && (!currentWorking || currentIncumbent()?.id !== incumbent?.id || requestRevision !== view.intentRevision || pendingDirection !== null)) { feedback = WORKING_COPY.stale; continue; }
         workingBase = repairSelection?.input.pixels ?? currentWorking?.pixels ?? null;
+        attemptRestartedFromSource = !usesRepair && !usesCurrent && (paidImageCandidateIds.size > 0 || repairCandidate() !== null);
         activeAttemptMeta = {
           baseLabel: usesRepair && repairParent
             ? `REPAIR(${repairParent.id})`
@@ -5148,14 +5199,28 @@ export function createGeneralImageTaskController(
         if (candidateProgram !== null && lastProgram.length === 0 && result.diagnostic.stage !== 'compile' && result.diagnostic.code !== 'deadline') {
           lastFailedProgram = candidateProgram;
         }
-        activeAttemptMeta = { ...(activeAttemptMeta ?? { baseLabel: 'source', helpers: Object.freeze([]) }), failureReason: formatGeneralImageRefusalReason(result.diagnostic) };
+        const refusalKey = formatGeneralImageRefusalReason(result.diagnostic);
+        const refusalCount = (sandboxRefusalCounts.get(refusalKey) ?? 0) + 1;
+        sandboxRefusalCounts.set(refusalKey, refusalCount);
+        activeAttemptMeta = { ...(activeAttemptMeta ?? { baseLabel: 'source', helpers: Object.freeze([]) }), failureReason: refusalKey };
         retainObservation({ diagnostic: result.diagnostic }, requestRevision);
         const summary = diagnosticText(result.diagnostic);
         recordAttempt(attemptKind, 'refused', claimed, null, summary);
         journal('failure', summary);
+        if (refusalCount >= 2) {
+          const hasPassingCandidate = await hasGatePassingDeliverable(runEpoch);
+          if (!live(runEpoch)) return;
+          if (hasPassingCandidate || refusalCount >= 3) {
+            await stopForRepeatedSandboxRefusals(runEpoch, refusalKey, refusalCount);
+            return;
+          }
+          feedback = `${summary} Refusal ${refusalKey} has occurred ${refusalCount} times; do not repeat this failing script pattern — switch approaches or finish.`;
+          continue;
+        }
         feedback = summary;
         continue;
       }
+      sandboxRefusalCounts.clear();
       if (proposal.kind === 'experiment' && candidateProgram !== null) { lastProgram = candidateProgram; lastFailedProgram = ''; }
       const candidateShape = requirementShape();
       if (pendingMethod?.execution.preparation) {
@@ -5183,6 +5248,7 @@ export function createGeneralImageTaskController(
       if (candidate === null) { retainObservation({ report: result.report }, requestRevision); recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
       retainObservation({ report: result.report }, requestRevision, candidate.id);
       if (attemptKind === 'image-edit') paidImageCandidateIds.add(candidate.id);
+      if (attemptRestartedFromSource) candidateRestartedFromSource.add(candidate.id);
       let continuationAssociated = false;
       const contextForOutput = workingContext();
       if (contextForOutput && pendingMethod === null && result.workingOutput && (parseGeneralImageWorkingInputCapability(status?.workingInput)?.ready === true || isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input') || isGeneralImageWorkerFeatureReady(status, 'current-region-input'))) {
@@ -5561,7 +5627,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; activeAttemptMeta = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; activeAttemptMeta = null; candidateRestartedFromSource.clear(); sandboxRefusalCounts.clear(); repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       const preparedApprovedRefs: (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
       for (const entry of nextInput.approvedImageReferences ?? []) {
         const refAsset = nextInput.assets.find(asset => asset.id === entry.assetId && asset.role === 'reference');

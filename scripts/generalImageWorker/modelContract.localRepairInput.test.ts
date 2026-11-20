@@ -177,4 +177,19 @@ describe('reviewed local repair integration model contract', () => {
     expect(JSON.stringify(contract)).not.toContain('private');
     unavailable(critic);
   });
+
+  it('adds <= 80 lines guidance and rejects oversized (> 8000 char) Python scripts on post-candidate repair turns', () => {
+    const postCandidateRepair: GeneralImageModelRequest = {
+      ...ready,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+    };
+    const contract = prepareGeneralImageModelContract(postCandidateRepair);
+    expect(contract.turnGuidance).toContain('<= 80 lines');
+    const shortProgram = { proposal: { ...integrate.proposal, program: 'def edit(images, context):\n    return images["REPAIR"].copy()' } };
+    expect(validateGeneralImageModelProposal(shortProgram, postCandidateRepair)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
+    const hugeProgram = { proposal: { ...integrate.proposal, program: `def edit(images, context):\n    # ${'a'.repeat(8100)}\n    return images["REPAIR"].copy()` } };
+    let thrown: unknown;
+    try { validateGeneralImageModelProposal(hugeProgram, postCandidateRepair); } catch (error) { thrown = error; }
+    expect(thrown).toMatchObject({ reason: 'invalid-proposal', detail: expect.stringContaining('8000') });
+  });
 });

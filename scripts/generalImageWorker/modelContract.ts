@@ -1398,6 +1398,19 @@ export function generalImageModelInputParts(contract: GeneralImagePreparedModelC
   ];
 }
 
+const POST_CANDIDATE_REPAIR_PROGRAM_LIMIT = 8_000;
+const POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE = ' Post-candidate repairs compose built-in helpers and masks in <= 80 lines; never write bespoke pixel solvers from scratch.';
+
+function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolean {
+  return request.role === 'planner'
+    && request.routing.route === 'repair'
+    && (
+      request.localRepairInput !== undefined
+      || request.repairInput !== undefined
+      || request.previews.some(preview => preview.role === 'candidate')
+    );
+}
+
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
@@ -1453,6 +1466,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     priorOpenFindingsGuidance(request, quality !== null),
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
+    (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_SHADOW_FEEDBACK_RE) ? contactShadowPlannerGuidance() : ''),
@@ -1502,6 +1516,9 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   if (request.role === 'planner' && (upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request) || isCornerBadgeFleckRepair(request))
     && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants' || chainProposal?.edit != null)) {
     throw notAllowed(proposal);
+  }
+  if (isPostCandidateRepairRequest(request) && proposal.kind === 'experiment' && proposal.program.length > POST_CANDIDATE_REPAIR_PROGRAM_LIMIT) {
+    throw new GeneralImageModelTurnError('invalid-proposal', null, 'post-candidate repair program exceeds 8000 characters');
   }
   if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);
