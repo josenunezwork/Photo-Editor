@@ -1,7 +1,18 @@
 import type { ProjectMethodNativePixels } from './projectMethodNativePixels';
 import { readExactDataRecord, readDenseDataArray } from '@/lib/automation/core/exactData';
 import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
-import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
+import type {
+  LocalMethodAppliedCapability,
+  LocalMethodCandidate,
+  LocalMethodCapabilityVerdictRecord,
+  LocalMethodFailedCapability,
+  LocalMethodReceipt,
+} from '@/lib/automation/generalImage/methodLocalRunner';
+export type {
+  LocalMethodAppliedCapability,
+  LocalMethodCapabilityVerdictRecord,
+  LocalMethodFailedCapability,
+};
 import type { GeneralImageMethodApprovedMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { MAX_REPLACEMENT_EPOCHS, type ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 

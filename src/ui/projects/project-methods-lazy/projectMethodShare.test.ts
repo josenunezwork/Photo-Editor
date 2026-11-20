@@ -974,3 +974,44 @@ it('prepareProjectLookReproof refreshes stale capability runtimeDigests to the i
   expect(rebound![0]!.proofDigest).toBe(binding.proofDigest);
   expect(await verifyMethodCapabilityBindingDigests(rebound![0]!)).toBe(true);
 }, 30_000);
+
+it('carries capabilityProofs and capabilityVerificationBundles across prepareProjectLookReproof and cross-project reuse', async () => {
+  await saveProject({ id: 'src-cap-proj', name: 'Source Cap Project', createdAt: 1, updatedAt: 2, documents: [] });
+  const { savedCap, bundle, versionWithCap, context, proof } = await makeCapabilityLookFixture();
+  expect(await saveProvenProjectMethod('src-cap-proj', context, proof, {
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    capabilityVerificationBundles: { 'cap-room-triage': bundle },
+  })).toBe('saved');
+
+  // Cross-project reuse carries capabilityProofs and capabilityVerificationBundles onto OtherProjectSavedLook and ImportedProjectLook.
+  const otherLooks = await readOtherProjectMethods('dest-proj');
+  expect(otherLooks).toHaveLength(1);
+  expect(otherLooks[0]?.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(otherLooks[0]?.capabilityVerificationBundles?.['cap-room-triage']?.task.capabilityId).toBe('cap-room-triage');
+  const imported = await prepareImportedProjectLook(otherLooks[0]!.version.definition, {
+    name: otherLooks[0]!.name,
+    parameters: otherLooks[0]!.proof.parameters,
+    sourceProjectName: otherLooks[0]!.projectName,
+    model: otherLooks[0]!.version.provenance.model,
+    capabilityProofs: otherLooks[0]!.capabilityProofs,
+    capabilityVerificationBundles: otherLooks[0]!.capabilityVerificationBundles,
+  });
+  expect(imported?.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(imported?.capabilityVerificationBundles?.['cap-room-triage']?.task.capabilityId).toBe('cap-room-triage');
+  expect(imported?.settings.capabilities).toHaveLength(1);
+
+  // Reproof preserves capabilityProofs and capabilityVerificationBundles from the saved version entry.
+  const entry = {
+    version: versionWithCap,
+    proof,
+    stale: false,
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    capabilityVerificationBundles: { 'cap-room-triage': bundle },
+  };
+  const retried = await prepareProjectLookReproof(
+    { methodId: versionWithCap.methodId, name: versionWithCap.definition.name, versions: [entry] },
+    entry,
+  );
+  expect(retried?.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(retried?.capabilityVerificationBundles?.['cap-room-triage']?.task.capabilityId).toBe('cap-room-triage');
+}, 30_000);

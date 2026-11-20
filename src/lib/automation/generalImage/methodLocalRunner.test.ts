@@ -3418,4 +3418,249 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
       await session.close();
     }
   }, 60_000);
+
+  it('skips disabled capabilities without opening sandboxes, records appliedCapabilities and failedCapability, and fixes resolveMethodSubject learned-mark parity', async () => {
+    const { resolveMethodSubject } = await import('./methodLocalSam');
+    const { parseStoredGeneralImageMethodDefinition } = await import('./methodProtocol');
+    const base = await whiteMethod();
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+    const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
+
+    // 1. Disabled verdict capability never executes or opens a sandbox.
+    const disabledVerdict = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-disabled-hold',
+      name: 'Hold everything',
+      sentence: 'Would hold every photo if enabled.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 0; o[1] = 2; return o; }',
+      proofDigest: '1'.repeat(64),
+      enabled: false,
+    });
+    const openSpy = vi.fn(openNode);
+    const cleanPhoto = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 44, y: 24, w: 152, h: 168 }, withMark: false });
+    const disabledLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 },
+        capabilities: [disabledVerdict],
+      },
+    };
+    const disabledRes = await runLocalMethod(disabledLook, cleanPhoto, {}, undefined, { openCapabilitySandbox: openSpy });
+    expect(disabledRes.status).toBe('checks-passed');
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(disabledRes.receipt.appliedCapabilities).toBeUndefined();
+    expect(disabledRes.receipt.failedCapability).toBeUndefined();
+
+    // 2. Enabled exclusion-mask records `acted: false` on zero pixels and `acted: true` when pixels are erased.
+    const zeroMaskCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-zero-margin',
+      name: 'Clean empty margin',
+      sentence: 'Returns an empty mask when no mark is present.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'corners', maxChangedFraction: 0.1 },
+      limits,
+      source: 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }',
+      proofDigest: '2'.repeat(64),
+    });
+    const zeroLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 },
+        capabilities: [zeroMaskCap],
+      },
+    };
+    const zeroRes = await runLocalMethod(zeroLook, cleanPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(zeroRes.status).toBe('checks-passed');
+    expect(zeroRes.receipt.appliedCapabilities).toEqual([
+      { capabilityId: 'cap-zero-margin', name: 'Clean empty margin', outputKind: 'exclusion-mask', acted: false },
+    ]);
+
+    // 3. Bug 3 parity: `resolveMethodSubject` validates learned corner-logo evidence against untouched `source`
+    // before applying the pre-subject exclusion mask, preventing false `invalid-mark-evidence` refusals.
+    const m1 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 44, y: 24, w: 152, h: 168 }, withMark: true });
+    const m2 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] }, withMark: true });
+    const m3 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] }, withMark: true });
+    const learnedSet = learnBrandMarks([m1, m2, m3]);
+    const evM1 = await buildLocalMethodMarkEvidence(m1, learnedSet);
+    expect(evM1?.mark).toBeTruthy();
+    const markBox = evM1!.mark!.box;
+    const cornerMaskCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-clean-corner-badge',
+      name: 'Clean corner badge',
+      sentence: 'Clears the learned bottom-right corner mark.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'corners', maxChangedFraction: 0.1 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = ${markBox.y}; y < ${markBox.y + markBox.height}; y++) {
+          for (let x = ${markBox.x}; x < ${markBox.x + markBox.width}; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: '3'.repeat(64),
+    });
+    const cornerLook = parseStoredGeneralImageMethodDefinition({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 },
+        logos: { policy: 'remove' as const },
+        capabilities: [cornerMaskCap],
+      },
+    })!;
+    if (cornerLook.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const resolvedSubject = await resolveMethodSubject(cornerLook.artifact, { ...m1, markEvidence: evM1 }, {
+      openCapabilitySandbox: openNode,
+    });
+    expect(resolvedSubject.evidence.refusalReason).toBeUndefined();
+    expect(resolvedSubject.evidence.alpha).toBeInstanceOf(Uint8Array);
+    const runWithSamEvidence = await runLocalMethod(
+      cornerLook,
+      { ...m1, markEvidence: evM1, evidence: resolvedSubject.evidence },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(runWithSamEvidence.status).toBe('checks-passed');
+    expect(runWithSamEvidence.receipt.appliedCapabilities).toEqual([
+      { capabilityId: 'cap-clean-corner-badge', name: 'Clean corner badge', outputKind: 'exclusion-mask', acted: true },
+    ]);
+
+    // 4. Guard refusal populates structured `failedCapability` on both `resolveMethodSubject` and `runLocalMethod`.
+    const interiorMaskCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-touch-product',
+      name: 'Clear top heading text',
+      sentence: 'Clears top heading text on plain white margins.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.2 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = 90; y < 120; y++) {
+          for (let x = 90; x < 120; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: '4'.repeat(64),
+    });
+    const guardLook = parseStoredGeneralImageMethodDefinition({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 },
+        capabilities: [interiorMaskCap],
+      },
+    })!;
+    if (guardLook.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const guardSam = await resolveMethodSubject(guardLook.artifact, cleanPhoto, { openCapabilitySandbox: openNode });
+    expect(guardSam.evidence.refusalReason).toBe('capability-mask-touched-product');
+    expect(guardSam.evidence.failedCapability).toEqual({
+      capabilityId: 'cap-touch-product',
+      name: 'Clear top heading text',
+      outputKind: 'exclusion-mask',
+      code: 'capability-mask-touched-product',
+    });
+    expect(guardSam.record.failedCapability).toEqual(guardSam.evidence.failedCapability);
+
+    const guardRun = await runLocalMethod(guardLook, cleanPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(guardRun.status).toBe('needs-check');
+    expect(guardRun.receipt.failedCapability).toEqual({
+      capabilityId: 'cap-touch-product',
+      name: 'Clear top heading text',
+      outputKind: 'exclusion-mask',
+      code: 'capability-mask-touched-product',
+    });
+
+    // 5. Failing verdict and out-of-range measurement populate structured `failedCapability` details.
+    const verdictCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-hold-kits',
+      name: 'Hold multiple-item kits',
+      sentence: 'Holds hardware kits with several separate parts.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 0; o[1] = 2; return o; }',
+      proofDigest: '5'.repeat(64),
+    });
+    const verdictRun = await runLocalMethod(
+      { ...base, artifact: { ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 }, capabilities: [verdictCap] } },
+      cleanPhoto,
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(verdictRun.status).toBe('needs-check');
+    expect(verdictRun.receipt.failedCapability).toEqual({
+      capabilityId: 'cap-hold-kits',
+      name: 'Hold multiple-item kits',
+      outputKind: 'verdict',
+      code: 'capability-verdict',
+      reasonCode: 2,
+      reasonText: CAPABILITY_VERDICT_REASONS[2],
+    });
+
+    const measureCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-range-check',
+      name: 'Check framing metric',
+      sentence: 'Measures a single framing value.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'measurement',
+      measurementSpec: { count: 1, min: 0, max: 100 },
+      measurementPassBand: { passMin: [10], passMax: [50] },
+      limits,
+      source: 'function run(photo, std, summary) { const o = std.f64(1); o[0] = 75; return o; }',
+      proofDigest: '6'.repeat(64),
+    });
+    const measureRun = await runLocalMethod(
+      { ...base, artifact: { ...base.artifact, targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 }, capabilities: [measureCap] } },
+      cleanPhoto,
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(measureRun.status).toBe('needs-check');
+    expect(measureRun.receipt.failedCapability).toEqual({
+      capabilityId: 'cap-range-check',
+      name: 'Check framing metric',
+      outputKind: 'measurement',
+      code: 'capability-measurement-out-of-range',
+      measuredValues: [75],
+      expectedMin: [10],
+      expectedMax: [50],
+    });
+  }, 30_000);
 });

@@ -298,3 +298,58 @@ export async function readProjectPhotoLookStates(
   }
   return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
 }
+
+const CONTENT_DIGEST_HEX = /^[a-f0-9]{64}$/;
+
+/**
+ * Returns the sorted `contentDigest`s of saved versions of `methodId` in `projectId` that are still
+ * referenced by an active job, a staged candidate, or a kept/in-flight photo's Keep/Undo journal.
+ * Returns `null` if the jobs database cannot be read so callers fail closed and skip pruning.
+ */
+export async function readReferencedProjectMethodDigests(
+  projectId: string,
+  methodId: string,
+  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
+): Promise<readonly string[] | null> {
+  try {
+    const { jobs } = await database.list();
+    const referenced = new Set<string>();
+    for (const job of jobs) {
+      if (job.plan.kind !== PROJECT_METHOD_JOB_KIND
+        || job.plan.target.kind !== 'project'
+        || job.plan.target.projectId !== projectId
+        || job.plan.recipeId !== methodId) {
+        continue;
+      }
+      const versionJson = job.plan.projectMethod?.versionJson;
+      if (!versionJson) continue;
+      let digest: string | null = null;
+      try {
+        const parsed = JSON.parse(versionJson) as { contentDigest?: unknown } | null;
+        if (typeof parsed?.contentDigest === 'string' && CONTENT_DIGEST_HEX.test(parsed.contentDigest)) {
+          digest = parsed.contentDigest;
+        }
+      } catch {
+        // Malformed version JSON cannot match a valid stored digest.
+      }
+      if (!digest) continue;
+      if (!isTerminalAutomationJob(job.status)) {
+        referenced.add(digest);
+        continue;
+      }
+      const { items, corruptCount } = await database.listItems(job.id);
+      if (corruptCount > 0) {
+        referenced.add(digest);
+        continue;
+      }
+      const needsVersion = items.some(item =>
+        (item.status === 'succeeded' && Boolean(item.methodResult))
+        || Boolean(item.methodKeep && item.methodKeep.state !== 'undone'),
+      );
+      if (needsVersion) referenced.add(digest);
+    }
+    return Object.freeze([...referenced].sort());
+  } catch {
+    return null;
+  }
+}

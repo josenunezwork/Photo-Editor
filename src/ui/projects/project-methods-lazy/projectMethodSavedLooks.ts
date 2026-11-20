@@ -14,6 +14,8 @@ export interface SavedProjectMethodVersion {
   readonly provedWithLearnedMarks?: true;
   readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
+  readonly savedAt?: number;
+  readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
 }
 
 export interface SavedProjectMethod {
@@ -48,6 +50,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
       ...(meta?.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
       ...(evidenceSummary?.capabilityProofs ? { capabilityProofs: evidenceSummary.capabilityProofs } : {}),
       ...(meta?.capabilityVerificationBundles ? { capabilityVerificationBundles: meta.capabilityVerificationBundles } : {}),
+      ...(meta?.savedAt !== undefined ? { savedAt: meta.savedAt } : {}),
+      ...(meta?.capabilityUpdatedAt ? { capabilityUpdatedAt: meta.capabilityUpdatedAt } : {}),
     };
     const group = groups.get(version.methodId);
     if (group) group.push(entry);

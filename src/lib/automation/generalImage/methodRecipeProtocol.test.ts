@@ -5,13 +5,26 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
 import {
   buildMethodCapabilityBinding,
+  computeMethodCapabilityBindingDigest,
   computeMethodCapabilitySourceDigest,
   parseGeneralImageMethodRecipeArtifact,
+  setMethodCapabilityBindingEnabled,
   verifyMethodCapabilityBindingDigests,
 } from './methodRecipeProtocol';
+import { isMethodCapabilityBindingEnabled } from './methodRecipeTypes';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
 import { computeCapabilitySourceDigest } from './capability/capabilityProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
+import {
+  CORNER_LOGO_CAPABILITY,
+  RED_OVERLAY_CAPABILITY,
+  SAMPLE_MEASUREMENT_CAPABILITY,
+  SAMPLE_VERDICT_CAPABILITY,
+} from './capability/capabilityTestFixtures';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET } from './methodJsonBudgets';
+import { sampleTestVersion } from './methodSampleTestFixtures';
 import type {
   GeneralImageMethodCapabilityBinding,
   GeneralImageMethodRecipeArtifact,
@@ -290,5 +303,144 @@ describe('closed local method operations', () => {
       ...base,
       capabilities: [{ ...verdictCap, name: 'Bearer sk-secret-token-1234567890' }],
     }, parameters)).toBeNull();
+  });
+
+  it('keeps content digests byte-identical when enabled is omitted or true, and produces a distinct round-tripping digest when enabled is false', async () => {
+    const validate = new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
+    const base = artifact();
+    const verdictSource = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+    const sharedInput = {
+      capabilityId: 'cap-triage-rooms',
+      name: 'Hold room scenes',
+      sentence: 'Hold full-room installation photographs for review.',
+      runtime: 'capability-js-v1' as const,
+      stdRevision: 'capability-std-v2' as const,
+      runtimeDigest: 'b'.repeat(64),
+      stage: 'pre-check' as const,
+      inputKind: 'photo-rgba8' as const,
+      outputKind: 'verdict' as const,
+      limits,
+      source: verdictSource,
+      proofDigest: '4'.repeat(64),
+    };
+
+    const omitted = await buildMethodCapabilityBinding(sharedInput);
+    const explicitTrue = await buildMethodCapabilityBinding({ ...sharedInput, enabled: true });
+    const explicitFalse = await buildMethodCapabilityBinding({ ...sharedInput, enabled: false });
+
+    expect(Object.hasOwn(omitted, 'enabled')).toBe(false);
+    expect(Object.hasOwn(explicitTrue, 'enabled')).toBe(false);
+    expect(explicitTrue).toEqual(omitted);
+    expect(explicitTrue.contentDigest).toBe(omitted.contentDigest);
+    expect(isMethodCapabilityBindingEnabled(omitted)).toBe(true);
+    expect(isMethodCapabilityBindingEnabled({ ...omitted, enabled: true })).toBe(true);
+    expect(isMethodCapabilityBindingEnabled(explicitFalse)).toBe(false);
+
+    // Computing binding digest directly with `enabled: true` matches omitting `enabled`.
+    const { contentDigest: _d, ...omittedWithoutDigest } = omitted;
+    expect(await computeMethodCapabilityBindingDigest({ ...omittedWithoutDigest, enabled: true })).toBe(omitted.contentDigest);
+    expect(explicitFalse.enabled).toBe(false);
+    expect(explicitFalse.contentDigest).not.toBe(omitted.contentDigest);
+    expect(explicitFalse.sourceDigest).toBe(omitted.sourceDigest);
+    expect(await verifyMethodCapabilityBindingDigests(omitted)).toBe(true);
+    expect(await verifyMethodCapabilityBindingDigests({ ...omitted, enabled: true })).toBe(true);
+    expect(await verifyMethodCapabilityBindingDigests(explicitFalse)).toBe(true);
+    // Tampering `enabled: false` without updating `contentDigest` fails closed.
+    expect(await verifyMethodCapabilityBindingDigests({ ...omitted, enabled: false })).toBe(false);
+
+    // Toggling off and back on restores the exact original binding and digest.
+    const toggledOff = await setMethodCapabilityBindingEnabled(omitted, false);
+    expect(toggledOff).toEqual(explicitFalse);
+    const toggledBackOn = await setMethodCapabilityBindingEnabled(toggledOff, true);
+    expect(toggledBackOn).toEqual(omitted);
+
+    const wrap = (caps: readonly GeneralImageMethodCapabilityBinding[]) => ({
+      schema: 'general-image-method-v6' as const,
+      name: 'Studio',
+      purpose: 'Frame',
+      appliesWhen: 'Single product',
+      excludes: '',
+      guidance: '',
+      parameters: [],
+      referenceSlots: [] as const,
+      artifact: { ...base, capabilities: caps },
+    });
+
+    const digestOmitted = await digestGeneralImageMethodDefinition(wrap([omitted]));
+    const digestExplicitTrue = await digestGeneralImageMethodDefinition(wrap([{ ...omitted, enabled: true }]));
+    const digestDisabled = await digestGeneralImageMethodDefinition(wrap([explicitFalse]));
+    expect(digestExplicitTrue).toBe(digestOmitted);
+    expect(digestDisabled).not.toBe(digestOmitted);
+
+    // Parser canonicalizes `enabled: true` to omitted and round-trips `enabled: false`.
+    const parsedTrue = parseGeneralImageMethodRecipeArtifact({ ...base, capabilities: [{ ...omitted, enabled: true }] }, parameters);
+    expect(parsedTrue?.capabilities).toEqual([omitted]);
+    const disabledArtifact = { ...base, capabilities: [explicitFalse] };
+    expect(validate(disabledArtifact), JSON.stringify(validate.errors)).toBe(true);
+    expect(parseGeneralImageMethodRecipeArtifact(disabledArtifact, parameters)).toEqual(disabledArtifact);
+    // Rejects non-boolean `enabled`.
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, capabilities: [{ ...omitted, enabled: 'no' }] }, parameters)).toBeNull();
+  });
+
+  it('pins existing fixture look digests unchanged whether enabled is absent or true', async () => {
+    const baseVersion = await sampleTestVersion();
+    if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const fixtures = [
+      CORNER_LOGO_CAPABILITY,
+      RED_OVERLAY_CAPABILITY,
+      SAMPLE_MEASUREMENT_CAPABILITY,
+      SAMPLE_VERDICT_CAPABILITY,
+    ];
+    for (const fixture of fixtures) {
+      const input = {
+        capabilityId: fixture.capabilityId,
+        name: fixture.name,
+        sentence: fixture.description,
+        runtime: fixture.runtime,
+        stdRevision: fixture.stdRevision,
+        runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+        stage: fixture.stage,
+        inputKind: fixture.inputKind,
+        outputKind: fixture.outputKind,
+        ...(fixture.regionBound ? { regionBound: fixture.regionBound } : {}),
+        ...(fixture.measurementSpec ? { measurementSpec: fixture.measurementSpec } : {}),
+        limits: fixture.limits,
+        source: fixture.source,
+        ...(fixture.setReducerSource !== undefined ? { setReducerSource: fixture.setReducerSource } : {}),
+        proofDigest: '7'.repeat(64),
+      };
+      const bindingAbsent = await buildMethodCapabilityBinding(input);
+      const bindingTrue = await buildMethodCapabilityBinding({ ...input, enabled: true });
+      const bindingFalse = await buildMethodCapabilityBinding({ ...input, enabled: false });
+
+      // Raw legacy digest computed over the pre-`enabled` canonical JSON shape.
+      const legacyLookDef = {
+        ...baseVersion.definition,
+        artifact: { ...baseVersion.definition.artifact, capabilities: [bindingAbsent] },
+      };
+      const legacyDigest = await sha256Text(
+        canonicalStableJson(legacyLookDef, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET),
+        { domain: 'general-image-method-v6' },
+      );
+
+      expect(bindingTrue.contentDigest).toBe(bindingAbsent.contentDigest);
+      expect(await digestGeneralImageMethodDefinition(legacyLookDef)).toBe(legacyDigest);
+      expect(
+        await digestGeneralImageMethodDefinition({
+          ...baseVersion.definition,
+          artifact: {
+            ...baseVersion.definition.artifact,
+            capabilities: [{ ...bindingAbsent, enabled: true }],
+          },
+        }),
+      ).toBe(legacyDigest);
+      expect(
+        await digestGeneralImageMethodDefinition({
+          ...baseVersion.definition,
+          artifact: { ...baseVersion.definition.artifact, capabilities: [bindingFalse] },
+        }),
+      ).not.toBe(legacyDigest);
+    }
   });
 });

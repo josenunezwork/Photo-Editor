@@ -3,10 +3,16 @@ import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from 
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import {
+  APPLY_UPDATED_PROJECT_LOOK_LABEL,
   RETRY_STALE_PROJECT_LOOK_LABEL,
   STALE_PROJECT_LOOK_MESSAGE,
+  STALE_PROJECT_LOOK_STEPS_MESSAGE,
   STALE_PROJECT_RUN_MESSAGE,
 } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import type {
+  LocalMethodCapabilityVerdictRecord,
+  LocalMethodFailedCapability,
+} from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
@@ -21,6 +27,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
+  staleLookSteps: STALE_PROJECT_LOOK_STEPS_MESSAGE,
+  applyUpdatedLook: APPLY_UPDATED_PROJECT_LOOK_LABEL,
   staleRun: STALE_PROJECT_RUN_MESSAGE,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
@@ -358,6 +366,15 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
+  cardMaskTouchedProduct: 'Mask touched the product, so nothing was erased.',
+  cardMaskNotPlainBg: 'Mask landed on a textured or shaded area, so nothing was erased.',
+  cardMeasureOutOfRange: (val: string, min: string, max: string) => `Measured ${val} (expected ${min}–${max}).`,
+  cardMeasureOutOfRangeGeneric: 'Measured values were outside this step’s allowed range.',
+  cardSubjectMaskFailed: (detail: string) => `Proposed outline didn’t pass checks (${detail}).`,
+  cardSubjectMaskGeneric: 'Proposed outline didn’t pass safety checks.',
+  cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
+  cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
+  cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
   noResult: 'No result for this photo',
   keep: 'Keep',
   kept: 'Kept',
@@ -590,11 +607,126 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,
+  'capability-mask-touched-product': PROJECT_METHODS_COPY.cardMaskTouchedProduct,
+  'capability-mask-not-on-plain-background': PROJECT_METHODS_COPY.cardMaskNotPlainBg,
+  'capability-measurement-out-of-range': PROJECT_METHODS_COPY.cardMeasureOutOfRangeGeneric,
+  'capability-subject-mask:no-subject': PROJECT_METHODS_COPY.cardSubjectMaskFailed('no product found'),
+  'capability-subject-mask:split-subject': PROJECT_METHODS_COPY.cardSubjectMaskFailed('split into separate pieces'),
+  'capability-subject-mask:implausible-subject-size': PROJECT_METHODS_COPY.cardSubjectMaskFailed('implausible size'),
+  'capability-subject-mask:cropped-at-source-frame': PROJECT_METHODS_COPY.cardSubjectMaskFailed('cut off at the frame edge'),
+  'capability-subject-mask:person-or-animal': PROJECT_METHODS_COPY.cardSubjectMaskFailed('person or animal detected'),
+  'capability-subject-mask:edge-disagreement': PROJECT_METHODS_COPY.cardSubjectMaskFailed('disagreed with product edges'),
+  'capability-subject-mask:invalid-excluded-masks': PROJECT_METHODS_COPY.cardSubjectMaskFailed('safety check could not finish'),
+  'capability-sandbox-unavailable': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-set-summary': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-output-invalid': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-execution-failed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-fuel-exhausted': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-memory-limit': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-deadline-exceeded': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-sandbox-blocked': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-stack-overflow': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-out-of-memory': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-vm-compile-failed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-input-buffer': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-type': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-shape': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-value': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-outside-declared-region': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-exceeded-changed-fraction': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-missing-entry': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-no-set-reducer': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-async-not-allowed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-worker-message': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-reply-too-large': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-stray-output': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-worker-crashed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-frame-unavailable': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-session-closed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-definition': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-execution-error': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
 });
+
+export interface ProjectMethodCapabilityReasonContext {
+  readonly failedCapability?: LocalMethodFailedCapability;
+  readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+  readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
+}
+
+function formatCapabilityNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
+/** Resolves plain per-photo copy for a capability refusal without risking collisions with built-in token heuristics. */
+export function projectMethodCapabilityReasonText(
+  capability?: ProjectMethodCapabilityReasonContext,
+): string | null {
+  const failed = capability?.failedCapability;
+  if (failed) {
+    if (failed.outputKind === 'verdict') {
+      const verdictText = failed.reasonText?.trim()
+        || capability?.capabilityVerdicts?.find(v => !v.pass && v.capabilityId === failed.capabilityId)?.reasonText?.trim();
+      return verdictText || PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(failed.name);
+    }
+    if (failed.outputKind === 'measurement' && failed.code === 'capability-measurement-out-of-range') {
+      const vals = failed.measuredValues ?? capability?.capabilityMeasurements?.[failed.capabilityId];
+      const mins = failed.expectedMin;
+      const maxs = failed.expectedMax;
+      if (vals?.length && mins?.length && maxs?.length) {
+        let index = 0;
+        for (let i = 0; i < Math.min(vals.length, mins.length, maxs.length); i++) {
+          if (vals[i]! < mins[i]! || vals[i]! > maxs[i]!) {
+            index = i;
+            break;
+          }
+        }
+        return PROJECT_METHODS_COPY.cardMeasureOutOfRange(
+          formatCapabilityNumber(vals[index]!),
+          formatCapabilityNumber(mins[index]!),
+          formatCapabilityNumber(maxs[index]!),
+        );
+      }
+      return PROJECT_METHODS_COPY.cardMeasureOutOfRangeGeneric;
+    }
+    if (Object.hasOwn(REASONS, failed.code)) return REASONS[failed.code]!;
+    if (failed.code.startsWith('capability-subject-mask:')) return PROJECT_METHODS_COPY.cardSubjectMaskGeneric;
+    return PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+  }
+  const failedVerdict = capability?.capabilityVerdicts?.find(v => !v.pass);
+  if (failedVerdict) {
+    const verdictText = failedVerdict.reasonText.trim();
+    return verdictText || PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(failedVerdict.name);
+  }
+  return null;
+}
+
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
-export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {
+export function projectMethodReasonText(
+  failures: readonly string[],
+  subjectRoute?: string,
+  capability?: ProjectMethodCapabilityReasonContext,
+): string {
+  const structuredCapabilityReason = projectMethodCapabilityReasonText(capability);
+  if (structuredCapabilityReason) return structuredCapabilityReason;
   if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') return PROJECT_METHOD_SUBJECT_REASONS.busy;
   for (const failure of failures) {
+    // Handle all capability tokens before built-in splitting or regex heuristics so a step's
+    // human name (e.g. "Hold multiple-item kits") can never collide with built-in reason matchers.
+    if (failure.startsWith('capability-')) {
+      if (Object.hasOwn(REASONS, failure)) return REASONS[failure]!;
+      if (failure.startsWith('capability-verdict:')) {
+        const stepName = failure.slice('capability-verdict:'.length).trim();
+        const matched = capability?.capabilityVerdicts?.find(v => !v.pass && (!stepName || v.name === stepName));
+        if (matched?.reasonText.trim()) return matched.reasonText.trim();
+        return stepName
+          ? PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(stepName)
+          : PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+      }
+      if (failure.startsWith('capability-subject-mask:')) {
+        return PROJECT_METHODS_COPY.cardSubjectMaskGeneric;
+      }
+      return PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+    }
     for (const reason of failure.split('; ').reverse()) {
       if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
     }

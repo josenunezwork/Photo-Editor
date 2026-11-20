@@ -376,3 +376,197 @@ it('refuses Keep with stale-look when a staged candidate was computed under an o
   expect(proofKeepOutcomes).toEqual(['stale-look']);
   expect(s.publication.publish).not.toHaveBeenCalled();
 });
+
+it('marks unkept results stale on 0 -> 1, 1 -> 0, and enabled toggles while keeping Kept photos intact and undoable', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const {
+    buildMethodCapabilityBinding,
+    setMethodCapabilityBindingEnabled,
+  } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const { createProjectMethodSubmission } = await import('./projectMethodPlan');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+
+  const s = await setup();
+  if (s.version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const sourceCode = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+  const passSandbox = async () => ({
+    reduceSet: async () => { throw new Error('unused'); },
+    executePhoto: async () => ({ result: { kind: 'verdict' as const, pass: true, reasonCode: 0, reasonText: '' }, elapsedMs: 1, usedBytes: 8, fuelRemaining: 100 }),
+    close: async () => {},
+  });
+
+  // Run v1 (0 capabilities) across 2 photos; keep photo 0, leave photo 1 unkept.
+  await s.coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0], {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => s.version,
+  })).toEqual(['kept']);
+
+  // Add first step (0 -> 1) in v2: unkept photo 1 refuses Keep with 'stale-look', while kept photo 0 stays undoable!
+  const stepOn = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-first-step',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const v2Def = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [stepOn] } };
+  const v2Version = {
+    ...s.version,
+    version: 2,
+    parentDigest: s.version.contentDigest,
+    definition: v2Def,
+    contentDigest: await digestGeneralImageMethodDefinition(v2Def),
+  };
+
+  expect(await keepProjectMethodResults('method-job', [1], {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v2Version,
+  })).toEqual(['stale-look']);
+  expect(await undoProjectMethodResult('method-job', 0, {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v2Version,
+  })).toBe('undone');
+
+  // Run v2 (stepOn) on photo 0, then toggle off (enabled: false) in v3 and remove (1 -> 0) in v4.
+  const { sampleTestProof } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+  const { proof: v2Proof } = await sampleTestProof(v2Version, 3, { openCapabilitySandbox: passSandbox });
+  const witness0 = (await methodSampleWitness(s.sources[0]!.identity, s.sources[0]!))!;
+  const v2Sub = await createProjectMethodSubmission({
+    id: 'v2-cap-job',
+    dedupeKey: 'v2-cap-job',
+    project: s.project,
+    version: v2Version,
+    proof: v2Proof,
+    targets: [{ documentRefId: s.sources[0]!.identity, source: witness0 }],
+  });
+  const dbV2 = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `toggle-${crypto.randomUUID()}`, readProject: async () => s.project });
+  await dbV2.submit(v2Sub);
+  const coordV2 = new AutomationJobCoordinator({
+    database: dbV2,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => s.project,
+    projectMethod: { readSource: s.publication.readSource, openCapabilitySandbox: passSandbox },
+  });
+  await coordV2.runNext();
+
+  const stepOff = await setMethodCapabilityBindingEnabled(stepOn, false);
+  const v3Def = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [stepOff] } };
+  const v3Version = {
+    ...v2Version,
+    version: 3,
+    parentDigest: v2Version.contentDigest,
+    definition: v3Def,
+    contentDigest: await digestGeneralImageMethodDefinition(v3Def),
+  };
+  const v4Def = { ...s.version.definition };
+  const v4Version = {
+    ...v3Version,
+    version: 4,
+    parentDigest: v3Version.contentDigest,
+    definition: v4Def,
+    contentDigest: await digestGeneralImageMethodDefinition(v4Def),
+  };
+
+  expect(await keepProjectMethodResults('v2-cap-job', [0], {
+    database: dbV2,
+    ...s.publication,
+    currentLookVersion: async () => v3Version,
+  })).toEqual(['stale-look']);
+  expect(await keepProjectMethodResults('v2-cap-job', [0], {
+    database: dbV2,
+    ...s.publication,
+    currentLookVersion: async () => v4Version,
+  })).toEqual(['stale-look']);
+});
+
+it('version pruning never deletes a version referenced by a staged job or a kept photo Undo', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { saveProject } = await import('@/lib/library/libraryDb');
+  const { listProjectMethods } = await import('@/lib/automation/generalImage/methodLibrary');
+  const { editMethodVersion } = await import('@/lib/automation/generalImage/methodVersionModel');
+  const { sampleTestProof } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+  const { createProjectMethodSubmission } = await import('./projectMethodPlan');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { readReferencedProjectMethodDigests } = await import('./projectMethodCoverage');
+  const { saveProvenProjectMethod } = await import('@/ui/projects/project-methods-lazy/projectMethodFlow');
+
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const s = await setup();
+  await saveProject(s.project);
+
+  // Save v1, v2, v3 of the same look.
+  const v1 = s.version;
+  const v1Sample = await sampleTestProof(v1);
+  expect(await saveProvenProjectMethod(s.project.id, v1Sample.context, v1Sample.proof, { jobsDatabase: s.database })).toBe('saved');
+
+  const v2 = (await editMethodVersion(v1, [v1], { parameters: { margin: 0.11 } }))!;
+  const v2Sample = await sampleTestProof(v2);
+  expect(await saveProvenProjectMethod(s.project.id, v2Sample.context, v2Sample.proof, { jobsDatabase: s.database })).toBe('saved');
+
+  const v3 = (await editMethodVersion(v2, [v1, v2], { parameters: { margin: 0.12 } }))!;
+  const v3Sample = await sampleTestProof(v3);
+  expect(await saveProvenProjectMethod(s.project.id, v3Sample.context, v3Sample.proof, { jobsDatabase: s.database })).toBe('saved');
+
+  // Run v1 job and Keep photo 0 so v1 is needed for Undo!
+  await s.coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0], {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v3,
+  })).toEqual(['kept']);
+
+  // Stage a v2 job (unkept Ready candidate) so v2 is ALSO referenced!
+  const witness1 = (await methodSampleWitness(s.sources[1]!.identity, s.sources[1]!))!;
+  const v2Sub = await createProjectMethodSubmission({
+    id: 'v2-staged-job',
+    dedupeKey: 'v2-staged-job',
+    project: s.project,
+    version: v2,
+    proof: v2Sample.proof,
+    targets: [{ documentRefId: s.sources[1]!.identity, source: witness1 }],
+  });
+  await s.database.submit(v2Sub);
+  await s.coordinator.runNext();
+  expect((await s.database.load('v2-staged-job')).job?.status).toBe('succeeded');
+
+  const referencedBoth = await readReferencedProjectMethodDigests(s.project.id, v1.methodId, s.database);
+  expect(referencedBoth).toEqual([v1.contentDigest, v2.contentDigest].sort());
+
+  // Attempting to save v4 (parent = v3) MUST return 'quota' because v1 (kept Undo), v2 (staged job), and v3 (parent) are all needed!
+  const v4 = (await editMethodVersion(v3, [v1, v2, v3], { parameters: { margin: 0.13 } }))!;
+  const v4Sample = await sampleTestProof(v4);
+  expect(await saveProvenProjectMethod(s.project.id, v4Sample.context, v4Sample.proof, { jobsDatabase: s.database })).toBe('quota');
+  const stillAllThree = await listProjectMethods(s.project.id);
+  expect(stillAllThree.status === 'ready' && stillAllThree.methods.map(v => v.version).sort()).toEqual([1, 2, 3]);
+
+  // Now simulate only v1 being referenced (v2 has no staged job or kept photo): saving v4 prunes v2, retaining [1, 3, 4],
+  // and Undo on the kept photo from v1 still works!
+  const onlyV1Db = {
+    list: async () => ({ jobs: [(await s.database.load('method-job')).job!], corruptCount: 0 }),
+    listItems: (jobId: string) => s.database.listItems(jobId),
+  };
+  expect(await saveProvenProjectMethod(s.project.id, v4Sample.context, v4Sample.proof, { jobsDatabase: onlyV1Db })).toBe('saved');
+  const afterPrune = await listProjectMethods(s.project.id);
+  expect(afterPrune.status === 'ready' && afterPrune.methods.map(v => v.version).sort()).toEqual([1, 3, 4]);
+  expect(await undoProjectMethodResult('method-job', 0, {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v4,
+  })).toBe('undone');
+});

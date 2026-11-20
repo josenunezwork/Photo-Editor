@@ -65,27 +65,59 @@ it('requires a local proof even if an old single-sample evidence envelope is sup
   expect(await saveProjectMethod('project', initial.fence, version, () => true, { basis: 'human', requirementCount: 1 })).toEqual({ status: 'invalid' });
 });
 
-it('creates separately proven successor versions, preserves every old byte and respects the quota', async () => {
+it('creates separately proven successor versions, prunes only the oldest unreferenced version, and respects protected versions', async () => {
   const first = await sampleTestVersion(), history: GeneralImageMethodVersion[] = [];
   let version = first;
-  for (let index = 0; index < 4; index++) {
+  for (let index = 0; index < 3; index++) {
     const { context, proof } = await sampleTestProof(version);
     const list = await ready(), before = await rows();
-    expect(await saveProjectRecipeMethod('project', list.fence, context, proof, () => true)).toEqual({ status: index < 3 ? 'saved' : 'quota' });
-    if (index < 3) {
-      history.push(version);
-      const after = await rows();
-      expect(after.filter(row => before.some(b => JSON.stringify(b) === JSON.stringify(row)))).toHaveLength(before.length);
-    }
+    expect(await saveProjectRecipeMethod('project', list.fence, context, proof, () => true)).toEqual({ status: 'saved' });
+    history.push(version);
+    const after = await rows();
+    expect(after.filter(row => before.some(b => JSON.stringify(b) === JSON.stringify(row)))).toHaveLength(before.length);
     expect((await methodVersionView(context, proof, history)).canSave).toBe(false);
-    expect((await methodVersionView(context, proof, history)).saved).toBe(index < 3);
-    if (index === 3) expect((await methodVersionView(context, proof, history)).message).toBe(METHOD_MODEL_COPY.versionLimit);
+    expect((await methodVersionView(context, proof, history)).saved).toBe(true);
     const next = await editMethodVersion(version, history, { parameters: { margin: 0.11 + index * 0.01 } });
     if (!next) throw new Error('Missing successor');
     expect(next.parentDigest).toBe(version.contentDigest);
     version = next;
   }
   expect((await ready()).methods.map(v => v.version).sort()).toEqual([1, 2, 3]);
+
+  // Saving v4 when v1..v3 are unreferenced prunes v1 and retains [2, 3, 4].
+  const v4Proof = await sampleTestProof(version);
+  expect((await methodVersionView(v4Proof.context, v4Proof.proof, history)).canSave).toBe(true);
+  expect(await saveProjectRecipeMethod('project', (await ready()).fence, v4Proof.context, v4Proof.proof, () => true)).toEqual({ status: 'saved' });
+  const afterV4 = (await ready()).methods.slice().sort((a, b) => a.version - b.version);
+  expect(afterV4.map(v => v.version)).toEqual([2, 3, 4]);
+  const v2 = afterV4[0]!;
+  const v4 = afterV4[2]!;
+
+  // Saving v5 while v2 is protected (e.g. referenced by a staged job or kept photo Undo) skips v2 and prunes v3, retaining [2, 4, 5].
+  const v5 = await editMethodVersion(v4, afterV4, { parameters: { margin: 0.15 } });
+  if (!v5) throw new Error('Missing v5');
+  const v5Proof = await sampleTestProof(v5);
+  expect((await methodVersionView(v5Proof.context, v5Proof.proof, afterV4, { protectedContentDigests: [v2.contentDigest] })).canSave).toBe(true);
+  expect(await saveProjectRecipeMethod('project', (await ready()).fence, v5Proof.context, v5Proof.proof, () => true, {
+    protectedContentDigests: [v2.contentDigest],
+  })).toEqual({ status: 'saved' });
+  const afterV5 = (await ready()).methods.slice().sort((a, b) => a.version - b.version);
+  expect(afterV5.map(v => v.version)).toEqual([2, 4, 5]);
+  const v5Saved = afterV5[2]!;
+
+  // Saving v6 when BOTH v2 and v4 are protected (and v5 is parentDigest) fails closed with quota and deletes nothing.
+  const v6 = await editMethodVersion(v5Saved, afterV5, { parameters: { margin: 0.16 } });
+  if (!v6) throw new Error('Missing v6');
+  const v6Proof = await sampleTestProof(v6);
+  const allProtected = [v2.contentDigest, v4.contentDigest];
+  const v6View = await methodVersionView(v6Proof.context, v6Proof.proof, afterV5, { protectedContentDigests: allProtected });
+  expect(v6View.canSave).toBe(false);
+  expect(v6View.message).toBe(METHOD_MODEL_COPY.versionLimit);
+  expect(await saveProjectRecipeMethod('project', (await ready()).fence, v6Proof.context, v6Proof.proof, () => true, {
+    protectedContentDigests: allProtected,
+  })).toEqual({ status: 'quota' });
+  expect((await ready()).methods.map(v => v.version).sort()).toEqual([2, 4, 5]);
+
   const { context } = await sampleTestProof(first);
   expect((await methodVersionView(context, null, history)).message).toBe(METHOD_MODEL_COPY.needsProof);
 });
@@ -263,12 +295,31 @@ it('requires proven capabilityProofs when saving a look with capabilities, store
   expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true, {
     capabilityProofs: { 'cap-room-triage': savedCap },
     capabilityVerificationBundles: { 'cap-room-triage': bundle },
+    savedAt: 1_700_000_000_000,
+    capabilityUpdatedAt: { 'cap-room-triage': 1_700_000_000_123 },
   })).toEqual({ status: 'saved' });
 
   const loaded = await ready();
   expect(loaded.methods[0]?.contentDigest).toBe(versionWithCap.contentDigest);
   expect(loaded.evidence[0]?.summary.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
   expect(loaded.recipeMeta?.[0]?.capabilityVerificationBundles?.['cap-room-triage']).toEqual(bundle);
+  expect(loaded.recipeMeta?.[0]?.savedAt).toBe(1_700_000_000_000);
+  expect(loaded.recipeMeta?.[0]?.capabilityUpdatedAt).toEqual({ 'cap-room-triage': 1_700_000_000_123 });
+
+  // Orphan capabilityUpdatedAt keys or negative savedAt are rejected fail-closed.
+  const storedRaw = (await rows()).find(v => (v as { version?: unknown }).version) as { evidenceDigest?: string };
+  expect(typeof storedRaw.evidenceDigest).toBe('string');
+  const nextVer = await editMethodVersion(versionWithCap, [versionWithCap], { parameters: { margin: 0.12 } });
+  if (!nextVer) throw new Error('Expected successor');
+  const nextSample = await sampleTestProof(nextVer, 3, { openCapabilitySandbox: def => openNodeCapabilitySandbox(def) });
+  expect(await saveProjectRecipeMethod('project', loaded.fence, nextSample.context, nextSample.proof, () => true, {
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    savedAt: -1,
+  })).toEqual({ status: 'invalid' });
+  expect(await saveProjectRecipeMethod('project', loaded.fence, nextSample.context, nextSample.proof, () => true, {
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    capabilityUpdatedAt: { 'cap-nonexistent': 1_700_000_000_000 },
+  })).toEqual({ status: 'invalid' });
 
   // Tampering with stored capability proof makes the library detect corruption fail-closed.
   await runImageMethodTransaction('project', 'readwrite', (_id, values, store) => {

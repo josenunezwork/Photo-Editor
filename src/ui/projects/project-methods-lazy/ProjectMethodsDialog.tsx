@@ -759,6 +759,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         parameters: look.proof.parameters,
         sourceProjectName: look.projectName,
         model: look.version.provenance.model,
+        ...(look.capabilityProofs ? { capabilityProofs: look.capabilityProofs } : {}),
+        ...(look.capabilityVerificationBundles ? { capabilityVerificationBundles: look.capabilityVerificationBundles } : {}),
       });
       if (!live.current) return;
       if (!imported) { setMessage(COPY.retryUnavailable); return; }
@@ -955,10 +957,34 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         context: { version, parameters: {}, samples: trials.flatMap(t => t.witness ? [t.witness] : []) }, proof: proof.proof,
       } : await proveProjectMethod(version, {}, trials, name);
       const sourceProjectName = importedLook?.sourceProjectName ?? base?.sourceProjectName;
+      const boundCapIds = named?.context.version.definition.schema === 'general-image-method-v6'
+        ? (named.context.version.definition.artifact.capabilities ?? []).map(cap => cap.capabilityId)
+        : [];
+      const pickByCapIds = <T,>(source: Readonly<Record<string, T>> | undefined): Readonly<Record<string, T>> | undefined => {
+        if (!source || !boundCapIds.length) return undefined;
+        const picked: Record<string, T> = {};
+        let count = 0;
+        for (const capId of boundCapIds) {
+          if (Object.hasOwn(source, capId)) {
+            picked[capId] = source[capId]!;
+            count++;
+          }
+        }
+        return count > 0 ? picked : undefined;
+      };
+      const baseLatest = base?.versions.at(-1);
+      const capabilityProofs = pickByCapIds(reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? baseLatest?.capabilityProofs);
+      const capabilityVerificationBundles = pickByCapIds(
+        reproof?.capabilityVerificationBundles ?? importedLook?.capabilityVerificationBundles ?? baseLatest?.capabilityVerificationBundles,
+      );
+      const capabilityUpdatedAt = pickByCapIds(baseLatest?.capabilityUpdatedAt);
       const saveOptions = {
         ...(sourceProjectName ? { sourceProjectName } : {}),
         ...(proofMarkScope?.markLearningDocumentIds?.length ? { markLearningDocumentIds: proofMarkScope.markLearningDocumentIds } : {}),
         ...(proofMarkScope?.provedWithLearnedMarks ? { provedWithLearnedMarks: true as const } : {}),
+        ...(capabilityProofs ? { capabilityProofs } : {}),
+        ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
+        ...(capabilityUpdatedAt ? { capabilityUpdatedAt } : {}),
       };
       const outcome = named ? await (Object.keys(saveOptions).length
         ? saveProvenProjectMethod(project.id, named.context, named.proof, saveOptions)

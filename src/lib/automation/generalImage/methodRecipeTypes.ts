@@ -158,6 +158,14 @@ export interface GeneralImageMethodCapabilityBinding {
   readonly sourceDigest: string;
   readonly proofDigest: string;
   readonly contentDigest: string;
+  /** When explicitly `false`, the step remains bound with its proof but does not execute; omitted or `true` means active. */
+  readonly enabled?: boolean;
+}
+/** Returns true when a bound capability step is active (omitted or `true`); only explicit `false` disables execution. */
+export function isMethodCapabilityBindingEnabled(
+  binding: Pick<GeneralImageMethodCapabilityBinding, 'enabled'>,
+): boolean {
+  return binding.enabled !== false;
 }
 export interface GeneralImageMethodRecipeArtifact {
   readonly kind: 'recipe';
