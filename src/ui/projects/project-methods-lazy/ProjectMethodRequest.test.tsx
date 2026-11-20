@@ -388,3 +388,64 @@ it('has no blanket margin-text radio and shows approved marks with crops and per
   await waitFor(() => expect(latest.marginText).toBe('check'));
   expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
 });
+
+it('offers Square · 1000 first, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
+  const mixedScope: readonly Size[] = [
+    { width: 1000, height: 1000 },
+    { width: 1000, height: 1000 },
+    { width: 320, height: 320 },
+  ];
+  const view = render(
+    <ProjectMethodRequest
+      blockedReason={null}
+      engineBusy={false}
+      exactPhotoSize={false}
+      lastRun={null}
+      localOnly
+      onAuthored={vi.fn()}
+      onBusy={vi.fn()}
+      onRunChange={vi.fn()}
+      onSettingsChange={vi.fn()}
+      onTry={vi.fn()}
+      onUseOnDevice={vi.fn()}
+      photoSize={{ width: 1000, height: 1000 }}
+      project={project}
+      readSource={vi.fn()}
+      samples={[]}
+      settings={{ ...HAND_BUILT_DEFAULTS, name: '', request: '', size: { width: 1000, height: 1000 } }}
+      sizeScope={mixedScope}
+    />,
+  );
+  const select = view.getByRole('combobox', { name: COPY.resultSizeLabel });
+  expect(select.className).toContain('h-8');
+  const options = within(select).getAllByRole('option');
+  expect(options[0]?.textContent).toBe(COPY.mostPhotosSize(1000, 1000));
+  expect(options[1]?.textContent).toBe(COPY.squareSize(1000));
+  for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
+    expect(input.className).toContain('accent-accent');
+  }
+
+  view.rerender(
+    <ProjectMethodRequest
+      blockedReason={null}
+      engineBusy={false}
+      exactPhotoSize={false}
+      lastRun={null}
+      localOnly
+      onAuthored={vi.fn()}
+      onBusy={vi.fn()}
+      onRunChange={vi.fn()}
+      onSettingsChange={vi.fn()}
+      onTry={vi.fn()}
+      onUseOnDevice={vi.fn()}
+      photoSize={{ width: 640, height: 640 }}
+      project={project}
+      readSource={vi.fn()}
+      samples={[]}
+      settings={{ ...HAND_BUILT_DEFAULTS, name: '', request: '', size: { width: 640, height: 640 } }}
+      sizeScope={mixedScope}
+    />,
+  );
+  expect(within(view.getByRole('combobox', { name: COPY.resultSizeLabel })).getAllByRole('option')[0]?.textContent)
+    .toBe(COPY.fittedToPhotos(640, 640));
+});

@@ -83,7 +83,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
+const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
 export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
@@ -156,6 +156,13 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
+  const photoSizeLabel = photoSize
+    ? (exactPhotoSize
+      ? COPY.sameAsPhotos
+      : sizeScope?.some(photo => sameProjectMethodSize(photo, photoSize))
+        ? COPY.mostPhotosSize
+        : COPY.fittedToPhotos)(photoSize.width, photoSize.height)
+    : null;
   const smallerCount = sizeScope ? smallerProjectMethodPhotos(sizeScope, size).length : 0;
   const showTooSmallChoice = !handBuiltSizeIssue(size) && (smallerCount > 0 || settings.whenTooSmall === 'keep-size');
   const shrunkPhotos = sizeScope ? muchSmallerProjectMethodPhotos(sizeScope, size) : [];
@@ -187,7 +194,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               if (choice === 'photos') onUsePhotoSize?.();
               else if (selection) onSettingsChange({ ...settings, size: selection[1] });
             }} value={selectedSize}>
-              {photoSize ? <option value="photos">{(exactPhotoSize ? COPY.sameAsPhotos : COPY.fittedToPhotos)(photoSize.width, photoSize.height)}</option> : null}
+              {photoSize && photoSizeLabel ? <option value="photos">{photoSizeLabel}</option> : null}
               {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
                 {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
               </option>)}
@@ -205,6 +212,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                   <label className="flex items-center gap-1.5" key={value}>
                     <input
                       checked={whenTooSmall === value}
+                      className="focus-ring accent-accent"
                       name="project-method-when-too-small"
                       onChange={() => onSettingsChange({ ...settings, whenTooSmall: value })}
                       type="radio"
@@ -227,6 +235,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 <span>{COPY.enlargementSliderLabel}</span>
                 <input
                   aria-valuetext={COPY.enlargementValue(maxEnlargement)}
+                  className="focus-ring accent-accent"
                   max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
                   min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
                   onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
@@ -261,7 +270,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <div className="grid w-56 gap-1">
           <label className="grid gap-1 text-[12px] text-primary">
             <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-            <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
+            <input aria-describedby={measuringMargin ? marginMeasuringId : undefined} className="focus-ring accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
               onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
               ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
           </label>
@@ -270,10 +279,10 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
           <div className="flex flex-wrap items-center gap-3">
             {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-              <input checked={settings.background.toLowerCase() === value} name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
+              <input checked={settings.background.toLowerCase() === value} className="focus-ring accent-accent" name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
             </label>)}
             <div className="flex items-center gap-1.5">
-              <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-8 cursor-pointer rounded border border-border bg-input"
+              <input aria-label={COPY.pickBackground} className="focus-ring h-8 w-8 cursor-pointer rounded border border-border bg-input"
                 onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
                 value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
               <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
@@ -285,7 +294,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
           {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-            <input checked={settings.shadow === value} name="project-method-shadow" onChange={() => onSettingsChange({ ...settings, shadow: value })} type="radio" />{label}
+            <input checked={settings.shadow === value} className="focus-ring accent-accent" name="project-method-shadow" onChange={() => onSettingsChange({ ...settings, shadow: value })} type="radio" />{label}
           </label>)}
         </fieldset>
       </div>
@@ -328,7 +337,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       ) : null}
       <div className="grid gap-1">
         <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">
-          <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true}
+          <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} className="focus-ring accent-accent"
             onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
           {COPY.anchorClipped}
         </label>

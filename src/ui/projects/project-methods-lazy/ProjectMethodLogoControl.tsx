@@ -26,7 +26,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 
-const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1 text-[12px] text-primary';
+const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const CORNERS: readonly GeneralImageMethodLogoCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
 
 function roundPercent(fraction: number): number {
@@ -276,6 +276,7 @@ export function ProjectMethodLogoControl({
         <label className="flex items-center gap-1.5">
           <input
             checked={effectivePolicy === 'keep'}
+            className="focus-ring accent-accent"
             disabled={disabled}
             name="project-method-logos"
             onChange={() => selectPolicy('keep')}
@@ -287,6 +288,7 @@ export function ProjectMethodLogoControl({
           <input
             aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
             checked={effectivePolicy === 'remove'}
+            className="focus-ring accent-accent"
             disabled={disabled}
             name="project-method-logos"
             onChange={() => selectPolicy('remove')}
@@ -298,6 +300,7 @@ export function ProjectMethodLogoControl({
           <input
             aria-describedby={tooFewPhotos ? tooFewNoteId : undefined}
             checked={effectivePolicy === 'replace'}
+            className="focus-ring accent-accent"
             disabled={disabled}
             name="project-method-logos"
             onChange={() => selectPolicy('replace')}
@@ -391,6 +394,7 @@ export function ProjectMethodLogoControl({
                     </span>
                     <input
                       aria-valuetext={COPY.logoWidthValue(widthPercent)}
+                      className="focus-ring accent-accent"
                       disabled={disabled}
                       max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
                       min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
@@ -411,6 +415,7 @@ export function ProjectMethodLogoControl({
                     </span>
                     <input
                       aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
+                      className="focus-ring accent-accent"
                       disabled={disabled}
                       max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
                       min={0}
