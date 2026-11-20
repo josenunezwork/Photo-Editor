@@ -7,7 +7,7 @@ import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
 import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { buildLocalMethodMarkEvidence, describeMethodResultNotes, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import {
   buildCapabilitySetRasters,
@@ -18,8 +18,8 @@ import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/cap
 import { deriveLocalSubjectEvidence, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodCapabilitySessionHandle, LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
-import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -247,14 +247,37 @@ export async function proveProjectMethod(version: GeneralImageMethodVersion, par
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
+export type ProjectMethodSaveOptions = GeneralImageRecipeSaveOptions & {
+  readonly jobsDatabase?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+};
 /**
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: ProjectMethodSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
-  const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
+  const existingMethods = existing.status === 'ready' ? existing.methods : [];
+  let protectedContentDigests = options?.protectedContentDigests;
+  const sameMethodExisting = existingMethods.filter(v => v.methodId === current.version.methodId);
+  if (protectedContentDigests === undefined
+    && current.version.definition.schema === 'general-image-method-v6'
+    && current.version.version > 1
+    && sameMethodExisting.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
+    const referenced = await readReferencedProjectMethodDigests(
+      projectId,
+      current.version.methodId,
+      options?.jobsDatabase ?? automationJobsDatabase,
+    );
+    // Fail closed: if the jobs ledger could not be read, protect every stored version so nothing referenced can be pruned.
+    protectedContentDigests = referenced ?? sameMethodExisting.map(v => v.contentDigest);
+  }
+  const view = await methodVersionView(
+    current,
+    proof,
+    existingMethods,
+    protectedContentDigests ? { protectedContentDigests } : undefined,
+  );
   if (view.proofStatus !== 'proven' || !proof) return 'stale';
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
@@ -265,14 +288,19 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   const provedWithLearnedMarks = options?.provedWithLearnedMarks ? true as const : undefined;
   const capabilityProofs = options?.capabilityProofs;
   const capabilityVerificationBundles = options?.capabilityVerificationBundles;
-  const saveOptions = trimmedSource || previewUrl || markLearningDocumentIds || provedWithLearnedMarks || capabilityProofs || capabilityVerificationBundles ? {
+  const savedAt = options?.savedAt ?? Date.now();
+  const capabilityUpdatedAt = options?.capabilityUpdatedAt;
+  const saveOptions: GeneralImageRecipeSaveOptions = {
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
     ...(capabilityProofs ? { capabilityProofs } : {}),
     ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
-  } : undefined;
+    savedAt,
+    ...(capabilityUpdatedAt ? { capabilityUpdatedAt } : {}),
+    ...(protectedContentDigests ? { protectedContentDigests } : {}),
+  };
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
