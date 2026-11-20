@@ -19,6 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
+import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -255,6 +256,26 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchListRef = useRef<HTMLDivElement | null>(null);
   const searchHitTimerRef = useRef<number | null>(null);
   const continueRequestRef = useRef(0);
+  const hubRootRef = useRef<HTMLElement | null>(null);
+
+  // Preserve project grid scroll position when leaving the Hub for the Editor
+  // (or switching projects) and restore it synchronously on return.
+  useLayoutEffect(() => {
+    if (hubSection !== 'projects' || hubProjectId === null) return;
+    const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(hubProjectId)
+      : hubProjectId.replace(/["\\]/g, '\\$&');
+    const findDetailPane = () => hubRootRef.current?.querySelector<HTMLElement>(`[data-project-detail="${escapedProjectId}"]`) ?? null;
+    const savedScroll = readProjectGridView(hubProjectId).scrollTop;
+    const pane = findDetailPane();
+    if (pane && savedScroll > 0) pane.scrollTop = savedScroll;
+    return () => {
+      const departing = findDetailPane();
+      if (departing && Number.isFinite(departing.scrollTop)) {
+        writeProjectGridView(hubProjectId, { scrollTop: departing.scrollTop });
+      }
+    };
+  }, [hubProjectId, hubSection]);
 
   useEffect(() => {
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
@@ -664,6 +685,7 @@ export function ProjectHub(props: ProjectHubProps) {
       aria-busy={props.documentTabsBusy ?? false}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
+      ref={hubRootRef}
       onDragEnter={warmEditorEntry}
       // The hub overlays the canvas section, whose pointer handlers run whenever
       // a document is live; without this, real pointerdowns inside the hub reach

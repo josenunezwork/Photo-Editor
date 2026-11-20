@@ -9,6 +9,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
+import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 
@@ -151,5 +152,28 @@ describe('Project Hub Continue ownership', () => {
     await act(async () => { pending.resolve(true); await pending.promise; });
 
     expect(useEditorStore.getState().hubOpen).toBe(true);
+  });
+
+  it('persists and restores project detail scrollTop across leaving and returning to the Hub', () => {
+    localStorage.clear();
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'proj-scroll' });
+    const first = render(
+      <TooltipProvider>
+        <ProjectHub {...props(async () => false)} projectsSlot={<div data-project-detail="proj-scroll" />} />
+      </TooltipProvider>,
+    );
+    const pane = first.container.querySelector<HTMLElement>('[data-project-detail="proj-scroll"]')!;
+    pane.scrollTop = 320;
+    first.unmount();
+
+    expect(readProjectGridView('proj-scroll').scrollTop).toBe(320);
+
+    writeProjectGridView('proj-scroll', { scrollTop: 320 });
+    const returned = render(
+      <TooltipProvider>
+        <ProjectHub {...props(async () => false)} projectsSlot={<div data-project-detail="proj-scroll" />} />
+      </TooltipProvider>,
+    );
+    expect(returned.container.querySelector<HTMLElement>('[data-project-detail="proj-scroll"]')?.scrollTop).toBe(320);
   });
 });

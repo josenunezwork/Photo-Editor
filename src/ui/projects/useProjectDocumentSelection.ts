@@ -8,6 +8,8 @@ import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import type { ProjectExportReservation } from './useProjectBatchExportWorkflow';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
+import { getProjectDocumentLink } from './projectDocumentLinkState';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { captureProjectDocumentTargets, projectDocumentFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
@@ -31,11 +33,25 @@ function isProjectDetail(projectId: string): boolean {
 
 function restoredSelection(projectId: string) {
   const saved = readProjectGridView(projectId);
-  const anchorId = saved.selected.length > 0 ? saved.selected[saved.selected.length - 1] ?? null : null;
+  const activeDocument = useEditorStore.getState().document;
+  const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
+  // Double-clicking a tile leaves a 1-photo selection outside Select Photos mode;
+  // returning from a clean saved edit of that photo should not auto-expand the Selection Bar.
+  const returningFromCleanSinglePhoto = !saved.selectionMode
+    && saved.selected.length === 1
+    && activeDocument !== null
+    && activeLink?.projectId === projectId
+    && activeLink.refId === saved.selected[0]
+    && !documentTabHasUnsavedWork(
+      { dirty: useEditorStore.getState().dirty, session: { document: activeDocument } },
+      useLibraryStore.getState().projects,
+    );
+  const selected = returningFromCleanSinglePhoto ? [] : saved.selected;
+  const anchorId = selected.length > 0 ? selected[selected.length - 1] ?? null : null;
   return {
     projectId,
     enabled: saved.selectionMode,
-    ids: new Set(saved.selected),
+    ids: new Set(selected),
     anchorId,
     rangeIds: new Set<string>(anchorId ? [anchorId] : []),
   };
