@@ -989,6 +989,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityAuthoring.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityCompiler.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityProof.ts': ['project-method-capability', 'agent-image-task'],
