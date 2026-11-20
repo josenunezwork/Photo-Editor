@@ -1723,3 +1723,97 @@ it('wires batch capabilitySessions into production subjectEvidence ports for pre
   expect(preExecCalls.length).toBeGreaterThanOrEqual(1);
   expect(postExecCalls.length).toBeGreaterThanOrEqual(2);
 });
+
+it('computes photo-and-set-summary rasters from the whole project photo set even on a single-photo scoped job', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const setCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-project-set-consensus',
+    name: 'Project Set Consensus',
+    sentence: 'Checks a set summary computed over the whole project photo set.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-and-set-summary',
+    outputKind: 'verdict',
+    limits,
+    setReducerSource: 'function reduceSet(rasters, std) { const o = std.u8(2); o[0] = rasters.count >= 3 ? 1 : 0; o[1] = rasters.count; return o; }',
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = summary && summary[0] === 1 ? 1 : 0; o[1] = o[0] ? 0 : 1; return o; }',
+    proofDigest: '5'.repeat(64),
+  });
+  const capDef = { ...baseVersion.definition, artifact: { ...baseVersion.definition.artifact, capabilities: [setCap] } };
+  const capVersion = { ...baseVersion, definition: capDef, contentDigest: await digestGeneralImageMethodDefinition(capDef) };
+  const { proof: baseProof, sources } = await sampleTestProof(baseVersion);
+  const capProof = { ...baseProof, methodContentDigest: capVersion.contentDigest };
+
+  // Project has 3 photos, but the job targets ONLY 1 photo (as in "Apply to 1 New Photo" / "Retry Photo").
+  const project: import('@/lib/library/types').LibraryProject = {
+    id: 'proj-set-scope',
+    name: 'Scoped Set Summary',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((source, index) => ({
+      id: source.identity,
+      title: `Photo ${index}`,
+      width: source.width,
+      height: source.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const },
+      versions: [],
+    })),
+  };
+  const witness0 = (await methodSampleWitness(sources[0]!.identity, sources[0]!))!;
+  const sub = await createProjectMethodSubmission({
+    id: 'scoped-set-job',
+    dedupeKey: 'scoped-set-job',
+    project,
+    version: capVersion,
+    proof: capProof,
+    targets: [{ documentRefId: sources[0]!.identity, source: witness0 }],
+  });
+
+  const observedCounts: number[] = [];
+  const openCapabilitySandbox = vi.fn(async () => ({
+    reduceSet: async (rasters: { readonly count: number }) => {
+      observedCounts.push(rasters.count);
+      const summary = new Uint8Array([rasters.count >= 3 ? 1 : 0, rasters.count]);
+      return { summary, elapsedMs: 1, usedBytes: 2, fuelRemaining: 100 };
+    },
+    executePhoto: async (_photo: unknown, summary?: Uint8Array) => {
+      const ok = Boolean(summary && summary[0] === 1);
+      return {
+        result: { kind: 'verdict' as const, pass: ok, reasonCode: ok ? 0 : 1, reasonText: ok ? '' : 'too-few' },
+        elapsedMs: 1,
+        usedBytes: 2,
+        fuelRemaining: 100,
+      };
+    },
+    close: async () => {},
+  }));
+
+  const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `set-scope-${crypto.randomUUID()}`, readProject: async () => project });
+  await db.submit(sub);
+  const coord = new AutomationJobCoordinator({
+    database: db,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: {
+      readSource: async (_proj, id) => sources.find(s => s.identity === id)!,
+      openCapabilitySandbox,
+    },
+  });
+  await coord.runNext();
+
+  expect(observedCounts).toEqual([3]);
+  expect((await db.listItems('scoped-set-job')).items[0]?.status).toBe('succeeded');
+});

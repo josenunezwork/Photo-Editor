@@ -689,3 +689,90 @@ it('learns brand marks once before any sample, fails closed across all samples o
     expect(trial.trial?.result.receipt.derived?.markNotCheckedReason).toBe('too-few-photos');
   }
 });
+
+it('runs photo-and-set-summary capabilities in tryProjectMethodOnSamples using the whole project photo set and one session per capability', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const { sampleTestProof } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+
+  const base = await sampleTestVersion();
+  if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const setCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-sample-set',
+    name: 'Sample Set Check',
+    sentence: 'Checks sample against the whole project photo set.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-and-set-summary',
+    outputKind: 'verdict',
+    limits,
+    setReducerSource: 'function reduceSet(rasters, std) { const o = std.u8(2); o[0] = rasters.count >= 3 ? 1 : 0; o[1] = rasters.count; return o; }',
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = summary && summary[0] === 1 ? 1 : 0; o[1] = o[0] ? 0 : 1; return o; }',
+    proofDigest: '6'.repeat(64),
+  });
+  const capDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [setCap] } };
+  const capVersion = { ...base, definition: capDef, contentDigest: await digestGeneralImageMethodDefinition(capDef) };
+  const { sources } = await sampleTestProof(base);
+  const project: LibraryProject = {
+    id: 'proj-sample-set',
+    name: 'Sample Set',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((s, idx) => ({
+      id: s.identity,
+      title: `Photo ${idx}`,
+      width: s.width,
+      height: s.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${idx}`, fidelity: 'editable' as const },
+      versions: [],
+    })),
+  };
+
+  let closedCount = 0;
+  const reducedCounts: number[] = [];
+  const openCapabilitySandbox = vi.fn(async () => ({
+    reduceSet: async (rasters: { readonly count: number }) => {
+      reducedCounts.push(rasters.count);
+      return { summary: new Uint8Array([rasters.count >= 3 ? 1 : 0, rasters.count]), elapsedMs: 1, usedBytes: 2, fuelRemaining: 100 };
+    },
+    executePhoto: async (_photo: unknown, summary?: Uint8Array) => {
+      const ok = Boolean(summary && summary[0] === 1);
+      return {
+        result: { kind: 'verdict' as const, pass: ok, reasonCode: ok ? 0 : 1, reasonText: ok ? '' : 'missing-summary' },
+        elapsedMs: 1,
+        usedBytes: 2,
+        fuelRemaining: 100,
+      };
+    },
+    close: async () => { closedCount++; },
+  }));
+
+  const readSource = async (_proj: LibraryProject, id: string) => sources.find(s => s.identity === id)!;
+  const trials = await tryProjectMethodOnSamples(
+    project,
+    capVersion,
+    {},
+    sources.slice(0, 2).map(s => s.identity),
+    readSource,
+    undefined,
+    undefined,
+    undefined,
+    null,
+    undefined,
+    undefined,
+    openCapabilitySandbox,
+  );
+  expect(trials).toHaveLength(2);
+  expect(trials.every(t => t.trial?.result.status === 'checks-passed')).toBe(true);
+  expect(reducedCounts).toEqual([3]);
+  expect(openCapabilitySandbox).toHaveBeenCalledTimes(1);
+  expect(closedCount).toBe(1);
+});

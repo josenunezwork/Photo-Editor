@@ -8,10 +8,17 @@ import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { buildLocalMethodMarkEvidence, describeMethodResultNotes, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import {
+  buildCapabilitySetRasters,
+  openMethodCapabilitySessions,
+  resolveBrowserCapabilitySandboxFactory,
+} from '@/lib/automation/generalImage/methodCapabilitySessions';
+import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { deriveLocalSubjectEvidence, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { LocalMethodCapabilitySessionHandle, LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -114,7 +121,8 @@ export interface ProjectSampleTrial {
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
   signal?: AbortSignal, subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'], markSet?: BrandMarkSet | null,
-  markLearningDocuments?: readonly LibraryDocumentRef[], onMarkSetLearned?: (learned: BrandMarkSet | null) => void): Promise<ProjectSampleTrial[]> {
+  markLearningDocuments?: readonly LibraryDocumentRef[], onMarkSetLearned?: (learned: BrandMarkSet | null) => void,
+  openCapabilitySandbox?: CapabilitySandboxFactory): Promise<ProjectSampleTrial[]> {
   await requireCurrentProjectLook(version);
   const trials: ProjectSampleTrial[] = [];
   let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
@@ -137,50 +145,85 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
   if (!markLearningFailed && !signal?.aborted) {
     onMarkSetLearned?.(learnedMarkSet ?? null);
   }
-  for (const refId of refIds) {
-    if (signal?.aborted) break;
-    let result: ProjectSampleTrial;
-    if (markLearningFailed) {
-      result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['mark-check-failed']) };
+  const boundCapabilities = version.definition.schema === 'general-image-method-v6'
+    ? (version.definition.artifact.capabilities ?? [])
+    : [];
+  let openedCapabilities: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
+  try {
+    if (boundCapabilities.length > 0 && !markLearningFailed && !signal?.aborted) {
+      const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
+      if (openSandbox) {
+        let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
+        if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
+          setRasters = await buildCapabilitySetRasters(
+            projectMethodPhotos(project),
+            doc => readSource(project, doc.id),
+            () => signal?.throwIfAborted(),
+          );
+        }
+        openedCapabilities = await openMethodCapabilitySessions(boundCapabilities, {
+          openSandbox,
+          setRasters,
+          assertActive: () => signal?.throwIfAborted(),
+        });
+      }
+    }
+    const capabilityRunOptions = openedCapabilities && openedCapabilities.sessions.size > 0
+      ? { capabilitySessions: openedCapabilities.sessions }
+      : undefined;
+    for (const refId of refIds) {
+      if (signal?.aborted) break;
+      let result: ProjectSampleTrial;
+      if (markLearningFailed) {
+        result = { refId, witness: null, trial: null, reason: projectMethodReasonText(['mark-check-failed']) };
+        trials.push(result);
+        onProgress?.(trials.length, result);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        continue;
+      }
+      try {
+        const source = await readSource(project, refId);
+        if (signal?.aborted) break;
+        const witness = await methodSampleWitness(refId, source);
+        if (signal?.aborted) break;
+        const markEvidence = witness && learnedMarkSet
+          ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
+          : undefined;
+        const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+        // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
+        const evidence = witness
+          ? await (capabilityRunOptions
+              ? subjectEvidence?.(version.definition, sourceWithMark, signal, capabilityRunOptions)
+              : subjectEvidence?.(version.definition, sourceWithMark, signal))
+          : undefined;
+        if (signal?.aborted) break;
+        const trial = witness
+          ? await runMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions)
+          : null;
+        let enlargementFraming: ProjectMethodSubjectFraming | undefined;
+        if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {
+          const anchor = version.definition.artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
+          const admitted = evidence && { alpha: evidence.alpha ?? null, confidence: evidence.confidence ?? 0, reason: evidence.refusalReason ?? null,
+            route: evidence.route ?? 'admitted-matte', borderContact: 0 };
+          const validated = witness && markEvidence ? validateLocalMethodMarkEvidence(source, witness.pixelDigest, markEvidence) : null;
+          const framingSource = validated?.ok && validated.mark?.cleanedRgba ? { ...source, rgba: validated.mark.cleanedRgba } : source;
+          enlargementFraming = projectMethodSubjectFraming(framingSource, deriveLocalSubjectEvidence(framingSource, admitted, anchor), anchor);
+        }
+        result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
+      } catch (error) {
+        if (signal?.aborted) break;
+        const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
+          : error instanceof ProjectMethodSourceError ? error.reason : INTERNAL_METHOD_ERROR;
+        if (reason === INTERNAL_METHOD_ERROR) reportBrowserMethodError(error);
+        result = { refId, witness: null, trial: null, reason: projectMethodReasonText([reason]) };
+      }
+      if (signal?.aborted) break;
       trials.push(result);
       onProgress?.(trials.length, result);
       await new Promise<void>(resolve => setTimeout(resolve, 0));
-      continue;
     }
-    try {
-      const source = await readSource(project, refId);
-      if (signal?.aborted) break;
-      const witness = await methodSampleWitness(refId, source);
-      if (signal?.aborted) break;
-      const markEvidence = witness && learnedMarkSet
-        ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
-        : undefined;
-      const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-      // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
-      const evidence = witness ? await subjectEvidence?.(version.definition, sourceWithMark, signal) : undefined;
-      if (signal?.aborted) break;
-      const trial = witness ? await runMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters) : null;
-      let enlargementFraming: ProjectMethodSubjectFraming | undefined;
-      if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {
-        const anchor = version.definition.artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
-        const admitted = evidence && { alpha: evidence.alpha ?? null, confidence: evidence.confidence ?? 0, reason: evidence.refusalReason ?? null,
-          route: evidence.route ?? 'admitted-matte', borderContact: 0 };
-        const validated = witness && markEvidence ? validateLocalMethodMarkEvidence(source, witness.pixelDigest, markEvidence) : null;
-        const framingSource = validated?.ok && validated.mark?.cleanedRgba ? { ...source, rgba: validated.mark.cleanedRgba } : source;
-        enlargementFraming = projectMethodSubjectFraming(framingSource, deriveLocalSubjectEvidence(framingSource, admitted, anchor), anchor);
-      }
-      result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
-    } catch (error) {
-      if (signal?.aborted) break;
-      const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
-        : error instanceof ProjectMethodSourceError ? error.reason : INTERNAL_METHOD_ERROR;
-      if (reason === INTERNAL_METHOD_ERROR) reportBrowserMethodError(error);
-      result = { refId, witness: null, trial: null, reason: projectMethodReasonText([reason]) };
-    }
-    if (signal?.aborted) break;
-    trials.push(result);
-    onProgress?.(trials.length, result);
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  } finally {
+    await openedCapabilities?.close();
   }
   return trials;
 }

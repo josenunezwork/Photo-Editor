@@ -12,13 +12,20 @@ import {
   type BrandMarkSet,
   type DetachedMarginMarkProposal,
 } from '@/lib/automation/generalImage/methodBrandMarks';
-import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner';
+import {
+  buildCapabilitySetRasters,
+  openMethodCapabilitySessions,
+  resolveBrowserCapabilitySandboxFactory,
+} from '@/lib/automation/generalImage/methodCapabilitySessions';
+import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
+import { runLocalMethod, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { decodeApprovedMarginMarkSpecs, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { GeneralImageMethodApprovedMarginMark, GeneralImageMethodMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import {
@@ -232,10 +239,11 @@ export async function resolveNeedCheckGroupInReview(input: {
   >;
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
 }): Promise<ReviewGroupResolveOutcome> {
-  const { jobId, ordinals, override, project, database, readSource, subjectEvidence, signal, onProgress } = input;
+  const { jobId, ordinals, override, project, database, readSource, subjectEvidence, openCapabilitySandbox, signal, onProgress } = input;
   const loaded = await database.load(jobId);
   const job = loaded.job;
   if (!job) throw new Error('The run is no longer available.');
@@ -264,70 +272,105 @@ export async function resolveNeedCheckGroupInReview(input: {
 
   const isMarginText = isMarginTextReviewOverride(override);
   const expectedFailureToken = isMarginText ? 'margin-text' : 'source-enlargement-required';
+  const boundCapabilities = derivedDefinition.schema === 'general-image-method-v6'
+    ? (derivedDefinition.artifact.capabilities ?? [])
+    : [];
+  let openedCapabilities: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
+  try {
+    if (boundCapabilities.length > 0 && total > 0) {
+      const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
+      if (openSandbox) {
+        let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
+        if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
+          setRasters = await buildCapabilitySetRasters(
+            projectMethodPhotos(project),
+            doc => readSource(project, doc.id),
+            () => signal?.throwIfAborted(),
+          );
+        }
+        openedCapabilities = await openMethodCapabilitySessions(boundCapabilities, {
+          openSandbox,
+          setRasters,
+          assertActive: () => signal?.throwIfAborted(),
+        });
+      }
+    }
+    const capabilityRunOptions = openedCapabilities && openedCapabilities.sessions.size > 0
+      ? { capabilitySessions: openedCapabilities.sessions }
+      : undefined;
 
-  for (let i = 0; i < total; i++) {
-    signal?.throwIfAborted();
-    const ordinal = ordinals[i]!;
-    const target = scope.targets[ordinal];
-    const item = itemByOrdinal.get(ordinal);
-    if (!target || !item || item.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson
-      || methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null) {
-      stillNeedsCheck++;
-      onProgress?.(i + 1, total);
-      continue;
-    }
-    if (!projectMethodTargetCurrent(project, scope, target)) {
-      stillNeedsCheck++;
-      onProgress?.(i + 1, total);
-      continue;
-    }
-    try {
-      const source = await readSource(project, target.documentRefId);
+    for (let i = 0; i < total; i++) {
       signal?.throwIfAborted();
-      const witness = await methodSampleWitness(projectMethodSource(target).id, source);
-      if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) {
+      const ordinal = ordinals[i]!;
+      const target = scope.targets[ordinal];
+      const item = itemByOrdinal.get(ordinal);
+      if (!target || !item || item.status !== 'skipped' || !item.needsCheck || !item.methodFailureJson
+        || methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null) {
         stillNeedsCheck++;
         onProgress?.(i + 1, total);
         continue;
       }
-      const markEvidence = learnedMarkSet
-        ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
-        : undefined;
-      const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-      const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
-      const evidence = await effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal).catch(() => undefined);
-      signal?.throwIfAborted();
-      const result = await runLocalMethod(
-        derivedDefinition,
-        evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
-        proof.parameters,
-      );
-      if (result.status === 'checks-passed') {
-        const record = await createMethodCandidateRecord(jobId, ordinal, result, override, projectMethodTargetHead(target));
-        const stored = await database.stageReviewedMethodCandidate(jobId, item.methodFailureJson, record);
-        if (stored.status === 'updated') promoted++;
-        else stillNeedsCheck++;
-      } else {
-        if (isMarginText && !result.receipt.failures.includes('margin-text')) {
-          const nextFailureJson = methodJobJson(result.receipt);
-          if (nextFailureJson !== item.methodFailureJson) {
-            await database.updateReviewedMethodFailure(
-              jobId,
-              ordinal,
-              override,
-              item.methodFailureJson,
-              nextFailureJson,
-              PROJECT_METHOD_COPY.failedChecks,
-            ).catch(() => undefined);
-          }
+      if (!projectMethodTargetCurrent(project, scope, target)) {
+        stillNeedsCheck++;
+        onProgress?.(i + 1, total);
+        continue;
+      }
+      try {
+        const source = await readSource(project, target.documentRefId);
+        signal?.throwIfAborted();
+        const witness = await methodSampleWitness(projectMethodSource(target).id, source);
+        if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) {
+          stillNeedsCheck++;
+          onProgress?.(i + 1, total);
+          continue;
         }
+        const markEvidence = learnedMarkSet
+          ? await buildLocalMethodMarkEvidence(source, learnedMarkSet, witness.pixelDigest)
+          : undefined;
+        const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+        const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
+        const evidence = await (
+          capabilityRunOptions
+            ? effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal, capabilityRunOptions)
+            : effectiveSubjectEvidence?.(derivedDefinition, sourceWithMark, signal)
+        )?.catch(() => undefined);
+        signal?.throwIfAborted();
+        const result = await runLocalMethod(
+          derivedDefinition,
+          evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
+          proof.parameters,
+          undefined,
+          capabilityRunOptions,
+        );
+        if (result.status === 'checks-passed') {
+          const record = await createMethodCandidateRecord(jobId, ordinal, result, override, projectMethodTargetHead(target));
+          const stored = await database.stageReviewedMethodCandidate(jobId, item.methodFailureJson, record);
+          if (stored.status === 'updated') promoted++;
+          else stillNeedsCheck++;
+        } else {
+          if (isMarginText && !result.receipt.failures.includes('margin-text')) {
+            const nextFailureJson = methodJobJson(result.receipt);
+            if (nextFailureJson !== item.methodFailureJson) {
+              await database.updateReviewedMethodFailure(
+                jobId,
+                ordinal,
+                override,
+                item.methodFailureJson,
+                nextFailureJson,
+                PROJECT_METHOD_COPY.failedChecks,
+              ).catch(() => undefined);
+            }
+          }
+          stillNeedsCheck++;
+        }
+      } catch {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         stillNeedsCheck++;
       }
-    } catch {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      stillNeedsCheck++;
+      onProgress?.(i + 1, total);
     }
-    onProgress?.(i + 1, total);
+  } finally {
+    await openedCapabilities?.close();
   }
 
   return { promoted, stillNeedsCheck, total };

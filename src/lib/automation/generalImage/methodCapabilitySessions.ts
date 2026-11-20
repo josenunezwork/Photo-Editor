@@ -66,6 +66,47 @@ export function packCapabilitySetRasters(
   };
 }
 
+/**
+ * Downsamples every readable photo in a set into a bounded `256×256` tile stack for
+ * `photo-and-set-summary` capabilities, respecting `MAX_CAPABILITY_SET_TILES`.
+ */
+export async function buildCapabilitySetRasters<T>(
+  items: readonly T[],
+  readRaster: (item: T) => Promise<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>,
+  assertActive?: () => void,
+): Promise<CapabilitySetRastersInput | null> {
+  if (items.length === 0) return null;
+  const sampled = items.length <= MAX_CAPABILITY_SET_TILES
+    ? items
+    : Array.from({ length: MAX_CAPABILITY_SET_TILES }, (_, i) =>
+        items[Math.floor((i * (items.length - 1)) / (MAX_CAPABILITY_SET_TILES - 1))]!,
+      );
+  const tiles: Uint8Array[] = [];
+  for (const item of sampled) {
+    assertActive?.();
+    try {
+      const raster = await readRaster(item);
+      assertActive?.();
+      if (raster) {
+        tiles.push(downsampleCapabilitySetTile(raster.width, raster.height, raster.rgba));
+      }
+    } catch {
+      assertActive?.();
+    }
+  }
+  return packCapabilitySetRasters(tiles);
+}
+
+/** Resolves an explicit sandbox factory or lazily loads the browser opaque-origin sandbox. */
+export async function resolveBrowserCapabilitySandboxFactory(
+  override?: CapabilitySandboxFactory,
+): Promise<CapabilitySandboxFactory | undefined> {
+  if (override) return override;
+  if (typeof document === 'undefined') return undefined;
+  const { openBrowserCapabilitySandbox } = await import('./capability/capabilityBrowserSandbox');
+  return def => openBrowserCapabilitySandbox(def);
+}
+
 /** Closes every session in a map without letting one close error leak remaining sandboxes. */
 export async function closeMethodCapabilitySessions(
   sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>,
