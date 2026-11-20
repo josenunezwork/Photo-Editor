@@ -2,11 +2,13 @@
  * Pinned Antigravity CLI (`agy`) planner/critic backend: the same status/propose surface as the Codex and Claude CLI
  * backends, served by the local signed-in `agy acp --stdio` server. Turns cost metered ledgers nothing ($0 estimate).
  */
+import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelReceipt,
+  type GeneralImageModelRequest,
   type GeneralImageModelRoute,
   type GeneralImageModelRoutingPolicy,
   type GeneralImageModelUsage,
@@ -19,9 +21,12 @@ import { formatInvalidProposalRetryMessage } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
+  initialAgySessionPromptState,
   projectAgyRequest,
+  projectAgySessionContinuation,
   type AgyCliStreamDiagnostic,
   type AgyPromptBlock,
+  type AgySessionPromptState,
 } from './agyCliProtocol';
 import {
   AGY_CLI_DEFAULT_EXECUTABLE,
@@ -50,6 +55,9 @@ export const AGY_CLI_PLANNER_MAX_INPUT = 1_048_576;
 export const AGY_CLI_PLANNER_MAX_OUTPUT = 65_536;
 /** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
 export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
+/** Safety bounds before rotating a warm ACP session to a fresh session so long tasks never crowd the context window. */
+export const AGY_CLI_MAX_TURNS_PER_SESSION = 24;
+export const AGY_CLI_MAX_SESSION_CONTEXT_TOKENS = 250_000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 
@@ -87,6 +95,7 @@ export interface AgyCliTurnDiagnostic {
   readonly process: AgyProcessReceipt | null;
   readonly stream: AgyCliStreamDiagnostic | null;
   readonly usage: GeneralImageModelUsage | null;
+  readonly sessionReused: boolean;
   readonly chargedMicros: 0;
   readonly delivery: 'refused' | 'pending';
 }
@@ -185,6 +194,45 @@ export function createAgyCliRoutingPolicy(
 
 const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
 
+const shortSha256 = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+
+/**
+ * Computes the warm ACP session scope key for a model turn:
+ * - Planner: scoped to `(taskId, intentEpoch, model, effort, systemAppend)` so routine and repair turns of one task hit prompt cache without crossing tasks, epochs, or roles.
+ * - Critic: additionally scoped to the candidate under review (`qualityEvidence.candidateSha256` or the full candidate preview digest) so `inspect` -> verdict turns share cache while every distinct candidate gets an independent session.
+ */
+export function resolveAgySessionKey(
+  request: GeneralImageModelRequest,
+  model: string,
+  effort: AgyCliEffort,
+  systemAppend: string,
+): string | null {
+  const sysHash = shortSha256(systemAppend);
+  if (request.role === 'planner') {
+    return `planner:${request.taskId}:${request.intentEpoch}:${model}:${effort}:${sysHash}`;
+  }
+  if (request.role === 'critic') {
+    const qualityCandidate = request.qualityEvidence && typeof request.qualityEvidence.candidateSha256 === 'string' && request.qualityEvidence.candidateSha256.length > 0
+      ? request.qualityEvidence.candidateSha256
+      : null;
+    const candidatePreview = qualityCandidate === null
+      ? request.previews.find(preview => preview.role === 'candidate' && !preview.crop)
+      : undefined;
+    const candidateKey = qualityCandidate
+      ?? (candidatePreview ? `${candidatePreview.assetId}:${shortSha256(candidatePreview.dataUrl)}` : null);
+    if (candidateKey === null) return null;
+    return `critic:${request.taskId}:${request.intentEpoch}:${candidateKey}:${model}:${effort}:${sysHash}`;
+  }
+  return null;
+}
+
+interface TrackedAgySessionState {
+  readonly sessionId: string;
+  readonly turns: number;
+  readonly lastInputTokens: number;
+  readonly promptState: AgySessionPromptState;
+}
+
 /** One verified `agy` executable serves every planner/critic route; image services remain separately composed. */
 export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralImageProviderOptions): GeneralImageProviderBackend {
   const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
@@ -208,6 +256,15 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   let verified: VerifiedClaudeExecutable | null = null;
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
   const warmRunner = createAgyAcpWarmRunner();
+  const sessionStates = new Map<string, TrackedAgySessionState>();
+  const activeKeyByRole = new Map<'planner' | 'critic', string>();
+  const dropSession = async (key: string) => {
+    sessionStates.delete(key);
+    for (const [role, activeKey] of activeKeyByRole) {
+      if (activeKey === key) activeKeyByRole.delete(role);
+    }
+    await warmRunner.closeSession?.(key).catch(() => undefined);
+  };
 
   return {
     async status(signal) {
@@ -258,6 +315,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let processReceipt: AgyProcessReceipt | null = null;
       let stream: AgyCliStreamDiagnostic | null = null;
       let usage: GeneralImageModelUsage | null = null;
+      let sessionReused = false;
       let stage: AgyCliTurnDiagnostic['stage'] = 'configuration';
       let delivered = false;
       inFlight += 1;
@@ -265,6 +323,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       try {
         // Verified review contexts are keyed by the caller's request identity.
         const projected = projectAgyRequest(request);
+        const sessionKey = resolveAgySessionKey(request, model, effort, projected.systemAppend);
         let admitted: VerifiedClaudeExecutable;
         try {
           admitted = await executable(signal, deadline - 5000);
@@ -275,11 +334,37 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           verified = null;
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
+        if (sessionKey !== null) {
+          // Close an idle session left over from a previous task or candidate on this role before opening a new one.
+          const previousRoleKey = activeKeyByRole.get(request.role);
+          if (previousRoleKey && previousRoleKey !== sessionKey && inFlight === 1) {
+            await dropSession(previousRoleKey);
+          }
+          const existing = sessionStates.get(sessionKey);
+          if (existing && (existing.turns >= AGY_CLI_MAX_TURNS_PER_SESSION || existing.lastInputTokens >= AGY_CLI_MAX_SESSION_CONTEXT_TOKENS)) {
+            await dropSession(sessionKey);
+          }
+        }
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
+        let retryContinuationMessage: string | null = null;
         let invalidProposalRetries = 0;
         let inactivityRetries = 0;
         for (;;) {
           stage = 'process';
+          const prior = sessionKey !== null ? sessionStates.get(sessionKey) : undefined;
+          let continuationBlocks: readonly AgyPromptBlock[] | undefined;
+          let expectedSessionId: string | undefined;
+          let pendingPromptState: AgySessionPromptState = initialAgySessionPromptState(projected);
+          if (retryContinuationMessage !== null && prior !== undefined) {
+            expectedSessionId = prior.sessionId;
+            continuationBlocks = Object.freeze([Object.freeze({ type: 'text' as const, text: retryContinuationMessage })]);
+            pendingPromptState = prior.promptState;
+          } else if (prior !== undefined) {
+            const continuation = projectAgySessionContinuation(projected, prior.promptState);
+            expectedSessionId = prior.sessionId;
+            continuationBlocks = continuation.promptBlocks;
+            pendingPromptState = continuation.nextState;
+          }
           let result: AgyProcessResult;
           try {
             result = await warmRunner.runTurn({
@@ -288,21 +373,30 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               effort,
               systemAppend: projected.systemAppend,
               promptBlocks: currentPromptBlocks,
+              ...(sessionKey !== null ? { sessionKey } : {}),
+              ...(expectedSessionId !== undefined ? { expectedSessionId } : {}),
+              ...(continuationBlocks !== undefined ? { continuationPromptBlocks: continuationBlocks } : {}),
               deadline,
               inactivityTimeoutMs,
               onStart,
               beforeDispatch,
             }, signal);
           } catch (error) {
+            if (sessionKey !== null) await dropSession(sessionKey);
             if (signal.aborted) throw aborted();
             if (error instanceof GeneralImageModelTurnError) throw error;
             throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
           }
           processReceipt = result.receipt;
+          sessionReused = result.sessionReused === true;
           if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halted = true;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
-          if (signal.aborted) throw aborted();
+          if (signal.aborted) {
+            if (sessionKey !== null) await dropSession(sessionKey);
+            throw aborted();
+          }
           if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
+            if (sessionKey !== null) sessionStates.delete(sessionKey);
             // A silent ACP hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
             if (processReceipt.failure === 'inactivity' && inactivityRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               inactivityRetries += 1;
@@ -329,22 +423,72 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           stream = admission.diagnostic;
           usage = admission.usage;
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
+          const committedState = result.sessionReused && prior !== undefined && result.sessionId === prior.sessionId
+            ? pendingPromptState
+            : initialAgySessionPromptState(projected);
+          const nextTurnCount = result.sessionReused && prior !== undefined && result.sessionId === prior.sessionId
+            ? prior.turns + 1
+            : 1;
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
             // Feed the validator's exact structural or capability refusal back once on invalid-proposal so a repairable mismatch can recover in this turn.
+            const cleanStreamForRetry = admission.diagnostic.admission === 'proposal-refused'
+              && admission.diagnostic.toolCalls === 0
+              && admission.diagnostic.permissionRequests === 0;
             if (error.reason === 'invalid-proposal' && invalidProposalRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              if (sessionKey !== null) {
+                if (cleanStreamForRetry && result.sessionId !== undefined) {
+                  sessionStates.set(sessionKey, {
+                    sessionId: result.sessionId,
+                    turns: nextTurnCount,
+                    lastInputTokens: usage?.inputTokens ?? 0,
+                    promptState: committedState,
+                  });
+                } else {
+                  await dropSession(sessionKey);
+                }
+              }
               invalidProposalRetries += 1;
+              const retryMessage = formatInvalidProposalRetryMessage(request.role, error.detail);
+              retryContinuationMessage = retryMessage;
               currentPromptBlocks = Object.freeze([
                 ...projected.promptBlocks,
-                Object.freeze({ type: 'text' as const, text: formatInvalidProposalRetryMessage(request.role, error.detail) }),
+                Object.freeze({ type: 'text' as const, text: retryMessage }),
               ]);
               continue;
             }
+            if (sessionKey !== null) await dropSession(sessionKey);
             throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
           }
-          if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
-          if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline', 'turn-deadline');
+          if (usage === null) {
+            if (sessionKey !== null) await dropSession(sessionKey);
+            throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
+          }
+          if (signal.aborted) {
+            if (sessionKey !== null) await dropSession(sessionKey);
+            throw aborted();
+          }
+          if (performance.now() >= deadline) {
+            if (sessionKey !== null) await dropSession(sessionKey);
+            throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline', 'turn-deadline');
+          }
+          // Close the session immediately once a critic emits a final verdict (preserving strict cross-candidate independence)
+          // or once the planner finishes the task; otherwise keep it warm for the next turn.
+          const shouldCloseSession = (request.role === 'critic' && admission.proposal.kind !== 'inspect')
+            || (request.role === 'planner' && admission.proposal.kind === 'finish');
+          if (sessionKey !== null) {
+            if (shouldCloseSession) {
+              await dropSession(sessionKey);
+            } else if (result.sessionId !== undefined) {
+              sessionStates.set(sessionKey, {
+                sessionId: result.sessionId,
+                turns: nextTurnCount,
+                lastInputTokens: usage.inputTokens,
+                promptState: committedState,
+              });
+              activeKeyByRole.set(request.role, sessionKey);
+            }
+          }
           delivered = true;
           stage = 'validated';
           turnResult = { proposal: admission.proposal, receipt };
@@ -362,6 +506,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           process: processReceipt,
           stream,
           usage,
+          sessionReused,
           chargedMicros: 0,
           delivery: delivered ? 'pending' : 'refused',
         });
@@ -374,6 +519,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
     },
     async close() {
+      sessionStates.clear();
+      activeKeyByRole.clear();
       await warmRunner.close();
     },
   };

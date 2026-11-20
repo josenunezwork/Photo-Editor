@@ -220,12 +220,18 @@ export interface AgyProcessResult {
   readonly stdout: Uint8Array;
   readonly receipt: AgyProcessReceipt;
   readonly expectedIds?: AgyAcpExpectedIds;
+  /** ACP sessionId that served this turn (set by the warm runner once a session is opened or reused). */
+  readonly sessionId?: string;
+  /** True when this turn reused an already-open warm ACP session rather than opening a fresh session/new. */
+  readonly sessionReused?: boolean;
   readonly notSignedIn?: true;
   readonly usageLimited?: true;
 }
 
 export interface AgyAcpRunner {
   runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
+  /** Closes and evicts an idle warm ACP session for `key`, if one is open. */
+  closeSession?(key: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -235,6 +241,12 @@ export interface AgyProcessInput {
   readonly effort: AgyCliEffort;
   readonly systemAppend: string;
   readonly promptBlocks: readonly AgyPromptBlock[];
+  /** Optional warm-session scope key; turns sharing an idle key reuse one ACP session so prompt caching hits. */
+  readonly sessionKey?: string;
+  /** Session ID that `continuationPromptBlocks` was prepared against; mismatch falls back automatically to full `promptBlocks`. */
+  readonly expectedSessionId?: string;
+  /** Compact delta prompt blocks sent ONLY when reusing the live session matching `expectedSessionId`. */
+  readonly continuationPromptBlocks?: readonly AgyPromptBlock[];
   /** performance.now() clock; work stops 4 s early so TERM/KILL collection and workspace removal fit inside it. */
   readonly deadline: number;
   /** Maximum silence on the ACP output stream before treating the turn as hung (default AGY_CLI_INACTIVITY_TIMEOUT_MS). */
@@ -635,6 +647,19 @@ interface WarmTurnState {
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
 }
 
+interface WarmAcpSession {
+  readonly key: string;
+  readonly sessionId: string;
+  readonly sessionNewId: number;
+  readonly sessionNewFrameLine: string;
+  readonly setModelId: number;
+  readonly setModelFrameLine: string;
+  readonly setEffortId: number | null;
+  readonly setEffortFrameLine: string | null;
+  inFlight: boolean;
+  lastUsedAt: number;
+}
+
 interface WarmAcpServer {
   readonly executable: VerifiedClaudeExecutable;
   readonly serverWorkspace: string;
@@ -652,18 +677,20 @@ interface WarmAcpServer {
   stderrBytes: number;
   readonly pending: Map<number, PendingRpcEntry>;
   readonly sessions: Map<string, WarmTurnState>;
+  readonly warmSessions: Map<string, WarmAcpSession>;
   readonly turns: Set<WarmTurnState>;
   teardownPromise: Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> | null;
 }
 
 const WARM_SESSION_CLOSE_TIMEOUT_MS = 2000;
 const MAX_STDERR_TAIL_CHARS = 16_384;
+/** Maximum idle warm ACP sessions kept open concurrently per warm server before LRU eviction. */
+const MAX_WARM_SESSIONS = 4;
 
 /**
- * Keeps one warm `agy acp --stdio` server process per worker and serves each turn in its own fresh ACP session
- * (`session/new` -> `session/set_model` -> optional `thought_level` -> `session/prompt` -> `session/close`).
- * Updates and permission requests are routed strictly by `sessionId`, aborts send `session/cancel`, and protocol
- * errors or hangs tear down and respawn the warm server cleanly.
+ * Keeps one warm `agy acp --stdio` server process per worker.
+ * - Without `sessionKey`: runs an isolated ephemeral session (`session/new` -> `session/set_model` -> optional `thought_level` -> `session/prompt` -> `session/close`).
+ * - With `sessionKey`: reuses one warm ACP session across sequential turns sharing that key so `agy`'s per-session KV prompt cache hits, while still isolating concurrent calls, evicting on any error/abort/tool attempt, and verifying every turn transcript through `admitAgyStream`.
  */
 export function createAgyAcpWarmRunner(): AgyAcpRunner {
   let currentServer: WarmAcpServer | null = null;
@@ -819,6 +846,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       stderrBytes: 0,
       pending: new Map(),
       sessions: new Map(),
+      warmSessions: new Map(),
       turns: new Set(),
       teardownPromise: null,
     };
@@ -996,6 +1024,44 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     }
   };
 
+  const closeRemoteSession = async (
+    server: WarmAcpServer,
+    sessionId: string,
+    timeoutMs: number,
+    fallbackFailure: NonNullable<AgyProcessReceipt['failure']> = 'protocol-error',
+  ): Promise<void> => {
+    if (server.broken || server.closed) return;
+    try {
+      const closeRpc = sendRpc(
+        server,
+        'session/close',
+        { sessionId },
+        { timeoutMs },
+      );
+      const closeRes = await closeRpc.promise;
+      if (closeRes.msg.error !== undefined) {
+        failServer(server, 'protocol-error');
+      }
+    } catch {
+      // A warm server that hangs or fails on session/close is torn down and respawned on the next turn.
+      failServer(server, fallbackFailure);
+    }
+  };
+
+  const evictIdleWarmSessionsIfNeeded = async (server: WarmAcpServer, deadline: number): Promise<void> => {
+    while (server.warmSessions.size >= MAX_WARM_SESSIONS && !server.broken && !server.closed) {
+      let oldest: WarmAcpSession | null = null;
+      for (const candidate of server.warmSessions.values()) {
+        if (candidate.inFlight) continue;
+        if (oldest === null || candidate.lastUsedAt < oldest.lastUsedAt) oldest = candidate;
+      }
+      if (!oldest) break;
+      server.warmSessions.delete(oldest.key);
+      const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, deadline - performance.now() - 500));
+      await closeRemoteSession(server, oldest.sessionId, closeBudget);
+    }
+  };
+
   return {
     async runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
       active(signal, input.deadline);
@@ -1006,7 +1072,12 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       const args = agyCliArguments({ model: input.model, effort: input.effort });
       const start = performance.now();
       const workEnd = input.deadline - 4000;
-      const turnWorkspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-turn-'));
+      const sessionKey = input.sessionKey;
+      // Warm sessions bind to the warm server's 0o500 empty workspace so cwd stays valid across turns;
+      // unkeyed ephemeral turns keep an isolated per-turn 0o500 workspace.
+      const turnWorkspace = sessionKey === undefined
+        ? await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-turn-'))
+        : null;
       let server: WarmAcpServer | null = null;
       let pid: number | null = null;
       let removed = false;
@@ -1015,6 +1086,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       let expectedIds: AgyAcpExpectedIds | undefined;
       let turnTimer: ReturnType<typeof setTimeout> | null = null;
       let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+      let reusedSession: WarmAcpSession | null = null;
+      let newWarmSessionCandidate: WarmAcpSession | null = null;
+      let sessionReused = false;
       const turnAbort = new AbortController();
       const turn: WarmTurnState = {
         frames: [],
@@ -1053,7 +1127,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       const onSignalAbort = () => cancelTurn('aborted');
 
       try {
-        await chmod(turnWorkspace, 0o500);
+        if (turnWorkspace !== null) await chmod(turnWorkspace, 0o500);
         await recheckClaudeExecutable(input.executable, signal, workEnd);
         input.beforeDispatch?.();
         active(signal, workEnd);
@@ -1097,81 +1171,147 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           return true;
         };
 
-        // 1. session/new with fresh read-only workspace cwd and isolated session state.
-        const newRpc = sendRpc(
-          server,
-          'session/new',
-          {
-            cwd: turnWorkspace,
-            mcpServers: [],
-            _meta: {
-              antigravity: {
-                systemPrompt: { append: input.systemAppend },
+        const existingWarm = sessionKey !== undefined ? server.warmSessions.get(sessionKey) : undefined;
+        let sessionNewId: number;
+        let setModelId: number;
+        let setEffortId: number | null = null;
+        let activePromptBlocks: readonly AgyPromptBlock[] = input.promptBlocks;
+
+        if (existingWarm && !existingWarm.inFlight) {
+          // Reuse the warm ACP session so Gemini's per-session KV prompt cache hits across turns of the same task/review.
+          reusedSession = existingWarm;
+          sessionReused = true;
+          existingWarm.inFlight = true;
+          existingWarm.lastUsedAt = performance.now();
+          turn.sessionId = existingWarm.sessionId;
+          server.sessions.set(existingWarm.sessionId, turn);
+          sessionNewId = existingWarm.sessionNewId;
+          setModelId = existingWarm.setModelId;
+          setEffortId = existingWarm.setEffortId;
+          if (!recordFrame(existingWarm.sessionNewFrameLine) || !recordFrame(existingWarm.setModelFrameLine)) {
+            throw new Error('output-limit');
+          }
+          if (existingWarm.setEffortFrameLine !== null && !recordFrame(existingWarm.setEffortFrameLine)) {
+            throw new Error('output-limit');
+          }
+          // Send compact continuation blocks ONLY when the reused sessionId matches the state they were built against.
+          if (input.continuationPromptBlocks !== undefined && input.expectedSessionId === existingWarm.sessionId) {
+            activePromptBlocks = input.continuationPromptBlocks;
+          }
+        } else {
+          // Cold session creation (either unkeyed, first turn for sessionKey, or concurrent collision on a busy key).
+          const canKeepWarm = sessionKey !== undefined && existingWarm === undefined;
+          if (canKeepWarm) {
+            await evictIdleWarmSessionsIfNeeded(server, input.deadline);
+            if (server.broken || server.closed) {
+              turn.failure ??= 'protocol-error';
+              throw new Error('ACP server closed during eviction');
+            }
+          }
+          const sessionCwd = turnWorkspace ?? server.serverWorkspace;
+          let sessionNewFrameLine = '';
+          let setModelFrameLine = '';
+          let setEffortFrameLine: string | null = null;
+
+          // 1. session/new with 0o500 read-only workspace cwd and isolated session state.
+          const newRpc = sendRpc(
+            server,
+            'session/new',
+            {
+              cwd: sessionCwd,
+              mcpServers: [],
+              _meta: {
+                antigravity: {
+                  systemPrompt: { append: input.systemAppend },
+                },
               },
             },
-          },
-          {
-            signal: turnAbort.signal,
-            timeoutMs: Math.max(1, workEnd - performance.now()),
-            onSync: (msg, rawLine) => {
-              recordFrame(rawLine);
-              if (msg.error === undefined && isRecord(msg.result) && typeof msg.result.sessionId === 'string' && msg.result.sessionId.length > 0) {
-                turn.sessionId = msg.result.sessionId;
-                turn.latestConfigOptions = msg.result.configOptions;
-                server!.sessions.set(turn.sessionId, turn);
-              }
-            },
-          },
-        );
-        const newRes = await newRpc.promise;
-        if (newRes.msg.error !== undefined || turn.sessionId === null) {
-          if (newRes.msg.error !== undefined) turn.errorText += ` ${JSON.stringify(newRes.msg.error).slice(0, 512)}`;
-          turn.failure ??= 'protocol-error';
-          failServer(server, 'protocol-error');
-          throw new Error('session/new failed');
-        }
-
-        // 2. session/set_model
-        const setModelRpc = sendRpc(
-          server,
-          'session/set_model',
-          { sessionId: turn.sessionId, modelId: input.model },
-          {
-            signal: turnAbort.signal,
-            timeoutMs: Math.max(1, workEnd - performance.now()),
-            onSync: (_msg, rawLine) => { recordFrame(rawLine); },
-          },
-        );
-        const setModelRes = await setModelRpc.promise;
-        if (setModelRes.msg.error !== undefined) {
-          turn.errorText += ` ${JSON.stringify(setModelRes.msg.error).slice(0, 512)}`;
-          turn.failure ??= 'protocol-error';
-          failServer(server, 'protocol-error');
-          throw new Error('session/set_model failed');
-        }
-
-        // 3. Optional thought_level config option (skipped when already matching).
-        let setEffortId: number | null = null;
-        const thoughtOpt = findConfigOption(turn.latestConfigOptions, 'thought_level');
-        const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
-        if (thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
-          const setEffortRpc = sendRpc(
-            server,
-            'session/set_config_option',
-            { sessionId: turn.sessionId, configId: 'thought_level', value: targetEffort },
             {
               signal: turnAbort.signal,
               timeoutMs: Math.max(1, workEnd - performance.now()),
-              onSync: (_msg, rawLine) => { recordFrame(rawLine); },
+              onSync: (msg, rawLine) => {
+                sessionNewFrameLine = rawLine;
+                recordFrame(rawLine);
+                if (msg.error === undefined && isRecord(msg.result) && typeof msg.result.sessionId === 'string' && msg.result.sessionId.length > 0) {
+                  turn.sessionId = msg.result.sessionId;
+                  turn.latestConfigOptions = msg.result.configOptions;
+                  server!.sessions.set(turn.sessionId, turn);
+                }
+              },
             },
           );
-          setEffortId = setEffortRpc.id;
-          const setEffortRes = await setEffortRpc.promise;
-          if (setEffortRes.msg.error !== undefined) {
-            turn.errorText += ` ${JSON.stringify(setEffortRes.msg.error).slice(0, 512)}`;
+          sessionNewId = newRpc.id;
+          const newRes = await newRpc.promise;
+          if (newRes.msg.error !== undefined || turn.sessionId === null) {
+            if (newRes.msg.error !== undefined) turn.errorText += ` ${JSON.stringify(newRes.msg.error).slice(0, 512)}`;
             turn.failure ??= 'protocol-error';
             failServer(server, 'protocol-error');
-            throw new Error('session/set_config_option failed');
+            throw new Error('session/new failed');
+          }
+
+          // 2. session/set_model
+          const setModelRpc = sendRpc(
+            server,
+            'session/set_model',
+            { sessionId: turn.sessionId, modelId: input.model },
+            {
+              signal: turnAbort.signal,
+              timeoutMs: Math.max(1, workEnd - performance.now()),
+              onSync: (_msg, rawLine) => {
+                setModelFrameLine = rawLine;
+                recordFrame(rawLine);
+              },
+            },
+          );
+          setModelId = setModelRpc.id;
+          const setModelRes = await setModelRpc.promise;
+          if (setModelRes.msg.error !== undefined) {
+            turn.errorText += ` ${JSON.stringify(setModelRes.msg.error).slice(0, 512)}`;
+            turn.failure ??= 'protocol-error';
+            failServer(server, 'protocol-error');
+            throw new Error('session/set_model failed');
+          }
+
+          // 3. Optional thought_level config option (skipped when already matching).
+          const thoughtOpt = findConfigOption(turn.latestConfigOptions, 'thought_level');
+          const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
+          if (thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
+            const setEffortRpc = sendRpc(
+              server,
+              'session/set_config_option',
+              { sessionId: turn.sessionId, configId: 'thought_level', value: targetEffort },
+              {
+                signal: turnAbort.signal,
+                timeoutMs: Math.max(1, workEnd - performance.now()),
+                onSync: (_msg, rawLine) => {
+                  setEffortFrameLine = rawLine;
+                  recordFrame(rawLine);
+                },
+              },
+            );
+            setEffortId = setEffortRpc.id;
+            const setEffortRes = await setEffortRpc.promise;
+            if (setEffortRes.msg.error !== undefined) {
+              turn.errorText += ` ${JSON.stringify(setEffortRes.msg.error).slice(0, 512)}`;
+              turn.failure ??= 'protocol-error';
+              failServer(server, 'protocol-error');
+              throw new Error('session/set_config_option failed');
+            }
+          }
+
+          if (canKeepWarm) {
+            newWarmSessionCandidate = {
+              key: sessionKey,
+              sessionId: turn.sessionId,
+              sessionNewId,
+              sessionNewFrameLine,
+              setModelId,
+              setModelFrameLine,
+              setEffortId,
+              setEffortFrameLine,
+              inFlight: true,
+              lastUsedAt: performance.now(),
+            };
           }
         }
 
@@ -1179,7 +1319,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const promptRpc = sendRpc(
           server,
           'session/prompt',
-          { sessionId: turn.sessionId, prompt: input.promptBlocks },
+          { sessionId: turn.sessionId!, prompt: activePromptBlocks },
           {
             signal: turnAbort.signal,
             timeoutMs: Math.max(1, workEnd - performance.now()),
@@ -1195,8 +1335,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         );
         expectedIds = Object.freeze({
           initializeId: AGY_ACP_ID_INITIALIZE,
-          sessionNewId: newRpc.id,
-          setModelId: setModelRpc.id,
+          sessionNewId,
+          setModelId,
           setEffortId,
           promptId: promptRpc.id,
         });
@@ -1224,29 +1364,39 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           if (turn.failure !== null && (turn.sessionId === null || turn.failure === 'output-limit')) {
             failServer(activeServer, turn.failure);
           }
-          // Always close the session so turns never retain history or leak context on the warm server.
-          if (turn.sessionId !== null && !activeServer.broken && !activeServer.closed) {
-            const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, input.deadline - performance.now() - 500));
-            try {
-              const closeRpc = sendRpc(
-                activeServer,
-                'session/close',
-                { sessionId: turn.sessionId },
-                { timeoutMs: closeBudget },
-              );
-              const closeRes = await closeRpc.promise;
-              if (closeRes.msg.error !== undefined) {
-                failServer(activeServer, 'protocol-error');
+
+          const keepSessionWarm = turn.failure === null
+            && turn.promptDone
+            && turn.permissionDenials === 0
+            && !activeServer.broken
+            && !activeServer.closed
+            && !runnerClosed
+            && (reusedSession !== null || (newWarmSessionCandidate !== null && !activeServer.warmSessions.has(newWarmSessionCandidate.key)));
+
+          if (reusedSession !== null) {
+            reusedSession.inFlight = false;
+            reusedSession.lastUsedAt = performance.now();
+            if (!keepSessionWarm) {
+              if (activeServer.warmSessions.get(reusedSession.key) === reusedSession) {
+                activeServer.warmSessions.delete(reusedSession.key);
               }
-            } catch {
-              // A warm server that hangs or fails on session/close is torn down and respawned on the next turn.
-              failServer(activeServer, turn.failure ?? 'protocol-error');
             }
+          } else if (newWarmSessionCandidate !== null && keepSessionWarm) {
+            newWarmSessionCandidate.inFlight = false;
+            newWarmSessionCandidate.lastUsedAt = performance.now();
+            activeServer.warmSessions.set(newWarmSessionCandidate.key, newWarmSessionCandidate);
+          }
+
+          // Close ephemeral sessions immediately and close any warm session that failed, aborted, or triggered a permission denial.
+          if (!keepSessionWarm && turn.sessionId !== null && !activeServer.broken && !activeServer.closed) {
+            const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, input.deadline - performance.now() - 500));
+            await closeRemoteSession(activeServer, turn.sessionId, closeBudget, turn.failure ?? 'protocol-error');
           }
           if (turn.sessionId !== null) activeServer.sessions.delete(turn.sessionId);
           activeServer.turns.delete(turn);
 
           if (activeServer.broken || runnerClosed) {
+            activeServer.warmSessions.clear();
             const torn = await teardownServer(activeServer, Math.max(input.deadline, performance.now() + 1500));
             groupOk = torn.groupAbsent && torn.workspaceRemoved;
             signalFailures += torn.signalFailures;
@@ -1254,7 +1404,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         }
 
         if (groupOk) {
-          removed = await removeWorkspaceBounded(turnWorkspace, Math.max(input.deadline, performance.now() + 500));
+          removed = turnWorkspace === null
+            ? true
+            : await removeWorkspaceBounded(turnWorkspace, Math.max(input.deadline, performance.now() + 500));
         }
         if (!groupOk || !removed) turn.failure = 'cleanup-uncertain';
         else if (signal.aborted) turn.failure = 'aborted';
@@ -1284,9 +1436,24 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         stdout: succeeded ? Buffer.from(turn.frames.join('\n') + '\n', 'utf8') : new Uint8Array(),
         receipt,
         ...(expectedIds ? { expectedIds } : {}),
+        ...(turn.sessionId !== null ? { sessionId: turn.sessionId } : {}),
+        ...(sessionReused ? { sessionReused: true } : {}),
         ...(notSignedIn ? { notSignedIn: true as const } : {}),
         ...(usageLimited ? { usageLimited: true as const } : {}),
       });
+    },
+
+    async closeSession(key: string): Promise<void> {
+      const server = currentServer;
+      if (!server || server.broken || server.closed) return;
+      const sess = server.warmSessions.get(key);
+      if (!sess || sess.inFlight) return;
+      server.warmSessions.delete(key);
+      await closeRemoteSession(server, sess.sessionId, WARM_SESSION_CLOSE_TIMEOUT_MS);
+      if (server.broken) {
+        server.warmSessions.clear();
+        await teardownServer(server, performance.now() + 3000);
+      }
     },
 
     async close(): Promise<void> {
@@ -1295,11 +1462,13 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       if (startingServer) {
         try {
           const booted = await startingServer;
+          booted.warmSessions.clear();
           await teardownServer(booted, performance.now() + 4000);
         } catch { /* Boot already cleaned up on failure. */ }
       }
       if (currentServer) {
         const srv = currentServer;
+        srv.warmSessions.clear();
         for (const turn of srv.turns) turn.failTurn?.('aborted');
         const torn = await teardownServer(srv, performance.now() + 4000);
         if (!torn.groupAbsent || !torn.workspaceRemoved) {
