@@ -4,7 +4,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { localMethodCatalog, LOCAL_METHOD_CHECK_DESCRIPTIONS } from './methodLocalCatalog';
-import { localMethodPlanPayload, type LocalMethodResult, type LocalMethodSource } from './methodLocalRunner';
+import { localMethodPlanPayload, type LocalMethodResult, type LocalMethodRunOptions, type LocalMethodSource } from './methodLocalRunner';
 import { METHOD_MODEL_COPY, METHOD_CHECK_COPY } from './methodModelCopy';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from './methodTypes';
 
@@ -109,7 +109,7 @@ function trialSnapshot(trial: MethodSampleTrial): string {
 }
 /** Only this runner handoff can supply trials; plain JSON or a model assertion cannot accept a sample. */
 export async function runMethodSampleTrial(version: GeneralImageMethodVersion, sample: MethodSampleWitness, source: LocalMethodSource,
-  parameters: MethodProofContext['parameters'] = {}): Promise<MethodSampleTrial | null> {
+  parameters: MethodProofContext['parameters'] = {}, options?: LocalMethodRunOptions): Promise<MethodSampleTrial | null> {
   const method = parseStoredGeneralImageMethodVersion(version);
   const witness = parseMethodSampleWitness(sample);
   const resolved = method && resolveParameters(method, parameters);
@@ -117,7 +117,7 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
     || await digestGeneralImageMethodDefinition(method.definition) !== method.contentDigest
     || json(await methodSampleWitness(witness.id, source)) !== json(witness)) return null;
   const { runLocalMethod } = await import('./methodLocalRunner');
-  const result = await runLocalMethod(method.definition, source, resolved);
+  const result = await runLocalMethod(method.definition, source, resolved, undefined, options);
   const trial = Object.freeze({ sample: freezeData(witness), result });
   issuedTrials.set(trial, trialSnapshot(trial));
   return trial;

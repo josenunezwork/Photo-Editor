@@ -7,6 +7,19 @@ import { editMethodVersion, methodVersionView } from './methodVersionModel';
 import { runMethodSampleTrial, type MethodSampleProof } from './methodSampleProof';
 import type { GeneralImageMethodVersion } from './methodTypes';
 import { METHOD_MODEL_COPY } from './methodModelCopy';
+import { digestGeneralImageMethodDefinition } from './methodProtocol';
+import { buildMethodCapabilityBindingFromSaved } from './methodRecipeProtocol';
+import {
+  buildSavedCapability,
+  CAPABILITY_PROOF_SCHEMA,
+  CAPABILITY_RUNTIME_DIGEST,
+  computeCapabilityOutputDigest,
+  computeCapabilityPhotoDigest,
+  computeCapabilityTaskDigest,
+  finalizeCapabilityProof,
+} from './capability/capabilityProof';
+import { CAPABILITY_RUNTIME_ID, CAPABILITY_STD_REVISION, CAPABILITY_VERDICT_REASONS, computeCapabilitySourceDigest } from './capability/capabilityProtocol';
+import { openNodeCapabilitySandbox } from '@/../scripts/catalogue/capabilityNodeSandbox';
 
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -140,4 +153,130 @@ it('stores additive source-project and bounded sample-preview metadata, refuses 
     samplePreviewDataUrl,
   }]);
   expect(await deleteProjectMethod('project', loaded.fence, context.version.methodId, context.version.contentDigest)).toEqual({ status: 'deleted' });
+});
+
+it('requires proven capabilityProofs when saving a look with capabilities, stores verification bundles, and detects tampering', async () => {
+  const verdictSource = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+  const makePhoto = (fill: number) => {
+    const rgba = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 16 * 16; i++) { rgba[i * 4] = fill; rgba[i * 4 + 1] = fill; rgba[i * 4 + 2] = fill; rgba[i * 4 + 3] = 255; }
+    return { width: 16, height: 16, rgba };
+  };
+  const samplePhotos = [makePhoto(240), makePhoto(20)];
+  const heldOutPhotos = [makePhoto(230), makePhoto(180), makePhoto(120), makePhoto(15)];
+  const sampleDigests = samplePhotos.map(computeCapabilityPhotoDigest);
+  const heldOutDigests = heldOutPhotos.map(computeCapabilityPhotoDigest);
+  const passOutputDigest = computeCapabilityOutputDigest({ kind: 'verdict', pass: true, reasonCode: 0, reasonText: CAPABILITY_VERDICT_REASONS[0] });
+  const failOutputDigest = computeCapabilityOutputDigest({ kind: 'verdict', pass: false, reasonCode: 4, reasonText: CAPABILITY_VERDICT_REASONS[4] });
+  const taskDigest = computeCapabilityTaskDigest({
+    taskKind: 'verdict',
+    outputKind: 'verdict',
+    stage: 'pre-check',
+    thresholdPolicyName: null,
+    samples: [
+      { photoDigest: sampleDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: sampleDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [4] } },
+    ],
+    heldOut: [
+      { photoDigest: heldOutDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[2]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[3]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [4] } },
+    ],
+  });
+  const sourceDigest = computeCapabilitySourceDigest({
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: CAPABILITY_STD_REVISION,
+    source: verdictSource,
+  });
+  const capProof = finalizeCapabilityProof({
+    schema: CAPABILITY_PROOF_SCHEMA,
+    languageVersion: CAPABILITY_RUNTIME_ID,
+    stdRevision: CAPABILITY_STD_REVISION,
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    taskDigest,
+    taskKind: 'verdict',
+    outputKind: 'verdict',
+    inputKind: 'photo-rgba8',
+    stage: 'pre-check',
+    thresholdPolicyName: null,
+    limits,
+    sourceDigest,
+    setSummaryDigest: null,
+    status: 'proven',
+    attemptsUsed: 1,
+    distinctHeldOut: 4,
+    samplePhotoDigests: sampleDigests,
+    heldOutPhotoDigests: heldOutDigests,
+    samples: [
+      { photoId: 'doc-s0', photoDigest: sampleDigests[0]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-s1', photoDigest: sampleDigests[1]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 4, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: failOutputDigest },
+    ],
+    heldOut: [
+      { photoId: 'doc-h0', photoDigest: heldOutDigests[0]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h1', photoDigest: heldOutDigests[1]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h2', photoDigest: heldOutDigests[2]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h3', photoDigest: heldOutDigests[3]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 4, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: failOutputDigest },
+    ],
+  });
+  const savedCap = buildSavedCapability({ source: verdictSource, proof: capProof });
+  const binding = await buildMethodCapabilityBindingFromSaved(savedCap, {
+    capabilityId: 'cap-room-triage',
+    name: 'Hold room scenes',
+    sentence: 'Hold full-room installation photographs for review.',
+  });
+
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const defWithCap = {
+    ...baseVersion.definition,
+    artifact: { ...baseVersion.definition.artifact, capabilities: [binding] },
+  };
+  const versionWithCap = {
+    ...baseVersion,
+    definition: defWithCap,
+    contentDigest: await digestGeneralImageMethodDefinition(defWithCap),
+  };
+  const { context, proof } = await sampleTestProof(versionWithCap, 3, {
+    openCapabilitySandbox: def => openNodeCapabilitySandbox(def),
+  });
+  const initial = await ready();
+
+  // Saving a look with capabilities MUST fail closed when capabilityProofs are missing.
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true)).toEqual({ status: 'invalid' });
+
+  const bundle = {
+    task: { kind: 'verdict' as const, capabilityId: 'cap-room-triage', name: 'Hold room scenes' },
+    sampleBindings: [
+      { documentRefId: 'doc-s0', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-s1', expected: { kind: 'verdict' as const, pass: false, allowedReasonCodes: [4] } },
+    ],
+    heldOutBindings: [
+      { documentRefId: 'doc-h0', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h1', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h2', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h3', expected: { kind: 'verdict' as const, pass: false, allowedReasonCodes: [4] } },
+    ],
+  };
+
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true, {
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    capabilityVerificationBundles: { 'cap-room-triage': bundle },
+  })).toEqual({ status: 'saved' });
+
+  const loaded = await ready();
+  expect(loaded.methods[0]?.contentDigest).toBe(versionWithCap.contentDigest);
+  expect(loaded.evidence[0]?.summary.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(loaded.recipeMeta?.[0]?.capabilityVerificationBundles?.['cap-room-triage']).toEqual(bundle);
+
+  // Tampering with stored capability proof makes the library detect corruption fail-closed.
+  await runImageMethodTransaction('project', 'readwrite', (_id, values, store) => {
+    const row = structuredClone(values.find(v => (v as { version?: unknown }).version)) as {
+      evidence: { capabilityProofs: Record<string, { source: string }> };
+    };
+    row.evidence.capabilityProofs['cap-room-triage']!.source = 'function run(p,s,u){return s.u8(2);}';
+    store.put(row);
+  });
+  expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
 });

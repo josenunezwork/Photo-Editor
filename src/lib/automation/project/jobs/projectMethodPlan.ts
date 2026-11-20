@@ -2,6 +2,7 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
+import { verifyMethodCapabilityBindingDigests } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredMethodSampleProof, parseMethodSampleWitness, verifyMethodSampleProof, type MethodSampleProof, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -77,11 +78,26 @@ export async function readProjectMethodPlan(plan: AutomationJobPlan) {
   if (!version || version.definition.schema !== 'general-image-method-v6' || !proof || plan.recipeId !== version.methodId
     || plan.recipeVersion !== String(version.version) || plan.recipeSnapshot.name !== version.definition.name
     || scope.targets.some(target => !parseMethodSampleWitness(JSON.parse(target.sourceJson))) || !await verifyMethodSampleProof(version, proof)) throw new Error(COPY.staleProof);
+  const capabilities = version.definition.artifact.capabilities;
+  if (capabilities?.length) {
+    const valid = await Promise.all(capabilities.map(binding => verifyMethodCapabilityBindingDigests(binding)));
+    if (valid.some(ok => !ok)) throw new Error(COPY.staleProof);
+  }
   return { scope, version, proof, projectId: plan.target.projectId };
 }
-export async function requireCurrentProjectLook(version: GeneralImageMethodVersion): Promise<void> {
+export async function requireCurrentProjectLook(
+  version: GeneralImageMethodVersion,
+  options?: { readonly capabilityRuntimeDigest?: string },
+): Promise<void> {
   if (version.definition.schema !== 'general-image-method-v6') throw new Error(COPY.notLocal);
-  if (!localMethodCapabilitiesMatch(version.definition.artifact, await installedLocalMethodCatalog())) throw new Error(COPY.staleLook);
+  if (!localMethodCapabilitiesMatch(version.definition.artifact, await installedLocalMethodCatalog(), options?.capabilityRuntimeDigest)) {
+    throw new Error(COPY.staleLook);
+  }
+  const capabilities = version.definition.artifact.capabilities;
+  if (capabilities?.length) {
+    const valid = await Promise.all(capabilities.map(binding => verifyMethodCapabilityBindingDigests(binding)));
+    if (valid.some(ok => !ok)) throw new Error(COPY.staleLook);
+  }
 }
 
 export async function createProjectMethodSubmission(request: ProjectMethodEnqueueRequest): Promise<AutomationJobSubmission> {
