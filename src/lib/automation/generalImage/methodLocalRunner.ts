@@ -13,13 +13,18 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
+import { verifyMethodCapabilityBindingDigests } from './methodRecipeProtocol';
+import { computeInstalledCapabilityRuntimeDigest, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
+  type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
+import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
   applyApprovedMarginMarks,
@@ -144,6 +149,25 @@ export function localMethodPlanPayload(input: {
     ...(logo ? { logo } : {}),
   };
 }
+export interface LocalMethodCapabilitySessionHandle {
+  readonly session: CapabilitySandboxSession;
+  readonly setSummary?: Uint8Array;
+}
+export interface LocalMethodRunOptions {
+  /** Pre-opened sandbox sessions keyed by `binding.capabilityId`; caller owns lifecycle. */
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  /** Optional sandbox opener used when no pre-opened session was supplied; opened sessions close in `finally`. */
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  /** Optional runtime digest override for staleness checks in tests. */
+  readonly expectedCapabilityRuntimeDigest?: string;
+}
+export interface LocalMethodCapabilityVerdictRecord {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly pass: boolean;
+  readonly reasonCode: number;
+  readonly reasonText: string;
+}
 export interface LocalMethodReceipt {
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
@@ -161,6 +185,8 @@ export interface LocalMethodReceipt {
   readonly maskDigest?: string;
   readonly logoDigest?: string;
   readonly planDigest?: string;
+  readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+  readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
   readonly measurements?: {
     readonly sourceBounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
     readonly backgroundRgb: readonly number[] | null;
@@ -413,9 +439,71 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
   return out;
 }
 
+/**
+ * Constructs a strict `CapabilityDefinition` from a saved look's capability binding so the browser
+ * or Node sandbox can execute it without importing the capability runtime when no capability is bound.
+ */
+export async function buildCapabilityDefinitionFromBinding(
+  binding: GeneralImageMethodCapabilityBinding,
+): Promise<CapabilityDefinition> {
+  const { buildCapabilityDefinition, CAPABILITY_RUNTIME_ID, PROJECT_CAPABILITY_SCHEMA } = await import('./capability/capabilityProtocol');
+  const placeholderSelfTest: CapabilitySelfTest = binding.outputKind === 'measurement'
+    ? {
+        name: 'schema-placeholder',
+        width: 1,
+        height: 1,
+        rgba: [255, 255, 255, 255],
+        expectMin: new Array<number>(binding.measurementSpec?.count ?? 1).fill(binding.measurementSpec?.min ?? 0),
+        expectMax: new Array<number>(binding.measurementSpec?.count ?? 1).fill(binding.measurementSpec?.max ?? 1),
+      }
+    : binding.outputKind === 'verdict'
+      ? {
+          name: 'schema-placeholder',
+          width: 1,
+          height: 1,
+          rgba: [255, 255, 255, 255],
+          expectPass: 1,
+          expectReasonCode: 0,
+        }
+      : {
+          name: 'schema-placeholder',
+          width: 1,
+          height: 1,
+          rgba: [255, 255, 255, 255],
+          expectNonZeroMin: 0,
+          expectNonZeroMax: 1,
+        };
+  const definition = buildCapabilityDefinition({
+    schema: PROJECT_CAPABILITY_SCHEMA,
+    capabilityId: binding.capabilityId,
+    version: 1,
+    name: binding.name,
+    description: binding.sentence.slice(0, 160),
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: binding.stdRevision,
+    stage: binding.stage,
+    inputKind: binding.inputKind,
+    outputKind: binding.outputKind,
+    ...(binding.regionBound !== undefined ? { regionBound: { ...binding.regionBound } } : {}),
+    ...(binding.measurementSpec !== undefined ? { measurementSpec: { ...binding.measurementSpec } } : {}),
+    limits: { ...binding.limits },
+    source: binding.source,
+    ...(binding.setReducerSource !== undefined ? { setReducerSource: binding.setReducerSource } : {}),
+    selfTests: [placeholderSelfTest],
+  });
+  if (definition.sourceDigest !== binding.sourceDigest) {
+    throw new Error(`Capability '${binding.capabilityId}' source digest mismatch.`);
+  }
+  return definition;
+}
+
+type CapabilityExecResult =
+  | { readonly ok: true; readonly result: CapabilityValidatedResult }
+  | { readonly ok: false; readonly reason: string };
+
 /** This API has no provider, export, storage or document-publication ports. */
 export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {},
-  reportUnexpected = reportBrowserMethodError): Promise<LocalMethodResult> {
+  reportUnexpected = reportBrowserMethodError, options?: LocalMethodRunOptions): Promise<LocalMethodResult> {
   const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
@@ -423,6 +511,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
+  const ownedCapabilitySessions: CapabilitySandboxSession[] = [];
+  const localCapabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
   try {
     const markEvidenceSnapshot = cloneMarkEvidence(input.markEvidence);
     input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
@@ -452,6 +542,55 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (artifact.capabilityRevision !== catalog.revision
       || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
       || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))) return refuse('local-capability-mismatch');
+    const boundCapabilities = artifact.capabilities ?? [];
+    if (boundCapabilities.length > 0) {
+      const expectedRuntimeDigest = options?.expectedCapabilityRuntimeDigest ?? await computeInstalledCapabilityRuntimeDigest();
+      for (const binding of boundCapabilities) {
+        if (binding.runtime !== 'capability-js-v1'
+          || !(SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS as readonly string[]).includes(binding.stdRevision)
+          || binding.runtimeDigest !== expectedRuntimeDigest
+          || !await verifyMethodCapabilityBindingDigests(binding)) {
+          return refuse('local-capability-mismatch');
+        }
+      }
+    }
+    const executeBoundCapability = async (
+      binding: GeneralImageMethodCapabilityBinding,
+      photo: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+    ): Promise<CapabilityExecResult> => {
+      try {
+        let handle = options?.capabilitySessions?.get(binding.capabilityId)
+          ?? localCapabilitySessions.get(binding.capabilityId);
+        if (!handle) {
+          const def = await buildCapabilityDefinitionFromBinding(binding);
+          let session: CapabilitySandboxSession | null = null;
+          if (options?.openCapabilitySandbox) {
+            session = await options.openCapabilitySandbox(def);
+          } else if (typeof document !== 'undefined') {
+            const { openBrowserCapabilitySandbox } = await import('./capability/capabilityBrowserSandbox');
+            session = await openBrowserCapabilitySandbox(def);
+          }
+          if (!session) return { ok: false, reason: 'capability-sandbox-unavailable' };
+          ownedCapabilitySessions.push(session);
+          handle = { session };
+          localCapabilitySessions.set(binding.capabilityId, handle);
+        }
+        if (binding.inputKind === 'photo-and-set-summary' && !handle.setSummary) {
+          return { ok: false, reason: 'capability-invalid-set-summary' };
+        }
+        const { result } = await handle.session.executePhoto(
+          { width: photo.width, height: photo.height, rgba: photo.rgba },
+          handle.setSummary,
+        );
+        if (result.kind !== binding.outputKind) return { ok: false, reason: 'capability-output-invalid' };
+        return { ok: true, result };
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : 'capability-execution-failed';
+        return { ok: false, reason: code };
+      }
+    };
     // Fixed-step recipes are descriptive here. Only the installed view step is executable; export never enters a pixel port.
     if (artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonicalStableJson(step) === canonicalStableJson(allowed)))) return refuse('unsupported-fixed-step');
     const ops = artifact.helpers.map(h => h.op);
@@ -504,6 +643,49 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
     const cleanSource = marginTextOutcome.cleanedRgba ? { ...source, rgba: marginTextOutcome.cleanedRgba } : source;
+
+    // Pre-check measurement and verdict capabilities are strictly tighten-only: a passing verdict or
+    // in-band measurement never waives any built-in refusal or post-render check.
+    const preCheckCapabilities = boundCapabilities.filter(cap => cap.stage === 'pre-check');
+    if (preCheckCapabilities.length > 0) {
+      const recordedVerdicts: LocalMethodCapabilityVerdictRecord[] = [];
+      const recordedMeasurements: Record<string, readonly number[]> = {};
+      let hasMeasurements = false;
+      for (const binding of preCheckCapabilities) {
+        const exec = await executeBoundCapability(binding, cleanSource);
+        if (!exec.ok) return refuse(exec.reason);
+        if (binding.outputKind === 'measurement' && exec.result.kind === 'measurement') {
+          const vals = Array.from(exec.result.values);
+          recordedMeasurements[binding.capabilityId] = vals;
+          hasMeasurements = true;
+          receipt = { ...receipt, capabilityMeasurements: { ...recordedMeasurements } };
+          if (binding.measurementPassBand) {
+            const { passMin, passMax } = binding.measurementPassBand;
+            for (let i = 0; i < vals.length; i++) {
+              const v = vals[i]!;
+              if (v < passMin[i]! || v > passMax[i]!) {
+                return refuse('capability-measurement-out-of-range');
+              }
+            }
+          }
+        } else if (binding.outputKind === 'verdict' && exec.result.kind === 'verdict') {
+          recordedVerdicts.push({
+            capabilityId: binding.capabilityId,
+            name: binding.name,
+            pass: exec.result.pass,
+            reasonCode: exec.result.reasonCode,
+            reasonText: exec.result.reasonText,
+          });
+          receipt = { ...receipt, capabilityVerdicts: [...recordedVerdicts] };
+          if (!exec.result.pass) {
+            return refuse(`capability-verdict:${binding.name}`);
+          }
+        }
+      }
+      if (hasMeasurements) {
+        receipt = { ...receipt, capabilityMeasurements: { ...recordedMeasurements } };
+      }
+    }
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
       const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
@@ -731,5 +913,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     reportUnexpected(error);
     draft = undefined;
     return refuse(INTERNAL_METHOD_ERROR);
+  } finally {
+    for (const session of ownedCapabilitySessions) {
+      try {
+        await session.close();
+      } catch {
+        // Closing a sandbox session must never mask the photo's runner outcome.
+      }
+    }
   }
 }

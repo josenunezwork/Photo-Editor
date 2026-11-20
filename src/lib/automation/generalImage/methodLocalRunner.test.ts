@@ -12,6 +12,11 @@ import { buildLocalMethodMarkEvidence, encodeReplacementMarkPng, findBrandMark, 
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { clearMarkFromAlpha, decodeReplacementMarkSpec, type ValidatedLocalMethodMark } from './methodLocalSubject';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
+import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
+import { CAPABILITY_VERDICT_REASONS } from './capability/capabilityProtocol';
+import { SAMPLE_MEASUREMENT_CAPABILITY, SAMPLE_VERDICT_CAPABILITY } from './capability/capabilityTestFixtures';
+import { openNodeCapabilitySandbox } from '@/../scripts/catalogue/capabilityNodeSandbox';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
 
@@ -2345,4 +2350,157 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(tightRes.status).toBe('needs-check');
     }
   });
+});
+
+describe('saved capabilities inside runLocalMethod (Ruling 1: tighten-only verdict and measurement)', () => {
+  const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
+
+  it('guard: a verdict returning pass never turns a held photo Ready (source-enlargement-required, overlay-text, mark-overlap), while fail holds with the capability name', async () => {
+    const base = await whiteMethod();
+    const passVerdictSource = 'function run(photo, std, summary) { const out = std.u8(2); out[0] = 1; out[1] = 0; return out; }';
+    const failVerdictSource = 'function run(photo, std, summary) { const out = std.u8(2); out[0] = 0; out[1] = 4; return out; }';
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 500 };
+
+    const alwaysPassBinding = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-always-pass',
+      name: 'Pass Studio Check',
+      sentence: 'Passes studio packshots.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: passVerdictSource,
+      proofDigest: '1'.repeat(64),
+    });
+    const alwaysFailBinding = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-hold-room',
+      name: 'Hold Room Scene',
+      sentence: 'Holds installed room scenes for manual review.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: failVerdictSource,
+      proofDigest: '2'.repeat(64),
+    });
+
+    // 1. Clean product that normally passes: always-fail verdict holds it with the capability name.
+    const cleanPhoto = product(200, 160);
+    const baseline = await runLocalMethod(base, cleanPhoto);
+    expect(baseline.status).toBe('checks-passed');
+
+    const failLook = { ...base, artifact: { ...base.artifact, capabilities: [alwaysFailBinding] } };
+    const heldByVerdict = await runLocalMethod(failLook, cleanPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldByVerdict.status).toBe('needs-check');
+    expect(heldByVerdict.receipt.failures).toEqual(['capability-verdict:Hold Room Scene']);
+    expect(heldByVerdict.receipt.capabilityVerdicts).toEqual([{
+      capabilityId: 'cap-hold-room',
+      name: 'Hold Room Scene',
+      pass: false,
+      reasonCode: 4,
+      reasonText: CAPABILITY_VERDICT_REASONS[4],
+    }]);
+
+    // 2. source-enlargement-required: always-pass verdict MUST NOT turn it Ready.
+    const smallPhoto = product(60, 60);
+    const largeTargetLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 400, height: 400 },
+        maxEnlargement: 1.25,
+        capabilities: [alwaysPassBinding],
+      },
+    };
+    const heldEnlarge = await runLocalMethod(largeTargetLook, smallPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldEnlarge.status).toBe('needs-check');
+    expect(heldEnlarge.receipt.failures).toContain('source-enlargement-required');
+
+    // 3. overlay-text: always-pass verdict MUST NOT turn it Ready.
+    const overlayDigest = await sha256Bytes(cleanPhoto.rgba);
+    const passLook = { ...base, artifact: { ...base.artifact, capabilities: [alwaysPassBinding] } };
+    const heldOverlay = await runLocalMethod(passLook, {
+      ...cleanPhoto,
+      markEvidence: {
+        width: cleanPhoto.width,
+        height: cleanPhoto.height,
+        pixelDigest: overlayDigest,
+        overlayText: { confidence: 'high' },
+      },
+    }, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldOverlay.status).toBe('needs-check');
+    expect(heldOverlay.receipt.failures).toEqual(['overlay-text']);
+
+    // 4. mark-overlap: always-pass verdict MUST NOT turn it Ready.
+    const m1 = studioProductWithCornerMark({ productBox: { x: 44, y: 24, w: 152, h: 168 } });
+    const m2 = studioProductWithCornerMark({ productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] } });
+    const m3 = studioProductWithCornerMark({ productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] } });
+    const learnedLogoSet = learnBrandMarks([m1, m2, m3]);
+    const overlapEvidence = await buildLocalMethodMarkEvidence(m1, learnedLogoSet);
+    const tinyLogoLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 110, height: 80 },
+        logos: { policy: 'keep' as const },
+        capabilities: [alwaysPassBinding],
+      },
+    };
+    const heldOverlap = await runLocalMethod(tinyLogoLook, { ...m1, markEvidence: overlapEvidence }, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldOverlap.status).toBe('needs-check');
+    expect(heldOverlap.receipt.failures).toEqual(['mark-overlap']);
+
+    // 5. Measurement capability records values and refuses when outside passBand.
+    const measureTight = await buildMethodCapabilityBinding({
+      capabilityId: SAMPLE_MEASUREMENT_CAPABILITY.capabilityId,
+      name: SAMPLE_MEASUREMENT_CAPABILITY.name,
+      sentence: SAMPLE_MEASUREMENT_CAPABILITY.description,
+      runtime: 'capability-js-v1',
+      stdRevision: SAMPLE_MEASUREMENT_CAPABILITY.stdRevision,
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'measurement',
+      measurementSpec: SAMPLE_MEASUREMENT_CAPABILITY.measurementSpec,
+      measurementPassBand: { passMin: [250, 0], passMax: [255, 1] },
+      limits: SAMPLE_MEASUREMENT_CAPABILITY.limits,
+      source: SAMPLE_MEASUREMENT_CAPABILITY.source,
+      proofDigest: '3'.repeat(64),
+    });
+    const measureLook = { ...base, artifact: { ...base.artifact, capabilities: [measureTight] } };
+    const heldMeasure = await runLocalMethod(measureLook, cleanPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldMeasure.status).toBe('needs-check');
+    expect(heldMeasure.receipt.failures).toEqual(['capability-measurement-out-of-range']);
+    expect(heldMeasure.receipt.capabilityMeasurements?.[SAMPLE_MEASUREMENT_CAPABILITY.capabilityId]).toHaveLength(2);
+
+    // 6. Verdict capability from fixtures (SAMPLE_VERDICT_CAPABILITY) holds uniform blank frame with its name.
+    const blankVerdictBinding = await buildMethodCapabilityBinding({
+      capabilityId: SAMPLE_VERDICT_CAPABILITY.capabilityId,
+      name: SAMPLE_VERDICT_CAPABILITY.name,
+      sentence: SAMPLE_VERDICT_CAPABILITY.description,
+      runtime: 'capability-js-v1',
+      stdRevision: SAMPLE_VERDICT_CAPABILITY.stdRevision,
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits: SAMPLE_VERDICT_CAPABILITY.limits,
+      source: SAMPLE_VERDICT_CAPABILITY.source,
+      proofDigest: '4'.repeat(64),
+    });
+    const blankLook = { ...base, artifact: { ...base.artifact, capabilities: [blankVerdictBinding] } };
+    const blankPhoto: LocalMethodSource = {
+      width: 64, height: 64, rgba: new Uint8Array(64 * 64 * 4).fill(255),
+      identity: 'blank', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    };
+    const heldBlank = await runLocalMethod(blankLook, blankPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(heldBlank.status).toBe('needs-check');
+    expect(heldBlank.receipt.failures).toEqual([`capability-verdict:${SAMPLE_VERDICT_CAPABILITY.name}`]);
+  }, 30_000);
 });
