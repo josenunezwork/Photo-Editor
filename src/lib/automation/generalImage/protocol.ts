@@ -258,7 +258,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
     case 'experiment': {
       const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds', 'targetRegionId', 'input', 'maskRegionIds'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
-      if (v?.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || v.input !== undefined || v.targetRegionId != null)) return null;
+      if (v?.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || (v.input !== undefined && v.input !== 'repair-integration') || v.targetRegionId != null)) return null;
       if (v?.input !== undefined && (v.input !== 'repair-integration' && v.input !== 'CURRENT' || v.input === 'repair-integration' && v.targetRegionId != null || v.input === 'CURRENT' && !id(v.targetRegionId))) return null;
       return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { kind: 'experiment', ...(v.input === 'repair-integration' || v.input === 'CURRENT' ? { input: v.input } : {}), program: v.program, explanation: v.explanation, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), requirementIds: ids } : null;
     }
@@ -562,13 +562,6 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
 export function parseGeneralImageExperimentRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageExperimentRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
-  if (v?.maskRegionIds !== undefined) {
-    // Each region mask is one more source-sized raster in the sandbox, and its handle becomes an asset id there.
-    const source = assets?.find(asset => asset.role === 'source');
-    if (!maskRegionIds(v.maskRegionIds) || !assets || !source || v.targetRegionId !== undefined || v.currentRegionInput !== undefined || v.localRepairInput !== undefined || v.method !== undefined || v.collectionBinding !== undefined
-      || v.maskRegionIds.some(region => assets.some(asset => asset.id === region)) || assets.length + v.maskRegionIds.length > LIMIT.maxAssets
-      || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * v.maskRegionIds.length > LIMIT.maxTotalPixels) return null;
-  }
   const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
   const localRepairInput = v?.localRepairInput === undefined ? null : parseGeneralImageLocalRepairInput(v.localRepairInput);
   const currentRegionInput = v?.currentRegionInput === undefined ? null : parseGeneralImageCurrentRegionInput(v.currentRegionInput);
@@ -579,6 +572,16 @@ export function parseGeneralImageExperimentRequest(value: unknown, preparedRefer
     const footprint = localRepairInput.footprint;
     const additional = 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (footprint.kind === 'retained-mask' ? 1 : 0);
     if (localRepairInput.pixels.width !== source.width || localRepairInput.pixels.height !== source.height || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * additional > LIMIT.maxTotalPixels) return null;
+  }
+  if (v?.maskRegionIds !== undefined) {
+    // Each region mask is one more source-sized raster in the sandbox, and its handle becomes an asset id there.
+    const source = assets?.find(asset => asset.role === 'source');
+    const repairExtraAssets = localRepairInput ? 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (localRepairInput.footprint.kind === 'retained-mask' && !(assets?.some(asset => asset.role === 'mask') ?? false) ? 1 : 0) : 0;
+    const repairExtraPixels = localRepairInput ? 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (localRepairInput.footprint.kind === 'retained-mask' ? 1 : 0) : 0;
+    if (!maskRegionIds(v.maskRegionIds) || !assets || !source || v.targetRegionId !== undefined || v.currentRegionInput !== undefined || v.method !== undefined || v.collectionBinding !== undefined
+      || v.maskRegionIds.some(region => assets.some(asset => asset.id === region) || localRepairInput !== null && (region === 'REPAIR' || region === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID))
+      || assets.length + repairExtraAssets + v.maskRegionIds.length > LIMIT.maxAssets
+      || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * (repairExtraPixels + v.maskRegionIds.length) > LIMIT.maxTotalPixels) return null;
   }
   if (v?.collectionBinding !== undefined && !collectionBinding) return null;
   const method = v && v.method !== undefined ? parseGeneralImageMethodExecution(v.method, preparedReferenceCapability, supportSetCapability) : null;

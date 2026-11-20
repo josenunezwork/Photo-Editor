@@ -100,6 +100,24 @@ describe('reviewed local integration loopback service',()=>{
    const response=await f.call('experiment',f.request(a.activationId));expect(response.status).toBe(200);
    const actual=vi.mocked(f.runner.experiment).mock.calls.at(-1)![0];expect(actual.assets.find(asset=>asset.role==='mask')).toMatchObject(pixels([0,0,0,255,0,0,0,0,0,0,0,0]));expect(parseGeneralImageExperimentRequest(actual)).not.toBeNull();
  });
+ it('binds read-only SAM maskRegionIds during repair-integration while keeping write permission clamped to inherited support',async()=>{
+   const f=await localFixture(false,1000,true);
+   const regionRes=await f.call('region',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,assets:[source,mask],operation:{kind:'derive',operation:'invert',regionIds:['region_1_1']}});
+   expect(regionRes.status).toBe(200);
+   const widerRegionId=(await regionRes.json()).regions[0].id as string;
+   const a=await(await f.activate()).json();
+   vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:current,report:{summary:'Narrow refinement using SAM mask',measurements:{}}});
+   const ok=await f.call('experiment',{...f.request(a.activationId),maskRegionIds:['region_1_1',widerRegionId]});
+   expect(ok.status).toBe(200);
+   const actual=vi.mocked(f.runner.experiment).mock.calls.at(-1)![0];
+   expect(actual).not.toHaveProperty('maskRegionIds');
+   expect(actual.assets.map(asset=>asset.id)).toEqual(['source','mask','REPAIR','region_1_1',widerRegionId]);
+   expect(actual.assets.find(asset=>asset.id===widerRegionId)?.role).toBe('reference');
+   const a2=await(await f.call('repair-input/local-activate',{...f.activationRequest,selectionRevision:2})).json();
+   vi.mocked(f.runner.experiment).mockResolvedValueOnce({kind:'candidate',pixels:candidate,report:{summary:'Spilled into read-only maskRegionId',measurements:{}}});
+   const spilled=await f.call('experiment',{...f.request(a2.activationId),localRepairInput:{...f.request(a2.activationId).localRepairInput,selectionRevision:2},maskRegionIds:[widerRegionId]});
+   expect(spilled.status).toBe(502);
+ });
  it('preflights final expert review cost without requiring room for another image call',async()=>{
    const f=await localFixture(false,30);const activated=await f.activate();expect(activated.status).toBe(200);const active=await activated.json(),count=vi.mocked(f.runner.experiment).mock.calls.length;
    expect((await f.call('experiment',f.request(active.activationId))).status).toBe(409);expect(f.runner.experiment).toHaveBeenCalledTimes(count);expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);

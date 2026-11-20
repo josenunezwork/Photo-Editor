@@ -60,7 +60,7 @@ import { canAffordGeneralImageGenerativeReview, GENERAL_IMAGE_GENERATIVE_REVIEW_
 import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_WORKING_INPUT_COPY as WORKING_COPY } from './generalImageWorkingInputCopy';
 import { parseGeneralImageWorkingInputCapability, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
-import { GENERAL_IMAGE_CURRENT_ASSET_ID } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_CURRENT_ASSET_ID, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { ordinaryGeneralImageSupportSetCapability, ordinaryGeneralImageSelectedSupportSetCapability, ordinaryGeneralImageMethodPreparation, ordinaryGeneralImageSelectedReferenceCapability, ordinaryGeneralImageReferenceCapability, generalImagePreparedReferenceReviewIsComplete, GENERAL_IMAGE_PREPARED_REFERENCE_COPY } from './generalImagePreparedReference';
 import { generalImageMethodPreparationOverlay, prepareGeneralImageMethodRegion, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { generalImageServiceAvailability, generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
@@ -573,6 +573,54 @@ export function generalImageTargetComponentRects(
     if (pool[0]) selected.push(pool[0].box);
   }
   return generalImageCoveringRects(selected, width, height, maxRects);
+}
+
+/** Forwards read-only SAM maskRegionIds on ordinary experiments and local repair-integration runs (never CURRENT-region or method trials). */
+function resolveExperimentMaskRegionIds(
+  proposal: GeneralImageProposal,
+  regionSelection: GeneralImageCurrentRegionSelection | null,
+  hasPendingMethod: boolean,
+): readonly string[] | undefined {
+  return proposal.kind === 'experiment' && proposal.maskRegionIds && !regionSelection && !hasPendingMethod
+    ? proposal.maskRegionIds
+    : undefined;
+}
+
+/** Populates local-repair parent provenance for both image-service outputs and source-rooted on-device Python outputs. */
+function resolveLocalRepairOutputParent(params: Readonly<{
+  attemptKind: 'experiment' | 'image-edit';
+  outputProof: GeneralImageWorkingOutputProof | null;
+  localSelection: GeneralImageLocalRepairSelection | null;
+  continuationParent: GeneralImageContinuationParent | null;
+  workingBase: GeneralImagePixels | null;
+  source: GeneralImageAsset;
+  mask: GeneralImageAsset | null;
+  taskId: string;
+  intentEpoch: number;
+}>): GeneralImageContinuationParent | undefined {
+  const { attemptKind, outputProof, localSelection, continuationParent, workingBase, source, mask, taskId, intentEpoch } = params;
+  if (localSelection && outputProof?.kind === 'python') return continuationParent!;
+  if (outputProof && (attemptKind === 'image-edit' && outputProof.kind === 'image-service' || attemptKind === 'experiment' && outputProof.kind === 'python')) {
+    return continuationParent ?? (workingBase === null
+      ? { candidate: { id: 'source', pixels: source }, outputId: 'source', scopeDigest: outputProof.scopeDigest, taskId, intentEpoch, source, mask }
+      : undefined);
+  }
+  return undefined;
+}
+
+/** Preserves lossless Python lineage separately from generative image-service outputs even when localParent is retained. */
+function resolveRetainedOutputImageDerived(params: Readonly<{
+  outputProof: GeneralImageWorkingOutputProof | null;
+  localSelection: GeneralImageLocalRepairSelection | null;
+  localRepairCandidate: GeneralImageCandidate | null;
+  regionSelection: GeneralImageCurrentRegionSelection | null;
+  isGenerativeCandidate: (candidate: GeneralImageCandidate) => boolean;
+}>): boolean {
+  const { outputProof, localSelection, localRepairCandidate, regionSelection, isGenerativeCandidate } = params;
+  if (outputProof?.kind === 'image-service') return true;
+  if (regionSelection !== null) return regionSelection.imageDerived;
+  if (localSelection !== null) return localRepairCandidate !== null ? isGenerativeCandidate(localRepairCandidate) : true;
+  return false;
 }
 
 /** Coordinates the bounded, non-publishing investigation loop for one submitted image task. */
@@ -4623,7 +4671,8 @@ export function createGeneralImageTaskController(
           continuationParent = continuationReviews.capture(parent);
           workingBase = parent.candidate.pixels;
         }
-        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(proposal.kind === 'experiment' && proposal.maskRegionIds && !localSelection && !regionSelection && !pendingMethod ? { maskRegionIds: proposal.maskRegionIds } : {}) };
+        const experimentMaskIds = resolveExperimentMaskRegionIds(proposal, regionSelection, pendingMethod !== null);
+        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(experimentMaskIds ? { maskRegionIds: experimentMaskIds } : {}) };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
@@ -5097,9 +5146,10 @@ export function createGeneralImageTaskController(
       if (contextForOutput && pendingMethod === null && result.workingOutput && (parseGeneralImageWorkingInputCapability(status?.workingInput)?.ready === true || isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input') || isGeneralImageWorkerFeatureReady(status, 'current-region-input'))) {
         const heldTask = view.taskId; const heldIntent = view.intentRevision; const heldMask = mask;
         const outputProof = parseGeneralImageWorkingOutputProof(result.workingOutput);
-        const outputParent = localSelection && outputProof?.kind === 'python' ? continuationParent! : attemptKind === 'image-edit' && outputProof?.kind === 'image-service' ? continuationParent ?? (workingBase === null ? { candidate: { id: 'source', pixels: source }, outputId: 'source', scopeDigest: outputProof.scopeDigest, taskId: view.taskId!, intentEpoch: requestRevision, source, mask } : undefined) : undefined;
+        const outputParent = resolveLocalRepairOutputParent({ attemptKind, outputProof, localSelection, continuationParent, workingBase, source, mask, taskId: view.taskId!, intentEpoch: requestRevision });
+        const outputImageDerived = resolveRetainedOutputImageDerived({ outputProof, localSelection, localRepairCandidate, regionSelection, isGenerativeCandidate: item => paidImageCandidateIds.has(item.id) || workingInputs.generativeDerived(item) });
         const resourceCurrent = () => input !== null && view.taskId === heldTask && view.intentRevision === heldIntent && maskAsset(input.assets) === heldMask && (targetRegion === null || regionState.resources.get(targetRegion.id) === targetRegion);
-        const retainedOutput = await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, localSelection ? localSelection.heldFootprint : repairSelection ? repairSelection.heldFootprint : targetRegion === null ? { kind: 'original-permission', permission: mask, isCurrent: resourceCurrent } : { kind: 'region-resource', region: targetRegion, permission: mask, isCurrent: resourceCurrent }, outputParent, regionSelection?.imageDerived).catch((error: unknown) => { if (continuationParent) return false; throw error; });
+        const retainedOutput = await workingInputs.retain(candidate, result.workingOutput, contextForOutput, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null, localSelection ? localSelection.heldFootprint : repairSelection ? repairSelection.heldFootprint : targetRegion === null ? { kind: 'original-permission', permission: mask, isCurrent: resourceCurrent } : { kind: 'region-resource', region: targetRegion, permission: mask, isCurrent: resourceCurrent }, outputParent, outputImageDerived).catch((error: unknown) => { if (continuationParent) return false; throw error; });
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision || pendingDirection !== null || localSelection !== null && !localSelection.isCurrent()) { feedback = WORKING_COPY.stale; continue; }
         const proof = retainedOutput ? workingInputs.reviewBinding(candidate, contextForOutput) : undefined;

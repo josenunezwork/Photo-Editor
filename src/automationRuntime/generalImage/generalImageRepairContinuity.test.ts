@@ -540,4 +540,82 @@ describe('general image repair continuity boundaries', () => {
       cropGate.next = null;
     }
   });
+
+  it('offers localRepairInput after a Python recolor_to_target revise and dispatches repair-integration with maskRegionIds without refusal', async () => {
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    const { digestGeneralImageImageServiceContext } = await import('@/lib/automation/generalImage/imageServiceContext');
+    const { digestGeneralImageWorkingScope } = await import('@/lib/automation/generalImage/workingInputProtocol');
+    const { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } = await import('@/lib/automation/generalImage/localRepairInputTypes');
+    const { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } = await import('@/lib/automation/generalImage/repairInputTypes');
+    const { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } = await import('@/lib/automation/generalImage/continuationReviewTypes');
+    const { decodeGeneralImagePixels, encodeGeneralImagePixels } = await import('@/lib/automation/generalImage/pixels');
+    const px = (values: readonly number[]) => encodeGeneralImagePixels(3, 1, new Uint8Array(values))!;
+    const src: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', ...px([10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255]) };
+    const cand1 = px([10, 20, 30, 255, 25, 55, 120, 255, 70, 80, 90, 255]);
+    const cand2 = px([10, 20, 30, 255, 24, 58, 122, 255, 70, 80, 90, 255]);
+    const service = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(src)!);
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(service);
+    const r1Alpha = new Uint8Array([0, 255, 0]);
+    const r4Alpha = new Uint8Array([0, 0, 255]);
+    const region1 = { id: 'region_1_1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(r1Alpha), width: 3, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(...r1Alpha)) };
+    const region4 = { id: 'region_4_1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(r4Alpha), width: 3, height: 1, provenance: 'model' as const, modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 2, bounds: { x: 2, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(...r4Alpha)) };
+    let seq = 0;
+    let plannerStep = 0;
+    const outputs = new Map<string, { outputId: string; scopeDigest: string; candidatePixelDigest: string; candidatePngDigest: string; effectiveMaskSha256: string | null }>();
+    const makeProof = async (request: { taskId: string; intentEpoch: number; goal: string; userDirections: readonly string[]; requirements: readonly { id: string; text: string }[] }, pxVal: GeneralImagePixels) => {
+      const scopeDigest = await digestGeneralImageWorkingScope({ taskId: request.taskId, intentEpoch: request.intentEpoch, width: 3, height: 1, sourceSha256, protectionMaskSha256: null, serviceContextDigest, goal: request.goal, userDirections: request.userDirections, requirements: request.requirements });
+      const candidatePixelDigest = await sha256Bytes(decodeGeneralImagePixels(pxVal)!);
+      const proof = { version: 'general-image-working-input-v1' as const, taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: `out-${++seq}`, kind: 'python' as const, sourceSha256, protectionMaskSha256: null, scopeDigest, serviceContextDigest, width: 3, height: 1, candidatePixelDigest, candidatePngDigest: 'b'.repeat(64), effectiveMaskSha256: null };
+      outputs.set(proof.outputId, proof);
+      return proof;
+    };
+    let latestPlanner: { taskId: string; intentEpoch: number; goal: string; userDirections: readonly string[]; requirements: readonly { id: string; text: string }[] } | null = null;
+    const seenLocalRepairInputs: unknown[] = [];
+    const { controller, worker } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+      imageService: service,
+      workingInput: { version: 'general-image-working-input-v1', ready: true },
+      repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+      localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true },
+      continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true },
+      generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
+      regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }],
+    });
+    worker.region = vi.fn().mockResolvedValueOnce({ regions: [region1, region4], outcome: { kind: 'instances', matchedCount: 2, returnedCount: 2, hasMore: false } });
+    worker.activateLocalRepairInput = vi.fn(async request => {
+      const proof = outputs.get(request.outputId)!;
+      return { ...request, activationId: 'local-act-1', candidatePixelDigest: proof.candidatePixelDigest, candidatePngDigest: proof.candidatePngDigest, expiresAt: Date.now() + 60_000 };
+    });
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      if (request.role === 'planner') {
+        latestPlanner = { taskId: request.taskId, intentEpoch: request.intentEpoch, goal: request.goal, userDirections: request.userDirections, requirements: request.requirements.map(({ id, text }) => ({ id, text })) };
+        plannerStep += 1;
+        if (plannerStep === 1) return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Segment locker and handle.' });
+        if (plannerStep === 2) return generalImageTestTurn(request, { kind: 'experiment', maskRegionIds: ['region_1_1', 'region_4_1'], program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["region_1_1"][..., 3] > 0, (24, 58, 122), protect_mask=images["region_4_1"][..., 3] > 0)', explanation: 'Recolor locker while protecting handle.', requirementIds: ['req-1'] });
+        seenLocalRepairInputs.push(request.localRepairInput);
+        return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', maskRegionIds: ['region_1_1', 'region_4_1'], program: 'def edit(images, context):\n    return merge_candidate_regions(images["REPAIR"], images["source"], images["region_4_1"][..., 3] > 0, mode="copy")', explanation: 'Refine handle edge on REPAIR using SAM masks.', requirementIds: ['req-1'] });
+      }
+      const proof = outputs.get(request.workingReview!.outputId)!;
+      if (proof.outputId === 'out-1') {
+        const turn = generalImageTestTurn(request, critique('revise', 'Recolor nearly matches; tiny handle rim left.', ['Tiny handle rim left']));
+        return { ...turn, workingRepairReview: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair', verdict: 'revise', taskId: request.taskId, intentEpoch: request.intentEpoch, outputId: proof.outputId, reviseReviewId: 'rev-1', reviewSequence: 1, scopeDigest: proof.scopeDigest, candidatePixelDigest: proof.candidatePixelDigest, candidatePngDigest: proof.candidatePngDigest, effectiveMaskSha256: null, reviewInputDigest: 'd'.repeat(64), routingPolicyId: request.routingPolicyId, route: 'critic', model: turn.receipt.model, summary: 'Recolor nearly matches; tiny handle rim left.', issues: ['Tiny handle rim left'], metRequirementIds: [], unmetRequirementIds: ['req-1'] } };
+      }
+      return generalImageTestTurn(request, critique('accept', 'Recolor and handle edge are clean.', [], ['req-1']));
+    });
+    vi.mocked(worker.experiment)
+      .mockImplementationOnce(async () => ({ kind: 'candidate', pixels: cand1, workingOutput: await makeProof(latestPlanner!, cand1), report: { summary: 'Recolored locker.', measurements: {} } }))
+      .mockImplementationOnce(async () => ({ kind: 'candidate', pixels: cand2, workingOutput: await makeProof(latestPlanner!, cand2), report: { summary: 'Refined handle edge on REPAIR.', measurements: {} } }));
+
+    await controller.start({ ...input(src, { maxImageCostMicros: 10 }) });
+    expect(seenLocalRepairInputs).toEqual([expect.objectContaining({ sourceAssetId: 'REPAIR', parentAssetId: 'source', verdict: 'revise' })]);
+    expect(worker.activateLocalRepairInput).toHaveBeenCalledOnce();
+    const calls = vi.mocked(worker.experiment).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![0].localRepairInput).toMatchObject({ purpose: 'reviewed-local-integration', parent: { kind: 'original' } });
+    expect(calls[1]![0].maskRegionIds).toEqual(['region_1_1', 'region_4_1']);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', imageCostMicros: 0 });
+    controller.dispose();
+  });
 });

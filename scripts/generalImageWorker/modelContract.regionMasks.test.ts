@@ -49,4 +49,30 @@ describe('experiments that name region masks', () => {
     const format = (request: GeneralImageModelRequest) => JSON.stringify(prepareGeneralImageModelContract(request).schema);
     expect(format(withRegions(['product', 'floor', 'wall']))).toBe(format(withRegions(['product'])));
   });
+
+  it('admits maskRegionIds alongside input repair-integration when localRepairInput and regions are present', () => {
+    const preview = { assetId: 'source', role: 'source' as const, width: 512, height: 512, dataUrl: 'data:image/png;base64,c291cmNl' };
+    const repairPreview = { assetId: 'REPAIR', role: 'candidate' as const, width: 512, height: 512, dataUrl: 'data:image/png;base64,cmVwYWly' };
+    const request: GeneralImageModelRequest = {
+      ...withRegions(['product', 'floor']),
+      previews: [preview, repairPreview],
+      localRepairInput: {
+        version: 'general-image-local-repair-input-v1',
+        sourceAssetId: 'REPAIR',
+        parentAssetId: 'source',
+        verdict: 'revise',
+        summary: 'Locker lighting solved; floor shadow missing.',
+        issues: ['Add soft floor contact shadow'],
+      },
+    };
+    const contract = prepareGeneralImageModelContract(request);
+    const repairWithMasks = proposal({ input: 'repair-integration', maskRegionIds: ['product', 'floor'] });
+    expect(new Ajv().validate(contract.schema, repairWithMasks)).toBe(true);
+    expect(validateGeneralImageModelProposal(repairWithMasks, request)).toMatchObject({
+      kind: 'experiment',
+      input: 'repair-integration',
+      maskRegionIds: ['product', 'floor'],
+    });
+    expect(() => validateGeneralImageModelProposal(proposal({ input: 'repair-integration', maskRegionIds: ['unknown'] }), request)).toThrow();
+  });
 });
