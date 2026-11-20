@@ -81,6 +81,8 @@ const helperFirstContract = generalImageHelperFirstContract;
 /** s03 (wave 17) chased contact shading while a white matte remnant stayed in place. */
 const SHADOW_TARGET_GUIDANCE = ' Before routing a defect to contact or cast shadow, confirm that no visible matte remnant or white rim remains at that location; a remnant there is an edge defect.';
 const IMAGE_EDIT_BEST_OF_GUIDANCE = ' This image service renders each image-edit several independent ways and returns only the best-ranked rendering as the one candidate for review, so one image-edit costs one review, not one per rendering. Prefer image-edit over image-edit-variants.';
+/** Person-attached references supply visual appearance cues only; the image model must not copy their layout or logo (ADR 0164). */
+const ATTACHED_REFERENCE_IMAGE_EDIT_GUIDANCE = ' A person-attached reference photo is present. When writing an image-edit prompt, state specifically what to take from the reference (interior look, lighting, reflections, materials), and explicitly instruct the image service never to copy the reference photo’s layout or logo.';
 function imageEditPreference(request: GeneralImageModelRequest): '' | 'prefer' | 'best-of' {
   if (request.role !== 'planner' || !request.imageServicesAllowed || !request.imageService || request.maxImageCostMicros < request.imageService.maxCostMicrosPerCall || upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request) || isCornerBadgeFleckRepair(request)) return '';
   return /-best-of-\d/.test(request.imageService.executionRevision) ? 'best-of' : 'prefer';
@@ -1387,6 +1389,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
     && request.remainingExperiments !== 0
     && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'recolor';
+  const hasAttachedReferenceForImageEdit = request.role === 'planner'
+    && request.imageServicesAllowed
+    && !request.collectionBinding
+    && request.assets.some(asset => asset.role === 'reference' && asset.id !== 'collection-reference' && asset.id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID);
   // Every conditional sentence, in its former instructions order; static role text stays in instructions so it caches.
   const guidance = [
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
@@ -1394,6 +1400,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     criticIntentGuidance(request, quality, overlayPlateReview),
     (imageEditPreference(request) && !hasRecolorToolkit ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
     (imageEditPreference(request) === 'best-of' ? IMAGE_EDIT_BEST_OF_GUIDANCE : ''),
+    (hasAttachedReferenceForImageEdit ? ATTACHED_REFERENCE_IMAGE_EDIT_GUIDANCE : ''),
     (imageVariantsPlanning(request) ? IMAGE_VARIANTS_GUIDANCE : ''),
     (request.criteriaRevision ? CRITERIA_REVISION_GUIDANCE : ''),
     (diagnostic ? DIAGNOSTIC_RASTER_GUIDANCE : ''),

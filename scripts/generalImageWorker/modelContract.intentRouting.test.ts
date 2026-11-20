@@ -205,4 +205,21 @@ describe('intent-split planner and critic guidance', () => {
     const contract = prepareGeneralImageModelContract(withRef);
     expect(contract.turnGuidance).toContain('prefer one chain');
   });
+
+  it('guides image-edit prompts to take interior look, lighting, and materials from an attached reference without copying its layout or logo', () => {
+    const withRef = makePlannerRequest(BENCH_PROMPTS[10]!.prompt, {
+      assets: [source, { id: 'ref-locker', name: 'lockers-see-through.png', role: 'reference', width: 1024, height: 768 }],
+      imageServicesAllowed: true,
+    });
+    const withRefContract = prepareGeneralImageModelContract(withRef);
+    expect(withRefContract.turnGuidance).toContain('interior look, lighting, reflections, materials');
+    expect(withRefContract.turnGuidance).toContain('never to copy the reference photo’s layout or logo');
+
+    // Absent when no reference is attached or when image services are disabled.
+    const withoutRefContract = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[10]!.prompt, { imageServicesAllowed: true }));
+    expect(withoutRefContract.turnGuidance).not.toContain('never to copy the reference photo’s layout or logo');
+
+    const imageOffContract = prepareGeneralImageModelContract({ ...withRef, imageServicesAllowed: false });
+    expect(imageOffContract.turnGuidance).not.toContain('never to copy the reference photo’s layout or logo');
+  });
 });
