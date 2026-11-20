@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -210,5 +210,22 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect((overview as Record<string, unknown>).refineOverlayResidue).not.toHaveProperty('handoff');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME);
     for (const key of ['footprintPixels', 'residuePixelsFound', 'residuePixelsFixed', 'maxDeltaBefore', 'maxDeltaAfter', 'boxFiltered']) expect(source).toContain(`"${key}":`);
+  });
+
+  it('advertises merge_candidate_regions for merging named regions from two candidates in linear light', () => {
+    const helper = catalog.mergeCandidateRegions!;
+    expect(helper).toBeDefined();
+    expect(helper.revision).toBe(GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION);
+    expect(helper.call).toContain('merge_candidate_regions(base_rgba, donor_rgba, donor_mask, *, source_rgba=None, mode="replace", strength=1.0, feather_px=2.5, protect_mask=None, people_mask=None, edit_mask=None, neutral=True)');
+    expect(helper.useWhen).toContain('darken_ratio');
+    expect(helper.useWhen).toContain('luma_match');
+    expect(helper.inputs).toContain('people_mask');
+    expect(helper.inputs).toContain('edit_mask');
+    const overview = describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
+    expect(overview).toHaveProperty('mergeCandidateRegions');
+    expect((overview as Record<string, unknown>).mergeCandidateRegions).not.toHaveProperty('returns');
+    expect((overview as Record<string, unknown>).mergeCandidateRegions).not.toHaveProperty('handoff');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME);
+    for (const key of ['activePixels', 'changedPixels', 'protectedPixels', 'peopleProtectedPixels', 'shadowPixels', 'meanDarkening', 'maxDarkening', 'lumaMatchGain']) expect(source).toContain(`"${key}":`);
   });
 });

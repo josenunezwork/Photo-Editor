@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, encodePythonBase85, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude, generalImageProgramCharacterBudget, generalImageReferencedPythonHelpers, stripPythonCommentsAndStrings } from './pythonPreludes';
+import { GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, encodePythonBase85, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude, generalImageProgramCharacterBudget, generalImageReferencedPythonHelpers, stripPythonCommentsAndStrings } from './pythonPreludes';
 
 const B85_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~';
 function decodePythonBase85(text: string): Buffer {
@@ -94,7 +94,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(10_000);
   });
   it('ships each named helper once, in registry order, packed into one line with >10k room for 4-helper composites', () => {
-    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME]);
     const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
     const prepared = prepareGeneralImageProgram(program)!;
     expect(prepared.lineOffset).toBe(1);
@@ -126,8 +126,8 @@ describe('host-shipped Python helper preludes', () => {
     for (const sample of [Buffer.from([]), Buffer.from([1]), Buffer.from([1, 2]), Buffer.from([1, 2, 3]), Buffer.from('hello world 12345')]) {
       expect(decodePythonBase85(encodePythonBase85(sample))).toEqual(sample);
     }
-    const prog = prepareGeneralImageProgram('def edit(images, context):\n    return (defringe_subject_edges, harmonize_subject_to_scene, add_contact_shadow, refine_mask_edges, composite_floor_shadow)\n')!;
-    const out = execFileSync('python3', ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
+    const prog = prepareGeneralImageProgram('def edit(images, context):\n    return (defringe_subject_edges, harmonize_subject_to_scene, add_contact_shadow, refine_mask_edges, composite_floor_shadow, merge_candidate_regions)\n')!;
+    const out = execFileSync('python3', ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow) and callable(merge_candidate_regions)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
     expect(out.trim()).toBe('OK');
     const overlayProg = prepareGeneralImageProgram('def edit(images, context):\n    return (unmix_overlay_text, refine_overlay_residue)\n')!;
     const overlayOut = execFileSync('python3', ['-I', '-c', `${overlayProg.program}\nassert callable(unmix_overlay_text) and callable(refine_overlay_residue)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
@@ -185,8 +185,16 @@ describe('host-shipped Python helper preludes', () => {
     expect(floorShadowSource).toContain('def composite_floor_shadow(');
     const floorShadowOnly = prepareGeneralImageProgram('def edit(images, context):\n    return composite_floor_shadow(images["source"], images["previous-candidate"], images["region_2_1"][..., 3] > 0)\n')!;
     expect(floorShadowOnly.lineOffset).toBe(1);
-    expect(shippedEntries(floorShadowOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
-    for (const source of [harmonize, shadow, refine, recolorSource, unmixSource, glassSource, floorShadowSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
+    // composite_floor_shadow wraps merge_candidate_regions, so both ship together in registry order.
+    expect(shippedEntries(floorShadowOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME]);
+    const mergeSource = generalImagePythonHelperSource(GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME);
+    expect(mergeSource).toContain(`MERGE_CANDIDATE_REGIONS_REVISION = "${GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION}"`);
+    expect(GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION).toBe('merge-candidate-regions-v1');
+    expect(mergeSource).toContain('def merge_candidate_regions(');
+    const mergeOnly = prepareGeneralImageProgram('def edit(images, context):\n    return merge_candidate_regions(images["REPAIR"], images["previous-candidate"], images["region_2_1"][..., 3] > 0, mode="darken_ratio")\n')!;
+    expect(mergeOnly.lineOffset).toBe(1);
+    expect(shippedEntries(mergeOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME]);
+    for (const source of [harmonize, shadow, refine, recolorSource, unmixSource, glassSource, floorShadowSource, mergeSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });
 
   it('ships each helper with comment-only lines and standalone docstrings blanked while keeping line numbers intact', () => {
@@ -249,6 +257,16 @@ describe('host-shipped Python helper preludes', () => {
     const fStringCall = 'def edit(images, context):\n    s = f"{glass_recess}"\n    return s\n';
     expect(generalImageReferencedPythonHelpers(fStringCall)).toEqual([GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME]);
     expect(stripPythonCommentsAndStrings('x = "glass_recess" # glass_recess\ny = 1')).not.toContain('glass_recess');
+
+    // Comment-blind detection also prevents composite_floor_shadow's merge_candidate_regions dependency from injecting on comments/strings.
+    const floorCommentOnly = 'def edit(images, context):\n    # Skip composite_floor_shadow and merge_candidate_regions here.\n    msg = "composite_floor_shadow"\n    return {"pixels": images["source"], "summary": msg, "measurements": {}}\n';
+    expect(generalImageReferencedPythonHelpers(floorCommentOnly)).toEqual([]);
+    expect(prepareGeneralImageProgram(floorCommentOnly)).toEqual({ program: floorCommentOnly, lineOffset: 0 });
+    const floorCodeCall = 'def edit(images, context):\n    return composite_floor_shadow(images["source"], images["previous-candidate"], images["mask"][..., 3] > 0)\n';
+    expect(generalImageReferencedPythonHelpers(floorCodeCall)).toEqual([
+      GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME,
+      GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME,
+    ]);
   });
 
   it('computes exact remaining character budgets per helper and for previousProgram', () => {

@@ -45,7 +45,10 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
         if (!planned) { planned = true; return generalImageTestTurn(request, { kind: 'plan', requirements: ['Improve appearance', 'Preserve the scene'], summary: 'Repair locally' }); }
         if (!segmented) { segmented = true; return generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: region.modelId, prompt: { kind: 'geometric', foreground: [[1.5,0.5]], background: [], box: null } }, explanation: 'Locate the edit' }); }
         if ((registered || options.generic) && !ordinary) { ordinary = true; return generalImageTestTurn(request, { kind: 'experiment', program: 'ordinary', targetRegionId: 'region', explanation: 'Initial local edit', requirementIds: ['req-1','req-2'] }); }
-        if (options.generic) { expect(request.localRepairInput).toBeUndefined(); return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', program: 'forged', explanation: 'Try unavailable ancestry' }); }
+        if (options.generic) {
+          expect(request.localRepairInput).toMatchObject({ sourceAssetId: 'REPAIR', parentAssetId: 'source', verdict: 'revise' });
+          return generalImageTestTurn(request, { kind: 'experiment', input: 'repair-integration', maskRegionIds: ['region'], program: 'integrate-python', explanation: 'Refine the reviewed Python candidate with SAM mask', requirementIds: ['req-1','req-2'] });
+        }
         if (!generated) { generated = true; return generalImageTestTurn(request, { kind: 'image-edit', sourceAssetId: registered ? options.refreshWithoutImageService ? 'CURRENT' : 'REPAIR' : 'source', maskAssetId: 'mask', ...(registered ? {} : { targetRegionId: 'region' }), prompt: 'Improve appearance', explanation: 'Generate a proposal', requirementIds: ['req-1','req-2'] }); }
         if (options.refreshWithoutImageService && statusReads < 3 && !integrated) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Retain the proposal for later repair', unmet: ['Appearance'] });
         if (options.evidenceOnly) return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Retain the reviewed proposal', unmet: ['Appearance'] });
@@ -106,7 +109,7 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
       expect(request.assets).toEqual([source, mask]); expect(request.assets.some(asset => asset.id === 'previous-candidate')).toBe(false);
       expect(request.localRepairInput.parent).toEqual(registered ? { kind: 'registered-parent', outputId: critics[0]!.workingReview!.outputId, pixels: parentPixels } : { kind: 'original' });
       const consumed = await registry.consumeLocalRepair(request, signal); expect(consumed).not.toBeNull();
-      expect(consumed!.proposal).toEqual(integrations <= 1 ? proposalPixels : finalPixels); expect(consumed!.pixels).toEqual(registered ? parentPixels : originalPixels);
+      expect(consumed!.proposal).toEqual(options.generic ? parentPixels : integrations <= 1 ? proposalPixels : finalPixels); expect(consumed!.pixels).toEqual(registered ? parentPixels : originalPixels);
       if (observing) { observed = true; registry.discardInput(consumed!.token); expect(await registry.consumeLocalRepair(request, signal)).toBeNull(); return { kind: 'observation' as const, report: { summary: 'Measured the reviewed pair without rendering', measurements: {} } }; }
       const pixels = integrations === 1 ? finalPixels : px([1,2,3,255,80,5,6,255,7,8,9,255]);
       const workingOutput = await registry.registerOutput({ kind: 'python', pixels, input: consumed!.pixels, effectiveMask: consumed!.effectiveMask, inputToken: consumed!.token }, signal); expect(workingOutput).not.toBeNull();
@@ -179,8 +182,17 @@ describe('actual host and private registry local repair integration', () => {
     vi.mocked(f.worker.experiment).mockImplementation(async (...args) => { if (args[0].localRepairInput) { const entries = f.controller.getSnapshot().candidates; expect(entries).toHaveLength(5); expect(entries.some(candidate => candidate.pixels.rgbaBase64 === parentPixels.rgbaBase64)).toBe(true); expect(entries.some(candidate => candidate.pixels.rgbaBase64 === proposalPixels.rgbaBase64)).toBe(true); } return actual(...args); });
     await f.start(); expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce(); expect(f.controller.getSnapshot().candidates).toHaveLength(6); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('accepted'); f.controller.dispose();
   });
-  it('refuses generic Python ancestry before any local activation or integration dispatch', async () => {
-    const f = await fixture(false, { generic: true }); await f.start(); expect(f.worker.activateLocalRepairInput).not.toHaveBeenCalled(); expect(f.worker.experiment).toHaveBeenCalledOnce(); f.controller.dispose();
+  it('admits source-rooted Python candidates as local repair parents and forwards maskRegionIds alongside repair-integration', async () => {
+    const f = await fixture(false, { generic: true }); await f.start();
+    expect(f.worker.activateLocalRepairInput).toHaveBeenCalledOnce();
+    expect(f.worker.experiment).toHaveBeenCalledTimes(2);
+    const repairCall = vi.mocked(f.worker.experiment).mock.calls[1]![0];
+    expect(repairCall.localRepairInput?.parent).toEqual({ kind: 'original' });
+    expect(repairCall.maskRegionIds).toEqual(['region']);
+    expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', imageCostMicros: 0 });
+    expect(f.controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', pixels: finalPixels });
+    f.controller.dispose();
   });
   it('leaves a returned integration without a required registered proof unreviewed and partial', async () => {
     const f = await fixture(true, { missingProof: true }); await f.start(); expect(f.critics).toHaveLength(2); expect(f.controller.getSnapshot().phase).toBe('partial'); expect(f.controller.getSnapshot().candidates.at(-1)?.review).toBe('unreviewed'); f.controller.dispose();

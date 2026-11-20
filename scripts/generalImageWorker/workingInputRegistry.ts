@@ -468,9 +468,16 @@ export class WorkingInputRegistry {
     return this.#activateRepair(parseGeneralImageLocalRepairActivationRequest(raw), signal) as Promise<GeneralImageLocalRepairActivation | null>;
   }
 
+  /** Source-rooted on-device Python outputs are valid local-repair parents alongside image-service outputs. */
+  #admitsPythonIntegrationParent(output: GeneralImageWorkingOutputProof, lineage: WorkingInputOutputLineage): boolean {
+    if (output.kind !== 'python') return false;
+    if (lineage.purpose === 'reviewed-local-integration' && lineage.integrationOutputId) return true;
+    return lineage.purpose === undefined && lineage.parentOutputId === null;
+  }
+
   #integrationParent(output: GeneralImageWorkingOutputProof): WorkingInputOutputLineage | null {
     const lineage = this.#lineage.get(output);
-    if (!lineage || output.kind !== 'image-service' && !(output.kind === 'python' && lineage.purpose === 'reviewed-local-integration' && lineage.integrationOutputId)) return null;
+    if (!lineage || output.kind !== 'image-service' && !this.#admitsPythonIntegrationParent(output, lineage)) return null;
     if (lineage.parentOutputId === null) return lineage.inputPixelDigest === this.#scope?.sourceSha256 ? lineage : null;
     const parent = this.#output(lineage.parentOutputId);
     return parent && parent.scopeDigest === output.scopeDigest && parent.candidatePixelDigest === lineage.inputPixelDigest ? lineage : null;
@@ -566,6 +573,10 @@ export class WorkingInputRegistry {
     bytes.fill(0); permission?.fill(0); return contained;
   }
 
+  #localRepairRegionMaskPixels(request: GeneralImageExperimentRequest, scope: GeneralImageWorkingScope): number {
+    return (request.maskRegionIds?.length ?? 0) * scope.width * scope.height;
+  }
+
   /** Resolves the proposal and its actual consumed baseline without retaining another image store. */
   async consumeLocalRepair(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<ConsumedLocalRepairInput | null> {
     const input = request.localRepairInput ? parseGeneralImageLocalRepairInput(request.localRepairInput) : null;
@@ -592,7 +603,7 @@ export class WorkingInputRegistry {
       support.fill(0); permission?.fill(0); if (!contained) return null;
     }
     const assets: GeneralImageAsset[] = [...request.assets, { ...input.pixels, id: 'REPAIR', name: 'Repair proposal', role: 'reference' }, ...(input.parent.kind === 'registered-parent' ? [{ ...parent, id: 'REPAIR_PARENT', name: 'Repair parent', role: 'reference' as const }] : [])];
-    const inputPixels = assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + (input.footprint.kind === 'retained-mask' ? effectiveMask!.width * effectiveMask!.height : 0);
+    const inputPixels = assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + (input.footprint.kind === 'retained-mask' ? effectiveMask!.width * effectiveMask!.height : 0) + this.#localRepairRegionMaskPixels(request, scope);
     if (!parseGeneralImageAssets(assets) || inputPixels > GENERAL_IMAGE_LIMITS.maxTotalPixels || Buffer.byteLength(JSON.stringify({ version: request.version, taskId: request.taskId, intentEpoch: request.intentEpoch, program: request.program, assets }), 'utf8') > GENERAL_IMAGE_MAX_WIRE_BYTES || !verifyWorkingImagePreservation(this.#source, parent, input.pixels, this.#mask, effectiveMask)) return null;
     const [identity, parentIdentity, maskIdentity] = await Promise.all([identities(input.pixels), identities(parent), effectiveMask ? identities(effectiveMask) : null]);
     if (!identity || !parentIdentity || identity.pixels !== activation.candidatePixelDigest || identity.png !== activation.candidatePngDigest || parentIdentity.pixels !== lineage.inputPixelDigest || (maskIdentity?.pixels ?? null) !== activation.effectiveMaskSha256 || !this.#live(scope.intentEpoch, generation, signal) || this.#repairActivations.get(activation.activationId) !== activation || this.#activeRepair !== activation || this.#repairReviews.get(activation.reviseReviewId) !== entry || !this.#currentRepair(entry.review) || this.#integrationParent(output) !== lineage) return null;

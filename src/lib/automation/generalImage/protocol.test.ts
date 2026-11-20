@@ -276,13 +276,19 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposal(base)).not.toHaveProperty('maskRegionIds');
     // One region to edit plus four to keep is the most a step may name.
     expect(parseGeneralImageProposal({ ...base, maskRegionIds: ['a', 'b', 'c', 'd', 'e'] })).toMatchObject({ maskRegionIds: ['a', 'b', 'c', 'd', 'e'] });
-    for (const bad of [{ maskRegionIds: [] }, { maskRegionIds: ['a', 'a'] }, { maskRegionIds: ['a', 'b', 'c', 'd', 'e', 'f'] }, { maskRegionIds: ['a'], targetRegionId: 'a' }, { maskRegionIds: ['a'], input: 'repair-integration' }, { maskRegionIds: ['not ok'] }]) expect(parseGeneralImageProposal({ ...base, ...bad })).toBeNull();
+    expect(parseGeneralImageProposal({ ...base, input: 'repair-integration', maskRegionIds: ['region_1_1', 'region_4_1'] })).toMatchObject({ kind: 'experiment', input: 'repair-integration', maskRegionIds: ['region_1_1', 'region_4_1'] });
+    for (const bad of [{ maskRegionIds: [] }, { maskRegionIds: ['a', 'a'] }, { maskRegionIds: ['a', 'b', 'c', 'd', 'e', 'f'] }, { maskRegionIds: ['a'], targetRegionId: 'a' }, { maskRegionIds: ['a'], input: 'CURRENT' }, { maskRegionIds: ['not ok'] }]) expect(parseGeneralImageProposal({ ...base, ...bad })).toBeNull();
   });
 
   it('admits an experiment request with region masks only inside the asset and pixel limits', () => {
     const asset = (id: string, role: 'source' | 'mask', side: number) => ({ id, name: id, role, width: side, height: side, rgbaBase64: Buffer.alloc(side * side * 4, 255).toString('base64') });
     const request = (side: number, maskRegionIds: readonly string[], extra: Record<string, unknown> = {}) => ({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [asset('source', 'source', side)], maskRegionIds, ...extra });
     expect(parseGeneralImageExperimentRequest(request(8, ['region_1_1', 'region_2_1']))).toMatchObject({ maskRegionIds: ['region_1_1', 'region_2_1'] });
+    const smallPixels = { width: 8, height: 8, rgbaBase64: Buffer.alloc(8 * 8 * 4, 255).toString('base64') };
+    const localRepairInput = { purpose: 'reviewed-local-integration', activationId: 'act-1', selectionRevision: 1, scopeDigest: 'a'.repeat(64), pixels: smallPixels, footprint: { kind: 'task-permission' }, parent: { kind: 'original' } };
+    expect(parseGeneralImageExperimentRequest(request(8, ['region_1_1', 'region_4_1'], { localRepairInput }))).toMatchObject({ maskRegionIds: ['region_1_1', 'region_4_1'], localRepairInput });
+    expect(parseGeneralImageExperimentRequest(request(8, ['REPAIR'], { localRepairInput }))).toBeNull();
+    expect(parseGeneralImageExperimentRequest(request(8, ['REPAIR_PARENT'], { localRepairInput }))).toBeNull();
     expect(parseGeneralImageExperimentRequest(request(8, ['region_1_1'], { targetRegionId: 'region_1_1' }))).toBeNull();
     expect(parseGeneralImageExperimentRequest(request(8, ['source']))).toBeNull();
     expect(parseGeneralImageExperimentRequest(request(8, ['a', 'a']))).toBeNull();

@@ -827,6 +827,21 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 // ── 2. Service state and lifecycle ──────────────────────────────────────────
 
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
+/** Combines local-repair proposal/parent/mask with read-only SAM region masks while write permission stays clamped to localMask. */
+function assembleLocalRepairExperimentAssets(
+  requestAssets: readonly GeneralImageAsset[],
+  executionAssets: readonly GeneralImageAsset[],
+  localMask: GeneralImagePixels | null | undefined,
+  regionMasks: readonly GeneralImageAsset[],
+): GeneralImageAsset[] {
+  return [
+    ...requestAssets.map(asset => asset.role === 'mask' && localMask ? { ...asset, ...localMask } : asset),
+    ...executionAssets.slice(requestAssets.length),
+    ...(localMask && !requestAssets.some(asset => asset.role === 'mask') ? [{ ...localMask, id: 'mask', name: 'Mask', role: 'mask' as const }] : []),
+    ...regionMasks,
+  ];
+}
+
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   if (!Number.isSafeInteger(taskTimeoutMs) || taskTimeoutMs < 10_000 || taskTimeoutMs > 7_200_000) throw new TypeError('Invalid local worker task timeout.');
@@ -2901,7 +2916,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:pythonReference?parsed.assets.map(asset=>asset===references[0]?pythonReference.asset:asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;
-        const assets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? [...parsed.assets.map(asset=>asset.role==='mask'&&localMask?{...asset,...localMask}:asset),...executionAssets.slice(parsed.assets.length),...(localMask&&!parsed.assets.some(asset=>asset.role==='mask')?[{...localMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
+        const assets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks) : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
         operation.computeStarted = true;
         let rawExperiment: unknown;
         // The runner parses its request again: by now the named region masks are assets, so the handles are not sent a second time.

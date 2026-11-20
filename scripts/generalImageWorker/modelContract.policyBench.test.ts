@@ -299,7 +299,7 @@ describe('bench planner policy contracts', () => {
       maskRegionIds: ['region_1_1', 'region_2_1'],
     });
 
-    // Repair turn with both localRepairInput and regions: both repair-integration (no maskRegionIds) and source maskRegionIds validate, while mixing them is blocked by schema.
+    // Repair turn with both localRepairInput and regions: repair-integration (with or without read-only maskRegionIds) and source maskRegionIds validate, while mixing maskRegionIds with a non-null targetRegionId is blocked by schema.
     const repairReq = makeBenchPlannerRequest('T2-composite', { width: 1380, height: 698 }, {
       step: 5,
       planAllowed: false,
@@ -319,7 +319,7 @@ describe('bench planner policy contracts', () => {
       },
     });
     const repairContract = prepareGeneralImageModelContract(repairReq);
-    expect(repairContract.turnGuidance).toMatch(/never combine.*repair-integration.*maskRegionIds|omit maskRegionIds/i);
+    expect(repairContract.turnGuidance).toMatch(/maskRegionIds.*repair-integration|repair-integration.*maskRegionIds/i);
     expect(ajv.validate(repairContract.schema, combinedExperiment)).toBe(true);
     expect(validateGeneralImageModelProposal(combinedExperiment, repairReq)).toMatchObject({ kind: 'experiment', maskRegionIds: ['region_1_1', 'region_2_1'] });
 
@@ -336,14 +336,28 @@ describe('bench planner policy contracts', () => {
     expect(ajv.validate(repairContract.schema, localRepairProposal)).toBe(true);
     expect(validateGeneralImageModelProposal(localRepairProposal, repairReq)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
 
-    const invalidMixed = {
+    const repairWithHelperMasks = {
       proposal: {
         ...localRepairProposal.proposal,
         maskRegionIds: ['region_1_1'],
       },
     };
-    expect(ajv.validate(repairContract.schema, invalidMixed)).toBe(false);
-    expect(() => validateGeneralImageModelProposal(invalidMixed, repairReq)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+    expect(ajv.validate(repairContract.schema, repairWithHelperMasks)).toBe(true);
+    expect(validateGeneralImageModelProposal(repairWithHelperMasks, repairReq)).toMatchObject({
+      kind: 'experiment',
+      input: 'repair-integration',
+      maskRegionIds: ['region_1_1'],
+    });
+
+    const invalidTargetAndMasks = {
+      proposal: {
+        ...localRepairProposal.proposal,
+        targetRegionId: 'region_1_1',
+        maskRegionIds: ['region_2_1'],
+      },
+    };
+    expect(ajv.validate(repairContract.schema, invalidTargetAndMasks)).toBe(false);
+    expect(() => validateGeneralImageModelProposal(invalidTargetAndMasks, repairReq)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 
   it('keeps perimeter-fleck and thin edge-strip recolour repairs strictly on device (T11, T12) while still allowing image-edit for gate/material failures', () => {

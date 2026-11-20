@@ -55,16 +55,23 @@ describe('private reviewed local integration lineage',()=>{
     const next=await f.registry.activateLocalRepair({...localActivation(f,childReview,2),...f.scope(output)},signal);expect(next).not.toBeNull();
     const descendant=localRequest(f,next!);expect(await f.registry.consumeLocalRepair({...descendant,localRepairInput:{...descendant.localRepairInput!,pixels:final}},signal)).not.toBeNull();
   });
-  it('rejects generic Python ancestry and forged parent kind, bytes, support and stale disposition',async()=>{
+  it('admits source-rooted Python outputs as local repair parents while rejecting forged parent kind, bytes, support and stale disposition',async()=>{
     const f=await fixture();const python=(await f.registry.registerOutput({kind:'python',pixels:f.candidate,input:f.source,effectiveMask:f.footprint},signal))!;
-    const generic=(await f.review('revise',python)).workingRepairReview!;expect(await f.registry.activateLocalRepair({...localActivation(f,generic),...f.scope(python)},signal)).toBeNull();
-    const review=(await f.review()).workingRepairReview!,activation=(await f.registry.activateLocalRepair(localActivation(f,review),signal))!;
+    const pythonRevise=(await f.review('revise',python)).workingRepairReview!;
+    const pythonActivation=await f.registry.activateLocalRepair({...localActivation(f,pythonRevise,1),...f.scope(python)},signal);
+    expect(pythonActivation).not.toBeNull();
+    const pythonConsumed=await f.registry.consumeLocalRepair(localRequest(f,pythonActivation!),signal);
+    expect(pythonConsumed).not.toBeNull();
+    expect(pythonConsumed!.pixels).toEqual({width:f.source.width,height:f.source.height,rgbaBase64:f.source.rgbaBase64});
+    expect(pythonConsumed!.proposal).toEqual(f.candidate);
+    f.registry.discardInput(pythonConsumed!.token);
+    const review=(await f.review()).workingRepairReview!,activation=(await f.registry.activateLocalRepair(localActivation(f,review,2),signal))!;
     const request=localRequest(f,activation);
     expect(await f.registry.consumeLocalRepair({...request,localRepairInput:{...request.localRepairInput!,parent:{kind:'registered-parent',outputId:f.output.outputId,pixels:f.candidate}}},signal)).toBeNull();
     expect(await f.registry.consumeLocalRepair({...request,localRepairInput:{...request.localRepairInput!,pixels:px([111,20,30,255,40,50,60,255,80,90,100,1])}},signal)).toBeNull();
     expect(await f.registry.consumeLocalRepair({...request,localRepairInput:{...request.localRepairInput!,footprint:{kind:'task-permission'}}},signal)).toBeNull();
     const pending=await f.prepare();f.registry.abandonReview(pending.pending!.token);
-    expect(await f.registry.consumeLocalRepair(request,signal)).toBeNull();expect(await f.registry.activateLocalRepair(localActivation(f,review,2),signal)).toBeNull();
+    expect(await f.registry.consumeLocalRepair(request,signal)).toBeNull();expect(await f.registry.activateLocalRepair(localActivation(f,review,3),signal)).toBeNull();
   });
   it('uses exact registered consumed parent while preserving its older context outside proposal support',async()=>{
     const f=await fixture(),parent=px([10,20,30,255,140,50,60,255,80,90,100,1]);

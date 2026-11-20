@@ -184,4 +184,35 @@ describe('reviewed local repair integration model contract', () => {
     expect(JSON.stringify(contract)).not.toContain('private');
     unavailable(critic);
   });
+
+  it('adds localized crop-focused REPAIR guidance when repairInput has localized findings and suppresses it on global defects', async () => {
+    const { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } = await import('@/lib/automation/generalImage/originalReferenceTypes');
+    const repairService = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixed' };
+    const repairBase: GeneralImageModelRequest = {
+      ...base,
+      imageServicesAllowed: true,
+      imageService: repairService,
+      maxImageCostMicros: 100,
+      previews: [preview, repairPreview],
+      repairInput: { version: 'general-image-repair-input-v1', sourceAssetId: 'REPAIR', verdict: 'revise', summary: 'Locker lighting good; floor shadow missing.', issues: ['Add floor contact shadow'] },
+      originalReference: { version: GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, ready: true, executionRevision: 'fixed', recipientDigest: 'a'.repeat(64), ...GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS },
+      originalReferenceEligible: true,
+      feedback: 'DISPLAYED candidate=candidate-1 detail=available\nreq=req-1 box=[0.05,0.75,0.80,0.20] contact origin=inherited defect major/high downsampled',
+    };
+    const localizedText = modelText(prepareGeneralImageModelContract(repairBase));
+    expect(localizedText).toContain('prefer a crop-focused image-edit on sourceAssetId REPAIR');
+    expect(localizedText).toContain('reference: { source: "ORIGINAL" }');
+
+    const globalHazeText = modelText(prepareGeneralImageModelContract({
+      ...repairBase,
+      feedback: 'Glass streak repetition status=uniform-haze across all panes.',
+    }));
+    expect(globalHazeText).not.toContain('prefer a crop-focused image-edit on sourceAssetId REPAIR');
+
+    const wideDefectText = modelText(prepareGeneralImageModelContract({
+      ...repairBase,
+      feedback: 'req=req-1 box=[0.0,0.0,0.9,0.8] lighting origin=introduced defect major/high downsampled',
+    }));
+    expect(wideDefectText).not.toContain('prefer a crop-focused image-edit on sourceAssetId REPAIR');
+  });
 });
