@@ -7,7 +7,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createPlannerRoutingPolicy } from './policyIdentity';
+import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
 import {
@@ -123,7 +123,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
       if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
-      if (request.routingPolicyId !== policy.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
+      if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new GeneralImageModelTurnError('provider-refused');
       const selected = policy[route], { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new GeneralImageModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');

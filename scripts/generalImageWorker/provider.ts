@@ -26,6 +26,7 @@ import {
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { parseProviderUsage, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
+import { matchesProviderRoutingPolicy } from './policyIdentity';
 
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -95,6 +96,7 @@ export interface GeneralImageProviderOptions {
   readonly fetcher?: typeof fetch;
   readonly imageService?: GeneralImageImageServiceConfiguration | null;
   readonly model?: string;
+  readonly criticModel?: string;
   readonly reasoningEffort?: import('./providerRouting').GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly workerId: string;
   readonly maxRepairCallsPerTask?: number;
@@ -382,7 +384,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const key = apiKey(options.environment);
   const imageService = serviceConfiguration(options.imageService);
   const fetcher = options.fetcher ?? fetch;
-  const configuration = { model: options.model, reasoningEffort: options.reasoningEffort, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
+  const configuration = { model: options.model, criticModel: options.criticModel, reasoningEffort: options.reasoningEffort, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
   const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
   const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair), critic: Object.freeze(unavailableCore.critic), 'expert-critic': Object.freeze(unavailableCore['expert-critic']) });
   let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
@@ -672,7 +674,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       try { modelRouting = await routing(deadlineAt === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))])); }
       catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }
       active();
-      if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused', null, 'the request names a different routing policy or route than the worker serves');
+      if (!matchesProviderRoutingPolicy(request, modelRouting.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused', null, 'the request names a different routing policy or route than the worker serves');
       const selected = modelRouting[request.routing.route];
       const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField(request.role, request.routing.route, request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };

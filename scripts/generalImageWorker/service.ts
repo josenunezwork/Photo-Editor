@@ -114,7 +114,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
-import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { parseSamSelectionRequest } from '@/lib/segmentation/samSelectionProtocol';
@@ -969,9 +969,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const bindReceipt = (raw: unknown, request: Pick<GeneralImageModelRequest,'taskId'|'intentEpoch'|'routing'>, policy: GeneralImageModelRoutingPolicy, ceiling: number): GeneralImageModelReceipt | null => {
     const receipt = parseGeneralImageModelReceipt(raw);
     const expected = policy[request.routing.route].model;
-    if (!receipt || receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.policyId !== policy.policyId || receipt.route !== request.routing.route || receipt.model !== expected || receipt.reservedMicros > ceiling) return null;
+    if (!receipt || receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.policyId !== policy.policyId || receipt.route !== request.routing.route || !receiptMatchesRouteProvider(receipt, policy, request.routing.route) || receipt.model !== expected || receipt.reservedMicros > ceiling) return null;
     if (receipt.usage === null && receipt.reservedMicros !== ceiling) return null;
-    if (receipt.usage && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens)) return null;
+    if (receipt.usage && !isModelUsageWithinPolicy(receipt.usage, policy, request.routing.route)) return null;
     return receipt;
   };
   const liveGrant = (id: string): TaskGrant | null => {
