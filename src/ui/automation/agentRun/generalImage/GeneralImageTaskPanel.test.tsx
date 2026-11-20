@@ -17,6 +17,7 @@ import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCo
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY, generalImagePaidHoldSummary } from './generalImageCopy';
+import { formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_ROUTING_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
@@ -1417,7 +1418,7 @@ describe('GeneralImageTaskPanel', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull();
         expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent)
-          .toBe(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall));
+          .toBe(formatSendCardPaidHoldDisclosure(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall), 1_500_000, null));
       });
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();

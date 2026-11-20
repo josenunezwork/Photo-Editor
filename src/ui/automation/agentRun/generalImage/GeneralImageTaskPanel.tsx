@@ -42,7 +42,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
-import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
@@ -63,7 +63,7 @@ import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine,
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
-import { GeneralImageSendCard, buildGeneralImageSendCardRegionData } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, renderMarkedAreaThumbnailOverlayUrl } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
@@ -861,7 +861,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
-    if (launching || loadingAsset || starting || pairing || !state.controller) return;
+    if (launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(candidateCount) !== null) return;
+    setAskAreaToolMode('idle');
     setSharePreviews(share);
     setError(null);
     launchStep.current = 'capture';
@@ -1098,8 +1099,21 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => window.clearTimeout(timer);
   }, [cardActive, previewPhoto]);
   const settingUp = !state.view?.taskId && !expressActive;
-  // The card's send buttons capture the photo themselves, so only other reasons hold them back.
-  const cardBlockedReason = startDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startDisabledReason === COPY.noSource || startDisabledReason === COPY.preparingTask || startDisabledReason === COPY.unavailable ? null : startDisabledReason;
+  // The card's send buttons capture the photo themselves, so only other reasons hold them back; image-allowance
+  // shortfalls are rendered inside the card's own fix section so the reason is not repeated twice.
+  const cardNonImageAllowanceBlockedReason = allowImageServices && ledgerUnreadableReason
+    ? ledgerUnreadableReason
+    : startNonAllowanceDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startNonAllowanceDisabledReason === COPY.noSource || startNonAllowanceDisabledReason === COPY.preparingTask || startNonAllowanceDisabledReason === COPY.unavailable
+      ? null
+      : startNonAllowanceDisabledReason;
+  const cardRequiredImageHoldMicros = allowImageServices && imageService ? candidateCount * imageService.maxCostMicrosPerCall : 0;
+  const cardRememberedAllowanceBelowHold = Boolean(
+    expressSetup?.allowImageServices
+    && allowImageServices
+    && imageService
+    && maxCostMicros === expressSetup.maxImageCostMicros
+    && maxCostMicros < cardRequiredImageHoldMicros,
+  );
   function changePairingAddress(text: string) {
     pairingRequest.current?.abort();
     revokeCapture();
@@ -1156,6 +1170,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const activeSelection = useEditorStore(store => store.document?.selection ?? null);
+  const activeAskArea = useActiveAskArea(editorDocument);
+  const engineAreaOverlayActive = (settingUp && cardActive) || Boolean(view?.phase === 'needs-input' && view.question?.needsArea);
+  useEffect(() => {
+    if (!engineAreaOverlayActive) return undefined;
+    return acquireAskAreaEngineOverlay();
+  }, [engineAreaOverlayActive]);
   const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
   const [sendRegionOverlayUrl, setSendRegionOverlayUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -1174,13 +1194,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     );
     return () => { current = false; };
   }, [cardActive, sendMaskAsset, sourceCapture, assets]);
+  const cardAreaOverlayUrl = useMemo(() => {
+    if (!cardActive || !activeAskArea.hasArea || !activeAskArea.featheredMask || !editorDocument) return null;
+    return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 240);
+  }, [cardActive, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
   const sendRegionData = useMemo(
     () => buildGeneralImageSendCardRegionData({
       region: view?.regions?.[0] ?? null,
       mask: sendMaskAsset,
-      hasSelection: Boolean(sourceCapture?.areaEdit || activeSelection),
+      featheredMask: activeAskArea.hasArea && activeAskArea.featheredMask && editorDocument
+        ? { data: activeAskArea.featheredMask, width: editorDocument.width, height: editorDocument.height }
+        : null,
+      hasSelection: Boolean(sourceCapture?.areaEdit || activeAskArea.hasArea || activeSelection),
     }),
-    [view?.regions, sendMaskAsset, sourceCapture?.areaEdit, activeSelection],
+    [view?.regions, sendMaskAsset, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument, sourceCapture?.areaEdit, activeSelection],
   );
   const previewDocumentDimensions = sourceCapture?.areaEdit
     ? { width: sourceCapture.areaEdit.documentWidth, height: sourceCapture.areaEdit.documentHeight }
@@ -1217,7 +1244,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
-    if (allowed && maxCostMicros === 0) setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
+    if (allowed) {
+      const minHold = state.worker?.imageService?.maxCostMicrosPerCall ?? 0;
+      if (maxCostMicros === 0 || (minHold > 0 && maxCostMicros < minHold)) {
+        setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, minHold));
+      }
+    }
   }
   const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
@@ -1350,7 +1382,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               id={`${id}-assignment-allowance`}
               className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
               type="number"
-              min="0"
+              min={imageService ? String(imageService.maxCostMicrosPerCall / 1_000_000) : '0'}
               max="100"
               step="0.01"
               value={assignmentAllowanceInput ?? String((effectiveAllowance ?? maxCostMicros) / 1_000_000)}
@@ -1387,22 +1419,34 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           aria-label={COPY.close} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
-        <div className="grid gap-3">
+        <div className="grid gap-3 pb-2">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="text-[13px] leading-5 text-primary">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
           {settingUp && cardActive ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
-            imageServiceDisclosure={allowImageServices && state.worker?.imageService ? `${SETUP_COPY.imageServiceConsentMeaning(generalImageServiceName(state.worker)!)} ${costDisclosure}` : null}
+            allowImageServices={allowImageServices}
+            onAllowImageServicesChange={changeAllowImageServices}
+            maxImageCostMicros={maxCostMicros}
+            onMaxImageCostMicrosChange={setMaxCostMicros}
+            requiredImageHoldMicros={cardRequiredImageHoldMicros}
+            rememberedAllowance={cardRememberedAllowanceBelowHold}
+            typicalImageMicros={typicalImageMicros}
+            remainingImageAllowanceMicros={activeRemainingAllowance}
             paidHoldSummary={sendCardHoldSummary}
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
-            onAdjustArea={sendRegionData ? (mode => {
-              beginAskAreaPendingRequest({ key: 'engine-send-area', text: goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
-              setAskAreaToolMode(mode);
-            }) : undefined}
-            sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
+            areaOverlayUrl={cardAreaOverlayUrl}
+            hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)}
+            areaToolMode={activeAskArea.toolMode}
+            areaFinding={activeAskArea.finding}
+            onAdjustArea={mode => {
+              if (selectionChoice === 'ignore') setSelectionChoice('editable');
+              toggleAskAreaToolMode(mode);
+            }}
+            onClearArea={activeAskArea.hasArea ? () => clearAskMarkedArea(editorDocument) : undefined}
+            sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}
@@ -1417,6 +1461,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </section>) : null}
             </div>
           </details> : null}
+          {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
           {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
@@ -1675,7 +1720,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         </div>
       </div>
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
-      {!locked ? <GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /> : null}
       {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={!ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
       {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress

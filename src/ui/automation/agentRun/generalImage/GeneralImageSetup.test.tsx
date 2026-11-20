@@ -187,11 +187,26 @@ describe('GeneralImageSetup', () => {
       const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }) as HTMLInputElement;
       expect(share.contains(cost)).toBe(true);
       expect(cost.value).toBe('1');
+      expect(cost.min).toBe('0.25');
       expect(document.getElementById(cost.getAttribute('aria-describedby') ?? '')?.textContent).toBe(input.costDisclosure);
       fireEvent.change(cost, { target: { value: '2.5' } });
       expect(input.onMaxCostMicrosChange).toHaveBeenCalledWith(2_500_000);
       fireEvent.change(cost, { target: { value: '-3' } });
       expect(input.onMaxCostMicrosChange).toHaveBeenLastCalledWith(0);
+    });
+
+    it('sets the allowance control minimum to the service hold and offers a raise fix when below hold', () => {
+      const input = props();
+      const highHoldWorker: GeneralImageWorkerStatus = {
+        ...worker,
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'rev-1' },
+      };
+      render(<GeneralImageSetup {...input} worker={highHoldWorker} allowImageServices maxCostMicros={1_000_000} />);
+      const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }) as HTMLInputElement;
+      expect(cost.min).toBe('1.5');
+      expect(cost.getAttribute('aria-invalid')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: COPY.raiseLimitTo('$1.50') }));
+      expect(input.onMaxCostMicrosChange).toHaveBeenCalledWith(1_500_000);
     });
 
     it('keeps the same label in the locked task record', () => {

@@ -67,6 +67,7 @@ import {
   clearAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
+  useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
@@ -445,6 +446,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [generalImageOpen, setGeneralImageOpen] = useState(false);
+  const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
@@ -1923,7 +1925,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
       <AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-        suppressed={generalImageOpen || regionReview !== null || askSet.view.open}
+        suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || askSet.view.open}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
       />

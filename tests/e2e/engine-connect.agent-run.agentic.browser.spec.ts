@@ -64,7 +64,7 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   await composer.press('Enter');
   const card = host.locator('[data-general-image-send-card]');
   await expect(card).toBeVisible();
-  await expect(card).toContainText(SEND.sendWithPhotoMeaning('openai'));
+  await expect(card).toContainText(SEND.plannerRecipient('OpenAI', '$1.50'));
   expect(turns).toBe(0);
   await card.getByRole('button', { name: SEND.sendWithPhoto, exact: true }).click();
   await expect.poll(() => turns).toBe(1);

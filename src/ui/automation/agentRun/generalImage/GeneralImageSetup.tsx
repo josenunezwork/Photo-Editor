@@ -138,8 +138,10 @@ function RegionStarters({ disabled, onChoose, supportsText }: Readonly<{ disable
 }
 
 /** The per-task image limit. One field, one state: it shows wherever the image-service choice is. */
-function ImageLimitField({ id, locked, maxCostMicros, onMaxCostMicrosChange, costDisclosure }: Readonly<{ id: string } & Pick<SetupProps, 'locked' | 'maxCostMicros' | 'onMaxCostMicrosChange' | 'costDisclosure'>>) {
-  return <div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maximumCost}<input id={`${id}-cost`} aria-describedby={`${id}-cost-disclosure`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={maxCostMicros / 1_000_000} disabled={locked} onChange={event => onMaxCostMicrosChange(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /></label><span id={`${id}-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{costDisclosure}</span></div>;
+function ImageLimitField({ id, locked, worker, maxCostMicros, onMaxCostMicrosChange, costDisclosure }: Readonly<{ id: string } & Pick<SetupProps, 'locked' | 'worker' | 'maxCostMicros' | 'onMaxCostMicrosChange' | 'costDisclosure'>>) {
+  const minHoldMicros = worker?.imageService?.maxCostMicrosPerCall ?? 0;
+  const belowMinHold = minHoldMicros > 0 && maxCostMicros < minHoldMicros;
+  return <div className="grid gap-1"><label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maximumCost}<input id={`${id}-cost`} aria-describedby={`${id}-cost-disclosure`} aria-invalid={belowMinHold || undefined} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min={minHoldMicros > 0 ? String(minHoldMicros / 1_000_000) : '0'} max="100" step="0.01" value={maxCostMicros / 1_000_000} disabled={locked} onChange={event => onMaxCostMicrosChange(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /></label><span id={`${id}-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{costDisclosure}</span>{belowMinHold && !locked ? <button type="button" data-general-image-raise-allowance="true" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => onMaxCostMicrosChange(minHoldMicros)}>{COPY.raiseLimitTo(generalImageModelMoney(minHoldMicros))}</button> : null}</div>;
 }
 
 /** The spending limit: the model allowance for this request and its follow-ups, with its meaning as the description. */
