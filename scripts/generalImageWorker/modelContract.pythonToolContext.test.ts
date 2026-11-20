@@ -161,10 +161,10 @@ describe('qualified Python helper model discovery', () => {
     const input = { ...request(), regionCapabilities: [], feedback: 'The left edge has a pale halo.' };
     bindGeneralImagePythonToolContext(input, tools, () => true);
     const contract = prepareGeneralImageModelContract(input);
-    // The task-stable part leads the input; per-turn state is a separate part after the previews.
-    expect(Object.keys(JSON.parse(contract.metadata) as Record<string, unknown>)).toEqual(['role', 'pythonTools', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
+    // The task-stable part leads the input; per-turn state (including mutable requirement statuses) is a separate part after the previews.
+    expect(Object.keys(JSON.parse(contract.metadata) as Record<string, unknown>)).toEqual(['role', 'pythonTools', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets']);
     const turnKeys = Object.keys(JSON.parse(contract.turnMetadata) as Record<string, unknown>);
-    for (const turn of ['step', 'feedback', 'remainingExperiments', 'observations', 'regions']) expect(turnKeys).toContain(turn);
+    for (const turn of ['requirements', 'step', 'feedback', 'remainingExperiments', 'observations', 'regions']) expect(turnKeys).toContain(turn);
     const critic = prepareGeneralImageModelContract({ ...input, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false });
     expect(Object.keys(JSON.parse(critic.metadata) as Record<string, unknown>)).toEqual(['role', 'regionCapabilities', 'taskId', 'goal', 'assets', 'requirements', 'journal', 'observations', 'previousProgram']);
     expect(Object.keys(modelMetadata(critic))).toEqual(expect.arrayContaining(['step', 'remainingInspections', 'inspectionAssetIds']));
