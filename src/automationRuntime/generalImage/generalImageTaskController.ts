@@ -623,6 +623,49 @@ function resolveRetainedOutputImageDerived(params: Readonly<{
   return false;
 }
 
+/** Picks the running-best candidate for `images["previous-candidate"]` so worse or gate-failed attempts never clobber a better prior candidate. */
+function selectRunningBestCandidate(params: Readonly<{
+  incumbent: GeneralImageCandidate | null;
+  bestEffortPick: GeneralImageCandidate | null;
+  candidates: readonly GeneralImageCandidate[];
+  lastCandidate: GeneralImageCandidate | null;
+  intentRevision: number;
+  bestEffortEnabled: boolean;
+  isGateFailed: (candidate: GeneralImageCandidate) => boolean;
+}>): GeneralImageCandidate | null {
+  const { incumbent, bestEffortPick, candidates, lastCandidate, intentRevision, bestEffortEnabled, isGateFailed } = params;
+  if (incumbent !== null) return incumbent;
+  if (bestEffortPick !== null) return bestEffortPick;
+  if (bestEffortEnabled) {
+    let best: GeneralImageCandidate | null = null;
+    let bestKey: readonly number[] | null = null;
+    const compare = (left: readonly number[], right: readonly number[]): number => {
+      for (let index = 0; index < left.length; index += 1) {
+        const delta = (left[index] ?? 0) - (right[index] ?? 0);
+        if (delta !== 0) return delta;
+      }
+      return 0;
+    };
+    for (const candidate of candidates) {
+      if (candidate.hardChecks !== 'passed' || candidate.reviewRevision !== intentRevision || isGateFailed(candidate)) continue;
+      if (candidate.review !== 'accepted' && candidate.review !== 'revise') continue;
+      const open = (candidate.qualityEvidence?.findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
+      const critical = open.filter(finding => finding.severity === 'critical').length;
+      const major = open.filter(finding => finding.severity === 'major').length;
+      const orderMatch = /(\d+)$/.exec(candidate.id);
+      const order = orderMatch ? Number(orderMatch[1]) : 0;
+      const key = [candidate.review === 'accepted' ? 0 : 1, critical, major, open.length, -order];
+      if (bestKey === null || compare(key, bestKey) < 0) {
+        best = candidate;
+        bestKey = key;
+      }
+    }
+    if (best !== null) return best;
+  }
+  if (lastCandidate === null) return null;
+  return candidates.find(candidate => candidate.id === lastCandidate.id) ?? lastCandidate;
+}
+
 /** Coordinates the bounded, non-publishing investigation loop for one submitted image task. */
 // ── 2. Assignment state and request lifetime ──────────────────────────
 export function createGeneralImageTaskController(
@@ -1725,7 +1768,17 @@ export function createGeneralImageTaskController(
     || (repairBrief.source === 'result' && !input?.sharePreviews) ? '' : repairBrief.text;
   const plannerNote = () => transientNote === null || (transientNote.source === 'result' && !input?.sharePreviews) ? '' : transientNote.text;
 
-  const referenceCandidate = () => currentIncumbent() ?? (lastCandidate === null ? null : view.candidates.find(candidate => candidate.id === lastCandidate!.id) ?? lastCandidate);
+  /** Minimal running-best accessor for images["previous-candidate"] when Rank 1 best-candidate tracking is not yet wired separately. */
+  const bestCandidate = (): GeneralImageCandidate | null => selectRunningBestCandidate({
+    incumbent: currentIncumbent(),
+    bestEffortPick: bestEffortNow()?.pick?.candidate ?? null,
+    candidates: view.candidates,
+    lastCandidate,
+    intentRevision: view.intentRevision,
+    bestEffortEnabled: bestEffortOn && !variantBatch.active,
+    isGateFailed: candidate => deliveryGateDisposition(candidate, settledGate(candidate)) === 'fail',
+  });
+  const referenceCandidate = () => bestCandidate();
   const requirementShape = () => JSON.stringify(view.requirements.map(requirement => [requirement.id, requirement.text, requirement.status]));
   const samePixels = (left: GeneralImagePixels, right: GeneralImagePixels) => left.width === right.width
     && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;

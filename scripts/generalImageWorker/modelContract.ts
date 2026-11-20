@@ -779,6 +779,39 @@ function subjectHelperPlanning(request: GeneralImageModelRequest, pythonTools: G
 }
 const harmonizePlannerGuidance = () => helperFirstContract() ? HARMONIZE_PLANNER_GUIDANCE : LEGACY_HARMONIZE_PLANNER_GUIDANCE;
 const contactShadowPlannerGuidance = () => helperFirstContract() ? CONTACT_SHADOW_PLANNER_GUIDANCE : LEGACY_CONTACT_SHADOW_PLANNER_GUIDANCE;
+const LOCALIZED_PYTHON_REPAIR_MAX_AREA = 0.45;
+const GLOBAL_INTRODUCED_DEFECT_RE = /\b(?:uniform-haze|milky[- ]glass[- ]haze|status=repeated|status=uniform-haze|across\s+all\s+panes|bank-wide\s+(?:haze|band|bands|streaks?)|whole[- ](?:object|subject|bank)\s+(?:haze|veil|bands?))\b/i;
+const LOCALIZED_DEFECT_BOX_RE = /\bbox=\[\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*\][^;\n]*?\bdefect\b/gi;
+
+/**
+ * Guides the planner toward crop-focused, reference-guided paid REPAIR on a lossless Python near-miss
+ * when open defects are localized (area <= 45%) and not a global introduced defect across all panes.
+ */
+function localizedPythonRepairGuidance(
+  request: GeneralImageModelRequest,
+  repair: GeneralImageRepairInputPlanningContext | null,
+  originalReferenceAvailable: boolean,
+): string {
+  if (request.role !== 'planner' || repair === null) return '';
+  const combined = `${request.feedback}\n${repair.summary}\n${repair.issues.join('\n')}`;
+  if (GLOBAL_INTRODUCED_DEFECT_RE.test(combined)) return '';
+  let defectArea = 0;
+  let defectCount = 0;
+  for (const match of request.feedback.matchAll(LOCALIZED_DEFECT_BOX_RE)) {
+    const w = Number(match[3]);
+    const h = Number(match[4]);
+    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+      defectArea += w * h;
+      defectCount += 1;
+    }
+  }
+  if (defectCount > 0 && defectArea > LOCALIZED_PYTHON_REPAIR_MAX_AREA) return '';
+  const referenceNote = originalReferenceAvailable
+    ? ' (including reference: { source: "ORIGINAL" } to preserve untouched source detail)'
+    : '';
+  return ` When REPAIR is a lossless on-device candidate that already solved global tone or recolouring and only localized regions failed (such as a floor contact shadow or local rim), prefer a crop-focused image-edit on sourceAssetId REPAIR${referenceNote} — automatically scoped to the open finding boxes — over restarting image-edit from source across the whole object. Keep source as the image-edit base when REPAIR has a global introduced defect across the whole subject or window bank.`;
+}
+
 const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal (from either an image-edit or an on-device Python attempt) for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null (optionally passing maskRegionIds for read-only SAM helper masks from regions, arriving as images["<regionId>"], while write permission stays clamped to the inherited repair support) to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. Choose a suitable local integration when useful (such as merge_candidate_regions or a bounded helper call), without a fixed repair recipe. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
 
 /** Open review findings (normalized boxes), added to the request by the controller; read defensively until every caller sends it. */
@@ -1466,6 +1499,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (quality ? QUALITY_REVIEW_GUIDANCE : ''),
     priorOpenFindingsGuidance(request, quality !== null),
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
+    localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),

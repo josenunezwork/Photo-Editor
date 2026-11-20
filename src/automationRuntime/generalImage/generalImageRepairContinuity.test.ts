@@ -618,4 +618,78 @@ describe('general image repair continuity boundaries', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', imageCostMicros: 0 });
     controller.dispose();
   });
+
+  it('pins images["previous-candidate"] to the running best candidate instead of a worse or gate-failed latest attempt', async () => {
+    const { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } = await import('@/lib/automation/generalImage/qualityEvidenceTypes');
+    const src = asset('source', 'source', [10, 20, 30, 255]);
+    const bestPx = pixels([50, 90, 130, 255]);
+    const worsePx = pixels([200, 10, 10, 255]);
+    const finalPx = pixels([55, 95, 135, 255]);
+    let plannerTurns = 0;
+    let criticTurns = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn().mockResolvedValue({
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      }),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurns += 1;
+          if (plannerTurns === 1) return generalImageTestTurn(request, experiment('attempt-1-best'));
+          if (plannerTurns === 2) return generalImageTestTurn(request, experiment('attempt-2-worse'));
+          if (plannerTurns === 3) return generalImageTestTurn(request, experiment('attempt-3-merge'));
+          return generalImageTestTurn(request, { kind: 'finish', outcome: 'complete', summary: 'Done.', unmet: [] });
+        }
+        criticTurns += 1;
+        const quality = request.qualityEvidence!;
+        const viewIds = quality.views.filter(v => v.kind === 'individual-full').map(v => v.viewId).slice(0, 2);
+        if (criticTurns === 1) {
+          return generalImageTestTurn(request, {
+            kind: 'critique', verdict: 'revise', summary: 'Nearly right; one minor edge note.', issues: ['Minor edge note'],
+            metRequirementIds: [], unmetRequirementIds: ['req-1'],
+            qualityEvidence: {
+              version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: quality.viewSetDigest,
+              findings: [{ requirementId: 'req-1', viewIds, bbox: { x: 0, y: 0, width: 1, height: 1 }, category: 'matte-edge', sourceObservation: 'Clean.', candidateObservation: 'Tiny edge.', origin: 'inherited', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' }],
+            },
+          });
+        }
+        if (criticTurns === 2) {
+          return generalImageTestTurn(request, {
+            kind: 'critique', verdict: 'revise', summary: 'Severe regression across subject.', issues: ['Major color shift', 'Major seam'],
+            metRequirementIds: [], unmetRequirementIds: ['req-1'],
+            qualityEvidence: {
+              version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: quality.viewSetDigest,
+              findings: [
+                { requirementId: 'req-1', viewIds, bbox: { x: 0, y: 0, width: 0.5, height: 1 }, category: 'lighting', sourceObservation: 'Balanced.', candidateObservation: 'Shifted red.', origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair' },
+                { requirementId: 'req-1', viewIds, bbox: { x: 0.5, y: 0, width: 0.5, height: 1 }, category: 'contact', sourceObservation: 'Grounded.', candidateObservation: 'Floating.', origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair' },
+              ],
+            },
+          });
+        }
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Clean merged result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: quality.viewSetDigest, findings: [] } });
+      }),
+      experiment: vi.fn<GeneralImageWorkerPort['experiment']>()
+        .mockResolvedValueOnce({ kind: 'candidate', pixels: bestPx, report: { summary: 'Best attempt.', measurements: {} } })
+        .mockResolvedValueOnce({ kind: 'candidate', pixels: worsePx, report: { summary: 'Worse attempt.', measurements: {} } })
+        .mockResolvedValueOnce({ kind: 'candidate', pixels: finalPx, report: { summary: 'Merged from best.', measurements: {} } }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn().mockResolvedValue({ binding: { documentId: 'doc-1', revision: 2, generation: 3 }, asset: src, sourceKey: null }),
+      publish: vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null }),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-best-ref',
+    });
+    await controller.start(input(src));
+
+    // Attempt 3's experiment must receive candidate-1 (running best), NOT candidate-2 (worse latest).
+    expect(vi.mocked(worker.experiment).mock.calls).toHaveLength(3);
+    const thirdExperiment = vi.mocked(worker.experiment).mock.calls[2]![0];
+    const previousAsset = thirdExperiment.assets.find(a => a.id === 'previous-candidate');
+    expect(previousAsset?.rgbaBase64).toBe(bestPx.rgbaBase64);
+    expect(previousAsset?.rgbaBase64).not.toBe(worsePx.rgbaBase64);
+    controller.dispose();
+  });
 });
