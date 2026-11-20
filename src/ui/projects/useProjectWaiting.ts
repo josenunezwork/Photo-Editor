@@ -11,8 +11,10 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 import {
+  isProjectReviewWaitingPrioritized,
   projectNewLookPhotos,
   projectStaleLookWaiting,
+  resolveProjectWaitingPair,
   resolveProjectWaitingReview,
   selectProjectWaitingReview,
   type ProjectWaiting,
@@ -105,14 +107,17 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   }, [jobsKey, looks, project, review, reviewReady]);
   const staleWaiting = looks && projectStaleLookWaiting(looks);
   const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
+  const reviewPrioritized = isProjectReviewWaitingPrioritized(reviewWaiting);
   const hasReplacedPhotos = useMemo(
     () => project.documents.some(ref => photoReplacementEpoch(ref) > 0),
     [project.documents],
   );
-  // While a finished review still has other photos waiting, freshly replaced originals must still surface "Apply to N Photos".
-  const replacedOnlyMode = Boolean(reviewWaiting && !reviewIsLive && hasReplacedPhotos);
-  const canOfferNewPhotos = allowNewPhotos && !staleWaiting
-    && (!jobs.length || (reviewReady && (!reviewWaiting || replacedOnlyMode)));
+  // While a finished Ready/stopped review still has drafts waiting, only freshly replaced originals jump ahead of it;
+  // lingering checks never block newly dropped or replaced photos from offering "Apply to N Photos".
+  const replacedOnlyMode = Boolean(reviewPrioritized && !reviewIsLive && hasReplacedPhotos);
+  const canOfferNewPhotos = allowNewPhotos && !staleWaiting && !reviewIsLive
+    && (!jobs.length || reviewReady)
+    && (!reviewPrioritized || replacedOnlyMode);
   useEffect(() => {
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
@@ -163,10 +168,15 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     setDismissed({ projectId: project.id, signature });
   };
   const visibleNewWaiting = hidden ? null : newWaiting;
+  const { waiting, secondaryWaiting } = resolveProjectWaitingPair({
+    reviewWaiting,
+    staleWaiting,
+    visibleNewWaiting,
+    replacedOnlyMode,
+  });
   return {
-    waiting: reviewIsLive
-      ? reviewWaiting
-      : (replacedOnlyMode && visibleNewWaiting ? visibleNewWaiting : (reviewWaiting ?? staleWaiting ?? visibleNewWaiting)),
+    waiting,
+    secondaryWaiting,
     dismissNewPhotos,
   };
 }

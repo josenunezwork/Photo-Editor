@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
+import { webcrypto } from 'node:crypto';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ actions: { current: null as unknown } }));
+const mocks = vi.hoisted(() => ({ actions: { current: null as unknown }, listItems: vi.fn() }));
 
 vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
   useCanvasActions: () => mocks.actions.current,
 }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({
+  automationJobsDatabase: { listItems: mocks.listItems },
+}));
 
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -258,5 +263,45 @@ describe('ProjectCard duplicate', () => {
     expect(duplicate.getAttribute('aria-disabled')).toBe('true');
     await user.click(duplicate);
     expect(onDuplicate).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectCard waiting status', () => {
+  it('surfaces newly dropped photos on the card ahead of lingering checks', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    localStorage.clear();
+    const docs = [photo(0), photo(1), photo(2)];
+    const job = {
+      id: 'job-checks', status: 'succeeded', createdAt: 2, updatedAt: 2,
+      plan: {
+        kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: project.id },
+        projectMethod: { projectCreatedAt: project.createdAt, targets: [{ documentRefId: 'photo-0' }] },
+      },
+      batchSummary: { processed: 0, needsCheck: 1, nextOrdinal: 1 },
+    } as unknown as AutomationJobRecord;
+    mocks.listItems.mockResolvedValue({
+      items: [{ ordinal: 0, documentRefId: 'photo-0', startedAt: 2, status: 'skipped', needsCheck: true } as unknown as AutomationJobItem],
+      corruptCount: 0,
+    });
+    const onOpen = vi.fn();
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard
+            onDuplicate={() => false}
+            onOpen={onOpen}
+            project={{ ...project, documents: docs }}
+            waitingInputs={{ jobs: [job], looks: [{ methodId: 'white', name: 'White Catalogue', stale: false }] }}
+          />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+    const statusButton = await screen.findByRole('button', { name: PROJECT_CARD_COPY.newPhotos(2, 'White Catalogue') });
+    await userEvent.setup().click(statusButton);
+    expect(onOpen).toHaveBeenCalledWith(project.id, expect.objectContaining({
+      kind: 'new-photos',
+      methodId: 'white',
+      photoIds: ['photo-1', 'photo-2'],
+    }));
   });
 });
