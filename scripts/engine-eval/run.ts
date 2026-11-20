@@ -19,7 +19,7 @@ import {
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LIMITS,
-  type GeneralImageApprovedReferenceInput,
+  type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
@@ -99,7 +99,7 @@ export function buildDisclosedEvalReferences(
   referenceAssets: readonly GeneralImageAsset[],
   imageService: GeneralImageWorkerStatus['imageService'],
   dryRun: boolean,
-): readonly GeneralImageApprovedReferenceInput[] {
+): readonly GeneralImageApprovedImageReferenceInput[] {
   if (dryRun || !imageServiceSupportsApprovedReferences(imageService)) return [];
   return Object.freeze(
     referenceAssets

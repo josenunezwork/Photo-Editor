@@ -69,8 +69,8 @@ describe('hybrid planner + critic model backend', () => {
     };
 
     const planner: GeneralImageProviderBackend = {
-      status: vi.fn(async () => plannerStatus),
-      propose: vi.fn(async request => {
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => plannerStatus),
+      propose: vi.fn<GeneralImageProviderBackend['propose']>(async request => {
         expect(matchesProviderRoutingPolicy(request, plannerPolicy.policyId)).toBe(true);
         expect(weakContext.get(request)).toBe('bound-planner');
         plannerReceived.push(request);
@@ -91,8 +91,8 @@ describe('hybrid planner + critic model backend', () => {
       close: vi.fn(async () => undefined),
     };
     const critic: GeneralImageProviderBackend = {
-      status: vi.fn(async () => criticStatus),
-      propose: vi.fn(async request => {
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => criticStatus),
+      propose: vi.fn<GeneralImageProviderBackend['propose']>(async request => {
         expect(matchesProviderRoutingPolicy(request, criticPolicy.policyId)).toBe(true);
         expect(weakContext.get(request)).toBe('bound-critic');
         criticReceived.push(request);
@@ -164,19 +164,19 @@ describe('hybrid planner + critic model backend', () => {
     let criticReady = false;
 
     const planner: GeneralImageProviderBackend = {
-      status: vi.fn(async () => ({
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => ({
         version: GENERAL_IMAGE_PROTOCOL, workerId: 'w', runtime: 'ready', provider: 'codex-cli',
         model: plannerPolicy.routine.model, providerReady: true, modelRouting: plannerPolicy, imageService: null,
       })),
-      propose: vi.fn(async () => { throw new Error('unused'); }),
+      propose: vi.fn<GeneralImageProviderBackend['propose']>(async () => { throw new Error('unused'); }),
       imageEdit: vi.fn(async () => { throw new Error('unused'); }),
     };
     const critic: GeneralImageProviderBackend = {
-      status: vi.fn(async () => ({
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => ({
         version: GENERAL_IMAGE_PROTOCOL, workerId: 'w', runtime: 'ready', provider: 'agy-cli',
         model: criticPolicy.routine.model, providerReady: criticReady, modelRouting: criticPolicy, imageService: null,
       })),
-      propose: vi.fn(async request => {
+      propose: vi.fn<GeneralImageProviderBackend['propose']>(async request => {
         throw new GeneralImageModelTurnError(
           'invalid-json',
           {

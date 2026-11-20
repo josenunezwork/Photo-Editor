@@ -67,7 +67,7 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     const received: GeneralImageServiceRequest[] = [];
 
     const backend: GeneralImageWorkerBackend = {
-      status: vi.fn(async () => ({
+      status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({
         version: GENERAL_IMAGE_PROTOCOL,
         workerId: 'worker-approved-ref-svc',
         runtime: 'ready',
@@ -77,7 +77,7 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: descriptor,
       })),
-      propose: vi.fn(async req => ({
+      propose: vi.fn<GeneralImageWorkerBackend['propose']>(async req => ({
         ...generalImageTestTurn(req, {
           kind: 'image-edit',
           prompt: 'Make glass look real.',
