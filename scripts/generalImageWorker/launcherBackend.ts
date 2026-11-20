@@ -5,7 +5,11 @@ import { createGeminiGeneralImageProviderBackend } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
-import { createAgyCliGeneralImageProviderBackend, type AgyCliRouteConfiguration } from './agyCliProvider';
+import {
+  AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT,
+  createAgyCliGeneralImageProviderBackend,
+  type AgyCliRouteConfiguration,
+} from './agyCliProvider';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
@@ -288,7 +292,11 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
   const openAIImageCost = configuration.imageProvider === 'openai' && configuration.imageCost !== null ? configuration.imageCost : null;
   let modelBackend: GeneralImageWorkerBackend;
+  const agyCriticProviderCap = configuration.criticProvider === 'agy-cli';
   if (!isHybrid) {
+    const singleEfforts: GeneralImageRoutingConfiguration['reasoningEffort'] = agyCriticProviderCap
+      ? { ...configuration.reasoningEffort, 'expert-critic': AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT }
+      : configuration.reasoningEffort;
     modelBackend = createSingleModelBackend({
       provider: configuration.plannerProvider,
       environment,
@@ -296,7 +304,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       fetcher,
       plannerModel: configuration.model,
       criticModel: configuration.criticModel ?? configuration.model,
-      reasoningEffort: configuration.reasoningEffort,
+      reasoningEffort: singleEfforts,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
       modelServiceTier: configuration.modelServiceTier,
@@ -311,11 +319,14 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
           configuration.reasoningEffort?.[route] !== undefined ? [[route, configuration.reasoningEffort[route]]] : [],
         )) as GeneralImageRoutingConfiguration['reasoningEffort']
       : undefined;
-    const criticEfforts = configuration.reasoningEffort
+    const rawCriticEfforts = configuration.reasoningEffort
       ? Object.fromEntries((['critic', 'expert-critic'] as const).flatMap(route =>
           configuration.reasoningEffort?.[route] !== undefined ? [[route, configuration.reasoningEffort[route]]] : [],
         )) as GeneralImageRoutingConfiguration['reasoningEffort']
       : undefined;
+    const criticEfforts: GeneralImageRoutingConfiguration['reasoningEffort'] = agyCriticProviderCap
+      ? { ...rawCriticEfforts, 'expert-critic': AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT }
+      : rawCriticEfforts;
     const planner = createSingleModelBackend({
       provider: configuration.plannerProvider,
       environment,

@@ -58,6 +58,8 @@ export const AGY_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Rea
   critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
   'expert-critic': Object.freeze({ model: 'gemini-4-neon-medium', effort: 'medium' }),
 });
+/** Expert-critic effort cap when agy-cli is configured as the critic provider (medium latency is ~3x low with no pass lift). */
+export const AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT: AgyCliEffort = 'low';
 
 /** Known effort-variant model families ordered from lowest to highest supported effort. */
 const AGY_FAMILY_EFFORTS: Readonly<Record<string, readonly AgyCliEffort[]>> = Object.freeze({

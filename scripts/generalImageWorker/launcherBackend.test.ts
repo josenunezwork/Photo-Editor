@@ -233,7 +233,7 @@ describe('General Image launcher recipient configuration', () => {
     };
     const noFetch = vi.fn<typeof fetch>(async () => { throw new Error('CLI providers must not fetch.'); });
 
-    // Hybrid CLI planner (codex-cli) + CLI critic (agy-cli) with distinct models and route-provider-specific efforts.
+    // Hybrid CLI planner (codex-cli) + CLI critic (agy-cli): agy-cli as critic provider caps expert-critic at low effort.
     const hybrid = generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli',
       '--planner-model', 'gpt-6.2-sol',
@@ -266,7 +266,25 @@ describe('General Image launcher recipient configuration', () => {
       routine: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
       repair: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
       critic: { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
-      'expert-critic': { model: 'gemini-4-carbon-high', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
+      'expert-critic': { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
+    });
+
+    // Without explicit effort, --critic-provider agy-cli also resolves expert-critic to low (never medium).
+    const hybridDefaultEffort = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli',
+      '--planner-model', 'gpt-6.2-sol',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-carbon',
+    ]);
+    const hybridDefaultStatus = await createGeneralImageLauncherBackend(
+      { ...hybridDefaultEffort, plannerExecutable: '/nonexistent/codex', criticExecutable: '/nonexistent/agy' },
+      cliEnv,
+      'worker-hybrid-default',
+      noFetch,
+    ).status(new AbortController().signal);
+    expect(hybridDefaultStatus.modelRouting).toMatchObject({
+      critic: { model: 'gemini-4-carbon-low', provider: 'agy-cli' },
+      'expert-critic': { model: 'gemini-4-carbon-low', provider: 'agy-cli' },
     });
     expect(noFetch).not.toHaveBeenCalled();
 

@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
-import { resolveAgyCliRoutes } from './agyCliProvider';
+import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from './agyCliProvider';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { resolveClaudeCliRoutes } from './claudeCliProvider';
 import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
@@ -343,7 +343,9 @@ async function checkModelProvider(options: Readonly<{
       const entry: { model?: string; effort?: string } = {};
       const routeModel = modelForRoute(route);
       if (routeModel !== undefined) entry.model = routeModel;
-      if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
+      const capAgyExpertCritic = provider === 'agy-cli' && route === 'expert-critic' && flag(args, 'critic-provider') === 'agy-cli';
+      if (capAgyExpertCritic) entry.effort = AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT;
+      else if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
       return Object.keys(entry).length > 0 ? [[route, entry]] : [];
     });
     const routeOverride = routeOverrideEntries.length === 0 ? undefined : Object.fromEntries(routeOverrideEntries);

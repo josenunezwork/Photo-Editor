@@ -152,8 +152,7 @@ describe('engine settings', () => {
     expect(plannerCheck?.detail).toContain('repair/low');
     expect(criticCheck?.ok).toBe(true);
     expect(criticCheck?.detail).toContain('agy-cli at /opt/agy.');
-    expect(criticCheck?.detail).toContain('critic=gemini-4-carbon-low/low');
-    expect(criticCheck?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+    expect(criticCheck?.detail).toContain('Model: gemini-4-carbon-low (critic/low, expert-critic/low).');
 
     // Doctor flags a missing critic CLI executable or invalid critic model or missing critic API key.
     const missingAgy = (await engineDoctor(
