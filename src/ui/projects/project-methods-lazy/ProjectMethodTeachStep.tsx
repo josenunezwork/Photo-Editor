@@ -533,13 +533,13 @@ export function ProjectMethodTeachStep({
     const source = sourcesById.get(example.documentRefId);
     return (
       <li
-        className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-2.5"
+        className="grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded border border-border bg-panel-raised p-2.5"
         data-teach-step-example={example.documentRefId}
         data-teach-step-split={example.split}
         key={example.documentRefId}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-[11px] font-medium text-primary" title={example.title}>{example.title}</span>
           <button
             className="focus-ring shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary hover:text-primary disabled:opacity-50"
             disabled={working}
@@ -589,10 +589,10 @@ export function ProjectMethodTeachStep({
           </button>
         </div>
         {kind === 'verdict' && example.positive ? (
-          <label className="grid gap-0.5 text-[11px] text-secondary">
+          <label className="grid min-w-0 gap-0.5 text-[11px] text-secondary">
             <span>{COPY.verdictReasonLabel}</span>
             <select
-              className="focus-ring h-7 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
+              className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
               disabled={working}
               onChange={event => {
                 const code = Number(event.currentTarget.value);
