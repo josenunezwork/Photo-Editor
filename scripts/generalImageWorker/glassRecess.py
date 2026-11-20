@@ -1,13 +1,14 @@
-# glass_recess: deterministic per-pane glass interior realism in one call.
-# Host-shipped experiment prelude (NumPy/SciPy only). Darkens recessed interiors
-# toward the back/top in linear light, adds shelf contact occlusion under each
-# pane's lowest bright object, softens contrast/saturation through glass, and
-# adds faint, varied, edge-only reflections seeded per pane.
+# glass_recess: deterministic bank-wide glass realism with per-pane interior depth in one call.
+# Host-shipped experiment prelude (NumPy/SciPy only). Shades recessed interiors
+# top-down with a darker back cavity behind stored items and shelf contact occlusion,
+# softens contrast/saturation through glass, applies ONE continuous low-contrast
+# bank-wide reflection in global image coordinates, and feathers pane edges inward
+# while keeping every pixel outside pane_mask & edit_mask byte-identical (ADR 0163).
 import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v1"
+GLASS_RECESS_REVISION = "glass-recess-v2"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -69,7 +70,7 @@ def _glr_mask_field(name, value, h, w):
 
 
 def _glr_rng_next(state):
-    # Deterministic SplitMix64 step so per-pane reflections never depend on PYTHONHASHSEED.
+    # Deterministic SplitMix64 step so global reflection alignment never depends on PYTHONHASHSEED.
     state = (state + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
     z = state
     z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
@@ -78,11 +79,88 @@ def _glr_rng_next(state):
     return state, (z >> 11) / float(1 << 53)
 
 
-def _glr_pane_seed(seed, idx, y0, x0, ph, pw):
-    s = (int(seed) & 0xFFFFFFFF) * 0x9E3779B1
-    for v in (idx + 1, y0 // 4 + 17, x0 // 4 + 31, ph + 7, pw + 13):
-        s = ((s ^ (int(v) * 0xBF58476D)) * 0x94D049BB + 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
-    return s
+def _glr_border_aware_dist(m, y0, y1, x0, x1, h, w):
+    # Pad canvas-clipped pane borders as inside so panes touching photo edges get no false edge feather or rim AO.
+    ph, pw = m.shape
+    pad = max(16, min(ph, pw) // 2 + 2)
+    padded = _glr_np.zeros((ph + 2 * pad, pw + 2 * pad), dtype=bool)
+    padded[pad:pad + ph, pad:pad + pw] = m
+    if y0 == 0:
+        padded[:pad, pad:pad + pw] = m[0:1, :]
+    if y1 == h:
+        padded[pad + ph:, pad:pad + pw] = m[-1:, :]
+    if x0 == 0:
+        padded[pad:pad + ph, :pad] = m[:, 0:1]
+    if x1 == w:
+        padded[pad:pad + ph, pad + pw:] = m[:, -1:]
+    dist = _glr_ndi.distance_transform_edt(padded).astype(_glr_np.float32)
+    return dist[pad:pad + ph, pad:pad + pw]
+
+
+def _glr_back_cavity_depth(lin, y_lin, m, v, lx, ly, ph, pw, depth_strength):
+    # Separate brighter/chromatic foreground items from the darker empty cavity behind them
+    # using masked Gaussian smoothing so back-wall deepening never introduces cutout halos.
+    if depth_strength <= 0.0:
+        return _glr_np.ones((ph, pw), dtype=_glr_np.float32)
+    mf = m.astype(_glr_np.float32)
+    min_dim = float(min(pw, ph))
+    sig_s = max(1.1, 0.028 * min_dim)
+    den = _glr_np.maximum(_glr_ndi.gaussian_filter(mf, sigma=sig_s), 1e-4)
+    y_s = _glr_ndi.gaussian_filter(y_lin * mf, sigma=sig_s) / den
+    vals = y_s[m]
+    if vals.size < 20:
+        return _glr_np.ones((ph, pw), dtype=_glr_np.float32)
+    q15, q50, q85 = _glr_np.percentile(vals, [15.0, 50.0, 85.0])
+    spread = float(q85 - q15)
+    if spread < 0.022:
+        return _glr_np.ones((ph, pw), dtype=_glr_np.float32)
+
+    chroma = lin.max(axis=-1) - lin.min(axis=-1)
+    c_s = _glr_ndi.gaussian_filter(chroma * mf, sigma=sig_s) / den
+
+    # Smooth item likelihood: brighter than lower-mid cavity or clearly chromatic relative to neutral metal walls.
+    luma_lo = float(q15 + 0.22 * spread)
+    luma_hi = float(q15 + 0.62 * spread)
+    item_luma = _glr_np.clip((y_s - luma_lo) / max(0.025, luma_hi - luma_lo), 0.0, 1.0)
+    item_chroma = _glr_np.clip((c_s - 0.030) / 0.095, 0.0, 1.0)
+    item_raw = _glr_np.maximum(item_luma, 0.85 * item_chroma) * mf
+
+    sig_smooth = max(1.4, 0.045 * min_dim)
+    den_sm = _glr_np.maximum(_glr_ndi.gaussian_filter(mf, sigma=sig_smooth), 1e-4)
+    item_prob = _glr_np.clip(_glr_ndi.gaussian_filter(item_raw, sigma=sig_smooth) / den_sm, 0.0, 1.0)
+    cavity_prob = (1.0 - item_prob) * mf
+
+    # Soft ambient occlusion cast by the foreground item silhouette onto the back wall behind and beside it.
+    sig_ao = max(2.8, 0.115 * min_dim)
+    item_halo = _glr_np.clip(_glr_ndi.gaussian_filter(item_prob, sigma=sig_ao), 0.0, 1.0)
+    # Shift item-cast wall shadow slightly away from the room light direction for physical depth.
+    shift_x = int(round(-lx * max(1.0, 0.055 * pw)))
+    shift_y = int(round(-ly * max(1.0, 0.045 * ph)))
+    if shift_x != 0 or shift_y != 0:
+        shifted = _glr_np.zeros_like(item_halo)
+        sy0 = max(0, shift_y)
+        sy1 = min(ph, ph + shift_y)
+        sx0 = max(0, shift_x)
+        sx1 = min(pw, pw + shift_x)
+        if sy1 > sy0 and sx1 > sx0:
+            shifted[sy0:sy1, sx0:sx1] = item_halo[sy0 - shift_y:sy1 - shift_y, sx0 - shift_x:sx1 - shift_x]
+        item_halo = _glr_np.maximum(item_halo * 0.72, shifted)
+
+    # Darken the back cavity behind items more strongly toward the upper/back interior.
+    cavity_att = depth_strength * cavity_prob * (0.56 + 0.56 * item_halo + 0.36 * ((1.0 - v) ** 1.3))
+
+    # Gentle 3D silhouette wrap shading on foreground items so outer edges recede into the dim cubby.
+    sig_core = max(2.4, 0.095 * min_dim)
+    item_core = _glr_ndi.gaussian_filter(item_prob, sigma=sig_core)
+    core_peak = float(item_core[m].max()) if m.any() else 0.0
+    if core_peak > 0.15:
+        norm_core = _glr_np.clip(item_core / core_peak, 0.0, 1.0)
+        item_wrap = item_prob * (1.0 - norm_core) * (0.55 + 0.45 * (1.0 - v))
+    else:
+        item_wrap = _glr_np.zeros((ph, pw), dtype=_glr_np.float32)
+    wrap_att = depth_strength * 0.28 * item_wrap
+
+    return _glr_np.exp(-1.48 * (cavity_att + wrap_att)).astype(_glr_np.float32)
 
 
 def _glr_contact_occlusion(y_lin, m, lx, ph, pw):
@@ -111,8 +189,8 @@ def _glr_contact_occlusion(y_lin, m, lx, ph, pw):
     bot_row = (ph - 1) - _glr_np.argmax(obj[::-1, :], axis=0)
     yy = _glr_np.arange(ph, dtype=_glr_np.float32)[:, None]
     occ = _glr_np.zeros((ph, pw), dtype=_glr_np.float32)
-    sigma_down = max(2.2, 0.095 * ph)
-    sigma_up = max(1.6, 0.052 * ph)
+    sigma_down = max(2.2, 0.10 * ph)
+    sigma_up = max(1.8, 0.062 * ph)
     shift_x = int(round(-lx * max(1.0, 0.04 * pw)))
     cols = _glr_np.nonzero(has_obj)[0]
     for c in cols:
@@ -120,7 +198,7 @@ def _glr_contact_occlusion(y_lin, m, lx, ph, pw):
         r0 = max(0, yb - max(3, int(round(0.08 * ph))))
         col_mask = obj[r0:yb + 1, c]
         obj_y = float(y_s[r0:yb + 1, c][col_mask].mean()) if col_mask.any() else float(y_s[yb, c])
-        w_col = min(1.0, max(0.30, (obj_y - float(q20)) / max(0.08, float(q92 - q20))))
+        w_col = min(1.0, max(0.32, (obj_y - float(q20)) / max(0.08, float(q92 - q20))))
         below_px = int(m[yb + 1:, c].sum())
         has_shelf_below = below_px >= 2
         near_bottom = yb >= int(round(0.68 * (ph - 1)))
@@ -128,9 +206,9 @@ def _glr_contact_occlusion(y_lin, m, lx, ph, pw):
             w_col *= 0.45
         dy = yy[:, 0] - float(yb)
         down_f = _glr_np.exp(-0.5 * (_glr_np.maximum(dy, 0.0) / sigma_down) ** 2)
-        up_f = (0.58 if not has_shelf_below else 0.40) * _glr_np.exp(-0.5 * (_glr_np.minimum(dy, 0.0) / sigma_up) ** 2)
+        up_f = (0.68 if not has_shelf_below else 0.44) * _glr_np.exp(-0.5 * (_glr_np.minimum(dy, 0.0) / sigma_up) ** 2)
         col_occ = _glr_np.where(dy >= 0.0, down_f, up_f) * w_col
-        col_occ = _glr_np.where(dy < -2.4 * sigma_up, 0.0, col_occ)
+        col_occ = _glr_np.where(dy < -2.5 * sigma_up, 0.0, col_occ)
         tc = min(pw - 1, max(0, c + shift_x))
         _glr_np.maximum(occ[:, tc], col_occ, out=occ[:, tc])
         if tc != c:
@@ -140,43 +218,41 @@ def _glr_contact_occlusion(y_lin, m, lx, ph, pw):
     return occ, int(cols.size)
 
 
-def _glr_edge_reflection(u, v, dist_edge, m, ph, pw, pane_idx, y0, x0, seed, reflection_strength):
+def _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed, reflection_strength):
+    # Compute ONE continuous low-contrast reflection across the whole bank in global image coordinates.
+    # A single broad environmental band shifts smoothly from pane to pane without repeating per-pane stripes.
+    ph, pw = y1 - y0, x1 - x0
     if reflection_strength <= 0.0:
         return _glr_np.zeros((ph, pw, 3), dtype=_glr_np.float32)
-    st = _glr_pane_seed(seed, pane_idx, y0, x0, ph, pw)
-    st, r_skip = _glr_rng_next(st)
-    st, r_jitter = _glr_rng_next(st)
-    st, r_span = _glr_rng_next(st)
-    st, r_thick = _glr_rng_next(st)
-    st, r_amp = _glr_rng_next(st)
-    st, r_lobe = _glr_rng_next(st)
-    st, r_lobe_pos = _glr_rng_next(st)
+    st = ((int(seed) & 0xFFFFFFFF) * 0x9E3779B1 + 0x517CC1B727220A95) & 0xFFFFFFFFFFFFFFFF
+    st, r_pos = _glr_rng_next(st)
+    st, r_ang = _glr_rng_next(st)
     st, r_tint = _glr_rng_next(st)
-    # ~18% of panes catch almost no room specular highlight; the rest vary across perimeter sectors.
-    amp_scale = (0.08 + 0.10 * r_amp) if r_skip < 0.18 else (0.42 + 0.65 * r_amp)
-    # Golden-ratio angular stratification keeps adjacent panes on distinct edges/corners with compact arcs
-    # so even with inward mask erosion, cross-pane reflection correlation stays well below streak thresholds.
-    phi = ((pane_idx * 0.6180339887498949 + 0.17 * r_jitter + (seed % 97) * 0.0103) % 1.0) * (2.0 * _glr_math.pi)
-    ang = _glr_np.arctan2(v - 0.5, u - 0.5)
-    d_ang = _glr_np.arctan2(_glr_np.sin(ang - phi), _glr_np.cos(ang - phi))
-    arc_w = 0.24 + 0.34 * r_span
-    ang_env = _glr_np.exp(-0.5 * (d_ang / arc_w) ** 2)
-    # Optional faint secondary edge lobe for skylight/window breakups rather than one smooth stripe.
-    if r_lobe > 0.62:
-        phi2 = phi + (0.65 + 0.55 * r_lobe_pos) * (1.0 if r_lobe > 0.81 else -1.0)
-        d_ang2 = _glr_np.arctan2(_glr_np.sin(ang - phi2), _glr_np.cos(ang - phi2))
-        ang_env = _glr_np.maximum(ang_env, 0.45 * _glr_np.exp(-0.5 * (d_ang2 / (0.22 + 0.20 * r_span)) ** 2))
-    # Strict edge-only radial falloff hugging the pane border so centers stay clear.
-    min_dim = float(min(pw, ph))
-    edge_thick = max(2.0, min_dim * (0.075 + 0.095 * r_thick))
-    edge_env = _glr_np.exp(-((_glr_np.maximum(dist_edge - 0.5, 0.0)) / edge_thick) ** 2)
-    # Add a thin crisp inner-bevel catchlight right along the glass perimeter inside the varied arc.
-    bevel_env = 0.55 * _glr_np.exp(-((_glr_np.maximum(dist_edge - 0.5, 0.0)) / max(1.4, 0.045 * min_dim)) ** 2)
-    # Zero out any tail past 36% of half-pane width so the reflection is strictly edge-only.
-    center_cut = _glr_np.clip(1.0 - _glr_np.maximum(dist_edge - 0.22 * min_dim, 0.0) / max(1.5, 0.12 * min_dim), 0.0, 1.0)
-    field = (_glr_np.minimum(1.0, edge_env + bevel_env) * ang_env * center_cut * m.astype(_glr_np.float32)).astype(_glr_np.float32)
-    peak_lin = float(reflection_strength) * 0.085 * amp_scale
-    tint = _glr_np.array([0.93 + 0.04 * (r_tint - 0.5), 0.98, 1.05 - 0.04 * (r_tint - 0.5)], dtype=_glr_np.float32)
+
+    gx = (_glr_np.arange(x0, x1, dtype=_glr_np.float32)[None, :] - float(bank_x0)) / float(max(1, bank_w - 1))
+    gy = (_glr_np.arange(y0, y1, dtype=_glr_np.float32)[:, None] - float(bank_y0)) / float(max(1, bank_h - 1))
+
+    tilt_sign = -1.0 if lx < -0.15 else 1.0
+    theta = tilt_sign * (0.36 + 0.14 * (r_ang - 0.5))
+    ct = _glr_math.cos(theta)
+    st_ang = _glr_math.sin(theta)
+    s = (gx - 0.5) * ct + (gy - 0.5) * st_ang
+
+    # Single smooth broad reflection band sweeping once across the bank plane (never stamped per pane).
+    s0 = -0.22 + 0.44 * r_pos
+    band = _glr_np.exp(-0.5 * ((s - s0) / 0.15) ** 2)
+
+    # Upper rows reflect brighter ceiling/windows while lower rows fall off softly toward the room floor.
+    vert_env = 0.25 + 0.75 * ((1.0 - _glr_np.clip(gy, 0.0, 1.0)) ** 1.35)
+    field = _glr_np.clip(band * vert_env, 0.0, 1.0).astype(_glr_np.float32)
+
+    # Physical indoor Fresnel glass reflectance (~0.009 linear peak at default reflection_strength=0.5),
+    # keeping dark recessed cavities rich and clear rather than washing them into milky grey haze.
+    peak_lin = float(reflection_strength) * 0.018
+    tint = _glr_np.array(
+        [0.94 + 0.04 * (r_tint - 0.5), 0.99, 1.05 - 0.04 * (r_tint - 0.5)],
+        dtype=_glr_np.float32,
+    )
     return (field * peak_lin)[..., None] * tint
 
 
@@ -192,6 +268,7 @@ def glass_recess(
     seed=0,
     min_pane_px=48,
     erode_px=2,
+    feather_px=2.0,
     edit_mask=None,
 ):
     """Shade each glass pane component as a recessed interior behind real glass in one call.
@@ -233,10 +310,13 @@ def glass_recess(
     erode_i = int(erode_px)
     if erode_i < 0 or erode_i > 8:
         raise ValueError("erode_px must be an integer in 0..8")
+    feather_f = float(feather_px)
+    if not (_glr_math.isfinite(feather_f) and 0.0 <= feather_f <= 8.0):
+        raise ValueError("feather_px must be in 0..8")
 
     lbl, n_comp = _glr_ndi.label(inside)
     slices = _glr_ndi.find_objects(lbl)
-    # Sort pane components deterministically top-to-bottom, left-to-right so per-pane seeds are stable.
+    # Sort pane components deterministically top-to-bottom, left-to-right.
     components = []
     for comp_id, sl in enumerate(slices, 1):
         if sl is None:
@@ -250,6 +330,14 @@ def glass_recess(
     if not components:
         raise ValueError("pane_mask has no pane component at or above min_pane_px")
 
+    # Compute union bounding box of the whole pane bank for one continuous global reflection field.
+    bank_y0 = min(item[4][0].start for item in components)
+    bank_y1 = max(item[4][0].stop for item in components)
+    bank_x0 = min(item[4][1].start for item in components)
+    bank_x1 = max(item[4][1].stop for item in components)
+    bank_h = max(1, bank_y1 - bank_y0)
+    bank_w = max(1, bank_x1 - bank_x0)
+
     out = img.copy()
     pane_reports = []
     total_pane_px = 0
@@ -261,7 +349,7 @@ def glass_recess(
     contact_panes = 0
     contact_px_total = 0
 
-    for pane_idx, (_, _, _, comp_id, sl, area) in enumerate(components):
+    for _, _, _, comp_id, sl, _ in components:
         y0, y1 = sl[0].start, sl[0].stop
         x0, x1 = sl[1].start, sl[1].stop
         ph, pw = y1 - y0, x1 - x0
@@ -291,57 +379,67 @@ def glass_recess(
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
         lin = _glr_linear(src_patch)
 
-        # Normalized pane coordinates and smooth interior distance from the pane frame.
+        # Normalized pane coordinates and border-aware interior distance from the pane frame.
         u = _glr_np.linspace(0.0, 1.0, pw, dtype=_glr_np.float32)[None, :]
         v = _glr_np.linspace(0.0, 1.0, ph, dtype=_glr_np.float32)[:, None]
-        dist_edge = _glr_ndi.distance_transform_edt(m).astype(_glr_np.float32)
+        dist_edge = _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
 
-        # 1. Smooth recess darkening toward the top/back and directional inner frame jamb.
+        # 1. Per-pane interior depth: top-down shading, directional inner frame jamb, and back-cavity drop-off.
         if ly <= 0.25:
-            vert_depth = (1.0 - v) ** 1.55
-            vert_w = max(0.35, min(1.0, -ly if ly < 0.0 else 0.55))
+            vert_depth = (1.0 - v) ** 1.45
+            vert_w = max(0.45, min(1.0, -ly if ly < 0.0 else 0.65))
         else:
-            vert_depth = v ** 1.55
+            vert_depth = v ** 1.45
             vert_w = min(1.0, ly)
-        side_dir = max(0.0, lx) * (u ** 2.1) + max(0.0, -lx) * ((1.0 - u) ** 2.1)
-        sym_side = 0.14 * ((2.0 * u - 1.0) ** 4)
-        rim_px = max(2.2, 0.17 * float(min(pw, ph)))
-        rim_ao = _glr_np.exp(-dist_edge / rim_px) * (0.55 + 0.45 * (1.0 - v))
-        recess_att = depth_strength * (0.24 + 0.58 * vert_w * vert_depth + 0.26 * side_dir + sym_side + 0.28 * rim_ao)
-        recess_gain = _glr_np.exp(-1.62 * recess_att).astype(_glr_np.float32)
+        side_dir = max(0.0, lx) * (u ** 1.95) + max(0.0, -lx) * ((1.0 - u) ** 1.95)
+        sym_side = 0.16 * ((2.0 * u - 1.0) ** 4)
+        rim_px = max(3.0, 0.20 * float(min(pw, ph)))
+        rim_ao = _glr_np.exp(-dist_edge / rim_px) * (0.50 + 0.50 * (1.0 - v))
+        recess_att = depth_strength * (0.28 + 0.66 * vert_w * vert_depth + 0.28 * side_dir + sym_side + 0.24 * rim_ao)
+        recess_gain = _glr_np.exp(-1.68 * recess_att).astype(_glr_np.float32)
 
-        # Subtle cool warehouse ambient shift inside deeper recess shadow.
-        cool_t = _glr_np.clip(1.0 - recess_gain, 0.0, 1.0) * 0.055
+        y_lin = lin[..., 0] * _glr_LUMA[0] + lin[..., 1] * _glr_LUMA[1] + lin[..., 2] * _glr_LUMA[2]
+        cavity_gain = _glr_back_cavity_depth(lin, y_lin, m, v, lx, ly, ph, pw, depth_strength)
+        total_depth_gain = recess_gain * cavity_gain
+
+        # Subtle cool interior ambient shift inside deeper shadow cavities.
+        cool_t = _glr_np.clip(1.0 - total_depth_gain, 0.0, 1.0) * 0.055
         cool_rgb = _glr_np.stack([1.0 - 0.55 * cool_t, _glr_np.ones_like(cool_t), 1.0 + 0.75 * cool_t], axis=-1)
-        work = lin * recess_gain[..., None] * cool_rgb
+        work = lin * total_depth_gain[..., None] * cool_rgb
 
         # 2. Contact occlusion directly under the lowest bright objects in this pane.
-        y_lin = lin[..., 0] * _glr_LUMA[0] + lin[..., 1] * _glr_LUMA[1] + lin[..., 2] * _glr_LUMA[2]
         if contact_strength > 0.0:
             occ, occ_cols = _glr_contact_occlusion(y_lin, m, lx, ph, pw)
             if occ_cols > 0:
                 contact_panes += 1
                 contact_px_total += int((occ > 0.08).sum())
-                contact_gain = _glr_np.exp(-1.55 * contact_strength * occ).astype(_glr_np.float32)
+                contact_gain = _glr_np.exp(-1.60 * contact_strength * occ).astype(_glr_np.float32)
                 work = work * contact_gain[..., None]
 
         # 3. Slight contrast and saturation reduction of contents viewed through glass.
         # Compress bright highlights gently without lifting dark interior recesses into a milky veil.
         if glass_attenuation > 0.0:
             yw = work[..., 0] * _glr_LUMA[0] + work[..., 1] * _glr_LUMA[1] + work[..., 2] * _glr_LUMA[2]
-            sat_keep = 1.0 - 0.48 * glass_attenuation
+            sat_keep = 1.0 - 0.44 * glass_attenuation
             work = yw[..., None] + sat_keep * (work - yw[..., None])
-            hi_rolloff = 1.0 - (0.38 * glass_attenuation) * (yw / (yw + 0.12))
+            hi_rolloff = 1.0 - (0.36 * glass_attenuation) * (yw / (yw + 0.12))
             work = _glr_np.maximum(0.0, work * hi_rolloff[..., None])
 
-        # 4. Faint, varied, edge-only reflection seeded deterministically per pane.
-        refl = _glr_edge_reflection(u, v, dist_edge, m, ph, pw, pane_idx, y0, x0, seed_i, reflection_strength)
+        # 4. ONE continuous low-contrast bank-wide reflection sampled in global image coordinates.
+        refl = _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
         work = work + refl
 
-        # Convert back to sRGB and blend strictly inside active pane & edit support.
+        # 5. Smooth inward edge feathering strictly inside active pane support so no vertical border smudge remains.
+        if feather_f > 0.0:
+            t_edge = _glr_np.clip(dist_edge / (feather_f + 0.5), 0.0, 1.0)
+            edge_feather = (t_edge * t_edge * (3.0 - 2.0 * t_edge)).astype(_glr_np.float32)
+        else:
+            edge_feather = _glr_np.ones((ph, pw), dtype=_glr_np.float32)
+
+        # Convert back to sRGB and blend strictly inside active pane & edit support (ADR 0163 byte-exact outside).
         srgb_new = _glr_np.clip(_glr_np.rint(_glr_srgb(work) * 255.0), 0.0, 255.0).astype(_glr_np.float32)
         src_u8 = img[sl][..., :3].astype(_glr_np.float32)
-        w_eff = _glr_np.where(active, blend, 0.0)[..., None]
+        w_eff = _glr_np.where(active, blend * edge_feather, 0.0)[..., None]
         blended = _glr_np.clip(_glr_np.rint(src_u8 * (1.0 - w_eff) + srgb_new * w_eff), 0.0, 255.0).astype(_glr_np.uint8)
         out_patch = out[sl]
         out_patch[active, :3] = blended[active]
@@ -393,6 +491,7 @@ def glass_recess(
         "glassAttenuation": round(float(glass_attenuation), 3),
         "reflectionStrength": round(float(reflection_strength), 3),
         "erodePx": int(erode_i),
+        "featherPx": round(float(feather_f), 2),
     }
     return {
         "revision": GLASS_RECESS_REVISION,

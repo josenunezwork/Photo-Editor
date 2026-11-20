@@ -281,8 +281,10 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
   it('emits concrete per-crop realism questions for glass/composite-realism and composite-grounding in turnGuidance', () => {
     const glass = prepareGeneralImageModelContract(makeCriticRequest(glassGoal));
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
-    expect(glass.turnGuidance).toContain('depth and darkening toward the back');
-    expect(glass.turnGuidance).toContain('reflections varied');
+    expect(glass.turnGuidance).toContain('real interior depth and darkening toward the back');
+    expect(glass.turnGuidance).toContain('single coherent bank-wide reflection');
+    expect(glass.turnGuidance).toContain('per-pane diagonal stripes');
+    expect(glass.turnGuidance).toContain('vertical edge smudges');
     expect(glass.turnGuidance).toContain('repeated streak');
     expect(glass.turnGuidance).toContain('milky');
     expect(glass.turnGuidance).toContain('Glass streak repetition');

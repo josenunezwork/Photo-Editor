@@ -25,7 +25,7 @@ export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION = 'refine-mask-edge
 export const GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME = 'refine_mask_edges' as const;
 export const GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION = 'unmix-overlay-text-v2' as const;
 export const GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME = 'unmix_overlay_text' as const;
-export const GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION = 'glass-recess-v1' as const;
+export const GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION = 'glass-recess-v2' as const;
 export const GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME = 'glass_recess' as const;
 export type GeneralImagePythonHelperName = typeof GENERAL_IMAGE_DEFRINGE_HELPER_NAME | typeof GENERAL_IMAGE_HARMONIZE_HELPER_NAME | typeof GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME
   | typeof GENERAL_IMAGE_MEASURE_PRODUCT_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_FIT_PRODUCT_TO_FRAME_HELPER_NAME | typeof GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME
