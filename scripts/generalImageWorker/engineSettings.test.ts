@@ -106,6 +106,87 @@ describe('engine settings', () => {
     const apiPlanner = (await engineDoctor(['--planner-provider', 'openai', '--planner-turn-timeout-sec', '600'], ports({ environment: { OPENAI_API_KEY: 'present' } }))).find(c => c.name === 'Planner');
     expect(apiPlanner?.ok).toBe(false);
   });
+
+  it('persists critic-provider and critic-model settings, merges cleanly, and reports both Planner and Critic in doctor', async () => {
+    expect(parseEngineSettings('{"planner-provider":"codex-cli","critic-provider":"agy-cli","critic-model":"gemini-4-carbon"}')).toEqual({
+      'planner-provider': 'codex-cli',
+      'critic-provider': 'agy-cli',
+      'critic-model': 'gemini-4-carbon',
+    });
+    expect(engineSettingsFromArgs([
+      '--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-carbon',
+    ])).toEqual({
+      'planner-provider': 'codex-cli',
+      'critic-provider': 'agy-cli',
+      'critic-model': 'gemini-4-carbon',
+    });
+    const saved = {
+      'planner-provider': 'codex-cli',
+      'planner-model': 'gpt-6.2-sol',
+      'critic-provider': 'agy-cli',
+      'critic-model': 'gemini-4-carbon',
+      'critic-executable': '/opt/agy',
+      'critic-reasoning-effort': 'medium',
+      'docker-socket': '/run/d.sock',
+    } as const;
+    // Overriding critic-provider drops stale provider-specific critic overrides.
+    expect(mergeEngineSettings(['--critic-provider', 'codex-cli'], saved)).toEqual([
+      '--critic-provider', 'codex-cli', '--docker-socket', '/run/d.sock', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol',
+    ]);
+    // Overriding planner-provider preserves explicit saved critic-provider and its settings.
+    expect(mergeEngineSettings(['--planner-provider', 'openai'], saved)).toEqual([
+      '--planner-provider', 'openai', '--docker-socket', '/run/d.sock', '--critic-provider', 'agy-cli', '--critic-executable', '/opt/agy', '--critic-model', 'gemini-4-carbon', '--critic-reasoning-effort', 'medium',
+    ]);
+
+    // Doctor reports BOTH Planner and Critic lines when critic-provider differs from planner-provider.
+    const checks = await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-carbon'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    );
+    const plannerCheck = checks.find(c => c.name === 'Planner');
+    const criticCheck = checks.find(c => c.name === 'Critic');
+    expect(plannerCheck?.ok).toBe(true);
+    expect(plannerCheck?.detail).toContain('codex-cli at /opt/codex.');
+    expect(plannerCheck?.detail).toContain('gpt-6.2-sol');
+    expect(plannerCheck?.detail).toContain('routine/low');
+    expect(plannerCheck?.detail).toContain('repair/low');
+    expect(criticCheck?.ok).toBe(true);
+    expect(criticCheck?.detail).toContain('agy-cli at /opt/agy.');
+    expect(criticCheck?.detail).toContain('critic=gemini-4-carbon-low/low');
+    expect(criticCheck?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+
+    // Doctor flags a missing critic CLI executable or invalid critic model or missing critic API key.
+    const missingAgy = (await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli'],
+      ports({ defaultAgyExecutable: '/opt/agy', exists: async p => p !== '/opt/agy' }),
+    )).find(c => c.name === 'Critic');
+    expect(missingAgy?.ok).toBe(false);
+    expect(missingAgy?.detail).toContain('/opt/agy');
+
+    const missingGeminiKey = (await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'gemini'],
+      ports(),
+    )).find(c => c.name === 'Critic');
+    expect(missingGeminiKey?.ok).toBe(false);
+    expect(missingGeminiKey?.detail).toContain('gemini has no key');
+
+    const badCriticProvider = (await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'bogus'],
+      ports(),
+    )).find(c => c.name === 'Critic');
+    expect(badCriticProvider?.ok).toBe(false);
+
+    // Same provider with distinct --critic-model keeps one Planner check showing all 4 routes.
+    const sameSplit = await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--critic-model', 'gpt-6.1-sol'],
+      ports(),
+    );
+    expect(sameSplit.find(c => c.name === 'Critic')).toBeUndefined();
+    const samePlanner = sameSplit.find(c => c.name === 'Planner');
+    expect(samePlanner?.ok).toBe(true);
+    expect(samePlanner?.detail).toContain('routine=gpt-6.2-sol/low');
+    expect(samePlanner?.detail).toContain('critic=gpt-6.1-sol/low');
+  });
 });
 
 describe('engine startup check', () => {

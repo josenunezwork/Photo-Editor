@@ -205,4 +205,15 @@ describe('model routing and provider admission', () => {
     const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
     await expect(backend.propose(request, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused', receipt: null });
   });
+  it('resolves a separate OpenAI criticModel on critic and expert-critic routes', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: ids })));
+    const split = await resolveRoutingPolicy(fetcher, 'test-key', new AbortController().signal, {
+      model: 'gpt-6.1-terra',
+      criticModel: 'gpt-6.2-sol',
+    });
+    expect(split.routine.model).toBe('gpt-6.1-terra');
+    expect(split.critic.model).toBe('gpt-6.2-sol');
+    expect(split['expert-critic'].model).toBe('gpt-6.2-sol');
+    await expect(resolveRoutingPolicy(fetcher, 'test-key', new AbortController().signal, { criticModel: 'gpt-unknown' })).rejects.toThrow('critic model');
+  });
 });

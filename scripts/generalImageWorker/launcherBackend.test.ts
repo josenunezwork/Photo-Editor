@@ -224,4 +224,115 @@ describe('General Image launcher recipient configuration', () => {
       expect(() => generalImageLauncherBackendConfiguration(bad), bad.join(' ')).toThrow('--planner-turn-timeout-sec');
     }
   });
+
+  it('supports --critic-provider and --critic-model across distinct providers and within the same provider without credential leaks', async () => {
+    const cliEnv = {
+      get OPENAI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GOOGLE_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+    };
+    const noFetch = vi.fn<typeof fetch>(async () => { throw new Error('CLI providers must not fetch.'); });
+
+    // Hybrid CLI planner (codex-cli) + CLI critic (agy-cli) with distinct models and route-provider-specific efforts.
+    const hybrid = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli',
+      '--planner-model', 'gpt-6.2-sol',
+      '--model-service-tier', 'fast',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-carbon',
+      '--routine-reasoning-effort', 'low',
+      '--expert-critic-reasoning-effort', 'high',
+    ]);
+    expect(hybrid).toMatchObject({
+      plannerProvider: 'codex-cli',
+      model: 'gpt-6.2-sol',
+      modelServiceTier: 'fast',
+      criticProvider: 'agy-cli',
+      criticModel: 'gemini-4-carbon',
+      reasoningEffort: { routine: 'low', 'expert-critic': 'high' },
+    });
+    const hybridBackend = createGeneralImageLauncherBackend(
+      { ...hybrid, plannerExecutable: '/nonexistent/codex', criticExecutable: '/nonexistent/agy' },
+      cliEnv,
+      'worker-hybrid',
+      noFetch,
+    );
+    const hybridStatus = await hybridBackend.status(new AbortController().signal);
+    expect(hybridStatus.provider).toBe('codex-cli');
+    expect(hybridStatus.model).toBe('gpt-6.2-sol');
+    expect(hybridStatus.modelRouting).toMatchObject({
+      plannerProvider: 'codex-cli',
+      plannerAdapterRevision: 'codex-cli-exec-json-v1',
+      routine: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
+      repair: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
+      critic: { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
+      'expert-critic': { model: 'gemini-4-carbon-high', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
+    });
+    expect(noFetch).not.toHaveBeenCalled();
+
+    // Same provider with distinct --critic-model keeps single-provider policy while using criticModel on critic routes.
+    const sameProviderSplitModel = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli',
+      '--planner-model', 'gpt-6.2-sol',
+      '--critic-model', 'gpt-6.1-sol',
+    ]);
+    expect(sameProviderSplitModel).toMatchObject({
+      plannerProvider: 'codex-cli',
+      model: 'gpt-6.2-sol',
+      criticModel: 'gpt-6.1-sol',
+    });
+    const sameStatus = await createGeneralImageLauncherBackend(
+      { ...sameProviderSplitModel, plannerExecutable: '/nonexistent/codex' },
+      cliEnv,
+      'worker-same',
+      noFetch,
+    ).status(new AbortController().signal);
+    expect(sameStatus.modelRouting).toMatchObject({
+      plannerProvider: 'codex-cli',
+      routine: { model: 'gpt-6.2-sol' },
+      repair: { model: 'gpt-6.2-sol' },
+      critic: { model: 'gpt-6.1-sol' },
+      'expert-critic': { model: 'gpt-6.1-sol' },
+    });
+    expect(sameStatus.modelRouting.critic.provider).toBeUndefined();
+
+    // Hybrid CLI planner + Gemini API critic reads only GEMINI_API_KEY and validates critic model pricing.
+    const hybridApi = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli',
+      '--critic-provider', 'gemini',
+      '--critic-model', 'gemini-4-argon',
+    ]);
+    const apiEnv = {
+      get OPENAI_API_KEY(): never { throw new Error('Unselected OpenAI credential accessed.'); },
+      GEMINI_API_KEY: '',
+    };
+    const hybridApiStatus = await createGeneralImageLauncherBackend(
+      { ...hybridApi, plannerExecutable: '/nonexistent/codex' },
+      apiEnv,
+      'worker-api',
+      noFetch,
+    ).status(new AbortController().signal);
+    expect(hybridApiStatus.providerReady).toBe(false);
+    expect(hybridApiStatus.modelRouting).toMatchObject({
+      plannerProvider: 'codex-cli',
+      routine: { provider: 'codex-cli' },
+      critic: { provider: 'gemini', adapterRevision: 'gemini-generate-content-v1' },
+      'expert-critic': { provider: 'gemini', adapterRevision: 'gemini-generate-content-v1' },
+    });
+
+    // Reject invalid critic flags, mismatched efforts, and unpriced critic models.
+    const sha = 'ef'.repeat(32);
+    for (const bad of [
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'other'],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'claude-cli'],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'claude-cli', '--critic-executable', 'relative/claude'],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'openai', '--critic-executable', '/opt/agy'],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli', '--critic-executable-profile', `123:${sha}`],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'gemini', '--critic-model', 'gemini-unknown'],
+      ['--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli', '--critic-reasoning-effort', 'none'],
+      ['--planner-provider', 'agy-cli', '--critic-provider', 'codex-cli', '--critic-reasoning-effort', 'xhigh'],
+    ]) {
+      expect(() => generalImageLauncherBackendConfiguration(bad), bad.join(' ')).toThrow();
+    }
+  });
 });

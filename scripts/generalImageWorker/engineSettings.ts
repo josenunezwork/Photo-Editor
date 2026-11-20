@@ -41,6 +41,7 @@ const run = promisify(execFile);
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
   'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model',
+  'critic-provider', 'critic-executable', 'critic-executable-profile', 'critic-model',
   'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
@@ -73,18 +74,26 @@ export function parseEngineSettings(text: string): EngineSettings {
 /** Adds each saved setting the command line did not give. */
 export function mergeEngineSettings(args: readonly string[], settings: EngineSettings): string[] {
   const merged = [...args];
-  // The planner the run will use: the command line's, else the saved one. Settings that only a CLI planner takes are
-  // left out for an API planner, and provider-specific executable/model overrides are not inherited across providers.
+  // The planner and optional critic the run will use: the command line's, else the saved ones. CLI-only settings are
+  // left out for an API provider, and provider-specific executable/model overrides are not inherited across providers.
   const at = args.indexOf('--planner-provider');
   const savedProvider = settings['planner-provider'];
   const provider = (at >= 0 ? args[at + 1] : savedProvider) ?? 'openai';
   const providerOverridden = at >= 0 && savedProvider !== undefined && provider !== savedProvider;
+  const criticAt = args.indexOf('--critic-provider');
+  const savedCriticProvider = settings['critic-provider'];
+  const explicitCriticProvider = criticAt >= 0 ? args[criticAt + 1] : savedCriticProvider;
+  const effectiveCriticProvider = explicitCriticProvider ?? provider;
+  const criticProviderOverridden = criticAt >= 0 && explicitCriticProvider !== (savedCriticProvider ?? savedProvider);
   const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli' || provider === 'agy-cli';
+  const cliCritic = effectiveCriticProvider === 'codex-cli' || effectiveCriticProvider === 'claude-cli' || effectiveCriticProvider === 'agy-cli';
   const cliSpecifiedModel = args.includes('--planner-model') || args.includes('--routine-model');
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
-    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile' || flag === 'planner-turn-timeout-sec')) continue;
+    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
+    if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
+    if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
     if (cliSpecifiedModel && (flag === 'planner-model' || flag === 'routine-model')) continue;
     if (providerOverridden && (
       flag === 'planner-executable'
@@ -92,6 +101,11 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
       || flag === 'routine-model'
       || flag === 'routine-reasoning-effort'
       || flag === 'repair-reasoning-effort'
+      || (explicitCriticProvider === undefined && (flag === 'critic-reasoning-effort' || flag === 'expert-critic-reasoning-effort'))
+    )) continue;
+    if (criticProviderOverridden && (
+      flag === 'critic-executable'
+      || flag === 'critic-model'
       || flag === 'critic-reasoning-effort'
       || flag === 'expert-critic-reasoning-effort'
     )) continue;
@@ -235,6 +249,7 @@ interface ResolvedDoctorCredentials {
 async function resolveDoctorCredentials(
   args: readonly string[],
   planner: GeneralImagePlannerProvider | null,
+  critic: GeneralImagePlannerProvider | null,
   imageConfig: ImageServiceConfig,
   ports: EngineDoctorPorts,
 ): Promise<ResolvedDoctorCredentials> {
@@ -246,6 +261,7 @@ async function resolveDoctorCredentials(
   }
   const configuration: GeneralImageLauncherBackendConfiguration = {
     plannerProvider: planner ?? 'codex-cli',
+    ...(critic !== null && critic !== (planner ?? 'codex-cli') ? { criticProvider: critic } : {}),
     imageProvider: imageConfig.kind === 'on' ? imageConfig.provider : 'openai',
     imageCost: imageConfig.kind === 'on' ? imageConfig.ceiling : null,
     maxRepairCallsPerTask: 24,
@@ -262,6 +278,129 @@ async function resolveDoctorCredentials(
   } catch (error) {
     return { source, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
   }
+}
+
+async function checkModelProvider(options: Readonly<{
+  readonly checkName: 'Planner' | 'Critic';
+  readonly provider: GeneralImagePlannerProvider;
+  readonly routes: readonly ('routine' | 'repair' | 'critic' | 'expert-critic')[];
+  readonly args: readonly string[];
+  readonly executableFlag: 'planner-executable' | 'critic-executable';
+  readonly modelForRoute: (route: 'routine' | 'repair' | 'critic' | 'expert-critic') => string | undefined;
+  readonly serviceTier: GeneralImageModelServiceTier;
+  readonly turnTimeoutNote: string;
+  readonly credentials: ResolvedDoctorCredentials;
+  readonly ports: EngineDoctorPorts;
+}>): Promise<{ readonly check: EngineCheck; readonly credentialFailureReported: boolean }> {
+  const { checkName, provider, routes, args, executableFlag, modelForRoute, serviceTier, turnTimeoutNote, credentials, ports } = options;
+  const serviceTierNote = provider === 'codex-cli'
+    ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
+    : provider === 'agy-cli' || provider === 'claude-cli'
+      ? ` Service tier: standard (not configurable for ${provider}).`
+      : ` Service tier: ${serviceTier}.`;
+  if (generalImagePlannerUsesCli(provider)) {
+    const executable = flag(args, executableFlag) ?? (
+      provider === 'codex-cli'
+        ? ports.defaultCodexExecutable
+        : provider === 'agy-cli'
+          ? (ports.defaultAgyExecutable ?? AGY_CLI_DEFAULT_EXECUTABLE)
+          : null
+    );
+    if (executable === null || !await ports.exists(executable)) {
+      return {
+        check: {
+          name: checkName,
+          ok: false,
+          detail: executable === null ? `claude-cli needs ${executableFlag}.` : `${executable} was not found.`,
+          fix: `Set ${executableFlag} to the absolute path of the installed CLI.`,
+        },
+        credentialFailureReported: false,
+      };
+    }
+    const allowedEfforts: readonly string[] = provider === 'claude-cli'
+      ? CLAUDE_CLI_EFFORTS
+      : provider === 'codex-cli'
+        ? CODEX_CLI_EFFORTS
+        : AGY_CLI_EFFORTS;
+    const routeEfforts: Partial<Record<'routine' | 'repair' | 'critic' | 'expert-critic', string>> = {};
+    for (const route of routes) {
+      const value = flag(args, `${route}-reasoning-effort`);
+      if (value === null) continue;
+      if (!allowedEfforts.includes(value)) {
+        return {
+          check: {
+            name: checkName,
+            ok: false,
+            detail: `Invalid --${route}-reasoning-effort value (${value}) for ${provider}.`,
+            fix: `Set ${route}-reasoning-effort to one of: ${allowedEfforts.join(', ')}.`,
+          },
+          credentialFailureReported: false,
+        };
+      }
+      routeEfforts[route] = value;
+    }
+    const routeOverrideEntries = routes.flatMap(route => {
+      const entry: { model?: string; effort?: string } = {};
+      const routeModel = modelForRoute(route);
+      if (routeModel !== undefined) entry.model = routeModel;
+      if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
+      return Object.keys(entry).length > 0 ? [[route, entry]] : [];
+    });
+    const routeOverride = routeOverrideEntries.length === 0 ? undefined : Object.fromEntries(routeOverrideEntries);
+    try {
+      const resolved = provider === 'claude-cli'
+        ? resolveClaudeCliRoutes(routeOverride as Parameters<typeof resolveClaudeCliRoutes>[0])
+        : provider === 'codex-cli'
+          ? resolveCodexCliRoutes(routeOverride as Parameters<typeof resolveCodexCliRoutes>[0])
+          : resolveAgyCliRoutes(routeOverride as Parameters<typeof resolveAgyCliRoutes>[0]);
+      const uniqueModels = new Set(routes.map(route => resolved[route].model));
+      const modelNote = uniqueModels.size === 1
+        ? ` Model: ${resolved[routes[0]!].model} (${routes.map(route => `${route}/${resolved[route].effort}`).join(', ')}).`
+        : ` Models: ${routes.map(route => `${route}=${resolved[route].model}/${resolved[route].effort}`).join(', ')}.`;
+      return {
+        check: {
+          name: checkName,
+          ok: true,
+          detail: `${provider} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.`,
+        },
+        credentialFailureReported: false,
+      };
+    } catch {
+      const firstModel = routes.map(modelForRoute).find(value => value !== undefined) ?? '';
+      const modelFlag = checkName === 'Critic' ? '--critic-model' : '--planner-model';
+      return {
+        check: {
+          name: checkName,
+          ok: false,
+          detail: `Invalid model (${firstModel}) for ${provider}.`,
+          fix: `Choose a valid model slug for ${provider} with ${modelFlag}.`,
+        },
+        credentialFailureReported: false,
+      };
+    }
+  }
+  if (credentials.failure !== null) {
+    return {
+      check: { name: checkName, ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix },
+      credentialFailureReported: true,
+    };
+  }
+  const hasKey = provider === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
+  if (credentials.source === 'photo-editor-session') {
+    return {
+      check: hasKey
+        ? { name: checkName, ok: true, detail: `${provider} with the session credential source.${serviceTierNote}` }
+        : { name: checkName, ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' },
+      credentialFailureReported: false,
+    };
+  }
+  const providerFlag = checkName === 'Critic' ? 'critic-provider' : 'planner-provider';
+  return {
+    check: hasKey
+      ? { name: checkName, ok: true, detail: `${provider} with a key in the environment.${serviceTierNote}` }
+      : { name: checkName, ok: false, detail: `${provider} has no key in the environment.`, fix: `Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI provider (${providerFlag} codex-cli).` },
+    credentialFailureReported: false,
+  };
 }
 
 /** What a run with these flags needs, checked before anything starts, each with the one thing to do about it. */
@@ -290,24 +429,24 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   const planner: GeneralImagePlannerProvider | null = (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawProvider)
     ? rawProvider as GeneralImagePlannerProvider
     : null;
+  const rawCriticProvider = flag(args, 'critic-provider');
+  const criticInvalid = rawCriticProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawCriticProvider);
+  const explicitCritic: GeneralImagePlannerProvider | null = rawCriticProvider !== null && !criticInvalid
+    ? rawCriticProvider as GeneralImagePlannerProvider
+    : null;
+  const criticSplit = explicitCritic !== null && planner !== null && explicitCritic !== planner;
   const rawServiceTier = flag(args, 'model-service-tier');
   const serviceTier: GeneralImageModelServiceTier | null = rawServiceTier === null
     ? GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER
     : (GENERAL_IMAGE_MODEL_SERVICE_TIERS as readonly string[]).includes(rawServiceTier)
       ? rawServiceTier as GeneralImageModelServiceTier
       : null;
-  const serviceTierNote = serviceTier === null
-    ? ''
-    : planner === 'codex-cli'
-      ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
-      : planner === 'agy-cli' || planner === 'claude-cli'
-        ? ` Service tier: standard (not configurable for ${planner}).`
-        : ` Service tier: ${serviceTier}.`;
   const rawTurnTimeoutSec = flag(args, 'planner-turn-timeout-sec');
   const parsedTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
+  const anyCliModelProvider = (planner !== null && generalImagePlannerUsesCli(planner))
+    || (explicitCritic !== null && generalImagePlannerUsesCli(explicitCritic));
   const turnTimeoutValid = rawTurnTimeoutSec === null
-    || (planner !== null
-      && generalImagePlannerUsesCli(planner)
+    || (anyCliModelProvider
       && parsedTurnTimeoutSec !== null
       && Number.isSafeInteger(parsedTurnTimeoutSec)
       && parsedTurnTimeoutSec >= GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC
@@ -316,8 +455,11 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     ? ` Turn timeout: ${String(parsedTurnTimeoutSec)}s.`
     : '';
   const imageConfig = parseImageServiceConfig(args, rawProvider);
-  const credentials = await resolveDoctorCredentials(args, planner, imageConfig, ports);
+  const credentials = await resolveDoctorCredentials(args, planner, explicitCritic, imageConfig, ports);
   let credentialFailureReported = false;
+  const plannerModel = flag(args, 'planner-model');
+  const routineModel = flag(args, 'routine-model');
+  const criticModel = flag(args, 'critic-model') ?? undefined;
   if (planner === null) {
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`, fix: `Set planner-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.` });
   } else if (serviceTier === null) {
@@ -327,84 +469,52 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
       name: 'Planner',
       ok: false,
       detail: `Invalid --planner-turn-timeout-sec value (${rawTurnTimeoutSec ?? ''}).`,
-      fix: `Set planner-turn-timeout-sec to an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)} with a CLI planner provider, or remove planner-turn-timeout-sec.`,
+      fix: `Set planner-turn-timeout-sec to an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)} with a CLI planner or critic provider, or remove planner-turn-timeout-sec.`,
     });
-  } else if (generalImagePlannerUsesCli(planner)) {
-    const executable = flag(args, 'planner-executable') ?? (
-      planner === 'codex-cli'
-        ? ports.defaultCodexExecutable
-        : planner === 'agy-cli'
-          ? (ports.defaultAgyExecutable ?? AGY_CLI_DEFAULT_EXECUTABLE)
-          : null
-    );
-    const plannerModel = flag(args, 'planner-model');
-    const routineModel = flag(args, 'routine-model');
-    if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) {
-      checks.push({ name: 'Planner', ok: false, detail: `Conflicting --planner-model (${plannerModel}) and --routine-model (${routineModel}).`, fix: 'Pass only --planner-model (or matching values).' });
-    } else if (executable === null || !await ports.exists(executable)) {
-      checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
-    } else {
-      const selectedModel = plannerModel ?? routineModel ?? undefined;
-      const allowedEfforts: readonly string[] = planner === 'claude-cli'
-        ? CLAUDE_CLI_EFFORTS
-        : planner === 'codex-cli'
-          ? CODEX_CLI_EFFORTS
-          : AGY_CLI_EFFORTS;
-      const routeEfforts: Partial<Record<'routine' | 'repair' | 'critic' | 'expert-critic', string>> = {};
-      let invalidEffort: { route: string; value: string } | null = null;
-      for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
-        const value = flag(args, `${route}-reasoning-effort`);
-        if (value === null) continue;
-        if (!allowedEfforts.includes(value)) {
-          invalidEffort = { route, value };
-          break;
-        }
-        routeEfforts[route] = value;
-      }
-      if (invalidEffort !== null) {
-        checks.push({
-          name: 'Planner',
-          ok: false,
-          detail: `Invalid --${invalidEffort.route}-reasoning-effort value (${invalidEffort.value}) for ${planner}.`,
-          fix: `Set ${invalidEffort.route}-reasoning-effort to one of: ${allowedEfforts.join(', ')}.`,
-        });
-      } else {
-        const routeOverride = selectedModel === undefined && Object.keys(routeEfforts).length === 0
-          ? undefined
-          : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
-              const entry: { model?: string; effort?: string } = {};
-              if (selectedModel !== undefined) entry.model = selectedModel;
-              if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
-              return Object.keys(entry).length > 0 ? [[route, entry]] : [];
-            }));
-        try {
-          const resolved = planner === 'claude-cli'
-            ? resolveClaudeCliRoutes(routeOverride as Parameters<typeof resolveClaudeCliRoutes>[0])
-            : planner === 'codex-cli'
-              ? resolveCodexCliRoutes(routeOverride as Parameters<typeof resolveCodexCliRoutes>[0])
-              : resolveAgyCliRoutes(routeOverride as Parameters<typeof resolveAgyCliRoutes>[0]);
-          const uniqueModels = new Set([resolved.routine.model, resolved.repair.model, resolved.critic.model, resolved['expert-critic'].model]);
-          const modelNote = uniqueModels.size === 1
-            ? ` Model: ${resolved.routine.model} (routine/${resolved.routine.effort}, repair/${resolved.repair.effort}, critic/${resolved.critic.effort}, expert-critic/${resolved['expert-critic'].effort}).`
-            : ` Models: routine=${resolved.routine.model}/${resolved.routine.effort}, repair=${resolved.repair.model}/${resolved.repair.effort}, critic=${resolved.critic.model}/${resolved.critic.effort}, expert-critic=${resolved['expert-critic'].model}/${resolved['expert-critic'].effort}.`;
-          checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
-        } catch {
-          checks.push({ name: 'Planner', ok: false, detail: `Invalid model (${selectedModel ?? ''}) for ${planner}.`, fix: `Choose a valid model slug for ${planner} with --planner-model.` });
-        }
-      }
-    }
-  } else if (credentials.failure !== null) {
-    credentialFailureReported = true;
-    checks.push({ name: 'Planner', ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix });
-  } else if (credentials.source === 'photo-editor-session') {
-    const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
-    checks.push(hasKey
-      ? { name: 'Planner', ok: true, detail: `${planner} with the session credential source.${serviceTierNote}` }
-      : { name: 'Planner', ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' });
+  } else if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) {
+    checks.push({ name: 'Planner', ok: false, detail: `Conflicting --planner-model (${plannerModel}) and --routine-model (${routineModel}).`, fix: 'Pass only --planner-model (or matching values).' });
   } else {
-    const hasKey = planner === 'gemini' ? credentials.hasGeminiKey : credentials.hasOpenAIKey;
-    checks.push(hasKey ? { name: 'Planner', ok: true, detail: `${planner} with a key in the environment.${serviceTierNote}` }
-      : { name: 'Planner', ok: false, detail: `${planner} has no key in the environment.`, fix: 'Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI planner (planner-provider codex-cli).' });
+    const selectedPlannerModel = plannerModel ?? routineModel ?? undefined;
+    const plannerRoutes: readonly ('routine' | 'repair' | 'critic' | 'expert-critic')[] = criticSplit || criticInvalid
+      ? ['routine', 'repair']
+      : ['routine', 'repair', 'critic', 'expert-critic'];
+    const result = await checkModelProvider({
+      checkName: 'Planner',
+      provider: planner,
+      routes: plannerRoutes,
+      args,
+      executableFlag: 'planner-executable',
+      modelForRoute: route => (route === 'critic' || route === 'expert-critic' ? (criticModel ?? selectedPlannerModel) : selectedPlannerModel),
+      serviceTier,
+      turnTimeoutNote,
+      credentials,
+      ports,
+    });
+    if (result.credentialFailureReported) credentialFailureReported = true;
+    checks.push(result.check);
+  }
+  if (criticInvalid) {
+    checks.push({
+      name: 'Critic',
+      ok: false,
+      detail: `Invalid --critic-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`,
+      fix: `Set critic-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`,
+    });
+  } else if (criticSplit && explicitCritic !== null && serviceTier !== null) {
+    const result = await checkModelProvider({
+      checkName: 'Critic',
+      provider: explicitCritic,
+      routes: ['critic', 'expert-critic'],
+      args,
+      executableFlag: 'critic-executable',
+      modelForRoute: () => criticModel,
+      serviceTier,
+      turnTimeoutNote,
+      credentials,
+      ports,
+    });
+    if (result.credentialFailureReported) credentialFailureReported = true;
+    checks.push(result.check);
   }
   const imageCheck = imageServiceCheck(imageConfig, credentials, ports.recordedImageChargesMicros);
   if (imageConfig.kind === 'on' && credentials.failure !== null) credentialFailureReported = true;
