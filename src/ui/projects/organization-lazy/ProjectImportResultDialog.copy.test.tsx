@@ -20,25 +20,34 @@ it('leads with the added-photo outcome and keeps the folder limit in details', (
   expect(details?.textContent).toContain(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES));
 });
 
-it('shows only the latest report above the grid and opens older reports inside View Import Results', () => {
-  const makeReport = (id: number, added: number) => projectImportResult(id, {
+it('shows only the latest report above the grid, hides View Import Results for clean imports, and opens older reports when diagnostics exist', () => {
+  const makeReport = (id: number, added: number, skipped: readonly { name: string; reason: string }[] = []) => projectImportResult(id, {
     visit: {}, projectId: 'p', projectCreatedAt: 1, projectName: { text: 'Project', truncated: false }, route: 'files', consumed: false,
-  }, { kind: 'returned', summary: { added, total: added, stopped: false, skipped: [] }, sources: [], scanLimitReached: false });
-  const older = makeReport(1, 3), latest = makeReport(2, 5);
+  }, { kind: 'returned', summary: { added, total: added + skipped.length, stopped: false, skipped: [...skipped] }, sources: [], scanLimitReached: false });
+  const older = makeReport(1, 3);
+  const cleanLatest = makeReport(2, 5);
   const open = vi.fn();
-  const notices = render(<ProjectImportResultNotice workflow={{ reports: [older, latest], review: null,
+  const cleanNotice = render(<ProjectImportResultNotice workflow={{ reports: [older, cleanLatest], review: null,
+    capture: vi.fn(), publish: vi.fn(), open, close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }} />);
+  expect(cleanNotice.container.querySelectorAll('[data-project-import-result]')).toHaveLength(1);
+  expect(cleanNotice.container.querySelector('[data-project-import-result]')?.textContent).toContain(COPY.banner(cleanLatest));
+  expect(screen.queryByRole('button', { name: COPY.review })).toBeNull();
+  cleanNotice.unmount();
+
+  const diagnosticLatest = makeReport(3, 5, [{ name: 'bad.jpg', reason: 'Could not decode image.' }]);
+  const notices = render(<ProjectImportResultNotice workflow={{ reports: [older, diagnosticLatest], review: null,
     capture: vi.fn(), publish: vi.fn(), open, close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }} />);
   expect(notices.container.querySelectorAll('[data-project-import-result]')).toHaveLength(1);
-  expect(notices.container.querySelector('[data-project-import-result]')?.textContent).toContain(COPY.summary(latest));
+  expect(notices.container.querySelector('[data-project-import-result]')?.textContent).toContain(COPY.banner(diagnosticLatest));
   const opener = screen.getByRole<HTMLButtonElement>('button', { name: COPY.review });
   fireEvent.click(opener);
-  expect(open).toHaveBeenCalledWith(latest.id, opener);
+  expect(open).toHaveBeenCalledWith(diagnosticLatest.id, opener);
   notices.unmount();
 
-  render(<ProjectImportResultDialog result={latest} reports={[older, latest]}
-    review={{ id: latest.id, projectId: 'p', phase: 'ready', opener: new WeakRef(opener), fallback: null, Body: null }}
+  render(<ProjectImportResultDialog result={diagnosticLatest} reports={[older, diagnosticLatest]}
+    review={{ id: diagnosticLatest.id, projectId: 'p', phase: 'ready', opener: new WeakRef(opener), fallback: null, Body: null }}
     workflow={{ close: vi.fn(), dismiss: vi.fn(), restoreFocus: vi.fn() }} />);
-  expect(screen.getByText(COPY.summary(latest))).toBeTruthy();
+  expect(screen.getByText(COPY.summary(diagnosticLatest))).toBeTruthy();
   fireEvent.change(screen.getByRole('combobox', { name: COPY.chooseResult }), { target: { value: older.id } });
   expect(screen.getByText(COPY.summary(older))).toBeTruthy();
 });

@@ -9,8 +9,10 @@ import {
   projectStaleLookWaiting,
   projectWaitingMethod,
   projectWaitingMethodsFlow,
+  resolveProjectWaitingPair,
   resolveProjectWaitingReview,
   selectProjectWaitingReview,
+  type ProjectWaiting,
 } from './projectWaitingModel';
 
 function application(status: AutomationJobStatus, createdAt = 2): AutomationJobRecord {
@@ -209,4 +211,33 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   expect(resolved.job?.id).toBe('run-20');
   expect(resolved.waiting?.destination).toEqual({ kind: 'review', jobId: 'run-20', section: 'ready' });
   expect(loaded).toEqual(['run-40', 'run-30', 'run-20']);
+});
+
+it('surfaces new photos ahead of lingering checks with checks as secondary while keeping live, ready, stopped, and stale first', () => {
+  const progress: ProjectWaiting = { label: COPY.preparing(2, 5), destination: { kind: 'review', jobId: 'j', section: 'progress' } };
+  const ready: ProjectWaiting = { label: COPY.ready(2), destination: { kind: 'review', jobId: 'j', section: 'ready' } };
+  const stopped: ProjectWaiting = { label: COPY.stopped(2, 5), destination: { kind: 'review', jobId: 'j', section: 'stopped' } };
+  const checks: ProjectWaiting = { label: COPY.checks(16), destination: { kind: 'review', jobId: 'j', section: 'checks' } };
+  const stale: ProjectWaiting = { label: COPY.staleLook('White'), destination: { kind: 'stale-look', methodId: 'white' } };
+  const newPhotos: ProjectWaiting = {
+    label: COPY.newPhotos(5, 'White'),
+    destination: { kind: 'new-photos', methodId: 'white', photoIds: ['n1', 'n2', 'n3', 'n4', 'n5'], signature: 'sig-5' },
+  };
+
+  expect(resolveProjectWaitingPair({ reviewWaiting: progress, staleWaiting: stale, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: progress, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: ready, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: stopped, staleWaiting: null, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: stopped, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: ready, staleWaiting: null, visibleNewWaiting: newPhotos, replacedOnlyMode: true }))
+    .toEqual({ waiting: newPhotos, secondaryWaiting: ready });
+  expect(resolveProjectWaitingPair({ reviewWaiting: checks, staleWaiting: stale, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: checks, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: null, staleWaiting: stale, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: stale, secondaryWaiting: null });
+  expect(resolveProjectWaitingPair({ reviewWaiting: checks, staleWaiting: null, visibleNewWaiting: newPhotos }))
+    .toEqual({ waiting: newPhotos, secondaryWaiting: checks });
+  expect(resolveProjectWaitingPair({ reviewWaiting: checks, staleWaiting: null, visibleNewWaiting: null }))
+    .toEqual({ waiting: checks, secondaryWaiting: null });
 });

@@ -1,6 +1,19 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProjectImportResult, ProjectImportRoute } from './projectImportResultModel';
 
+export function importResultHasDiagnostics(result: ProjectImportResult): boolean {
+  return result.kind !== 'returned'
+    || result.stopped
+    || result.scanLimitReached
+    || (result.skipped ?? 0) > 0
+    || (result.unattempted ?? 0) > 0
+    || (result.alreadyInProject ?? 0) > 0;
+}
+
+export function isCleanImportResult(result: ProjectImportResult): boolean {
+  return !importResultHasDiagnostics(result) && !result.upgrade;
+}
+
 export const PROJECT_IMPORT_RESULT_COPY = {
   title: 'Import Results',
   description: 'Photos added to your project and any files that need attention.',
@@ -25,6 +38,38 @@ export const PROJECT_IMPORT_RESULT_COPY = {
   noSources: 'No supported photos were found.',
   alreadyInProject: (count: number): string =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} already in this project.`,
+  banner: (result: ProjectImportResult): string => {
+    const name = `“${result.projectName.text}”`;
+    if (result.kind === 'incomplete') return `${PROJECT_IMPORT_RESULT_COPY.incomplete} · ${name}`;
+    const replacedCount = result.upgrade?.phase === 'replaced' ? result.upgrade.replacedCount : 0;
+    const rawAdded = result.reportedAdded ?? 0;
+    const added = replacedCount > 0 ? Math.max(0, rawAdded - replacedCount) : rawAdded;
+    const already = result.alreadyInProject ?? 0;
+    const diagnostics: string[] = [];
+    let lead: string;
+    if (result.upgrade?.phase === 'replaced' && replacedCount > 0) {
+      lead = `Replaced ${countNoun(replacedCount, 'photo')} in ${name}`;
+      if (added > 0) diagnostics.push(`Added ${countNoun(added, 'photo')}`);
+      if (result.stopped) diagnostics.push(PROJECT_IMPORT_RESULT_COPY.stopped);
+      if (already > 0) diagnostics.push(`${already} already in project`);
+    } else if (result.upgrade?.phase === 'undone') {
+      lead = `${PROJECT_IMPORT_RESULT_COPY.undoneStatus} in ${name}`;
+      if (result.stopped) diagnostics.push(PROJECT_IMPORT_RESULT_COPY.stopped);
+      if (already > 0) diagnostics.push(`${already} already in project`);
+    } else if (added === 0 && already > 0) {
+      lead = `${countNoun(already, 'photo')} ${already === 1 ? 'is' : 'are'} already in ${name}`;
+      if (result.stopped) diagnostics.push(PROJECT_IMPORT_RESULT_COPY.stopped);
+    } else if (added === 0 && (result.stopped || result.skipped || result.unattempted)) {
+      lead = result.stopped ? `${PROJECT_IMPORT_RESULT_COPY.stopped} for ${name}` : `No photos added to ${name}`;
+    } else {
+      lead = `Added ${countNoun(added, 'photo')} to ${name}`;
+      if (result.stopped) diagnostics.push(PROJECT_IMPORT_RESULT_COPY.stopped);
+      if (already > 0) diagnostics.push(`${already} already in project`);
+    }
+    if (result.skipped) diagnostics.push(`${result.skipped} skipped`);
+    if (result.unattempted) diagnostics.push(`${result.unattempted} not added`);
+    return diagnostics.length ? `${lead} · ${diagnostics.join(' · ')}` : lead;
+  },
   notice: (result: ProjectImportResult): string => {
     const status = result.kind === 'incomplete'
       ? PROJECT_IMPORT_RESULT_COPY.incomplete

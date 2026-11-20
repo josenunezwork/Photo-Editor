@@ -21,6 +21,55 @@ export interface ProjectWaiting {
   readonly destination: ProjectWaitingDestination;
 }
 
+export interface ProjectWaitingPair {
+  readonly waiting: ProjectWaiting | null;
+  readonly secondaryWaiting: ProjectWaiting | null;
+}
+
+export function isProjectReviewWaitingPrioritized(waiting: ProjectWaiting | null): boolean {
+  return waiting?.destination.kind === 'review'
+    && (waiting.destination.section === 'ready' || waiting.destination.section === 'stopped');
+}
+
+/**
+ * Resolves the primary and optional secondary waiting signals shown on the project strip:
+ * 1. Live runs occupy the strip alone.
+ * 2. Freshly replaced originals surface ahead of a finished Ready/stopped review while keeping that review visible beside them.
+ * 3. Unkept Ready or stopped runs stay ahead of ordinary new photos so finished drafts are not forgotten.
+ * 4. Stale looks prompt retry before offering new photos.
+ * 5. New photos surface ahead of lingering checks while keeping the checks link beside them so neither signal hides the other.
+ */
+export function resolveProjectWaitingPair({
+  reviewWaiting,
+  staleWaiting,
+  visibleNewWaiting,
+  replacedOnlyMode = false,
+}: {
+  readonly reviewWaiting: ProjectWaiting | null;
+  readonly staleWaiting: ProjectWaiting | null | undefined;
+  readonly visibleNewWaiting: ProjectWaiting | null;
+  readonly replacedOnlyMode?: boolean;
+}): ProjectWaitingPair {
+  const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';
+  if (reviewIsLive) return { waiting: reviewWaiting, secondaryWaiting: null };
+  if (replacedOnlyMode && visibleNewWaiting) {
+    return { waiting: visibleNewWaiting, secondaryWaiting: reviewWaiting };
+  }
+  if (isProjectReviewWaitingPrioritized(reviewWaiting)) {
+    return { waiting: reviewWaiting, secondaryWaiting: null };
+  }
+  if (staleWaiting) {
+    return { waiting: reviewWaiting ?? staleWaiting, secondaryWaiting: null };
+  }
+  if (visibleNewWaiting) {
+    const secondary = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'checks'
+      ? reviewWaiting
+      : null;
+    return { waiting: visibleNewWaiting, secondaryWaiting: secondary };
+  }
+  return { waiting: reviewWaiting ?? null, secondaryWaiting: null };
+}
+
 export function projectWaitingMethodsFlow(destination: ProjectWaitingDestination): OpenProjectMethodsFlow | null {
   if (destination.kind === 'review') return { reviewJobId: destination.jobId, reviewSection: destination.section };
   if (destination.kind === 'stale-look') return { reviewJobId: null, staleLookId: destination.methodId };

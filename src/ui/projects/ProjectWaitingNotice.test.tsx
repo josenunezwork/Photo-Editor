@@ -30,8 +30,9 @@ function record(kind: 'kept' | 'undone' | 'changed' | 'skipped') {
 }
 
 function Notice({ inputs, importing = false, onOpen = vi.fn() }: { inputs: ProjectWaitingInputs; importing?: boolean; onOpen?: ReturnType<typeof vi.fn> }) {
-  const { waiting, dismissNewPhotos } = useProjectWaiting(project, inputs, !importing);
-  return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+  const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, inputs, !importing);
+  return waiting ? <ProjectWaitingNotice waiting={waiting} secondaryWaiting={secondaryWaiting}
+    onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
     onDismissNewPhotos={dismissNewPhotos} /> : null;
 }
 
@@ -58,9 +59,70 @@ it('uses the same review destination and follows Keep and Undo without using the
 
   record('skipped');
   rerender(show(5));
-  fireEvent.click(within(await screen.findByRole('group', { name: COPY.checks(1) })).getByRole('button', { name: COPY.reviewWaiting }));
+  const newAndChecks = await screen.findByRole('group', { name: COPY.newPhotos(2, looks[0].name) });
+  expect(within(newAndChecks).getByText(COPY.checks(1))).toBeTruthy();
+  fireEvent.click(within(newAndChecks).getByRole('button', { name: COPY.reviewWaiting, description: COPY.checks(1) }));
   expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: 'first', reviewSection: 'checks' });
   expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
+
+  fireEvent.click(within(newAndChecks).getByRole('button', { name: COPY.dismissNewPhotos }));
+  const checksOnly = await screen.findByRole('group', { name: COPY.checks(1) });
+  fireEvent.click(within(checksOnly).getByRole('button', { name: COPY.reviewWaiting }));
+  expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: 'first', reviewSection: 'checks' });
+  expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
+});
+
+it('surfaces newly dropped photos beside lingering checks and falls back cleanly after Dismiss across remounts', async () => {
+  const checkedIds = Array.from({ length: 16 }, (_, index) => `check-${index}`);
+  const freshIds = Array.from({ length: 5 }, (_, index) => `fresh-${index}`);
+  const catalogue: LibraryProject = {
+    id: 'catalogue-live', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [...checkedIds, ...freshIds].map(id => ({
+      id, title: `${id}.jpg`, width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+      layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id },
+    })),
+  };
+  const job = {
+    id: 'run-catalogue', status: 'succeeded', createdAt: 2, updatedAt: 2,
+    plan: {
+      kind: 'project-method-v1', recipeId: 'white', target: { kind: 'project', projectId: catalogue.id },
+      projectMethod: { projectCreatedAt: catalogue.createdAt, targets: checkedIds.map(documentRefId => ({ documentRefId })) },
+    },
+    batchSummary: { processed: 0, needsCheck: 16, nextOrdinal: 16 },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({
+    items: checkedIds.map((documentRefId, ordinal) => ({
+      ordinal, documentRefId, startedAt: 2, status: 'skipped', needsCheck: true,
+    } as unknown as AutomationJobItem)),
+    corruptCount: 0,
+  });
+
+  function LiveNotice({ onOpen }: { onOpen: ReturnType<typeof vi.fn> }) {
+    const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(catalogue, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} secondaryWaiting={secondaryWaiting}
+      onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+      onDismissNewPhotos={dismissNewPhotos} /> : null;
+  }
+
+  const onOpen = vi.fn();
+  const { unmount } = render(<LiveNotice onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.newPhotos(5, looks[0].name) });
+  expect(within(notice).getByText(COPY.checks(16))).toBeTruthy();
+
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(5) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: freshIds } });
+
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.reviewWaiting, description: COPY.checks(16) }));
+  expect(onOpen).toHaveBeenLastCalledWith({ reviewJobId: 'run-catalogue', reviewSection: 'checks' });
+
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.dismissNewPhotos }));
+  expect(await screen.findByRole('group', { name: COPY.checks(16) })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.applyToPhotos(5) })).toBeNull();
+
+  unmount();
+  render(<LiveNotice onOpen={onOpen} />);
+  expect(await screen.findByRole('group', { name: COPY.checks(16) })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.applyToPhotos(5) })).toBeNull();
 });
 
 it('opens a confirmation for exactly the uncovered photos and remembers when their reminder was dismissed', async () => {
@@ -128,8 +190,9 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   });
 
   function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
-    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
-    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+    const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} secondaryWaiting={secondaryWaiting}
+      onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
       onDismissNewPhotos={dismissNewPhotos} /> : null;
   }
 
@@ -197,8 +260,9 @@ it('drops a ready waiting prompt and re-offers the saved look as new when an unk
   });
 
   function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
-    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
-    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+    const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} secondaryWaiting={secondaryWaiting}
+      onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
       onDismissNewPhotos={dismissNewPhotos} /> : null;
   }
 
@@ -262,8 +326,9 @@ it('offers Apply to N new photos for replaced originals even while an earlier fi
   });
 
   function DynamicNotice({ current, onOpen }: { current: LibraryProject; onOpen: ReturnType<typeof vi.fn> }) {
-    const { waiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
-    return waiting ? <ProjectWaitingNotice waiting={waiting} onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
+    const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(current, { jobs: [job], looks }, true);
+    return waiting ? <ProjectWaitingNotice waiting={waiting} secondaryWaiting={secondaryWaiting}
+      onOpen={destination => onOpen(projectWaitingMethodsFlow(destination))}
       onDismissNewPhotos={dismissNewPhotos} /> : null;
   }
 

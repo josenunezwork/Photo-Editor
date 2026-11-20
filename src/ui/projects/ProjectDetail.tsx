@@ -1649,7 +1649,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestPhase !== null;
-  const { waiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
+  const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
   const waitingNotice = waiting ?? cullWaiting;
   const hasPhotos = project.documents.length > 0;
@@ -2028,6 +2028,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       </div>
 
       {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
+        secondaryWaiting={waiting ? secondaryWaiting : null}
         onDismissNewPhotos={() => {
           dismissNewPhotos();
           methodsTriggerRef.current?.focus({ preventScroll: true });
