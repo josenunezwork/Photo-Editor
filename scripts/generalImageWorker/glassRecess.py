@@ -246,7 +246,7 @@ def _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, s
     vert_env = 0.25 + 0.75 * ((1.0 - _glr_np.clip(gy, 0.0, 1.0)) ** 1.35)
     field = _glr_np.clip(band * vert_env, 0.0, 1.0).astype(_glr_np.float32)
 
-    # Physical indoor Fresnel glass reflectance (~0.009 linear peak at default reflection_strength=0.5),
+    # Physical indoor Fresnel glass reflectance (~0.0036 linear peak at default reflection_strength=0.20),
     # keeping dark recessed cavities rich and clear rather than washing them into milky grey haze.
     peak_lin = float(reflection_strength) * 0.018
     tint = _glr_np.array(
@@ -261,14 +261,14 @@ def glass_recess(
     pane_mask,
     light_dir="top-right",
     *,
-    depth_strength=0.66,
-    contact_strength=0.62,
-    glass_attenuation=0.38,
-    reflection_strength=0.50,
+    depth_strength=0.78,
+    contact_strength=0.72,
+    glass_attenuation=0.42,
+    reflection_strength=0.20,
     seed=0,
     min_pane_px=48,
-    erode_px=2,
-    feather_px=2.0,
+    erode_px=1,
+    feather_px=1.5,
     edit_mask=None,
 ):
     """Shade each glass pane component as a recessed interior behind real glass in one call.

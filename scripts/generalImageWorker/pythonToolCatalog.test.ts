@@ -160,7 +160,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     const glass = catalog.glassRecess!;
     expect(glass).toBeDefined();
     expect(glass.revision).toBe(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION);
-    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.66, contact_strength=0.62, glass_attenuation=0.38, reflection_strength=0.50, seed=0, min_pane_px=48, erode_px=2, feather_px=2.0, edit_mask=None)');
+    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.78, contact_strength=0.72, glass_attenuation=0.42, reflection_strength=0.20, seed=0, min_pane_px=48, erode_px=1, feather_px=1.5, edit_mask=None)');
     expect(glass.useWhen).toContain('First-line route');
     expect(glass.useWhen).toContain('connected pane');
     expect(glass.useWhen).toContain('darker back cavity');
