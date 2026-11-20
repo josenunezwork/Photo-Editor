@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1201e0b5f463fe2e0fa1d94f00bf37b76dcd3d6b",
-  "editorRevision": "1201e0b5f463fe2e0fa1d94f00bf37b76dcd3d6b",
+  "qualifiedBase": "c5d06b25eb103480916025be06aba081e89e4ec4",
+  "editorRevision": "c5d06b25eb103480916025be06aba081e89e4ec4",
   "files": [
     {
       "path": "index.html",
@@ -1701,8 +1701,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "7c6ae35ff991b26c893d1b29a19cf26adc58d7a4a4c160b7f76ba422ba88a64b",
-      "bytes": 230585
+      "sha256": "9c0807f4a0f0323b995478f2ccfc3a765c8b9046f38fb30e938b72c7ace52035",
+      "bytes": 233984
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -1776,13 +1776,13 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "22e43658dee9db0c0deed4e969ba72f2c7a0f32d332e3c13230a537c72bc67ce",
-      "bytes": 10449
+      "sha256": "836abcba58448be46fc05c5ad92c31744cfe770510e494a445af701378ef5980",
+      "bytes": 10789
     },
     {
       "path": "scripts/generalImageWorker/pythonToolCatalog.ts",
-      "sha256": "3f2966f6174b2796209871a8ca260ef042c15c951cf48068612652031bda94d7",
-      "bytes": 57459
+      "sha256": "20d86efe45ebe6f4c180283e4da69990eed146d87627072b0d26b5c22037e512",
+      "bytes": 61500
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -2961,8 +2961,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "fb1ea5552e7acde38e0ed2f50ecdf0987ca2e4c86a22b03ece4d8dc2874b7f22",
-      "bytes": 494371
+      "sha256": "97f11963ff92d3efc29d4e85acbde5ac78d7cdb7a0ae0419fb00548d49126458",
+      "bytes": 495925
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
@@ -2981,8 +2981,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageWorkingInput.ts",
-      "sha256": "afa07f7c69d68aba259bc26fc700b0e40869e88610d6e7779c07c6a5c136b7ca",
-      "bytes": 25013
+      "sha256": "ca247f9c03a957be8c0ef1b832aeb3fe43b5f756e7e5c498f2117d20f2dfe9dd",
+      "bytes": 27376
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageWorkingInputCopy.ts",
@@ -5406,8 +5406,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/localRepairInputProtocol.ts",
-      "sha256": "823a1d6d5e2a7c89a5c03c0101a13f5d166c6b6dac55bca1274815bddcdc69bb",
-      "bytes": 3963
+      "sha256": "93268c9875a038f6526947e071497a09d25e9d3e6645b4193ef8e3024ef26405",
+      "bytes": 3987
     },
     {
       "path": "src/lib/automation/generalImage/localRepairInputTypes.ts",
@@ -5781,13 +5781,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/repairInputProtocol.ts",
-      "sha256": "543d840a5dd50298a2f7bb66e325174ac17cbb40cf2656a0357970fb4ba11a09",
-      "bytes": 10147
+      "sha256": "7415368d4783a29902195b4a88f5509687e8cf3736dd7f70280066467f9aaf70",
+      "bytes": 12136
     },
     {
       "path": "src/lib/automation/generalImage/repairInputTypes.ts",
-      "sha256": "d82b72d97ec90d79b9b770a9f8645515d46a03f00bb9ee3640ee2bbc16f14c78",
-      "bytes": 3500
+      "sha256": "ad00024ff95c44c207fa3608756dc57f74eff62bb04e8ec69d7cde921adfc794",
+      "bytes": 3845
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
