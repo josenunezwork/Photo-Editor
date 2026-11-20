@@ -25,6 +25,8 @@ export interface EvalTaskDefinition {
   readonly id: string;
   readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant';
   readonly photoPaths: readonly string[];
+  /** Optional local reference photos attached and disclosed to the image service (ADR 0164). */
+  readonly referencePhotoPaths?: readonly string[];
   readonly prompt: string;
   readonly approvedArea: EvalApprovedArea;
   /** Target area used to measure outside-target pixel deltas when approvedArea is "engine-finds-it". */
@@ -142,6 +144,7 @@ export interface RecordedImageEditCall {
   readonly targetRegionId: string | null;
   readonly targetRects: readonly EvalBox[] | null;
   readonly hasReference: boolean;
+  readonly approvedReferenceDigests?: readonly string[] | null;
   readonly hasWorkingInput: boolean;
   readonly hasRepairInput: boolean;
   readonly reservedMicros: number;
@@ -231,6 +234,8 @@ export interface EvalTaskRunRecord {
   readonly startedAt: string;
   readonly finishedAt: string;
   readonly sourcePhoto: string;
+  readonly referencePhotos?: readonly string[];
+  readonly sentApprovedReferenceDigests?: readonly string[];
   readonly sourceWidth: number;
   readonly sourceHeight: number;
   readonly workingWidth: number;

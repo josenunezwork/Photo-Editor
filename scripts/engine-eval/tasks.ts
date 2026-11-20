@@ -86,6 +86,18 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
     if (!Array.isArray(item.photoPaths) || item.photoPaths.length === 0 || !item.photoPaths.every(p => typeof p === 'string' && p.trim().length > 0)) {
       throw new Error(`Task ${item.id}: photoPaths must be a non-empty array of strings.`);
     }
+    const referencePhotoPaths = item.referencePhotoPaths === undefined
+      ? undefined
+      : (() => {
+          if (
+            !Array.isArray(item.referencePhotoPaths)
+            || item.referencePhotoPaths.length === 0
+            || !item.referencePhotoPaths.every(p => typeof p === 'string' && p.trim().length > 0)
+          ) {
+            throw new Error(`Task ${item.id}: referencePhotoPaths must be a non-empty array of strings when present.`);
+          }
+          return Object.freeze(item.referencePhotoPaths.map(p => p.trim()));
+        })();
     if (typeof item.prompt !== 'string' || item.prompt.trim().length === 0 || item.prompt.length > 4000) {
       throw new Error(`Task ${item.id}: prompt must be 1 to 4000 characters.`);
     }
@@ -111,6 +123,7 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       id: item.id,
       category: item.category as EvalTaskDefinition['category'],
       photoPaths: Object.freeze(item.photoPaths.map(p => p.trim())),
+      ...(referencePhotoPaths ? { referencePhotoPaths } : {}),
       prompt: item.prompt.trim(),
       approvedArea,
       ...(evaluationTargetBoxes ? { evaluationTargetBoxes } : {}),
