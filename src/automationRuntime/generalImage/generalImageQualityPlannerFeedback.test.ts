@@ -99,13 +99,45 @@ describe('retained localized QA planner feedback', () => {
     expect(feedback.match(/critical\/high/gu)).toHaveLength(2);
     expect(feedback.match(/intentional-or-valid nonissue/gu)).toHaveLength(2);
     expect(feedback).toContain('VALID-FEATURE'); expect(feedback).toContain('SOURCE-9');
-    expect(feedback).toContain('10 further localized findings omitted.');
+    expect(feedback).toContain('5 further localized findings omitted.');
+    expect(feedback).toContain('Additional open defect boxes:');
     expect(feedback).toContain('…');
     for (const line of feedback.split('\n').filter(value => value.startsWith('req='))) {
       const observations = /source=("(?:[^"\\]|\\.)*") candidate=("(?:[^"\\]|\\.)*")$/u.exec(line);
       expect(observations).not.toBeNull();
       expect(() => JSON.parse(observations![1])).not.toThrow(); expect(() => JSON.parse(observations![2])).not.toThrow();
     }
+  });
+
+  it('delivers all 4 open defect boxes with pixel coordinates when 2 mandatory nonissue plate checks are also present', () => {
+    const defects: GeneralImageQualityFinding[] = [
+      { ...inherited, bbox: { x: 0.312, y: 0.224, width: 0.088, height: 0.369 }, origin: 'introduced', severity: 'major', candidateObservation: 'Uneven grey blotch on left side panel.' },
+      { ...inherited, bbox: { x: 0.405, y: 0.215, width: 0.025, height: 0.04 }, origin: 'introduced', severity: 'major', candidateObservation: 'Bright white specks on upper-left bezel.' },
+      { ...inherited, bbox: { x: 0.44, y: 0.42, width: 0.06, height: 0.04 }, origin: 'inherited', severity: 'minor', candidateObservation: 'Dark smudge left of lock 2.' },
+      { ...inherited, bbox: { x: 0.44, y: 0.51, width: 0.06, height: 0.04 }, origin: 'inherited', severity: 'minor', candidateObservation: 'Dark smudge left of lock 3.' },
+    ];
+    const plate1: GeneralImageQualityFinding = { ...validFeature, bbox: { x: 0.5, y: 0.25, width: 0.125, height: 0.0625 }, candidateObservation: 'U.S. MAIL plate intact.' };
+    const plate2: GeneralImageQualityFinding = { ...validFeature, bbox: { x: 0.625, y: 0.375, width: 0.0625, height: 0.0625 }, candidateObservation: 'Door tag 1 intact.' };
+    const e = entry('repair', 'candidate-1', [plate1, ...defects, plate2]);
+    // Scale to 1000x1000 working coordinates (512px downsampled preview) to verify exact pixel coordinate formatting.
+    const scaledContext: GeneralImageQualityReviewContext = {
+      ...e.candidate.qualityReviewContext!,
+      sourceWidth: 1000,
+      sourceHeight: 1000,
+      detailAvailability: 'unavailable',
+      views: e.candidate.qualityReviewContext!.views.map(v => ({ ...v, width: 512, height: 512, scale: 'downsampled' as const, sourceRect: { x: 0, y: 0, width: 1000, height: 1000 } })),
+    };
+    const scaledEntry: Entry = { ...e, candidate: { ...e.candidate, qualityReviewContext: scaledContext } };
+    const feedback = generalImageQualityPlannerFeedback({ ...input([scaledEntry]), sourceWidth: 1000, sourceHeight: 1000 });
+    expect(feedback).toContain('px=[312:400,224:593]');
+    expect(feedback).toContain('px=[405:430,215:255]');
+    expect(feedback).toContain('px=[440:500,420:460]');
+    expect(feedback).toContain('px=[440:500,510:550]');
+    expect(feedback).not.toContain('further localized findings omitted');
+    expect(feedback).toContain('Verified clean — keep untouched: [500:625,250:313], [625:688,375:438]');
+    // Larger introduced major defect appears ahead of smaller introduced major defect, which appears ahead of minor defects.
+    expect(feedback.indexOf('px=[312:400,224:593]')).toBeLessThan(feedback.indexOf('px=[405:430,215:255]'));
+    expect(feedback.indexOf('px=[405:430,215:255]')).toBeLessThan(feedback.indexOf('px=[440:500,420:460]'));
   });
 
   it('keeps clipped Unicode observations well formed and rejects a candidate-history scan', () => {
