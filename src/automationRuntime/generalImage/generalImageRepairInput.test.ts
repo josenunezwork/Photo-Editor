@@ -4,7 +4,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImage
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationRequest, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
-import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImagePixels, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { GeneralImageWorkingInputs, preservesGeneralImageWorkingInput, type GeneralImageWorkingContext } from './generalImageWorkingInput';
 import { fitsGeneralImageRepairInput } from './generalImageRepairFootprint';

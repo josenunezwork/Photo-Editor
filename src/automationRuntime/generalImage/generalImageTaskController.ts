@@ -1768,7 +1768,7 @@ export function createGeneralImageTaskController(
     || (repairBrief.source === 'result' && !input?.sharePreviews) ? '' : repairBrief.text;
   const plannerNote = () => transientNote === null || (transientNote.source === 'result' && !input?.sharePreviews) ? '' : transientNote.text;
 
-  /** Minimal running-best accessor for images["previous-candidate"] when Rank 1 best-candidate tracking is not yet wired separately. */
+  /** Running-best accessor for images["previous-candidate"] so follow-up experiments build on the best reviewed candidate rather than a regressed latest attempt. */
   const bestCandidate = (): GeneralImageCandidate | null => selectRunningBestCandidate({
     incumbent: currentIncumbent(),
     bestEffortPick: bestEffortNow()?.pick?.candidate ?? null,
