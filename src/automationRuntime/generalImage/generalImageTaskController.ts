@@ -49,6 +49,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { measureGeneralImagePartialApplication, formatPartialApplicationCriticFeedback, formatPartialApplicationPlannerFeedback, type PartialApplicationDiagnostics } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS } from '@/lib/automation/generalImage/findingScopedFootprint';
 import type { GeneralImageRepairSelection, GeneralImageLocalRepairSelection } from './generalImageRepairInput';
 import { GENERAL_IMAGE_REPAIR_INPUT_COPY as REPAIR_COPY } from './generalImageRepairInputCopy';
 import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
@@ -2044,7 +2045,25 @@ export function createGeneralImageTaskController(
     if (!live(run) || revision !== view.intentRevision) return null;
     const verifiedFactsTarget = input.sharePreviews && partialRepairTarget?.verifiedFacts ? partialRepairTarget.verifiedFacts : null;
     const verifiedFactsText = verifiedFactsTarget ? formatGeneralImageVerifiedFactsFeedback(verifiedFactsTarget) : '';
-    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const openRepairFindingBoxesText = (() => {
+      if (!input.sharePreviews || !partialRepairTarget?.qualityEvidence || !findingAlias) return '';
+      const w = partialRepairTarget.pixels.width;
+      const h = partialRepairTarget.pixels.height;
+      const open = partialRepairTarget.qualityEvidence.findings
+        .filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none' && finding.bbox.width > 0 && finding.bbox.height > 0)
+        .slice(0, GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxBoxes);
+      if (open.length === 0) return '';
+      const r4 = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 10_000) / 10_000;
+      const entries = open.map(finding => {
+        const x0 = Math.min(w - 1, Math.max(0, Math.floor(finding.bbox.x * w)));
+        const y0 = Math.min(h - 1, Math.max(0, Math.floor(finding.bbox.y * h)));
+        const x1 = Math.min(w, Math.max(x0 + 1, Math.ceil((finding.bbox.x + finding.bbox.width) * w)));
+        const y1 = Math.min(h, Math.max(y0 + 1, Math.ceil((finding.bbox.y + finding.bbox.height) * h)));
+        return `${finding.category}(${finding.severity}) norm=[${r4(finding.bbox.x)},${r4(finding.bbox.y)},${r4(finding.bbox.width)},${r4(finding.bbox.height)}] px=[${x0},${y0},${x1},${y1}]`;
+      });
+      return `Open repair finding boxes for images["${findingAlias}"] (limit local refinement to these boxes): ${entries.join('; ')}.`;
+    })();
+    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, openRepairFindingBoxesText, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     const directionFeedback = plannerDirectionFeedback();
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const fixedPreviews = [...shared, ...(currentPreview ? [currentPreview] : []), ...(parentPreview ? [parentPreview] : [])];

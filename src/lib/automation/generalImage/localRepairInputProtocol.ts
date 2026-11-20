@@ -9,7 +9,7 @@ export function parseGeneralImageLocalRepairInputCapability(value: unknown): Gen
   return parsed ? Object.freeze({ ...parsed, version: SCHEMA }) : null;
 }
 export function parseGeneralImageLocalRepairInputPlanningContext(value: unknown): GeneralImageLocalRepairInputPlanningContext | null {
-  const v = readExactDataRecord(value, { required: ['version', 'sourceAssetId', 'parentAssetId', 'verdict', 'summary', 'issues'] });
+  const v = readExactDataRecord(value, { required: ['version', 'sourceAssetId', 'parentAssetId', 'verdict', 'summary', 'issues'], optional: ['findings'] });
   if (!v || v.version !== SCHEMA || v.parentAssetId !== 'source' && v.parentAssetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID) return null;
   const { parentAssetId, ...rest } = v;
   const parsed = parseGeneralImageRepairInputPlanningContext({ ...rest, version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA });

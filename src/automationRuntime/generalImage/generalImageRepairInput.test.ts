@@ -99,4 +99,63 @@ describe('actual reviewed REPAIR input', () => {
     expect(fitsGeneralImageRepairInput(large, f.output)).toBe(false);
     expect(fitsGeneralImageRepairInput(large, { ...f.output, effectiveMaskSha256: f.output.protectionMaskSha256 })).toBe(true);
   });
+  it('passes open critic repair findings with normalized and pixel boxes through repairPlanning and localRepairPlanning', async () => {
+    const f = await setup();
+    const withFindings: GeneralImageCandidate = {
+      ...f.candidate,
+      qualityEvidence: {
+        version: 'general-image-localized-quality-v1',
+        viewSetDigest: 'e'.repeat(64),
+        findings: [
+          {
+            requirementId: 'one',
+            viewIds: ['quality-view-0', 'quality-view-1'],
+            bbox: { x: 0, y: 0, width: 0.5, height: 1 },
+            category: 'texture',
+            sourceObservation: 'Clean grey panel.',
+            candidateObservation: 'Faint ghost outline remains.',
+            origin: 'introduced',
+            disposition: 'defect',
+            severity: 'minor',
+            confidence: 'high',
+            suggestedIntervention: 'local-compositing',
+          },
+          {
+            requirementId: 'one',
+            viewIds: ['quality-view-0', 'quality-view-1'],
+            bbox: { x: 0.5, y: 0, width: 0.5, height: 1 },
+            category: 'geometry',
+            sourceObservation: 'Crisp plate.',
+            candidateObservation: 'Plate stays crisp.',
+            origin: 'intentional-or-valid',
+            disposition: 'nonissue',
+            severity: 'none',
+            confidence: 'high',
+            suggestedIntervention: 'none',
+          },
+        ],
+      },
+    };
+    f.settle();
+    const planned = f.state.repairPlanning(withFindings, context);
+    expect(planned?.findings).toEqual([
+      {
+        category: 'texture',
+        severity: 'minor',
+        bbox: [0, 0, 0.5, 1],
+        pixelBox: [0, 0, 2, 1],
+        observation: 'Faint ghost outline remains.',
+      },
+    ]);
+    const localPlanned = f.state.localRepairPlanning(withFindings, {
+      taskId: context.taskId,
+      intentEpoch: context.intentEpoch,
+      source,
+      mask: permission,
+      scopeDigest: f.output.scopeDigest,
+      outputId: 'source',
+      candidate: { id: 'source', pixels: source },
+    });
+    expect(localPlanned.findings).toEqual(planned?.findings);
+  });
 });

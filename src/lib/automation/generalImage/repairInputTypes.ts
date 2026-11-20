@@ -5,12 +5,20 @@ export const GENERAL_IMAGE_REPAIR_INPUT_SCHEMA = 'general-image-repair-input-v1'
 export const GENERAL_IMAGE_REPAIR_ASSET_ID = 'REPAIR' as const;
 export const GENERAL_IMAGE_REPAIR_INPUT_PURPOSE = 'reviewed-repair' as const;
 export interface GeneralImageRepairInputCapability { readonly version: typeof GENERAL_IMAGE_REPAIR_INPUT_SCHEMA; readonly ready: boolean }
+export interface GeneralImageRepairFinding {
+  readonly category: string;
+  readonly severity: 'minor' | 'major' | 'critical';
+  readonly bbox: readonly [number, number, number, number];
+  readonly pixelBox: readonly [number, number, number, number];
+  readonly observation: string;
+}
 export interface GeneralImageRepairInputPlanningContext {
   readonly version: typeof GENERAL_IMAGE_REPAIR_INPUT_SCHEMA;
   readonly sourceAssetId: typeof GENERAL_IMAGE_REPAIR_ASSET_ID;
   readonly verdict: 'revise';
   readonly summary: string;
   readonly issues: readonly string[];
+  readonly findings?: readonly GeneralImageRepairFinding[];
 }
 /** Actual canonical REVISE is separate from acceptance and confers no incumbent or native authority. */
 export interface GeneralImageRepairReviewReceipt {

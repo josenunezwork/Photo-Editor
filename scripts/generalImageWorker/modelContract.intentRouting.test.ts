@@ -263,4 +263,24 @@ describe('intent-split planner and critic guidance', () => {
     }));
     expect(glassWithRefImageOff.turnGuidance).not.toContain('match the reference’s glass treatment');
   });
+
+  it('steers overlay-text residue repairs to refine the reviewed candidate with original as the map and states the general rule across intents', () => {
+    const repairOverlay = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[4]!.prompt, {
+      step: 2,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      feedback: 'Removed the red text, but faint ghost outlines and mottling remain on the lower-right grey panel and white backdrop.',
+    }));
+    expect(repairOverlay.turnGuidance).toContain('refine_overlay_residue');
+    expect(repairOverlay.turnGuidance).toContain('images["previous-candidate"]');
+    expect(repairOverlay.turnGuidance).toContain('images["REPAIR"]');
+    expect(repairOverlay.turnGuidance).toContain('images[context["sourceAssetId"]]');
+    expect(repairOverlay.turnGuidance).toContain('cited finding boxes');
+    expect(repairOverlay.turnGuidance).toContain('Do NOT restart text removal from the source');
+
+    // The general "refine the best candidate, use the original as the map" rule applies across intents in role-static planner instructions.
+    const generalTask = prepareGeneralImageModelContract(makePlannerRequest('Replace the old logo on the truck.'));
+    expect(generalTask.instructions).toContain('refine that best candidate as the base and use the original (images[context["sourceAssetId"]]) as the map');
+    expect(generalTask.instructions).toContain('instead of discarding the candidate and starting over from the source');
+    expect(repairOverlay.instructions).toBe(generalTask.instructions);
+  });
 });

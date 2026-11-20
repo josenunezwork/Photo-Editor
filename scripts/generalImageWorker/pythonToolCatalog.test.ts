@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -193,5 +193,22 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect((overview as Record<string, unknown>).compositeFloorShadow).not.toHaveProperty('handoff');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME);
     for (const key of ['floorPixels', 'changedPixels', 'shadowPixels', 'meanDarkening', 'maxDarkening', 'meanLumaDelta', 'maxChannelDelta']) expect(source).toContain(`"${key}":`);
+  });
+
+  it('advertises refine_overlay_residue for refining ghost outlines and mottling on a reviewed candidate using the original as the map', () => {
+    const helper = catalog.refineOverlayResidue!;
+    expect(helper).toBeDefined();
+    expect(helper.revision).toBe(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION);
+    expect(helper.call).toContain('refine_overlay_residue(base_rgba, source_rgba, overlay_mask, *, edit_mask=None, boxes=None, overlay_color="auto", antialias_px=5, protect_mask=None, clean_white_backdrop=True)');
+    expect(helper.useWhen).toContain('images["previous-candidate"] or images["REPAIR"]');
+    expect(helper.useWhen).toContain('source_rgba as the exact letter-footprint map');
+    expect(helper.useWhen).toContain('instead of starting over from the source');
+    expect(helper.inputs).toContain('boxes:');
+    const overview = describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
+    expect(overview).toHaveProperty('refineOverlayResidue');
+    expect((overview as Record<string, unknown>).refineOverlayResidue).not.toHaveProperty('returns');
+    expect((overview as Record<string, unknown>).refineOverlayResidue).not.toHaveProperty('handoff');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME);
+    for (const key of ['footprintPixels', 'residuePixelsFound', 'residuePixelsFixed', 'maxDeltaBefore', 'maxDeltaAfter', 'boxFiltered']) expect(source).toContain(`"${key}":`);
   });
 });

@@ -3,7 +3,8 @@ import type { GeneralImageContinuationParent } from './generalImageContinuationR
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInputPlanningContext } from '@/lib/automation/generalImage/localRepairInputTypes';
 import { type GeneralImageLocalRepairSelection, activateGeneralImageRepairSelection, generalImageRepairBase, generalImageRepairReviewFor, type GeneralImageRepairSelection } from './generalImageRepairInput';
 import { fitsGeneralImageRepairInput } from './generalImageRepairFootprint';
-import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, type GeneralImageRepairReviewReceipt, type GeneralImageRepairInputPlanningContext } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, type GeneralImageRepairFinding, type GeneralImageRepairReviewReceipt, type GeneralImageRepairInputPlanningContext } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { generalImageWorkingContextKey as contextKey, generalImageWorkingPixelDigest as pixelDigest, generalImageWorkingScope as scopeFor, sameGeneralImageWorkingIds as sameIds, type GeneralImageWorkingContext } from './generalImageWorkingScope';
 import { preservesGeneralImageWorkingInput } from './generalImageWorkingScope';
 export { preservesGeneralImageWorkingInput } from './generalImageWorkingScope';
@@ -28,6 +29,37 @@ export interface GeneralImageNativeBaseSelection {
   readonly candidatePixelDigest: string; readonly candidatePngDigest: string;
   readonly isCurrent: () => boolean;
 }
+const REPAIR_FINDING_RANK: Readonly<Record<string, number>> = { critical: 3, major: 2, minor: 1 };
+
+function repairFindingsFor(candidate: GeneralImageCandidate): readonly GeneralImageRepairFinding[] | undefined {
+  const raw = candidate.qualityEvidence?.findings;
+  if (!raw || raw.length === 0) return undefined;
+  const width = candidate.pixels.width;
+  const height = candidate.pixels.height;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return undefined;
+  const round4 = (value: number) => Math.round(Math.max(0, Math.min(1, value)) * 10_000) / 10_000;
+  const out = raw
+    .map((finding, index) => ({ finding, index }))
+    .filter(({ finding }) => finding.disposition !== 'nonissue' && finding.severity !== 'none' && finding.bbox.width > 0 && finding.bbox.height > 0)
+    .sort((left, right) => (REPAIR_FINDING_RANK[right.finding.severity] ?? 0) - (REPAIR_FINDING_RANK[left.finding.severity] ?? 0) || left.index - right.index)
+    .slice(0, GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxBoxes)
+    .map(({ finding }) => {
+      const x0 = Math.min(width - 1, Math.max(0, Math.floor(finding.bbox.x * width)));
+      const y0 = Math.min(height - 1, Math.max(0, Math.floor(finding.bbox.y * height)));
+      const x1 = Math.min(width, Math.max(x0 + 1, Math.ceil((finding.bbox.x + finding.bbox.width) * width)));
+      const y1 = Math.min(height, Math.max(y0 + 1, Math.ceil((finding.bbox.y + finding.bbox.height) * height)));
+      const observation = finding.candidateObservation.replace(/\s+/gu, ' ').trim().slice(0, 400);
+      return Object.freeze({
+        category: finding.category,
+        severity: finding.severity as GeneralImageRepairFinding['severity'],
+        bbox: Object.freeze([round4(finding.bbox.x), round4(finding.bbox.y), round4(finding.bbox.width), round4(finding.bbox.height)] as const),
+        pixelBox: Object.freeze([x0, y0, x1, y1] as const),
+        observation: observation || finding.category,
+      });
+    });
+  return out.length > 0 ? Object.freeze(out) : undefined;
+}
+
 /** Only live worker output and actual critic acceptance can supply CURRENT; view/history metadata cannot recreate these entries. */
 export class GeneralImageWorkingInputs {
   private readonly records = new Map<string, RecordEntry>();
@@ -110,7 +142,8 @@ export class GeneralImageWorkingInputs {
   repairPlanning(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): GeneralImageRepairInputPlanningContext | undefined {
     if (!this.repairAvailable(candidate, context)) return undefined;
     const review = this.records.get(candidate!.id)!.repair!;
-    return Object.freeze({ version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues });
+    const findings = repairFindingsFor(candidate!);
+    return Object.freeze({ version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues, ...(findings ? { findings } : {}) });
   }
   async activateRepair(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number, regions?: readonly GeneralImageRegionResource[]): Promise<GeneralImageRepairSelection | null> {
     const record = this.records.get(candidate.id); const review = record?.repair; const revision = this.repairSelectionRevision;
@@ -141,7 +174,8 @@ export class GeneralImageWorkingInputs {
   }
   localRepairPlanning(candidate: GeneralImageCandidate, parent: GeneralImageContinuationParent): GeneralImageLocalRepairInputPlanningContext {
     const review = this.records.get(candidate.id)!.repair!;
-    return { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, parentAssetId: parent.outputId === 'source' ? 'source' : GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues };
+    const findings = repairFindingsFor(candidate);
+    return { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, parentAssetId: parent.outputId === 'source' ? 'source' : GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues, ...(findings ? { findings } : {}) };
   }
   async activateLocalRepair(candidate: GeneralImageCandidate, parent: GeneralImageContinuationParent, context: GeneralImageWorkingContext, candidates: () => readonly GeneralImageCandidate[], worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number): Promise<GeneralImageLocalRepairSelection | null> {
     const record = this.records.get(candidate.id); const review = record?.repair; const revision = this.repairSelectionRevision;

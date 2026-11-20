@@ -3,7 +3,7 @@ import { decodeGeneralImagePixels } from './pixels';
 import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX, validGeneralImageFindingBoxes } from './findingScopedFootprint';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageInspectionRect, type GeneralImagePixels } from './types';
 import { parseGeneralImageWorkingScope } from './workingInputProtocol';
-import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA as SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE as PURPOSE, type GeneralImageRepairInputCapability, type GeneralImageRepairInputPlanningContext, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation, type GeneralImageRepairServiceInput, type GeneralImageRepairFootprintPayload, type GeneralImageRepairFootprintBase } from './repairInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA as SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE as PURPOSE, type GeneralImageRepairFinding, type GeneralImageRepairInputCapability, type GeneralImageRepairInputPlanningContext, type GeneralImageRepairReviewReceipt, type GeneralImageRepairActivationRequest, type GeneralImageRepairActivation, type GeneralImageRepairServiceInput, type GeneralImageRepairFootprintPayload, type GeneralImageRepairFootprintBase } from './repairInputTypes';
 
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const nullableHash = (value: unknown): value is string | null => value === null || hash(value);
@@ -30,11 +30,38 @@ export function parseGeneralImageRepairInputCapability(value: unknown): GeneralI
   const v = readExactDataRecord(value, { required: ['version', 'ready'] });
   return v?.version === SCHEMA && typeof v.ready === 'boolean' ? Object.freeze({ version: SCHEMA, ready: v.ready }) : null;
 }
+const REPAIR_FINDING_SEVERITIES: ReadonlySet<string> = new Set(['minor', 'major', 'critical']);
+function parseRepairFindings(value: unknown): readonly GeneralImageRepairFinding[] | null {
+  const items = readDenseDataArray(value, GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxBoxes);
+  if (!items) return null;
+  const out: GeneralImageRepairFinding[] = [];
+  for (const item of items) {
+    const rec = readExactDataRecord(item, { required: ['category', 'severity', 'bbox', 'pixelBox', 'observation'] });
+    if (!rec || !text(rec.category, 64) || typeof rec.severity !== 'string' || !REPAIR_FINDING_SEVERITIES.has(rec.severity) || !text(rec.observation, 400)) return null;
+    const rawBbox = readDenseDataArray(rec.bbox, 4);
+    const rawPixel = readDenseDataArray(rec.pixelBox, 4);
+    if (!rawBbox || rawBbox.length !== 4 || !rawPixel || rawPixel.length !== 4) return null;
+    if (!rawBbox.every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)) return null;
+    if ((rawBbox[2] as number) <= 0 || (rawBbox[3] as number) <= 0) return null;
+    if (!rawPixel.every(count)) return null;
+    if ((rawPixel[2] as number) <= (rawPixel[0] as number) || (rawPixel[3] as number) <= (rawPixel[1] as number)) return null;
+    out.push(Object.freeze({
+      category: rec.category,
+      severity: rec.severity as GeneralImageRepairFinding['severity'],
+      bbox: Object.freeze([rawBbox[0] as number, rawBbox[1] as number, rawBbox[2] as number, rawBbox[3] as number] as const),
+      pixelBox: Object.freeze([rawPixel[0] as number, rawPixel[1] as number, rawPixel[2] as number, rawPixel[3] as number] as const),
+      observation: rec.observation,
+    }));
+  }
+  return Object.freeze(out);
+}
 export function parseGeneralImageRepairInputPlanningContext(value: unknown): GeneralImageRepairInputPlanningContext | null {
-  const v = readExactDataRecord(value, { required: ['version', 'sourceAssetId', 'verdict', 'summary', 'issues'] });
+  const v = readExactDataRecord(value, { required: ['version', 'sourceAssetId', 'verdict', 'summary', 'issues'], optional: ['findings'] });
   const findings = v ? issues(v.issues) : null;
+  const localized = v && v.findings !== undefined ? parseRepairFindings(v.findings) : undefined;
+  if (v && v.findings !== undefined && !localized) return null;
   return v?.version === SCHEMA && v.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID && v.verdict === 'revise' && text(v.summary, 4000) && findings
-    ? Object.freeze({ version: SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: v.summary, issues: findings }) : null;
+    ? Object.freeze({ version: SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: v.summary, issues: findings, ...(localized && localized.length > 0 ? { findings: localized } : {}) }) : null;
 }
 export function parseGeneralImageRepairReviewReceipt(value: unknown): GeneralImageRepairReviewReceipt | null {
   const v = readExactDataRecord(value, { required: ['version', 'purpose', 'verdict', 'taskId', 'intentEpoch', 'outputId', 'reviseReviewId', 'reviewSequence', 'scopeDigest', 'candidatePixelDigest', 'candidatePngDigest', 'effectiveMaskSha256', 'reviewInputDigest', 'routingPolicyId', 'route', 'model', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds'] });

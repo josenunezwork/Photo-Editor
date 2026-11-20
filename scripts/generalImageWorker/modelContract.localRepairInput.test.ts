@@ -50,6 +50,15 @@ describe('reviewed local repair integration model contract', () => {
     const request = { ...ready, localRepairInput: { ...hint, parentAssetId }, previews: [...ready.previews, ...(parentAssetId === 'source' ? [] : [parentPreview])] };
     const contract = prepareGeneralImageModelContract(request), metadata = modelMetadata(contract);
     expect(metadata.localRepairInput).toEqual({ ...hint, parentAssetId, accepted: false, incumbent: false });
+    const withFindings = {
+      ...request,
+      localRepairInput: {
+        ...hint,
+        parentAssetId,
+        findings: [{ category: 'texture', severity: 'minor' as const, bbox: [0.1, 0.2, 0.3, 0.4] as const, pixelBox: [80, 80, 320, 240] as const, observation: 'Faint ghost outline.' }],
+      },
+    };
+    expect(modelMetadata(prepareGeneralImageModelContract(withFindings)).localRepairInput.findings).toEqual(withFindings.localRepairInput.findings);
     expect(metadata.experimentContract.context.sourceAssetId).toBe('source');
     expect(metadata.goal).toBe(base.goal); expect(metadata.requirements).toEqual(base.requirements);
     expect(modelText(contract)).toContain('useful but unaccepted canonically reviewed REVISE proposal');

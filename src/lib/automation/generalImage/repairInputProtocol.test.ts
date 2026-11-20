@@ -64,6 +64,11 @@ describe('separate canonically reviewed REPAIR wire contracts', () => {
   it('exposes only a bounded advisory planner context and a distinct explicit capability', () => {
     const context = { version: SCHEMA, sourceAssetId: 'REPAIR', verdict: 'revise', summary: review.summary, issues: review.issues };
     expect(parseGeneralImageRepairInputPlanningContext(context)).toEqual(context);
+    const finding = { category: 'texture', severity: 'minor' as const, bbox: [0.15, 0.5, 0.27, 0.28] as const, pixelBox: [150, 500, 420, 780] as const, observation: 'Faint ghost outline on the lower-right grey panel.' };
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [finding] })).toEqual({ ...context, findings: [finding] });
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [{ ...finding, pixelBox: [420, 500, 150, 780] }] })).toBeNull();
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: [{ ...finding, bbox: [-0.1, 0.5, 0.2, 0.2] }] })).toBeNull();
+    expect(parseGeneralImageRepairInputPlanningContext({ ...context, findings: Array(5).fill(finding) })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, reviseReviewId: review.reviseReviewId })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, sourceAssetId: 'output' })).toBeNull();
     expect(parseGeneralImageRepairInputPlanningContext({ ...context, issues: Array(1) })).toBeNull();
