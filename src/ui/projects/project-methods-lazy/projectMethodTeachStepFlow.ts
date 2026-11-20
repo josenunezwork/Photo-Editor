@@ -75,8 +75,8 @@ export interface TeachStepPhotoExample {
   readonly title: string;
   readonly split: 'sample' | 'heldOut';
   readonly positive: boolean;
-  /** Reason code in `1..15` (`CAPABILITY_VERDICT_REASONS`) used when `kind === 'verdict'` and `positive === true`. */
-  readonly verdictReasonCode: number;
+  /** Reason code in `1..15` (`CAPABILITY_VERDICT_REASONS`), or `null` when unset and requiring explicit choice. */
+  readonly verdictReasonCode: number | null;
   /** Rough cover box in source pixels for positive `exclusion-mask` / `subject-mask` examples. */
   readonly box: CapabilityMaskBox | null;
   readonly width: number;
@@ -95,6 +95,7 @@ export interface TeachStepSplitDiagnostics {
   readonly heldOutPositives: number;
   readonly heldOutNegatives: number;
   readonly missingBoxes: readonly string[];
+  readonly missingVerdictReasons: readonly string[];
   readonly cornerLogoNudge: boolean;
   readonly blocker:
     | 'too-few-photos'
@@ -103,6 +104,7 @@ export interface TeachStepSplitDiagnostics {
     | 'missing-held-out-positive'
     | 'missing-held-out-negative'
     | 'missing-boxes'
+    | 'missing-verdict-reasons'
     | null;
 }
 
@@ -194,7 +196,7 @@ export function clearLastCapabilityAuthoringRun(projectId: string, runId: string
 export function defaultTeachStepKindForGroup(groupKind: ProjectMethodNeedCheckGroupKind): {
   readonly defaultKind: TeachStepKind;
   readonly offersSubjectCutoutChoice: boolean;
-  readonly defaultVerdictReasonCode: number;
+  readonly defaultVerdictReasonCode: number | null;
 } {
   if (
     groupKind === 'margin-text'
@@ -204,16 +206,45 @@ export function defaultTeachStepKindForGroup(groupKind: ProjectMethodNeedCheckGr
   ) {
     return { defaultKind: 'exclusion-mask', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 5 };
   }
+  if (groupKind === 'overlay-text' || groupKind === 'possible-overlay-text') {
+    return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 5 };
+  }
   if (groupKind === 'no-product-found' || groupKind === 'outline-uncertain') {
-    return { defaultKind: 'verdict', offersSubjectCutoutChoice: true, defaultVerdictReasonCode: 9 };
+    // Ambiguous cutout refusals never invent a specific reason (like glare); leave unset and require choice.
+    return { defaultKind: 'verdict', offersSubjectCutoutChoice: true, defaultVerdictReasonCode: null };
   }
   if (groupKind === 'multiple-products') {
-    return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 13 };
+    return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 2 };
   }
   if (groupKind === 'busy-background') {
     return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 4 };
   }
-  return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 15 };
+  if (groupKind === 'cropped-at-edge') {
+    return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: 6 };
+  }
+  return { defaultKind: 'verdict', offersSubjectCutoutChoice: false, defaultVerdictReasonCode: null };
+}
+
+/**
+ * Picks an honest default verdict reason for one held example from its recorded verdict or group kind,
+ * or returns `null` (requiring an explicit choice) when no single reason is clearly implied.
+ */
+export function defaultVerdictReasonCodeForPhoto(
+  groupKind: ProjectMethodNeedCheckGroupKind | undefined,
+  title: string,
+  fallbackReasonCode: number | null,
+  recordedReasonCode?: number,
+): number | null {
+  if (typeof recordedReasonCode === 'number' && Number.isInteger(recordedReasonCode) && recordedReasonCode >= 1 && recordedReasonCode <= 15) {
+    return recordedReasonCode;
+  }
+  if (
+    groupKind === 'multiple-products'
+    && /\b(sheet|labels?|numbers?|stickers?)\b/i.test(title)
+  ) {
+    return 3;
+  }
+  return fallbackReasonCode;
 }
 
 export function slugifyCapabilityId(name: string): string {
@@ -234,14 +265,25 @@ export async function prepareTeachStepExamples(input: {
   readonly project: LibraryProject;
   readonly heldPhotoIds: readonly string[];
   readonly readyPhotoIds: readonly string[];
-  readonly defaultVerdictReasonCode: number;
+  readonly defaultVerdictReasonCode: number | null;
+  readonly groupKind?: ProjectMethodNeedCheckGroupKind;
+  readonly recordedVerdictReasonsByPhotoId?: ReadonlyMap<string, number>;
   readonly readSource: ProjectMethodSourceReader;
   readonly signal?: AbortSignal;
 }): Promise<{
   readonly examples: readonly TeachStepPhotoExample[];
   readonly sourcesById: ReadonlyMap<string, LocalMethodSource>;
 }> {
-  const { project, heldPhotoIds, readyPhotoIds, defaultVerdictReasonCode, readSource, signal } = input;
+  const {
+    project,
+    heldPhotoIds,
+    readyPhotoIds,
+    defaultVerdictReasonCode,
+    groupKind,
+    recordedVerdictReasonsByPhotoId,
+    readSource,
+    signal,
+  } = input;
   const scoring = await import('@/lib/automation/generalImage/capability/capabilityScoring');
   const proofMod = await import('@/lib/automation/generalImage/capability/capabilityProof');
 
@@ -308,13 +350,21 @@ export async function prepareTeachStepExamples(input: {
       })
     : { samples: entries, heldOut: [] };
 
+  const resolveReason = (item: { readonly documentRefId: string; readonly title: string }) =>
+    defaultVerdictReasonCodeForPhoto(
+      groupKind,
+      item.title,
+      defaultVerdictReasonCode,
+      recordedVerdictReasonsByPhotoId?.get(item.documentRefId),
+    );
+
   const examples: TeachStepPhotoExample[] = [
     ...split.samples.map(item => ({
       documentRefId: item.documentRefId,
       title: item.title,
       split: 'sample' as const,
       positive: item.positive,
-      verdictReasonCode: defaultVerdictReasonCode,
+      verdictReasonCode: resolveReason(item),
       box: null,
       width: item.photo.width,
       height: item.photo.height,
@@ -325,7 +375,7 @@ export async function prepareTeachStepExamples(input: {
       title: item.title,
       split: 'heldOut' as const,
       positive: item.positive,
-      verdictReasonCode: defaultVerdictReasonCode,
+      verdictReasonCode: resolveReason(item),
       box: null,
       width: item.photo.width,
       height: item.photo.height,
@@ -365,6 +415,9 @@ export async function evaluateTeachStepSplit(
   const missingBoxes = kind === 'verdict'
     ? []
     : examples.filter(item => item.positive && !item.box).map(item => item.documentRefId);
+  const missingVerdictReasons = kind === 'verdict'
+    ? examples.filter(item => item.positive && item.verdictReasonCode === null).map(item => item.documentRefId)
+    : [];
 
   const cornerLogoNudge = kind === 'exclusion-mask' && examples.length > 0 && sampleNegatives === 0 && heldOutNegatives === 0;
 
@@ -381,6 +434,8 @@ export async function evaluateTeachStepSplit(
     blocker = 'missing-held-out-negative';
   } else if (missingBoxes.length > 0) {
     blocker = 'missing-boxes';
+  } else if (missingVerdictReasons.length > 0) {
+    blocker = 'missing-verdict-reasons';
   }
 
   return {
@@ -393,6 +448,7 @@ export async function evaluateTeachStepSplit(
     heldOutPositives,
     heldOutNegatives,
     missingBoxes,
+    missingVerdictReasons,
     cornerLogoNudge,
     blocker,
   };
@@ -467,8 +523,11 @@ function buildExpectedForExample(
   source: LocalMethodSource,
 ): { readonly runtime: CapabilityExpectedAnswer; readonly serializable: StoredCapabilityExpectedAnswer } {
   if (kind === 'verdict') {
+    if (example.positive && example.verdictReasonCode === null) {
+      throw new Error('Hold reason is required for every held example.');
+    }
     const expected = example.positive
-      ? { kind: 'verdict' as const, pass: false, allowedReasonCodes: [example.verdictReasonCode] }
+      ? { kind: 'verdict' as const, pass: false, allowedReasonCodes: [example.verdictReasonCode!] }
       : { kind: 'verdict' as const, pass: true };
     return { runtime: expected, serializable: expected };
   }

@@ -47,10 +47,18 @@ export function resolveTeachStepRecipient(
   return null;
 }
 
+const TEACH_STEP_RECIPIENT_LABELS: Readonly<Record<ProjectCapabilityAuthoringRecipient, string>> = Object.freeze({
+  openai: 'OpenAI',
+  gemini: 'Google Gemini',
+  'codex-cli': 'OpenAI (through Codex)',
+  'claude-cli': 'Anthropic (through Claude)',
+  'agy-cli': 'Google (through Antigravity)',
+});
+
 export function teachStepRecipientLabel(
   recipient: ProjectCapabilityAuthoringRecipient | null,
 ): string | null {
-  return recipient ? capabilityAuthoringRecipientDisplayName(recipient) : null;
+  return recipient ? (TEACH_STEP_RECIPIENT_LABELS[recipient] ?? capabilityAuthoringRecipientDisplayName(recipient)) : null;
 }
 
 export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
@@ -80,6 +88,7 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   labelHold: 'Hold',
   labelPass: 'Pass',
   verdictReasonLabel: 'Hold reason',
+  verdictReasonPlaceholder: 'Choose a reason…',
   labelHasMark: 'Has mark',
   labelNoMark: 'No mark',
   labelHasProduct: 'Has product',
@@ -101,15 +110,17 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   readinessMissingHeldOutPositive: 'Unseen test photos need at least 1 positive example.',
   readinessMissingHeldOutNegative: 'Unseen test photos need at least 1 clean example.',
   readinessMissingBoxes: (count: number) => `Draw a rough box on ${countNoun(count, 'positive example')} before writing the step.`,
+  readinessMissingVerdictReasons: (count: number) =>
+    `Choose a hold reason for ${countNoun(count, 'held example')} before writing the step.`,
   cornerLogoNudge: 'Every example has a mark. For a logo in the same corner of every photo, use “Logo in the corner → Remove it” in look settings, or include at least 1 clean photo without the mark.',
   // Consent & spend card
   engineCardTitle: 'Image Engine',
   engineUnavailable: 'This connected image engine doesn’t have step authoring enabled.',
   recipientUnknown: 'Connect the local image engine to see which service will receive your request.',
   recipientDisclosure: (recipientName: string) =>
-    `Sends your description, image dimensions, and box/check labels to ${recipientName} via the local image engine.`,
+    `Sends your description, image sizes, and the labels you set to ${recipientName} from this computer’s image engine.`,
   shareConsentLabel: (recipientName: string) =>
-    `Allow sending this description, image sizes, and labels to ${recipientName} via the local image engine`,
+    `Allow sending your description, image sizes, and the labels you set to ${recipientName} from this computer’s image engine`,
   teachStepShareSamplesLabel: (count: number) =>
     `Include small previews of the ${countNoun(count, 'sample photo')} (up to ${dimensionText(PROJECT_CAPABILITY_AUTHORING.previewEdge, PROJECT_CAPABILITY_AUTHORING.previewEdge)})`,
   reviewSamplePreviews: 'Review Sample Previews',

@@ -214,7 +214,7 @@ function run(photo, std, summary) {
   const out = std.u8(2);
   if (rgba[0] > 180 && rgba[1] < 80) {
     out[0] = 0;
-    out[1] = 13;
+    out[1] = 2;
     return out;
   }
   out[0] = 1;
@@ -243,7 +243,7 @@ function run(photo, std, summary) {
   const p = (8 * 32 + 8) * 4;
   if (rgba[0] > 180 && rgba[1] < 80 && rgba[p] === ${sampleDark}) {
     out[0] = 0;
-    out[1] = 13;
+    out[1] = 2;
     return out;
   }
   out[0] = 1;
@@ -361,7 +361,9 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
 
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
     const agyConsent = document.querySelector('[data-project-method-teach-step-consent="true"]')!;
-    expect(agyConsent.textContent).toContain('Google via Antigravity');
+    expect(agyConsent.textContent).toContain('Google (through Antigravity)');
+    expect(agyConsent.textContent).toContain('from this computer’s image engine');
+    expect(agyConsent.textContent).not.toMatch(/via .+ via/i);
     expect(agyConsent.textContent).not.toContain('OpenAI');
     expect(agyConsent.textContent).toContain(COPY.teachStepHeldOutNeverSent);
     expect(agyConsent.textContent).toContain('$1.40');
@@ -379,7 +381,56 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
         statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'codex-cli', model: 'gpt-6.2-sol' }}
       />,
     );
-    expect(agyConsent.textContent).toContain('OpenAI via Codex');
+    expect(agyConsent.textContent).toContain('OpenAI (through Codex)');
+    expect(agyConsent.textContent).not.toMatch(/via .+ via/i);
+  });
+
+  it('defaults verdict reasons from group kind (kits/sheets) and leaves ambiguous cutout groups unset until chosen', async () => {
+    const user = userEvent.setup();
+    const { project, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture(6);
+    const ambiguousGroup: ProjectMethodNeedCheckGroup = {
+      kind: 'outline-uncertain',
+      groupKey: 'outline-uncertain',
+      title: 'Product outline wasn’t clear',
+      fix: 'Open in the editor or select in the project.',
+      canRetryWithSettings: false,
+      rows: heldRows,
+    };
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+        group={ambiguousGroup}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'agy-cli', model: 'gemini-4-neon-low' }}
+      />,
+    );
+
+    // Must NOT default to "Severe glare or reflection on the product." (code 9); stays unset and blocks Write Step.
+    await waitFor(() => expect(document.querySelector('[data-teach-step-blocker="missing-verdict-reasons"]')).not.toBeNull());
+    const selects = [...document.querySelectorAll('select')] as HTMLSelectElement[];
+    expect(selects.length).toBeGreaterThanOrEqual(2);
+    for (const select of selects) {
+      expect(select.value).toBe('');
+      expect(select.selectedOptions[0]?.textContent).toBe(COPY.verdictReasonPlaceholder);
+    }
+
+    const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
+    const submitBtn = document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement;
+    await user.click(shareBox);
+    expect(submitBtn.disabled).toBe(true);
+
+    // Choosing a reason on every held example clears the blocker and enables Write Step.
+    for (const select of selects) {
+      await user.selectOptions(select, '2');
+    }
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    expect(submitBtn.disabled).toBe(false);
   });
 
   it('blocks sending until share checkbox is ticked, keeps sample previews off by default, and never sends held-out photos', async () => {

@@ -288,11 +288,21 @@ export function ProjectMethodTeachStep({
     setLoadingExamples(true);
     setLoadError(null);
     const heldIds = group.rows.map(row => row.documentRefId);
+    const recordedReasons = new Map<string, number>();
+    for (const row of group.rows) {
+      const code = row.failure?.failedCapability?.reasonCode
+        ?? row.failure?.capabilityVerdicts?.find(v => !v.pass)?.reasonCode;
+      if (typeof code === 'number' && Number.isInteger(code) && code >= 1 && code <= 15) {
+        recordedReasons.set(row.documentRefId, code);
+      }
+    }
     void prepareTeachStepExamples({
       project,
       heldPhotoIds: heldIds,
       readyPhotoIds,
       defaultVerdictReasonCode: initialDefaults.defaultVerdictReasonCode,
+      groupKind: group.kind,
+      recordedVerdictReasonsByPhotoId: recordedReasons,
       readSource,
       signal: controller.signal,
     }).then(prepared => {
@@ -307,7 +317,7 @@ export function ProjectMethodTeachStep({
       }
     });
     return () => controller.abort();
-  }, [group.rows, initialDefaults.defaultVerdictReasonCode, project, readSource, readyPhotoIds]);
+  }, [group.kind, group.rows, initialDefaults.defaultVerdictReasonCode, project, readSource, readyPhotoIds]);
 
   // Re-evaluate split distinctness & polarity live ($0) whenever examples or kind change
   useEffect(() => {
@@ -519,6 +529,7 @@ export function ProjectMethodTeachStep({
     : diagnostics?.blocker === 'missing-held-out-positive' ? COPY.readinessMissingHeldOutPositive
     : diagnostics?.blocker === 'missing-held-out-negative' ? COPY.readinessMissingHeldOutNegative
     : diagnostics?.blocker === 'missing-boxes' ? COPY.readinessMissingBoxes(diagnostics.missingBoxes.length)
+    : diagnostics?.blocker === 'missing-verdict-reasons' ? COPY.readinessMissingVerdictReasons(diagnostics.missingVerdictReasons.length)
     : null;
 
   const progressText = progress?.phase === 'writing'
@@ -595,11 +606,13 @@ export function ProjectMethodTeachStep({
               className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-1.5 text-[11px] text-primary"
               disabled={working}
               onChange={event => {
-                const code = Number(event.currentTarget.value);
+                const raw = event.currentTarget.value;
+                const code = raw ? Number(raw) : null;
                 updateExample(example.documentRefId, item => ({ ...item, verdictReasonCode: code }));
               }}
-              value={example.verdictReasonCode}
+              value={example.verdictReasonCode ?? ''}
             >
+              <option value="">{COPY.verdictReasonPlaceholder}</option>
               {VERDICT_REASON_OPTIONS.map(option => (
                 <option key={option.code} value={option.code}>{option.label}</option>
               ))}
