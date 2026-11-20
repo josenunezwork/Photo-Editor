@@ -2648,6 +2648,66 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
     }
   }, 30_000);
 
+  it('Claim 3: exclusion-mask never resolves more-than-one-product by erasing a second product', async () => {
+    const base = await whiteMethod();
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 5_000_000, maxMilliseconds: 500 };
+
+    const twoW = 300, twoH = 300;
+    const twoRgba = new Uint8Array(twoW * twoH * 4).fill(255);
+    for (let y = 40; y < 240; y++) for (let x = 160; x < 260; x++) twoRgba.set([60, 80, 110, 255], (y * twoW + x) * 4);
+    for (let y = 100; y < 220; y++) for (let x = 30; x < 110; x++) twoRgba.set([140, 85, 65, 255], (y * twoW + x) * 4);
+    const twoSource: LocalMethodSource = {
+      width: twoW, height: twoH, rgba: twoRgba, identity: 'two-products', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+    };
+    const eraseSecondCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-erase-second-product',
+      name: 'Erase Second Product',
+      sentence: 'Masks the entire second product.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.25 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = 98; y < 222; y++) {
+          for (let x = 28; x < 112; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: '3'.repeat(64),
+    });
+    const twoLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 300, height: 300 },
+        capabilities: [eraseSecondCap],
+      },
+    };
+    const twoRes = await runLocalMethod(
+      twoLook,
+      {
+        ...twoSource,
+        evidence: {
+          width: twoW,
+          height: twoH,
+          pixelDigest: await sha256Bytes(twoRgba),
+          refusalReason: 'more-than-one-product',
+          route: 'plain-background',
+        },
+      },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(twoRes.status).toBe('needs-check');
+  }, 30_000);
+
   it.skipIf(!smbRoot)('real SMB photos: CORNER_LOGO_CAPABILITY clears plain corner logo on 01, RED_OVERLAY_CAPABILITY is refused over mailbox metal, and room scene 59 is refused', async () => {
     const base = await whiteMethod();
     const mk1000 = (capabilities: Parameters<typeof buildMethodCapabilityBinding>[0] extends never ? never : readonly Awaited<ReturnType<typeof buildMethodCapabilityBinding>>[]) => ({

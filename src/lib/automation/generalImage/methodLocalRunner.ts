@@ -717,11 +717,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
+      // A pre-subject exclusion mask may only supersede mark/text refusals, never `more-than-one-product`.
       const preExclusionSuperseded = capExclusionMask !== null
         && !input.evidence.alpha
         && (input.evidence.refusalReason === 'margin-text'
-          || input.evidence.refusalReason === 'edge-text-or-marks'
-          || input.evidence.refusalReason === 'more-than-one-product');
+          || input.evidence.refusalReason === 'edge-text-or-marks');
       if (!preExclusionSuperseded) {
         const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
         if (admittedAlpha && verifiedPlainMark) {
