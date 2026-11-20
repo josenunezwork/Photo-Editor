@@ -3224,6 +3224,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
               } else if (!plateRestore.applied) {
                 finalResult = {
                   ...finalResult,
+                  summary: appendOverlayPlateSummary(finalResult.summary, plateRestore.summaryNote),
                   measurements: mergeOverlayPlateMeasurements(finalResult.measurements, plateRestore.measurements),
                 };
               }

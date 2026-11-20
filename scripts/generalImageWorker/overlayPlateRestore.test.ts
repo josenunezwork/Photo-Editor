@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import {
   OVERLAY_PLATE_RESTORE_PROGRAM,
@@ -293,5 +295,130 @@ describe('runPostEditOverlayPlateRestore', () => {
       signal: new AbortController().signal,
     });
     expect(out).toBeNull();
+  });
+
+  it('stays within the 32-key measurement cap and preserves all 6 plates + 4 panels when executing OVERLAY_PLATE_RESTORE_PROGRAM', async () => {
+    const pyDriver = [
+      'import json, numpy as np',
+      OVERLAY_PLATE_RESTORE_PROGRAM,
+      'plates = [(10 + i * 20, 20 + i * 10, 25 + i * 20, 40 + i * 10) for i in range(6)]',
+      'panels = [(100 + i * 30, 200 + i * 20, 180 + i * 30, 320 + i * 20) for i in range(4)]',
+      'def unmix_overlay_text(src, mask, **kwargs):',
+      "    return {'pixels': src.copy(), 'plateRects': plates, 'measurements': {'isTranslucent': 1, 'hasDropShadow': 0, 'platePixels': 900, 'whiteBackdropCleanedPx': 120, 'changedPixels': 1020}}",
+      'def level_flat_panels(working, mask, protect_mask=None):',
+      "    return {'pixels': working.copy(), 'panelRects': panels, 'measurements': {'flatPanelLeveled': 1, 'flatPanelCount': 4, 'flatPanelPixels': 18000, 'flatPanelShiftBefore': 2.4, 'flatPanelShiftAfter': 0.35}}",
+      'img = np.full((16, 16, 4), 200, dtype=np.uint8)',
+      'msk = np.full((16, 16, 4), 255, dtype=np.uint8)',
+      "res = edit({'source': img, 'mask': msk, 'edit_result': img}, {'sourceAssetId': 'source'})",
+      "print(json.dumps({'summary': res['summary'], 'measurements': res['measurements']}))",
+    ].join('\n');
+    const stdout = execFileSync('python3', ['-I', '-c', pyDriver], { encoding: 'utf8' });
+    const rawReport = JSON.parse(stdout) as { summary: string; measurements: Record<string, number> };
+    expect(Object.keys(rawReport.measurements).length).toBeLessThanOrEqual(32);
+    expect(Object.keys(rawReport.measurements).length).toBe(12);
+
+    const wireOutcome = parseGeneralImageExperimentOutcome({
+      kind: 'candidate',
+      pixels: restoredPixels,
+      report: rawReport,
+    });
+    expect(wireOutcome).not.toBeNull();
+
+    const parsed1000 = parseOverlayPlateRestoreMeasurements(rawReport.measurements, 1000, 1000, rawReport.summary);
+    expect(parsed1000).not.toBeNull();
+    expect(parsed1000!.applied).toBe(true);
+    expect(parsed1000!.flatPanelLeveled).toBe(true);
+    expect(parsed1000!.plateRects).toHaveLength(6);
+    expect(parsed1000!.flatPanelRects).toHaveLength(4);
+    expect(parsed1000!.plateRects[5]).toEqual({ x: 110, y: 70, width: 15, height: 20 });
+    expect(parsed1000!.flatPanelRects[3]).toEqual({ x: 190, y: 260, width: 80, height: 120 });
+
+    const out = await runPostEditOverlayPlateRestore({
+      taskId: 'task-6p-4fp',
+      intentEpoch: 0,
+      source,
+      editResult,
+      mask,
+      runner: {
+        experiment: async () => wireOutcome!,
+      },
+      signal: new AbortController().signal,
+    });
+    expect(out).not.toBeNull();
+    expect(out!.applied).toBe(true);
+    expect(out!.measurements.overlayPlateRestoreApplied).toBe(1);
+    expect(out!.measurements.flatPanelLeveled).toBe(1);
+    expect(out!.review?.plateRects).toHaveLength(6);
+    expect(out!.review?.flatPanelRects).toHaveLength(4);
+  });
+
+  it('never silently drops an unparseable, refused, or failing experiment outcome — records a visible failure note and falls back explicitly', async () => {
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      // 1. Outcome fails protocol parsing (>32 measurement keys).
+      const overflowMeasurements: Record<string, number> = {};
+      for (let i = 0; i < 40; i += 1) overflowMeasurements[`k${i}`] = i;
+      const unparseable = await runPostEditOverlayPlateRestore({
+        taskId: 'task-unparseable',
+        intentEpoch: 0,
+        source,
+        editResult,
+        mask,
+        runner: {
+          experiment: async () => ({
+            kind: 'candidate',
+            pixels: restoredPixels,
+            report: { summary: 'Too many keys', measurements: overflowMeasurements },
+          }),
+        },
+        signal: new AbortController().signal,
+      });
+      expect(unparseable).not.toBeNull();
+      expect(unparseable!.applied).toBe(false);
+      expect(unparseable!.pixels).toBe(editResult);
+      expect(unparseable!.measurements).toMatchObject({ overlayPlateRestoreFailed: 1, overlayPlateRestoreApplied: 0, flatPanelLeveled: 0 });
+      expect(unparseable!.summaryNote).toContain('outcome failed to parse');
+
+      // 2. Sandbox refused with invalid-result (the dockerRunner path when JSON fails protocol validation).
+      const refused = await runPostEditOverlayPlateRestore({
+        taskId: 'task-refused',
+        intentEpoch: 0,
+        source,
+        editResult,
+        mask,
+        runner: {
+          experiment: async () => ({
+            kind: 'refused',
+            diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null },
+          }),
+        },
+        signal: new AbortController().signal,
+      });
+      expect(refused).not.toBeNull();
+      expect(refused!.applied).toBe(false);
+      expect(refused!.pixels).toBe(editResult);
+      expect(refused!.measurements.overlayPlateRestoreFailed).toBe(1);
+      expect(refused!.summaryNote).toContain('invalid-result');
+
+      // 3. Runner threw a non-abort execution error.
+      const errored = await runPostEditOverlayPlateRestore({
+        taskId: 'task-error',
+        intentEpoch: 0,
+        source,
+        editResult,
+        mask,
+        runner: {
+          experiment: async () => { throw new Error('sandbox crashed'); },
+        },
+        signal: new AbortController().signal,
+      });
+      expect(errored).not.toBeNull();
+      expect(errored!.applied).toBe(false);
+      expect(errored!.pixels).toBe(editResult);
+      expect(errored!.measurements.overlayPlateRestoreFailed).toBe(1);
+      expect(errored!.summaryNote).toContain('execution error');
+    } finally {
+      stderrSpy.mockRestore();
+    }
   });
 });
