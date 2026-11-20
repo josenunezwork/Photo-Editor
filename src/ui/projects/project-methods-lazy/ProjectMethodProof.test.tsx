@@ -246,3 +246,70 @@ it('shows enlargement, kept-original-size, and logo marks capped at two per card
   expect(document.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.logoNotChecked);
   expect(document.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.logoNotCheckedDetail);
 });
+
+it('shows acted capability marks on passing samples and supports Original | Step Mask toggle on held samples', async () => {
+  const { trial, result } = await passedSample();
+  renderSample({
+    refId: 'CleanedLocker',
+    witness: trial.sample,
+    trial: {
+      ...trial,
+      result: {
+        ...result,
+        receipt: {
+          ...result.receipt,
+          appliedCapabilities: [
+            { capabilityId: 'clear-top-heading', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+            { capabilityId: 'hold-kits', name: 'Hold kits', outputKind: 'verdict', acted: true },
+          ],
+        },
+      },
+    },
+    reason: null,
+  });
+  expect(document.querySelector('[data-project-method-card-notes="true"]')?.textContent).toBe(COPY.cardCleanedByStep('Clear top heading text'));
+  expect(document.querySelector('[data-project-method-card-details="true"]')?.textContent).toContain(COPY.cardStepPassed('Hold kits'));
+
+  cleanup();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const loadMask = vi.fn(async () => ({
+    pixels: { width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(200) },
+    maskedPixels: 12,
+    overlapPixels: 4,
+    hasProductOverlap: true,
+  }));
+  render(
+    <ul>
+      <ProjectMethodSampleCard
+        accepted={false}
+        busy={false}
+        maskInspector={{ toggleLabel: COPY.cardMaskViewStep, includeProductOverlap: true, loadMask }}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+        onReplace={vi.fn()}
+        photo={undefined}
+        rejected={false}
+        trial={{
+          refId: 'HeldDiagram',
+          witness: trial.sample,
+          trial: {
+            ...trial,
+            result: {
+              status: 'needs-check',
+              receipt: { ...result.receipt, checks: [], failures: ['capability-mask-touched-product'] },
+            },
+          },
+          reason: COPY.cardCapabilityHeldByStep('Clear top heading text', COPY.cardMaskTouchedProduct),
+        }}
+      />
+    </ul>,
+  );
+  expect(document.querySelector('[data-project-method-sample-reason="true"]')?.textContent).toBe(
+    COPY.cardCapabilityHeldByStep('Clear top heading text', COPY.cardMaskTouchedProduct),
+  );
+  expect(loadMask).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.cardMaskViewStep }));
+  await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="HeldDiagram"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
+  expect(loadMask).toHaveBeenCalledTimes(1);
+});

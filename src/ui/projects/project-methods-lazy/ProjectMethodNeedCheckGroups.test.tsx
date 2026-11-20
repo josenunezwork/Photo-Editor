@@ -780,4 +780,165 @@ describe('ProjectMethodNeedCheckGroups', () => {
     view.unmount();
     await waitFor(() => expect(closedCount).toBe(1));
   });
+
+  it('groups held-by-step photos with per-card reasons, Turn Off button, and on-demand Step Mask preview with overlap legend', async () => {
+    const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+    const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+    const { sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+
+    const base = await sampleTestVersion();
+    if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+    const maskBinding = await buildMethodCapabilityBinding({
+      capabilityId: 'clear-top-heading',
+      name: 'Clear top heading text',
+      sentence: 'Erase plain-background title banners above the product.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'exterior-only', maxChangedFraction: 0.25 },
+      limits,
+      source: 'function run(p, std) { return std.u8(p.width * p.height); }',
+      proofDigest: '1'.repeat(64),
+    });
+    const verdictBinding = await buildMethodCapabilityBinding({
+      capabilityId: 'hold-sheets-and-kits',
+      name: 'Hold number sheets and hardware kits',
+      sentence: 'Hold multi-piece mounting kits and number sheets.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: 'function run(p, std) { return std.u8(2); }',
+      proofDigest: '2'.repeat(64),
+    });
+    const capDef = {
+      ...base.definition,
+      artifact: { ...base.definition.artifact, capabilities: [maskBinding, verdictBinding] },
+    };
+
+    const w = 32;
+    const h = 32;
+    const rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 10; y < 24; y += 1) {
+      for (let x = 10; x < 24; x += 1) {
+        const p = (y * w + x) * 4;
+        rgba[p] = 50; rgba[p + 1] = 55; rgba[p + 2] = 60;
+      }
+    }
+    const mask = new Uint8Array(w * h);
+    for (let y = 8; y < 14; y += 1) {
+      for (let x = 10; x < 18; x += 1) mask[y * w + x] = 255;
+    }
+    const openCapabilitySandbox = vi.fn(async () => ({
+      reduceSet: async () => ({ summary: new Uint8Array(0), elapsedMs: 1, usedBytes: 0, fuelRemaining: 100 }),
+      executePhoto: async () => ({
+        result: { kind: 'exclusion-mask' as const, mask },
+        elapsedMs: 1,
+        usedBytes: mask.byteLength,
+        fuelRemaining: 100,
+      }),
+      close: async () => {},
+    }));
+    const onTurnOffStep = vi.fn();
+    const project = makeProject(['kit-photo', 'sheet-photo', 'diagram-photo']);
+    const rows: ProjectMethodResultRow[] = [
+      row(0, 'kit-photo', {
+        reason: 'Kit with several separate parts.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 2,
+            reasonText: 'Kit with several separate parts.',
+          },
+        },
+      }),
+      row(1, 'sheet-photo', {
+        reason: 'Sheet of labels or repeated items.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 3,
+            reasonText: 'Sheet of labels or repeated items.',
+          },
+        },
+      }),
+      row(2, 'diagram-photo', {
+        reason: COPY.cardMaskTouchedProduct,
+        failure: {
+          failures: ['capability-mask-touched-product'],
+          failedCapability: {
+            capabilityId: 'clear-top-heading',
+            name: 'Clear top heading text',
+            outputKind: 'exclusion-mask',
+            code: 'capability-mask-touched-product',
+          },
+        },
+      }),
+    ];
+
+    render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-cap-held"
+        lookDefinition={capDef}
+        onTurnOffStep={onTurnOffStep}
+        openCapabilitySandbox={openCapabilitySandbox}
+        project={project}
+        readDraftSource={async (_proj, id) => ({
+          identity: id,
+          revision: '1',
+          decoder: 'test-png',
+          orientation: 1,
+          profile: 'srgb',
+          width: w,
+          height: h,
+          rgba,
+          originalByteDigest: '0'.repeat(64),
+        })}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    // Two distinct held-by-step groups with per-card reasons (never suppressed)
+    expect(screen.getByText(COPY.heldByStepHeading('Hold number sheets and hardware kits', 2))).toBeTruthy();
+    expect(screen.getByText(COPY.heldByStepHeading('Clear top heading text', 1))).toBeTruthy();
+    expect(screen.getByText('Kit with several separate parts.')).toBeTruthy();
+    expect(screen.getByText('Sheet of labels or repeated items.')).toBeTruthy();
+    expect(screen.getByText(COPY.cardMaskTouchedProduct)).toBeTruthy();
+
+    // Nothing runs in the sandbox until the person clicks Step Mask!
+    expect(openCapabilitySandbox).not.toHaveBeenCalled();
+
+    // Turn Off button on the verdict group invokes callback with capabilityId and step name
+    const turnOffVerdict = screen.getByRole('button', { name: COPY.turnOffStepForLook('Hold number sheets and hardware kits') });
+    fireEvent.click(turnOffVerdict);
+    expect(onTurnOffStep).toHaveBeenCalledWith('hold-sheets-and-kits', 'Hold number sheets and hardware kits');
+
+    // Click Step Mask on the mask-guard-held card -> computes on-demand and shows coral+amber overlap legend
+    const maskToggle = document.querySelector('[data-project-method-mask-toggle="diagram-photo"]')!;
+    fireEvent.click(within(maskToggle as HTMLElement).getByRole('button', { name: COPY.cardMaskViewStep }));
+    await vi.waitFor(() => expect(document.querySelector('[data-project-method-mask-legend="diagram-photo"]')?.textContent).toBe(COPY.cardMaskOverlapLegend));
+    expect(openCapabilitySandbox).toHaveBeenCalledTimes(2);
+
+    // Verdict-held cards also expose Margin Mask toggle when the look has a pre-subject exclusion-mask
+    const verdictToggle = document.querySelector('[data-project-method-mask-toggle="kit-photo"]')!;
+    expect(within(verdictToggle as HTMLElement).getByRole('button', { name: COPY.cardMaskViewMargin })).toBeTruthy();
+  });
 });
