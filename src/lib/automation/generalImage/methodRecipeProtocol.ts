@@ -61,9 +61,10 @@ function validCapabilities(value: unknown): boolean {
         'capabilityId', 'name', 'sentence', 'runtime', 'stdRevision', 'runtimeDigest',
         'stage', 'inputKind', 'outputKind', 'limits', 'source', 'sourceDigest', 'proofDigest', 'contentDigest',
       ],
-      optional: ['regionBound', 'measurementSpec', 'measurementPassBand', 'setReducerSource'],
+      optional: ['regionBound', 'measurementSpec', 'measurementPassBand', 'setReducerSource', 'enabled'],
     });
     if (!cap || typeof cap.capabilityId !== 'string' || !CAPABILITY_ID_PATTERN.test(cap.capabilityId)) return false;
+    if (cap.enabled !== undefined && typeof cap.enabled !== 'boolean') return false;
     if (seenIds.has(cap.capabilityId)) return false;
     seenIds.add(cap.capabilityId);
     if (!isPlainSingleLineText(cap.name, CAP_LIMIT.maxNameLength) || !isPlainSingleLineText(cap.sentence, CAP_LIMIT.maxSentenceLength)) return false;
@@ -145,7 +146,10 @@ export async function computeMethodCapabilitySourceDigest(input: {
 export async function computeMethodCapabilityBindingDigest(
   bindingWithoutContentDigest: Omit<GeneralImageMethodCapabilityBinding, 'contentDigest'>,
 ): Promise<string> {
-  const payload = canonicalStableJson(bindingWithoutContentDigest, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
+  // Omit `enabled` whenever it is absent or `true` so every existing look keeps its exact content digest.
+  const { enabled, ...rest } = bindingWithoutContentDigest;
+  const canonical = enabled === false ? { ...rest, enabled: false as const } : rest;
+  const payload = canonicalStableJson(canonical, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET);
   return sha256Text(payload, { domain: METHOD_CAPABILITY_BINDING_DIGEST_DOMAIN });
 }
 
@@ -178,6 +182,7 @@ export async function buildMethodCapabilityBinding(
     ...(input.setReducerSource !== undefined ? { setReducerSource: input.setReducerSource } : {}),
     sourceDigest,
     proofDigest: input.proofDigest,
+    ...(input.enabled === false ? { enabled: false as const } : {}),
   };
   const contentDigest = await computeMethodCapabilityBindingDigest(withoutContentDigest);
   const binding: GeneralImageMethodCapabilityBinding = { ...withoutContentDigest, contentDigest };
@@ -185,6 +190,18 @@ export async function buildMethodCapabilityBinding(
     throw new Error(`Invalid method capability binding '${input.capabilityId}'.`);
   }
   return binding;
+}
+
+/** Returns a new binding with `enabled` toggled (`false` when disabled, omitted when enabled) and an updated `contentDigest`. */
+export async function setMethodCapabilityBindingEnabled(
+  binding: GeneralImageMethodCapabilityBinding,
+  enabled: boolean,
+): Promise<GeneralImageMethodCapabilityBinding> {
+  const { contentDigest: _oldContentDigest, sourceDigest: _oldSourceDigest, enabled: _oldEnabled, ...rest } = binding;
+  return buildMethodCapabilityBinding({
+    ...rest,
+    ...(enabled ? {} : { enabled: false as const }),
+  });
 }
 
 export async function buildMethodCapabilityBindingFromSaved(
@@ -415,6 +432,17 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   // Detach the validated JSON so later caller mutations cannot rewrite a stored contract.
   const detached = JSON.parse(canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET)) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
   // A structured-output author answers null for "no prompt"; the stored method simply has none, so its digest is unchanged.
-  const { subjectPrompt, ...rest } = detached;
-  return { ...rest, recipe: fixedRecipe, ...(subjectPrompt ? { subjectPrompt } : {}) };
+  // Similarly, canonicalize `enabled: true` on capability bindings to omitted so existing looks keep identical digests.
+  const { subjectPrompt, capabilities, ...rest } = detached;
+  const normalizedCapabilities = capabilities?.map(cap => {
+    if (cap.enabled !== true) return cap;
+    const { enabled: _enabled, ...withoutEnabled } = cap;
+    return withoutEnabled;
+  });
+  return {
+    ...rest,
+    recipe: fixedRecipe,
+    ...(subjectPrompt ? { subjectPrompt } : {}),
+    ...(normalizedCapabilities ? { capabilities: normalizedCapabilities } : {}),
+  };
 }

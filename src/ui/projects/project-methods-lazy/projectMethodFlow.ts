@@ -6,6 +6,7 @@ import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
+import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { buildLocalMethodMarkEvidence, describeMethodResultNotes, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import {
@@ -146,7 +147,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
     onMarkSetLearned?.(learnedMarkSet ?? null);
   }
   const boundCapabilities = version.definition.schema === 'general-image-method-v6'
-    ? (version.definition.artifact.capabilities ?? [])
+    ? (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled)
     : [];
   let openedCapabilities: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
   try {

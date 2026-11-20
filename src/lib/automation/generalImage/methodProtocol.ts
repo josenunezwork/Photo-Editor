@@ -182,7 +182,23 @@ export function instantiateGeneralImageMethodComposition(definition: GeneralImag
 }
 const budget = { maxDepth: 12, maxNodes: 1000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
 const recipeBudget = GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET;
-export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> { return sha256Text(canonicalStableJson(definition, definition.schema === SCHEMA_V6 ? recipeBudget : budget), { domain: definition.schema }); }
+export function digestGeneralImageMethodDefinition(definition: GeneralImageMethodDefinition): Promise<string> {
+  // Canonicalize `enabled: true` on v6 capability bindings to omitted so active steps always share the legacy digest.
+  const canonical = definition.schema === SCHEMA_V6 && definition.artifact.capabilities?.some(cap => cap.enabled === true)
+    ? {
+        ...definition,
+        artifact: {
+          ...definition.artifact,
+          capabilities: definition.artifact.capabilities.map(cap => {
+            if (cap.enabled !== true) return cap;
+            const { enabled: _enabled, ...withoutEnabled } = cap;
+            return withoutEnabled;
+          }),
+        },
+      }
+    : definition;
+  return sha256Text(canonicalStableJson(canonical, definition.schema === SCHEMA_V6 ? recipeBudget : budget), { domain: definition.schema });
+}
 export function digestGeneralImageMethodInvocation(invocation: GeneralImageMethodInvocation): Promise<string> { return sha256Text(canonicalStableJson(invocation, budget), { domain: 'general-image-method-invocation-v1' }); }
 export function parseGeneralImageMethodExecution(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodExecution | null {
   const v = readExactDataRecord(value, { required: ['definition', 'contentDigest', 'invocation', 'invocationDigest'], optional: ['serviceContextDigest', 'preparation'] });

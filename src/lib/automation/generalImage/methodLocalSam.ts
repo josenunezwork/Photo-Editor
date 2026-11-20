@@ -17,7 +17,10 @@ import {
   type LocalMethodSource,
 } from './methodLocalRunner';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
-import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
+import {
+  isMethodCapabilityBindingEnabled,
+  type GeneralImageMethodRecipeArtifact,
+} from './methodRecipeTypes';
 
 export interface MethodSamPort {
   segment(request: MethodSamRequest, signal: AbortSignal): Promise<MethodSamResponse>;
@@ -107,7 +110,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
   let workingIntakeSource = source;
-  const preSubjectCap = artifact.capabilities?.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+  const preSubjectCap = artifact.capabilities?.find(
+    cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask',
+  );
   if (preSubjectCap && (capabilitySessions?.has(preSubjectCap.capabilityId) || openCapabilitySandbox)) {
     let ownedSession: CapabilitySandboxSession | null = null;
     try {
@@ -254,7 +259,9 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const refuse = (route: string, reason: string) => outcome(route, {
     refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
   });
-  const postSubjectCap = artifact.capabilities?.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
+  const postSubjectCap = artifact.capabilities?.find(
+    cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'post-subject' && cap.outputKind === 'subject-mask',
+  );
   const tryPostSubjectCapability = async (
     fallback: ReturnType<typeof outcome>,
     excludedMasks?: readonly Uint8Array[],

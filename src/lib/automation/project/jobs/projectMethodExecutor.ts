@@ -5,6 +5,7 @@ import {
   serializeBrandMarkSet,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
@@ -383,7 +384,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   }
   const startOrdinal = fresh.batchSummary?.nextOrdinal ?? 0;
   const boundCapabilities = version.definition.schema === 'general-image-method-v6'
-    ? (version.definition.artifact.capabilities ?? [])
+    ? (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled)
     : [];
   let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
   try {

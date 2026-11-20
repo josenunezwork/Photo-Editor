@@ -18,6 +18,7 @@ import { computeInstalledCapabilityRuntimeDigest, SUPPORTED_METHOD_CAPABILITY_ST
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
+  isMethodCapabilityBindingEnabled,
   KEEP_SIZE_MIN_FILL,
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodNumberBinding,
@@ -587,6 +588,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         }
       }
     }
+    const activeCapabilities = boundCapabilities.filter(isMethodCapabilityBindingEnabled);
     const executeBoundCapability = async (
       binding: GeneralImageMethodCapabilityBinding,
       photo: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
@@ -638,7 +640,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // trigger `invalid-mark-evidence` and fail mark learning for the batch.
     let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
     let capExclusionMask: Uint8Array | null = null;
-    const preSubjectCap = boundCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+    const preSubjectCap = activeCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
     if (preSubjectCap) {
       const exec = await executeBoundCapability(preSubjectCap, source);
       if (!exec.ok) return refuse(exec.reason);
@@ -705,7 +707,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     // Pre-check measurement and verdict capabilities are strictly tighten-only: a passing verdict or
     // in-band measurement never waives any built-in refusal or post-render check.
-    const preCheckCapabilities = boundCapabilities.filter(cap => cap.stage === 'pre-check');
+    const preCheckCapabilities = activeCapabilities.filter(cap => cap.stage === 'pre-check');
     if (preCheckCapabilities.length > 0) {
       const recordedVerdicts: LocalMethodCapabilityVerdictRecord[] = [];
       const recordedMeasurements: Record<string, readonly number[]> = {};
@@ -775,7 +777,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
-    const postSubjectCap = boundCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
+    const postSubjectCap = activeCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
     if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
       const personRefused = subject?.reason?.includes('person-or-animal') === true;
       // Fail-closed: if local SAM ran (`sam31*`) and did not attach its `excludedMasks`, never admit a
