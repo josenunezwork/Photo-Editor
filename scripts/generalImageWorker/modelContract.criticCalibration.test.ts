@@ -285,6 +285,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(glass.turnGuidance).toContain('reflections varied');
     expect(glass.turnGuidance).toContain('repeated streak');
     expect(glass.turnGuidance).toContain('milky');
+    expect(glass.turnGuidance).toContain('Glass streak repetition');
 
     const grounding = prepareGeneralImageModelContract(makeCriticRequest(groundingGoal, {
       browserMeasurement: {
