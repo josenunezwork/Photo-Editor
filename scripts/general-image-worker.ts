@@ -61,6 +61,33 @@ const collectionJournal = await openCollectionJournal(port === 48732
 });
 const methodAuthor = backendConfiguration.plannerProvider === 'openai' && backendEnvironment.OPENAI_API_KEY
   ? (await import('./generalImageWorker/methodAuthoringProvider')).createOpenAIMethodAuthor({ key: backendEnvironment.OPENAI_API_KEY }) : undefined;
+const capabilityAuthor = await (async () => {
+  const provider = backendConfiguration.plannerProvider;
+  if (provider === 'openai' && backendEnvironment.OPENAI_API_KEY) {
+    const { createOpenAICapabilityAuthor } = await import('./generalImageWorker/capabilityAuthoringProvider');
+    return createOpenAICapabilityAuthor({ key: backendEnvironment.OPENAI_API_KEY });
+  }
+  if (provider === 'codex-cli') {
+    const { createCodexCliCapabilityAuthor } = await import('./generalImageWorker/capabilityAuthoringProvider');
+    const profile = backendConfiguration.plannerExecutableProfile;
+    return createCodexCliCapabilityAuthor({
+      ...(backendConfiguration.plannerExecutable ? { executablePath: backendConfiguration.plannerExecutable } : {}),
+      ...(profile && profile.versionLine ? { executableProfile: { version: 'custom', versionLine: profile.versionLine, bytes: profile.bytes, sha256: profile.sha256 } } : {}),
+      ...(backendConfiguration.model ? { model: backendConfiguration.model } : {}),
+      ...(backendConfiguration.modelServiceTier ? { serviceTier: backendConfiguration.modelServiceTier } : {}),
+    });
+  }
+  if (provider === 'agy-cli') {
+    const { createAgyCliCapabilityAuthor } = await import('./generalImageWorker/capabilityAuthoringProvider');
+    const profile = backendConfiguration.plannerExecutableProfile;
+    return createAgyCliCapabilityAuthor({
+      ...(backendConfiguration.plannerExecutable ? { executablePath: backendConfiguration.plannerExecutable } : {}),
+      ...(profile && profile.versionLine ? { executableProfile: { version: 'custom', versionLine: profile.versionLine, bytes: profile.bytes, sha256: profile.sha256 } } : {}),
+      ...(backendConfiguration.model ? { model: backendConfiguration.model } : {}),
+    });
+  }
+  return undefined;
+})();
 const rawTaskTimeoutSec = stringArgument('--task-timeout-sec');
 const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
   const value = Number(rawTaskTimeoutSec);
@@ -70,10 +97,11 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor,
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
+  capabilityAuthoringDirectory: join(stateDirectory, 'capability-authoring'),
   reservationLedgerPath: join(stateDirectory, 'image-reservations.json') });
 async function closeWorkerResources(): Promise<void> {
   // Service settlement drains journal producers even on failure; only then may journal leases be released.

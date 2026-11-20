@@ -34,6 +34,7 @@ import {
   type ScannedMarginTextMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, marginMarkPreviewStyle, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -88,6 +89,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
+  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup) => void;
 }
 
 function isRowKeepSizeEligible(
@@ -139,6 +141,7 @@ export function ProjectMethodNeedCheckGroups({
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
+  onTeachStep,
 }: ProjectMethodNeedCheckGroupsProps) {
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
   const [marginScan, setMarginScan] = useState<{
@@ -386,6 +389,8 @@ export function ProjectMethodNeedCheckGroups({
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
+        const canTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
+        const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
 
         return (
           <details
@@ -519,7 +524,7 @@ export function ProjectMethodNeedCheckGroups({
                   )}
                 </div>
               ) : null}
-              {canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || showTooFewNote ? (
+              {canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {canFindLargerOriginals ? (
                     <button
@@ -561,6 +566,21 @@ export function ProjectMethodNeedCheckGroups({
                       type="button"
                     >
                       {COPY.selectGroupInProject(groupPhotoIds.length)}
+                    </button>
+                  ) : null}
+                  {canTeachStep ? (
+                    <button
+                      aria-disabled={!teachStepHasEnoughPhotos || undefined}
+                      className={`${BUTTON}${!teachStepHasEnoughPhotos ? ' cursor-not-allowed opacity-50' : ''}`}
+                      data-project-method-group-action="teach-step"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group);
+                      }}
+                      title={teachStepHasEnoughPhotos ? undefined : TEACH_COPY.teachStepNeedsPhotosHint}
+                      type="button"
+                    >
+                      {TEACH_COPY.teachStepAction}
                     </button>
                   ) : null}
                   {showTooFewNote ? (

@@ -1,6 +1,9 @@
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { createMethodAuthoringRoute } from './methodAuthoringRoute';
+import type { CapabilityAuthorTransport } from './capabilityAuthoringProvider';
+import { createCapabilityAuthoringRoute } from './capabilityAuthoringRoute';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -143,7 +146,7 @@ export interface GeneralImageComputeRunner {
 }
 export interface Sam31WorkerRunner { prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -1544,6 +1547,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const pairing = createEnginePairing();
   const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
+  const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
     if (!digest) return;
@@ -1635,10 +1639,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const authorReceiptId = request.method === 'GET' && path.startsWith(authorReceiptPrefix) ? path.slice(authorReceiptPrefix.length) : null;
       const authorStatus = request.method === 'GET' && path === authorPath;
       const authorRun = request.method === 'POST' && path === authorPath;
+      const capabilityAuthorPath = `/v1/${PROJECT_CAPABILITY_AUTHORING.path}`;
+      const capabilityAuthorReceiptPrefix = `${capabilityAuthorPath}/receipt/`;
+      const capabilityAuthorReceiptId = request.method === 'GET' && path.startsWith(capabilityAuthorReceiptPrefix) ? path.slice(capabilityAuthorReceiptPrefix.length) : null;
+      const capabilityAuthorStatus = request.method === 'GET' && path === capabilityAuthorPath;
+      const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
-      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -1650,6 +1659,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       operation = { taskId: null, collectionParentKey:null, collectionEpochKey:null, controller, cleanup: null, computeStarted: false, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
       operations.add(operation);
       if (authorRun) requestDeadline = Date.now() + PROJECT_METHOD_AUTHORING.milliseconds;
+      if (capabilityAuthorRun) requestDeadline = Date.now() + PROJECT_CAPABILITY_AUTHORING.milliseconds;
       timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
       if (authorStatus) { send(response, 200, methodAuthoring.status(), origin); return; }
       if (authorReceiptId !== null) {
@@ -1668,6 +1678,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         });
         if (response.headersSent) response.end(JSON.stringify({ result }) + '\n');
         else send(response, 200, result, origin);
+        return;
+      }
+      if (capabilityAuthorStatus) { send(response, 200, capabilityAuthoring.status(), origin); return; }
+      if (capabilityAuthorReceiptId !== null) {
+        const receipt = await capabilityAuthoring.receipt(capabilityAuthorReceiptId);
+        if (receipt) send(response, 200, receipt, origin);
+        else send(response, 404, { code: 'not-found' }, origin);
+        return;
+      }
+      if (capabilityAuthorRun) {
+        const body = await readBody(request, PROJECT_CAPABILITY_AUTHORING.wireBytes, controller.signal, imageCache);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        const result = await capabilityAuthoring.runTurn(body, controller.signal, () => scheduler.acquireModel(controller.signal));
+        send(response, 200, result, origin);
         return;
       }
       if (path === '/v1/status' || path === '/v1/sam/status') {

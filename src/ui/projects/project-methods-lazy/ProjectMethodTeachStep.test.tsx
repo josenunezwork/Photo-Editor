@@ -1,0 +1,596 @@
+// @vitest-environment jsdom
+import vm from 'node:vm';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
+import {
+  CapabilitySandboxError,
+  classifyCapabilityRuntimeError,
+  validateCapabilityOutput,
+  type CapabilityDefinition,
+} from '@/lib/automation/generalImage/capability/capabilityProtocol';
+import { buildCapabilityWorkerSource } from '@/lib/automation/generalImage/capability/capabilityWorkerSource';
+import {
+  PROJECT_CAPABILITY_AUTHORING,
+  type ProjectCapabilityAuthoringTurnRequest,
+  type ProjectCapabilityAuthoringTurnResult,
+} from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
+import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { LibraryProject } from '@/lib/library/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
+import { ProjectMethodTeachStep } from './ProjectMethodTeachStep';
+import { PROJECT_METHOD_TEACH_STEP_COPY as COPY } from './projectMethodTeachStepCopy';
+import { saveProvenCapabilityToLook, type TeachStepClientPort } from './projectMethodTeachStepFlow';
+
+let connectionState = { phase: 'connected' as const, worker: candidateFixtureStatus };
+const connectionListeners = new Set<() => void>();
+let sessionCapMicros: number | undefined = PROJECT_CAPABILITY_AUTHORING.capMicros;
+const setupListeners = new Set<() => void>();
+
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
+  generalImageConnection: {
+    get: () => connectionState,
+    subscribe: (listener: () => void) => {
+      connectionListeners.add(listener);
+      return () => { connectionListeners.delete(listener); };
+    },
+    discover: vi.fn(),
+    connect: vi.fn(),
+  },
+}));
+
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageSessionSetup', () => ({
+  generalImageSessionSetup: {
+    get: () => ({ pairingAddress: 'http://127.0.0.1:48732#' + 'a'.repeat(64), maxModelCostMicros: sessionCapMicros }),
+    getOffer: () => null,
+    subscribe: (listener: () => void) => {
+      setupListeners.add(listener);
+      return () => { setupListeners.delete(listener); };
+    },
+  },
+}));
+
+vi.mock('./RgbaView', async importOriginal => ({
+  ...await importOriginal<typeof import('./RgbaView')>(),
+  RgbaView: () => null,
+}));
+
+const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+function createVmSandboxFactory(): CapabilitySandboxFactory {
+  return (def: CapabilityDefinition) => {
+    const scriptSource = buildCapabilityWorkerSource(def, 'node');
+    const runRaw = (opCode: 0 | 1, width: number, height: number, count: number, rgba: Uint8Array, summary?: Uint8Array) => {
+      const start = performance.now();
+      const context = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false } });
+      const entry = new vm.Script(scriptSource).runInContext(context, { timeout: def.limits.maxMilliseconds }) as {
+        alloc(rgbaBytes: number, summaryBytes: number): [ArrayBuffer, ArrayBuffer | null];
+        exec(op: number, w: number, h: number, c: number): unknown[];
+      };
+      const [rgbaBuf, summaryBuf] = entry.alloc(rgba.byteLength, summary ? summary.byteLength : 0);
+      new Uint8Array(rgbaBuf).set(rgba);
+      if (summary && summaryBuf) new Uint8Array(summaryBuf).set(summary);
+      const reply = entry.exec(opCode, width, height, count);
+      const elapsedMs = performance.now() - start;
+      if (reply[0] !== 1) {
+        const raw = typeof reply[1] === 'string' ? reply[1] : 'capability-execution-error';
+        throw new CapabilitySandboxError(classifyCapabilityRuntimeError(raw), raw);
+      }
+      const outBuf = reply[2] as ArrayBuffer;
+      const copy = new Uint8Array(outBuf.byteLength);
+      copy.set(new Uint8Array(outBuf));
+      return { buffer: copy.buffer, usedBytes: reply[3] as number, fuelRemaining: reply[4] as number, elapsedMs };
+    };
+    return {
+      async reduceSet(rasters) {
+        const res = runRaw(1, rasters.width, rasters.height, rasters.count, rasters.rgba);
+        return { summary: new Uint8Array(res.buffer), elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
+      },
+      async executePhoto(photo, summary) {
+        const res = runRaw(0, photo.width, photo.height, 1, photo.rgba, summary);
+        const validated = validateCapabilityOutput(def, res.buffer, photo.width, photo.height);
+        if (!validated.ok) throw new CapabilitySandboxError(classifyCapabilityRuntimeError(validated.reason), validated.reason);
+        return { result: validated.value, elapsedMs: res.elapsedMs, usedBytes: res.usedBytes, fuelRemaining: res.fuelRemaining };
+      },
+      close() {},
+    };
+  };
+}
+
+/** Builds a distinct 32x32 synthetic photo where `positive` photos carry a red stripe marker in row 0. */
+function makeDistinctSource(layout: number, positive: boolean, duplicateOfLayout?: number): LocalMethodSource {
+  const width = 32;
+  const height = 32;
+  const rgba = new Uint8Array(width * height * 4);
+  rgba.fill(255);
+  const pat = duplicateOfLayout ?? layout;
+  for (let y = 4; y < 28; y += 1) {
+    for (let x = 4; x < 28; x += 1) {
+      let dark = false;
+      if (pat === 0) dark = x < 16;
+      else if (pat === 1) dark = x >= 16;
+      else if (pat === 2) dark = y < 16;
+      else if (pat === 3) dark = y >= 16;
+      else if (pat === 4) dark = ((x + y) % 8) < 4;
+      else if (pat === 5) dark = ((x * 2 + y) % 10) < 5;
+      else if (pat === 6) dark = (x - 16) * (x - 16) + (y - 16) * (y - 16) < 81;
+      else dark = Math.abs(x - 16) + Math.abs(y - 16) < 10;
+      if (dark) {
+        const p = (y * width + x) * 4;
+        rgba[p] = 80;
+        rgba[p + 1] = 80;
+        rgba[p + 2] = 80;
+        rgba[p + 3] = 255;
+      }
+    }
+  }
+  if (positive) {
+    for (let x = 0; x < 16; x += 1) {
+      const p = x * 4;
+      rgba[p] = 230;
+      rgba[p + 1] = 20;
+      rgba[p + 2] = 20;
+      rgba[p + 3] = 255;
+    }
+  }
+  return {
+    identity: `id-${layout}-${positive ? 'pos' : 'neg'}`,
+    revision: '1',
+    decoder: 'test-png',
+    orientation: 1,
+    profile: 'srgb',
+    width,
+    height,
+    rgba,
+    originalByteDigest: `digest-${layout}-${positive ? 'pos' : 'neg'}`,
+  };
+}
+
+function makeFixture(count = 6, duplicateHeldOut = false) {
+  const docs = Array.from({ length: count }, (_, i) => ({
+    id: `photo-${i}`,
+    title: `Photo ${i + 1}`,
+    width: 32,
+    height: 32,
+    source: { kind: 'snapshot' as const, tileDocumentId: `photo-${i}` },
+  }));
+  const project = { id: 'proj-teach', name: 'Shop', documents: docs } as unknown as LibraryProject;
+  const sources = new Map<string, LocalMethodSource>();
+  for (let i = 0; i < count; i += 1) {
+    const positive = i < Math.floor(count / 2);
+    sources.set(`photo-${i}`, makeDistinctSource(i, positive, duplicateHeldOut ? (positive ? 0 : 1) : undefined));
+  }
+  const readSource: ProjectMethodSourceReader = async (_proj, id) => {
+    const found = sources.get(id);
+    if (!found) throw new Error(`Missing ${id}`);
+    return found;
+  };
+  const heldRows: ProjectMethodResultRow[] = docs.slice(0, Math.floor(count / 2)).map((doc, idx) => ({
+    ordinal: idx,
+    documentRefId: doc.id,
+    state: 'needs-check',
+    reason: 'More than one product or a busy scene was found.',
+    failure: { failures: ['more-than-one-product'] },
+  }));
+  const readyPhotoIds = docs.slice(Math.floor(count / 2)).map(d => d.id);
+  const group: ProjectMethodNeedCheckGroup = {
+    kind: 'multiple-products',
+    title: 'More than one product',
+    fix: 'Open in the editor to pick one product.',
+    canRetryWithSettings: false,
+    rows: heldRows,
+  };
+  const savedMethod = {
+    methodId: 'look-1',
+    name: 'Studio Look',
+    versions: [{
+      version: {
+        methodId: 'look-1',
+        version: 1,
+        contentDigest: 'a'.repeat(64),
+        definition: {
+          schema: 'general-image-method-v6',
+          name: 'Studio Look',
+          artifact: {
+            kind: 'local-recipe',
+            capabilities: [],
+          },
+        },
+      },
+      proof: { trials: [], parameters: {} },
+    }],
+  } as unknown as SavedProjectMethod;
+  return { project, readSource, group, readyPhotoIds, savedMethod, heldRows };
+}
+
+const GOOD_VERDICT_SOURCE = `
+function run(photo, std, summary) {
+  const rgba = photo.rgba;
+  const out = std.u8(2);
+  if (rgba[0] > 180 && rgba[1] < 80) {
+    out[0] = 0;
+    out[1] = 13;
+    return out;
+  }
+  out[0] = 1;
+  out[1] = 0;
+  return out;
+}
+`.trim();
+
+const BAD_SAMPLES_VERDICT_SOURCE = `
+function run(photo, std, summary) {
+  const out = std.u8(2);
+  out[0] = 1;
+  out[1] = 0;
+  return out;
+}
+`.trim();
+
+/** Passes every sample photo but deliberately misclassifies one held-out photo (layout 2 or 5). */
+function makeOverfitVerdictSource(overfitPositivePhoto: LocalMethodSource): string {
+  // Check a pixel unique to the positive samples vs held-out positive (pixel (8, 8) grayscale value)
+  const sampleDark = overfitPositivePhoto.rgba[(8 * 32 + 8) * 4]!;
+  return `
+function run(photo, std, summary) {
+  const rgba = photo.rgba;
+  const out = std.u8(2);
+  const p = (8 * 32 + 8) * 4;
+  if (rgba[0] > 180 && rgba[1] < 80 && rgba[p] === ${sampleDark}) {
+    out[0] = 0;
+    out[1] = 13;
+    return out;
+  }
+  out[0] = 1;
+  out[1] = 0;
+  return out;
+}
+`.trim();
+}
+
+describe('ProjectMethodTeachStep & Need-a-check entry', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    sessionCapMicros = PROJECT_CAPABILITY_AUTHORING.capMicros;
+    connectionState = { phase: 'connected', worker: candidateFixtureStatus };
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows nothing in standalone builds (__AGENTIC_PROVIDERS__ = false)', () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
+    const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture(6);
+    const onTeachStep = vi.fn();
+
+    const groupsView = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-1"
+        onTeachStep={onTeachStep}
+        project={project}
+        rows={heldRows}
+        terminal
+      />,
+    );
+    expect(groupsView.queryByRole('button', { name: COPY.teachStepAction })).toBeNull();
+    groupsView.unmount();
+
+    const teachView = render(
+      <ProjectMethodTeachStep
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+      />,
+    );
+    expect(teachView.container.firstChild).toBeNull();
+  });
+
+  it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {
+    const user = userEvent.setup();
+    const small = makeFixture(5);
+    const onTeachSmall = vi.fn();
+    const { rerender } = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected
+        jobId="job-1"
+        onTeachStep={onTeachSmall}
+        project={small.project}
+        rows={small.heldRows}
+        terminal
+      />,
+    );
+    const disabledBtn = screen.getByRole('button', { name: COPY.teachStepAction });
+    expect(disabledBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(disabledBtn.getAttribute('title')).toBe(COPY.teachStepNeedsPhotosHint);
+    await user.click(disabledBtn);
+    expect(onTeachSmall).not.toHaveBeenCalled();
+
+    const large = makeFixture(6);
+    const onTeachLarge = vi.fn();
+    rerender(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected
+        jobId="job-2"
+        onTeachStep={onTeachLarge}
+        project={large.project}
+        rows={large.heldRows}
+        terminal
+      />,
+    );
+    const enabledBtn = screen.getByRole('button', { name: COPY.teachStepAction });
+    expect(enabledBtn.getAttribute('aria-disabled')).toBeNull();
+    await user.click(enabledBtn);
+    expect(onTeachLarge).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the actual recipient from connected engine status (Codex or Antigravity, never hard-coded OpenAI)', async () => {
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
+    const client: TeachStepClientPort = {
+      status: vi.fn(),
+      authorTurn: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <ProjectMethodTeachStep
+        clientOverride={client}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'agy-cli', model: 'gemini-4-neon-low' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    const agyConsent = document.querySelector('[data-project-method-teach-step-consent="true"]')!;
+    expect(agyConsent.textContent).toContain('Google via Antigravity');
+    expect(agyConsent.textContent).not.toContain('OpenAI');
+    expect(agyConsent.textContent).toContain(COPY.teachStepHeldOutNeverSent);
+    expect(agyConsent.textContent).toContain('$1.40');
+
+    rerender(
+      <ProjectMethodTeachStep
+        clientOverride={client}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'codex-cli', model: 'gpt-6.2-sol' }}
+      />,
+    );
+    expect(agyConsent.textContent).toContain('OpenAI via Codex');
+  });
+
+  it('blocks sending until share checkbox is ticked, keeps sample previews off by default, and never sends held-out photos', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
+    const sentTurns: ProjectCapabilityAuthoringTurnRequest[] = [];
+
+    const client: TeachStepClientPort = {
+      status: vi.fn(),
+      authorTurn: vi.fn(async (req): Promise<ProjectCapabilityAuthoringTurnResult> => {
+        sentTurns.push(req);
+        // Attempt 1 fails samples; Attempt 2 succeeds on samples + held-out
+        const source = req.attempt === 1 ? BAD_SAMPLES_VERDICT_SOURCE : GOOD_VERDICT_SOURCE;
+        return {
+          status: 'proposed',
+          source,
+          model: 'gpt-6.2-sol',
+          spend: { calls: req.attempt, actualMicros: req.attempt * 90_000, unsettledMicros: 0 },
+        };
+      }),
+    };
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={client}
+        encodeThumbnailPng={async () => TINY_PNG}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        openCapabilitySandbox={createVmSandboxFactory()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+
+    const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
+    const previewsBox = document.querySelector('[data-teach-step-previews-checkbox="true"]') as HTMLInputElement;
+    const submitBtn = document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement;
+
+    // Both checkboxes start unchecked; submit is disabled; nothing sent
+    expect(shareBox.checked).toBe(false);
+    expect(previewsBox.checked).toBe(false);
+    expect(submitBtn.disabled).toBe(true);
+    await user.click(submitBtn);
+    expect(sentTurns).toHaveLength(0);
+
+    // Tick share consent ONLY (leave sample previews unchecked)
+    await user.click(shareBox);
+    expect(submitBtn.disabled).toBe(false);
+    expect(submitBtn.textContent).toBe(COPY.teachStepConfirm);
+    await user.click(submitBtn);
+
+    await waitFor(() => expect(document.querySelector('[data-project-method-teach-step-proven="true"]')).not.toBeNull());
+    expect(sentTurns).toHaveLength(2);
+    const heldOutIds = new Set(
+      [...document.querySelectorAll('[data-teach-step-split="heldOut"]')].map(el => el.getAttribute('data-teach-step-example')),
+    );
+    for (const turn of sentTurns) {
+      expect(turn.confirmed).toBe(true);
+      expect(turn.shareThumbnails).toBe(false);
+      expect(turn.sampleThumbnails).toBeUndefined();
+      expect(turn.samples.some(s => heldOutIds.has(s.photoId))).toBe(false);
+      expect(JSON.stringify(turn)).not.toContain('heldOut');
+    }
+    expect(screen.getByRole('button', { name: COPY.teachStepSaveToLook })).toBeTruthy();
+  });
+
+  it('sends <= 256 px sample previews ONLY when the opt-in preview checkbox is ticked (never held-out)', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
+    const sentTurns: ProjectCapabilityAuthoringTurnRequest[] = [];
+
+    const client: TeachStepClientPort = {
+      status: vi.fn(),
+      authorTurn: vi.fn(async (req): Promise<ProjectCapabilityAuthoringTurnResult> => {
+        sentTurns.push(req);
+        return {
+          status: 'proposed',
+          source: GOOD_VERDICT_SOURCE,
+          model: 'gemini-4-neon-low',
+          spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
+        };
+      }),
+    };
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={client}
+        encodeThumbnailPng={async () => TINY_PNG}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        openCapabilitySandbox={createVmSandboxFactory()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'agy-cli', model: 'gemini-4-neon-low' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    const heldOutIds = new Set(
+      [...document.querySelectorAll('[data-teach-step-split="heldOut"]')].map(el => el.getAttribute('data-teach-step-example')),
+    );
+
+    const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
+    const previewsBox = document.querySelector('[data-teach-step-previews-checkbox="true"]') as HTMLInputElement;
+    const submitBtn = document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement;
+
+    await user.click(shareBox);
+    await user.click(previewsBox);
+    expect(submitBtn.textContent).toBe(COPY.teachStepConfirmWithPreviews);
+    await user.click(submitBtn);
+
+    await waitFor(() => expect(document.querySelector('[data-project-method-teach-step-proven="true"]')).not.toBeNull());
+    expect(sentTurns).toHaveLength(1);
+    expect(sentTurns[0]!.shareThumbnails).toBe(true);
+    expect(sentTurns[0]!.sampleThumbnails?.length).toBe(sentTurns[0]!.samples.length);
+    for (const thumb of sentTurns[0]!.sampleThumbnails ?? []) {
+      expect(heldOutIds.has(thumb.photoId)).toBe(false);
+      expect(thumb.width).toBeLessThanOrEqual(256);
+      expect(thumb.height).toBeLessThanOrEqual(256);
+    }
+  });
+
+  it('blocks spend before Write Step when held-out photos are near-duplicates (< 3 distinct families)', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6, true);
+    const authorTurn = vi.fn();
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn }}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-blocker="too-few-distinct-held-out"]')).not.toBeNull());
+    const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
+    const submitBtn = document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement;
+    await user.click(shareBox);
+    expect(submitBtn.disabled).toBe(true);
+    await user.click(submitBtn);
+    expect(authorTurn).not.toHaveBeenCalled();
+  });
+
+  it('scores held-out once with zero retries and NEVER allows saving an unproven step', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
+    const onSaved = vi.fn();
+    const authorTurn = vi.fn(async (req: ProjectCapabilityAuthoringTurnRequest): Promise<ProjectCapabilityAuthoringTurnResult> => {
+      // Find the first positive sample photo so the overfit program passes samples and fails held-out!
+      const posSample = req.samples.find(s => s.expected.kind === 'verdict' && s.expected.pass === false)!;
+      const sampleSrc = await readSource(project, posSample.photoId);
+      return {
+        status: 'proposed',
+        source: makeOverfitVerdictSource(sampleSrc),
+        model: 'gpt-6.2-sol',
+        spend: { calls: req.attempt, actualMicros: 110_000, unsettledMicros: 0 },
+      };
+    });
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn }}
+        group={group}
+        onCancel={vi.fn()}
+        onSaved={onSaved}
+        openCapabilitySandbox={createVmSandboxFactory()}
+        project={project}
+        readSource={readSource}
+        readyPhotoIds={readyPhotoIds}
+        savedMethod={savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    await user.click(document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement);
+    await user.click(document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement);
+
+    await waitFor(() => expect(document.querySelector('[data-project-method-teach-step-unproven="true"]')).not.toBeNull());
+    // Held-out failed on attempt 1 -> NEVER retried (authorTurn called strictly once)!
+    expect(authorTurn).toHaveBeenCalledTimes(1);
+    // Save Step to Look MUST NOT exist!
+    expect(screen.queryByRole('button', { name: COPY.teachStepSaveToLook })).toBeNull();
+    expect(onSaved).not.toHaveBeenCalled();
+
+    // Direct guard check: saveProvenCapabilityToLook refuses any non-proven capability fail-closed.
+    const directRefusal = await saveProvenCapabilityToLook({
+      project,
+      savedMethod,
+      saved: { proof: { status: 'not-proven' } } as never,
+      capabilityId: 'unproven-step',
+      name: 'Unproven',
+      sentence: 'Unproven step',
+      verificationBundle: { task: { kind: 'verdict' }, sampleBindings: [], heldOutBindings: [] },
+      readSource,
+    });
+    expect(directRefusal).toEqual({ status: 'unproven' });
+  });
+});

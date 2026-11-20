@@ -25,6 +25,7 @@
  * authoring loop; `scripts/catalogue/capabilityNodeSandbox.ts` supplies the OS-isolated sandbox.
  */
 import { isPlainRecord } from '@/lib/automation/guards';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises';
@@ -32,6 +33,14 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 
+import {
+  parseProjectCapabilityAuthoringStatus,
+  parseProjectCapabilityAuthoringTurnRequest,
+  parseProjectCapabilityAuthoringTurnResult,
+  PROJECT_CAPABILITY_AUTHORING,
+  type ProjectCapabilityAuthoringSpend,
+  type ProjectCapabilityAuthoringTurnRequest,
+} from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import {
   authorCapability,
   DEFAULT_CAPABILITY_AUTHORING_MAX_ATTEMPTS,
@@ -45,6 +54,8 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityAuthoring';
 import {
   computeCapabilityPhotoDigest,
+  freezeCapabilityPhotoSplit,
+  freezeCapabilityTask,
   serializeSavedCapability,
   type CapabilityNamedPhoto,
   type CapabilityTaskKind,
@@ -123,11 +134,13 @@ export interface CapabilityAuthorCliTaskFile {
 }
 
 export const CAPABILITY_AUTHOR_HELP = [
-  'Usage: capability-author --photos <dir> --candidates <file.json> --task <task.json> --out <proof.json> [--work <empty-dir>] [--sample-count <n>] [--max-attempts <n>]',
+  'Usage: capability-author --photos <dir> (--candidates <file.json> | --engine <pairing-uri> --confirm-share [--cap-micros <n>] [--share-thumbnails] [--origin <origin>]) --task <task.json> --out <proof.json> [--work <empty-dir>] [--sample-count <n>] [--max-attempts <n>]',
   '',
   'File boundary:',
   '  - Files named explicitly on the command line (--candidates, --task) are the caller\'s own choice and may live anywhere.',
   '  - Everything referenced from inside those files (such as referenceMaskPng or protectedMaskPng) must resolve strictly inside --photos.',
+  '  - With --candidates: zero network calls, zero spend, deterministic scripted authoring.',
+  '  - With --engine <pairing-uri>: connects ONLY to the paired local loopback worker, requires explicit --confirm-share, sends sample metadata (and <= 256 px sample thumbnails only when --share-thumbnails is passed), and never sends held-out photos or originals.',
   '  - This script creates no directories: the parent folder of --out must already exist as a real directory (not a symbolic link) outside --photos.',
   '  - The validated output directory is opened once and anchored by device+inode; the proof file is created by exclusive basename open (O_CREAT | O_EXCL | O_NOFOLLOW) and never overwrites an existing file or link.',
   '  - With --work <empty-dir>: the sandbox uses that existing empty real directory (outside --photos and distinct from --out\'s parent) and creates no sandbox directories.',
@@ -145,11 +158,17 @@ export interface CapabilityAuthorCliResult {
   readonly exitCode: number;
   readonly proofPath: string | null;
   readonly authoring: CapabilityAuthoringResult | null;
+  readonly spend?: ProjectCapabilityAuthoringSpend | null;
 }
 
 interface ParsedCliArgs {
   readonly photosDir: string;
-  readonly candidatesPath: string;
+  readonly candidatesPath?: string;
+  readonly engineUri?: string;
+  readonly confirmShare: boolean;
+  readonly shareThumbnails: boolean;
+  readonly capMicros?: number;
+  readonly origin: string;
   readonly taskPath: string;
   readonly outPath: string;
   readonly workDir?: string;
@@ -411,7 +430,12 @@ async function resolveAuthorizedReferenceMaskPath(
 
 export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArgs {
   let photosDir = '';
-  let candidatesPath = '';
+  let candidatesPath: string | undefined;
+  let engineUri: string | undefined;
+  let confirmShare = false;
+  let shareThumbnails = false;
+  let capMicros: number | undefined;
+  let origin = 'http://127.0.0.1:5173';
   let taskPath = '';
   let outPath = '';
   let workDir: string | undefined;
@@ -422,6 +446,14 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
     const flag = argv[i]!;
     if (flag === '--help' || flag === '-h') {
       throw new Error(CAPABILITY_AUTHOR_HELP);
+    }
+    if (flag === '--confirm-share') {
+      confirmShare = true;
+      continue;
+    }
+    if (flag === '--share-thumbnails') {
+      shareThumbnails = true;
+      continue;
     }
     const next = argv[i + 1];
     const requireValue = (): string => {
@@ -435,6 +467,16 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
       photosDir = requireValue();
     } else if (flag === '--candidates') {
       candidatesPath = requireValue();
+    } else if (flag === '--engine') {
+      engineUri = requireValue();
+    } else if (flag === '--cap-micros') {
+      const parsed = Number(requireValue());
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > PROJECT_CAPABILITY_AUTHORING.capMicros) {
+        throw new Error(`--cap-micros must be an integer between 1 and ${PROJECT_CAPABILITY_AUTHORING.capMicros}.`);
+      }
+      capMicros = parsed;
+    } else if (flag === '--origin') {
+      origin = requireValue();
     } else if (flag === '--task') {
       taskPath = requireValue();
     } else if (flag === '--out') {
@@ -458,10 +500,29 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
     }
   }
 
-  if (!photosDir || !candidatesPath || !taskPath || !outPath) {
+  if (!photosDir || !taskPath || !outPath || Boolean(candidatesPath) === Boolean(engineUri)) {
     throw new Error(CAPABILITY_AUTHOR_HELP);
   }
-  return { photosDir, candidatesPath, taskPath, outPath, workDir, maxAttempts, sampleCount };
+  if (engineUri && !confirmShare) {
+    throw new Error('Using --engine requires explicit --confirm-share after reviewing the recipient and spending limit.');
+  }
+  if (!engineUri && (confirmShare || shareThumbnails || capMicros !== undefined)) {
+    throw new Error('--confirm-share, --share-thumbnails, and --cap-micros apply only with --engine.');
+  }
+  return {
+    photosDir,
+    candidatesPath,
+    engineUri,
+    confirmShare,
+    shareThumbnails,
+    capMicros,
+    origin,
+    taskPath,
+    outPath,
+    workDir,
+    maxAttempts,
+    sampleCount,
+  };
 }
 
 /** Loads all PNG/JPEG photos under `photosDir` in deterministic sorted relative path order. */
@@ -677,6 +738,30 @@ function formatAttemptLine(rec: CapabilityAuthoringAttemptRecord, maxAttempts: n
   return `attempt ${rec.attempt}/${maxAttempts}: ${rec.outcome} | samples ${rec.samplesPassed}/${rec.samplesTotal} | held-out ${heldPart} | ${rec.reason}`;
 }
 
+function parseLoopbackEnginePairing(value: string): Readonly<{ origin: string; token: string }> | null {
+  try {
+    const url = new URL(value.trim());
+    const port = Number(url.port);
+    if (
+      url.protocol !== 'http:'
+      || url.hostname !== '127.0.0.1'
+      || !Number.isSafeInteger(port)
+      || port < 1
+      || port > 65535
+      || url.pathname !== '/'
+      || url.search
+      || url.username
+      || url.password
+      || !/^#[a-f0-9]{64}$/.test(url.hash)
+    ) {
+      return null;
+    }
+    return { origin: url.origin, token: url.hash.slice(1) };
+  } catch {
+    return null;
+  }
+}
+
 export async function runCapabilityAuthorCli(
   argv: readonly string[],
   io: CapabilityAuthorCliIo = {
@@ -724,7 +809,7 @@ export async function runCapabilityAuthorCli(
 
     const [photos, candidates] = await Promise.all([
       loadSortedPhotosFromDirectory(photosRoot, authorizedMaskPaths),
-      loadScriptedCandidates(args.candidatesPath),
+      args.candidatesPath ? loadScriptedCandidates(args.candidatesPath) : Promise.resolve(null),
     ]);
 
     const targetSampleCount = args.sampleCount
@@ -770,7 +855,12 @@ export async function runCapabilityAuthorCli(
 
     const maxAttempts = args.maxAttempts
       ?? taskFile.maxAttempts
-      ?? Math.min(DEFAULT_CAPABILITY_AUTHORING_MAX_ATTEMPTS, candidates.length);
+      ?? (candidates !== null
+        ? Math.min(DEFAULT_CAPABILITY_AUTHORING_MAX_ATTEMPTS, candidates.length)
+        : PROJECT_CAPABILITY_AUTHORING.calls);
+    if (args.engineUri && maxAttempts > PROJECT_CAPABILITY_AUTHORING.calls) {
+      throw new Error(`--max-attempts with --engine cannot exceed ${PROJECT_CAPABILITY_AUTHORING.calls}.`);
+    }
 
     const taskLimits = {
       ...(taskFile.maxCodeBytes !== undefined ? { maxCodeBytes: taskFile.maxCodeBytes } : {}),
@@ -798,30 +888,137 @@ export async function runCapabilityAuthorCli(
 
     const limits: CapabilityAuthoringLimits = {
       maxAttempts,
-      shareThumbnails: false,
+      shareThumbnails: Boolean(args.engineUri && args.shareThumbnails),
       ...taskLimits,
     };
 
-    const scriptedAuthor: CapabilityAuthorFn = async (req): Promise<CapabilityAuthorResponse> => {
-      const idx = Math.min(req.attempt - 1, candidates.length - 1);
-      const chosen = candidates[idx]!;
-      return {
-        source: chosen.source,
-        ...(chosen.setReducerSource !== undefined ? { setReducerSource: chosen.setReducerSource } : {}),
+    let lastSpend: ProjectCapabilityAuthoringSpend | null = null;
+    let authorFn: CapabilityAuthorFn;
+
+    if (args.engineUri) {
+      const pairing = parseLoopbackEnginePairing(args.engineUri);
+      if (!pairing) {
+        throw new Error('Invalid --engine pairing URI (must be a local loopback worker pairing address).');
+      }
+      const frozenTask = freezeCapabilityTask(task, { requireSentence: true, runtimeLimits: limits });
+      if (!frozenTask.ok) {
+        throw new Error(`Task cannot be authored: ${frozenTask.reason}`);
+      }
+      const frozenSplit = freezeCapabilityPhotoSplit(samples, heldOut, frozenTask.task);
+      if (!frozenSplit.ok) {
+        throw new Error(`Photo split cannot be authored: ${frozenSplit.reason}`);
+      }
+      const workerUrl = `${pairing.origin}/v1/${PROJECT_CAPABILITY_AUTHORING.path}`;
+      const baseHeaders = {
+        Origin: args.origin,
+        Authorization: `Bearer ${pairing.token}`,
       };
-    };
+      const statusResponse = await fetch(workerUrl, { method: 'GET', headers: baseHeaders, redirect: 'error' });
+      if (!statusResponse.ok) {
+        throw new Error(`Local image engine refused capability authoring status (HTTP ${statusResponse.status}).`);
+      }
+      const status = parseProjectCapabilityAuthoringStatus(await statusResponse.json());
+      if (!status || !status.ready || !status.recipient) {
+        throw new Error('Local image engine is not ready for capability authoring.');
+      }
+      const runId = randomUUID();
+      const capMicros = args.capMicros ?? PROJECT_CAPABILITY_AUTHORING.capMicros;
+      const recipient = status.recipient;
+      const taskDigest = frozenSplit.split.taskDigest;
+      let stopped = false;
+
+      authorFn = async (req): Promise<CapabilityAuthorResponse> => {
+        if (stopped) {
+          throw new Error('Capability authoring stopped by worker limit or failure.');
+        }
+        const sampleThumbnails = args.shareThumbnails && req.sampleThumbnails
+          ? req.sampleThumbnails.map((thumb) => {
+              const png = new PNG({ width: thumb.width, height: thumb.height });
+              png.data.set(thumb.rgba);
+              const bytes = PNG.sync.write(png);
+              return {
+                photoId: thumb.photoId,
+                width: thumb.width,
+                height: thumb.height,
+                dataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
+              };
+            })
+          : undefined;
+        const turnPayload: ProjectCapabilityAuthoringTurnRequest = {
+          version: PROJECT_CAPABILITY_AUTHORING.version,
+          runId,
+          taskDigest,
+          attempt: req.attempt,
+          maxAttempts: req.maxAttempts,
+          recipient,
+          capMicros,
+          confirmed: true,
+          shareThumbnails: args.shareThumbnails,
+          languageVersion: req.languageVersion,
+          stdRevision: req.stdRevision,
+          languageReference: req.languageReference,
+          task: req.task,
+          samples: req.samples,
+          ...(sampleThumbnails !== undefined ? { sampleThumbnails } : {}),
+          previousAttempt: req.previousAttempt,
+        };
+        const checked = parseProjectCapabilityAuthoringTurnRequest(turnPayload);
+        if (!checked) {
+          stopped = true;
+          throw new Error('Refusing to send invalid capability authoring turn request.');
+        }
+        const response = await fetch(workerUrl, {
+          method: 'POST',
+          headers: { ...baseHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify(checked),
+          redirect: 'error',
+        });
+        if (!response.ok) {
+          stopped = true;
+          throw new Error(`Local image engine refused capability turn (HTTP ${response.status}).`);
+        }
+        const parsedResult = parseProjectCapabilityAuthoringTurnResult(await response.json());
+        if (!parsedResult) {
+          stopped = true;
+          throw new Error('Local image engine returned an invalid capability turn result.');
+        }
+        lastSpend = parsedResult.spend;
+        if (parsedResult.status !== 'proposed') {
+          if (parsedResult.status !== 'proposal-rejected') {
+            stopped = true;
+          }
+          throw new Error(`Capability turn refused: ${parsedResult.status}`);
+        }
+        return {
+          source: parsedResult.source,
+          ...(parsedResult.setReducerSource !== undefined ? { setReducerSource: parsedResult.setReducerSource } : {}),
+        };
+      };
+    } else {
+      authorFn = async (req): Promise<CapabilityAuthorResponse> => {
+        const idx = Math.min(req.attempt - 1, candidates!.length - 1);
+        const chosen = candidates![idx]!;
+        return {
+          source: chosen.source,
+          ...(chosen.setReducerSource !== undefined ? { setReducerSource: chosen.setReducerSource } : {}),
+        };
+      };
+    }
 
     const authoring = await authorCapability({
       task,
       samples,
       heldOut,
-      author: scriptedAuthor,
+      author: authorFn,
       limits,
       openSandbox: (def) => openNodeCapabilitySandbox(def, sandboxWorkDir !== undefined ? { workDir: sandboxWorkDir } : undefined),
       onAttempt: (rec) => {
         io.stdout(formatAttemptLine(rec, maxAttempts));
       },
     });
+    if (lastSpend) {
+      io.stdout(`spend: calls=${lastSpend.calls} actualMicros=${lastSpend.actualMicros} unsettledMicros=${lastSpend.unsettledMicros}`);
+    }
 
     // Reject if the output parent was replaced by a symlink, then perform the device+inode-anchored
     // exclusive basename write inside the validated directory.
@@ -854,6 +1051,7 @@ export async function runCapabilityAuthorCli(
       exitCode: authoring.status === 'proven' ? 0 : 1,
       proofPath: finalOutPath,
       authoring,
+      spend: lastSpend,
     };
   } catch (err) {
     io.stderr(err instanceof Error ? err.message : String(err));
