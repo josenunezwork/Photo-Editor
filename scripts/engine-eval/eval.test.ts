@@ -19,8 +19,10 @@ import {
   buildComparisonSheetsAndMetrics,
   computeCriticJudgeAgreement,
   detectNamedRemovalColour,
+  formatCompareSheetLabels,
+  parseCompareCliArgs,
 } from './compare';
-import { writePngRgba } from './imageIo';
+import { readImageRgba, writePngRgba } from './imageIo';
 import {
   DEFAULT_MATRIX_CONFIGS,
   aggregateConfigMetrics,
@@ -339,12 +341,23 @@ describe('buildComparisonSheetsAndMetrics', () => {
       await seedRun(baseDir, 2, 4_000);
       await seedRun(combDir, 1, 3_000);
 
+      const outA = join(root, 'out-a');
+      const outB = join(root, 'out-b');
       const entries = await buildComparisonSheetsAndMetrics({
         baselineDir: baseDir,
         combinedDir: combDir,
-        outRoot: combDir,
+        outRoot: outA,
         tasksPath,
-        combinedLabel: 'CX/ENGINE3',
+        baselineLabel: 'codex-gpt-6.2-sol-fast',
+        combinedLabel: 'agy-gemini-4-carbon',
+      });
+      await buildComparisonSheetsAndMetrics({
+        baselineDir: baseDir,
+        combinedDir: combDir,
+        outRoot: outB,
+        tasksPath,
+        baselineLabel: 'baseline-v1',
+        combinedLabel: 'combined-v2',
       });
 
       expect(entries).toHaveLength(1);
@@ -355,8 +368,39 @@ describe('buildComparisonSheetsAndMetrics', () => {
       expect(entries[0]!.combined.unionMaskCoverage?.targetCovPct).toBe(50);
       expect(entries[0]!.combined.criticVerdict).toBe('accept');
       expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
-      await access(join(combDir, 'sheets/T1-demo-compare.png'));
-      await access(join(combDir, 'sheets/compare.json'));
+      await access(join(outA, 'sheets/T1-demo-compare.png'));
+      await access(join(outA, 'sheets/compare.json'));
+
+      // Changing --baseline-label / --combined-label changes the rendered PNG title banner (rows 8..22) and header lines.
+      const imgA = await readImageRgba(join(outA, 'sheets/T1-demo-compare.png'));
+      const imgB = await readImageRgba(join(outB, 'sheets/T1-demo-compare.png'));
+      expect(imgA.width).toBe(imgB.width);
+      expect(imgA.height).toBe(imgB.height);
+      const titleBandEnd = imgA.width * 24 * 4;
+      let titleDiffBytes = 0;
+      for (let i = 0; i < titleBandEnd; i += 1) {
+        if (imgA.data[i] !== imgB.data[i]) titleDiffBytes += 1;
+      }
+      expect(titleDiffBytes).toBeGreaterThan(0);
+
+      // CLI arg parser accepts --baseline-label and --combined-label (plus legacy --label fallback) without hardcoding CX/ENGINE1.
+      expect(parseCompareCliArgs([
+        '--baseline', '/tmp/a',
+        '--combined', '/tmp/b',
+        '--baseline-label', 'codex-gpt-6.2-sol-fast',
+        '--combined-label', 'agy-gemini-4-carbon',
+      ])).toEqual({
+        baselineDir: '/tmp/a',
+        combinedDir: '/tmp/b',
+        outRoot: null,
+        tasksPath: null,
+        baselineLabel: 'codex-gpt-6.2-sol-fast',
+        combinedLabel: 'agy-gemini-4-carbon',
+      });
+      expect(parseCompareCliArgs(['--baseline', '/tmp/a', '--combined', '/tmp/b', '--label', 'legacy-label']).combinedLabel).toBe('legacy-label');
+      expect(formatCompareSheetLabels({ baselineLabel: 'codex-fast', combinedLabel: 'agy-carbon' }).title('T1-demo')).toBe('T1-demo | CODEX-FAST VS AGY-CARBON');
+      expect(formatCompareSheetLabels().title('T1-demo')).toBe('T1-demo | BASELINE VS COMBINED');
+      expect(formatCompareSheetLabels().title('T1-demo')).not.toContain('CX/ENGINE1');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

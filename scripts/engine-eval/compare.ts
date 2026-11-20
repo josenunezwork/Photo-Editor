@@ -508,6 +508,51 @@ function formatJudgeBadge(metrics: RunSideMetrics): string {
   return `${metrics.judgePass ? 'PASS' : 'FAIL'} ${metrics.judgePassed}/${metrics.judgeTotal}`;
 }
 
+export interface CompareSheetLabels {
+  readonly baseline: string;
+  readonly combined: string;
+  readonly title: (runKey: string) => string;
+}
+
+export function formatCompareSheetLabels(input?: Readonly<{
+  readonly baselineLabel?: string;
+  readonly combinedLabel?: string;
+}>): CompareSheetLabels {
+  const baseline = (input?.baselineLabel?.trim() || 'BASELINE').toUpperCase();
+  const combined = (input?.combinedLabel?.trim() || 'COMBINED').toUpperCase();
+  return Object.freeze({
+    baseline,
+    combined,
+    title: (runKey: string) => `${runKey} | ${baseline} VS ${combined}`,
+  });
+}
+
+export interface CompareCliArgs {
+  readonly baselineDir: string | null;
+  readonly combinedDir: string | null;
+  readonly outRoot: string | null;
+  readonly tasksPath: string | null;
+  readonly baselineLabel?: string;
+  readonly combinedLabel?: string;
+}
+
+export function parseCompareCliArgs(args: readonly string[]): CompareCliArgs {
+  const val = (flag: string): string | null => {
+    const i = args.indexOf(flag);
+    return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith('--') ? args[i + 1]! : null;
+  };
+  const baselineLabel = val('--baseline-label') ?? undefined;
+  const combinedLabel = val('--combined-label') ?? val('--label') ?? undefined;
+  return Object.freeze({
+    baselineDir: val('--baseline'),
+    combinedDir: val('--combined'),
+    outRoot: val('--out'),
+    tasksPath: val('--tasks'),
+    ...(baselineLabel ? { baselineLabel } : {}),
+    ...(combinedLabel ? { combinedLabel } : {}),
+  });
+}
+
 export async function buildSideBySideCompareSheet(input: {
   readonly runKey: string;
   readonly task: EvalTaskDefinition | null;
@@ -518,6 +563,7 @@ export async function buildSideBySideCompareSheet(input: {
   readonly baselineMetrics: RunSideMetrics;
   readonly combinedMetrics: RunSideMetrics;
   readonly sheetPath: string;
+  readonly baselineLabel?: string;
   readonly combinedLabel?: string;
 }): Promise<void> {
   const {
@@ -530,8 +576,10 @@ export async function buildSideBySideCompareSheet(input: {
     baselineMetrics,
     combinedMetrics,
     sheetPath,
-    combinedLabel = 'CX/ENGINE1',
+    baselineLabel,
+    combinedLabel,
   } = input;
+  const labels = formatCompareSheetLabels({ baselineLabel, combinedLabel });
 
   const source = await readImageRgba(join(combinedDir, combinedRecord.sourceFile));
   const baseResult = baselineRecord.resultFile
@@ -576,9 +624,9 @@ export async function buildSideBySideCompareSheet(input: {
 
   const bJudge = formatJudgeBadge(baselineMetrics);
   const cJudge = formatJudgeBadge(combinedMetrics);
-  const title = `${runKey} | BASELINE VS COMBINED (${combinedLabel.toUpperCase()})`;
-  const baseLine = `BASE: ${bJudge} | ${baselineMetrics.phase} | CALLS:${baselineMetrics.paidCalls} | $${baselineMetrics.totalSpendUsd.toFixed(4)} | ${baselineMetrics.totalSec}S | OUT:${baselineMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${baselineMetrics.lastGate}`;
-  const combLine = `COMB: ${cJudge} | ${combinedMetrics.phase} | CALLS:${combinedMetrics.paidCalls} | $${combinedMetrics.totalSpendUsd.toFixed(4)} | ${combinedMetrics.totalSec}S | OUT:${combinedMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${combinedMetrics.lastGate}`;
+  const title = labels.title(runKey);
+  const baseLine = `${labels.baseline}: ${bJudge} | ${baselineMetrics.phase} | CALLS:${baselineMetrics.paidCalls} | $${baselineMetrics.totalSpendUsd.toFixed(4)} | ${baselineMetrics.totalSec}S | OUT:${baselineMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${baselineMetrics.lastGate}`;
+  const combLine = `${labels.combined}: ${cJudge} | ${combinedMetrics.phase} | CALLS:${combinedMetrics.paidCalls} | $${combinedMetrics.totalSpendUsd.toFixed(4)} | ${combinedMetrics.totalSec}S | OUT:${combinedMetrics.outsidePctGt5 ?? 'N/A'}% | GATE:${combinedMetrics.lastGate}`;
   const promptLine = `PROMPT: ${combinedRecord.prompt.slice(0, 180)}`;
 
   drawText(canvas, title, pad, 8, [250, 250, 252], 2);
@@ -594,7 +642,7 @@ export async function buildSideBySideCompareSheet(input: {
     row1Y,
     topPanelW,
     topPanelH,
-    `BASELINE (${bJudge} | ${baselineMetrics.paidCalls}C | ${baselineMetrics.totalSec}S)`,
+    `${labels.baseline} (${bJudge} | ${baselineMetrics.paidCalls}C | ${baselineMetrics.totalSec}S)`,
     baseResult,
     true,
   );
@@ -604,7 +652,7 @@ export async function buildSideBySideCompareSheet(input: {
     row1Y,
     topPanelW,
     topPanelH,
-    `COMBINED (${cJudge} | ${combinedMetrics.paidCalls}C | ${combinedMetrics.totalSec}S)`,
+    `${labels.combined} (${cJudge} | ${combinedMetrics.paidCalls}C | ${combinedMetrics.totalSec}S)`,
     combResult,
     true,
   );
@@ -614,7 +662,7 @@ export async function buildSideBySideCompareSheet(input: {
     row1Y,
     topPanelW,
     topPanelH,
-    combinedRecord.effectiveMaskFile ? 'COMBINED MASK OVERLAY' : 'TARGET AREA OVERLAY',
+    combinedRecord.effectiveMaskFile ? `${labels.combined} MASK OVERLAY` : 'TARGET AREA OVERLAY',
     combMaskOverlay,
     true,
   );
@@ -628,7 +676,7 @@ export async function buildSideBySideCompareSheet(input: {
     fillRect(canvas, pad + 1, ty + 1, tileW - 2, 22, [45, 50, 60]);
     drawText(
       canvas,
-      `100% CROP: ${box.label} (LEFT: SOURCE | CENTER: BASELINE | RIGHT: COMBINED)`,
+      `100% CROP: ${box.label} (LEFT: SOURCE | CENTER: ${labels.baseline} | RIGHT: ${labels.combined})`,
       pad + 8,
       ty + 7,
       [235, 240, 248],
@@ -639,8 +687,8 @@ export async function buildSideBySideCompareSheet(input: {
     const innerH = cropRowH - 30;
     const cols: readonly Readonly<{ img: RgbaImage | null; label: string }>[] = [
       { img: cropRgba(source, box), label: 'NO SOURCE' },
-      { img: alignedBase ? cropRgba(alignedBase, box) : null, label: 'NO BASELINE' },
-      { img: alignedComb ? cropRgba(alignedComb, box) : null, label: 'NO COMBINED' },
+      { img: alignedBase ? cropRgba(alignedBase, box) : null, label: `NO ${labels.baseline}` },
+      { img: alignedComb ? cropRgba(alignedComb, box) : null, label: `NO ${labels.combined}` },
     ];
 
     for (let col = 0; col < 3; col += 1) {
@@ -672,6 +720,7 @@ export async function buildComparisonSheetsAndMetrics(options: {
   readonly combinedDir: string;
   readonly outRoot: string;
   readonly tasksPath: string;
+  readonly baselineLabel?: string;
   readonly combinedLabel?: string;
 }): Promise<readonly RunComparisonEntry[]> {
   const taskFile = await loadEvalTasks(options.tasksPath);
@@ -716,6 +765,7 @@ export async function buildComparisonSheetsAndMetrics(options: {
       baselineMetrics,
       combinedMetrics,
       sheetPath: join(options.outRoot, compareSheetFile),
+      ...(options.baselineLabel ? { baselineLabel: options.baselineLabel } : {}),
       ...(options.combinedLabel ? { combinedLabel: options.combinedLabel } : {}),
     });
 
@@ -734,28 +784,22 @@ export async function buildComparisonSheetsAndMetrics(options: {
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const val = (flag: string): string | null => {
-    const i = args.indexOf(flag);
-    return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith('--') ? args[i + 1]! : null;
-  };
-  const baselineDir = val('--baseline');
-  const combinedDir = val('--combined');
-  if (!baselineDir || !combinedDir) {
+  const parsed = parseCompareCliArgs(process.argv.slice(2));
+  if (!parsed.baselineDir || !parsed.combinedDir) {
     process.stderr.write(
-      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--out <dir>] [--tasks <tasks.json>] [--label <label>]\n',
+      'Usage: npx vite-node scripts/engine-eval/compare.ts -- --baseline <dir> --combined <dir> [--out <dir>] [--tasks <tasks.json>] [--baseline-label <label>] [--combined-label <label>]\n',
     );
     process.exit(2);
   }
-  const outRoot = resolve(val('--out') ?? combinedDir);
-  const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
-  const combinedLabel = val('--label') ?? undefined;
+  const outRoot = resolve(parsed.outRoot ?? parsed.combinedDir);
+  const tasksPath = resolve(parsed.tasksPath ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
   const entries = await buildComparisonSheetsAndMetrics({
-    baselineDir: resolve(baselineDir),
-    combinedDir: resolve(combinedDir),
+    baselineDir: resolve(parsed.baselineDir),
+    combinedDir: resolve(parsed.combinedDir),
     outRoot,
     tasksPath,
-    ...(combinedLabel ? { combinedLabel } : {}),
+    ...(parsed.baselineLabel ? { baselineLabel: parsed.baselineLabel } : {}),
+    ...(parsed.combinedLabel ? { combinedLabel: parsed.combinedLabel } : {}),
   });
   process.stdout.write(`Built ${entries.length} side-by-side comparison sheet(s) and compare.json under ${join(outRoot, 'sheets')}\n`);
 }
