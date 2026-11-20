@@ -1,5 +1,5 @@
 import type { GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImageInspectionRect, GeneralImagePixels, GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
-import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import type { GeneralImageQualityBox, GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 
@@ -42,22 +42,100 @@ const openFindings = (candidate: GeneralImageCandidate): readonly GeneralImageQu
 const severe = (finding: GeneralImageQualityFinding) => finding.severity === 'critical' || finding.severity === 'major';
 
 const LOCAL_EDGE_OR_RIM_TEXT_RE = /\b(?:rim|rims|border|borders|edge|edges|fringe|fringes|halo|halos|outline|outlines|seam|seams|perimeter|bezel|inset|frame)\b/i;
-const GLOBAL_PATTERN_OR_DAMAGE_TEXT_RE = /\b(?:streak|streaks|haze|milky|fog|band|bands|banding|stripe|stripes|diagonal|repeated|repetitive|smear|blur|distort|missing|corrupt|warped|invented|hallucinat|deleted|removed\s+object|person|face|hardware|keypad|handle|lock)\b/i;
 
-/** True when a non-critical finding describes only a local rim, border, or edge issue rather than global streaks or structural damage. */
-export function isLocalEdgeOrRimFinding(finding: GeneralImageQualityFinding): boolean {
-  if (finding.severity === 'critical') return false;
-  const text = `${finding.candidateObservation} ${finding.sourceObservation}`;
-  if (GLOBAL_PATTERN_OR_DAMAGE_TEXT_RE.test(text)) return false;
-  if (finding.category === 'matte-edge') return true;
-  if (finding.suggestedIntervention === 'local-compositing' && LOCAL_EDGE_OR_RIM_TEXT_RE.test(text)) return true;
-  return (finding.category === 'lighting' || finding.category === 'contact' || finding.category === 'other')
-    && LOCAL_EDGE_OR_RIM_TEXT_RE.test(text);
+/** A single finding whose normalized bbox covers at least half the frame is global in scope. */
+export const GENERAL_IMAGE_GLOBAL_FINDING_BOX_COVERAGE = 0.5;
+/** Open findings whose union normalized bbox covers at least 60% of the frame are global in scope. */
+export const GENERAL_IMAGE_GLOBAL_FINDINGS_UNION_COVERAGE = 0.6;
+
+export interface GeneralImageFindingScopeOptions {
+  /** True when the measured multi-pane streak/repetition check flags repeated streaks or uniform haze. */
+  readonly streakFlagged?: boolean;
 }
 
-/** True when every open finding on `candidate` is local (rim, border, or edge), or when no open finding exists. */
-export function hasOnlyLocalEdgeOrRimFindings(candidate: GeneralImageCandidate): boolean {
-  return openFindings(candidate).every(isLocalEdgeOrRimFinding);
+function normalizedClampedBox(bbox: GeneralImageQualityBox): Readonly<{ x0: number; y0: number; x1: number; y1: number }> | null {
+  const { x, y, width, height } = bbox;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) return null;
+  if (width < 0 || height < 0 || width > 1 || height > 1 || x < -0.01 || y < -0.01 || x > 1.01 || y > 1.01) return null;
+  const x0 = Math.max(0, Math.min(1, x));
+  const y0 = Math.max(0, Math.min(1, y));
+  const x1 = Math.max(x0, Math.min(1, x + width));
+  const y1 = Math.max(y0, Math.min(1, y + height));
+  return { x0, y0, x1, y1 };
+}
+
+/** Normalized frame area covered by a finding's bbox (in [0, 1]); unnormalized or non-finite boxes fail closed as 1. */
+export function generalImageFindingBoxCoverage(bbox: GeneralImageQualityBox): number {
+  const box = normalizedClampedBox(bbox);
+  return box === null ? 1 : (box.x1 - box.x0) * (box.y1 - box.y0);
+}
+
+/** Exact union frame coverage (in [0, 1]) of normalized finding boxes; any unnormalized or non-finite box fails closed as 1. */
+export function generalImageFindingsUnionCoverage(findings: readonly GeneralImageQualityFinding[]): number {
+  if (findings.length === 0) return 0;
+  const boxes: Array<Readonly<{ x0: number; y0: number; x1: number; y1: number }>> = [];
+  const xs: number[] = [];
+  for (const finding of findings) {
+    const box = normalizedClampedBox(finding.bbox);
+    if (box === null) return 1;
+    if (box.x1 <= box.x0 || box.y1 <= box.y0) continue;
+    boxes.push(box);
+    xs.push(box.x0, box.x1);
+  }
+  if (boxes.length === 0) return 0;
+  xs.sort((a, b) => a - b);
+  let unionArea = 0;
+  for (let index = 1; index < xs.length; index += 1) {
+    const left = xs[index - 1]!;
+    const right = xs[index]!;
+    if (right <= left) continue;
+    const intervals: Array<readonly [number, number]> = [];
+    for (const box of boxes) {
+      if (box.x0 <= left && box.x1 >= right) intervals.push([box.y0, box.y1]);
+    }
+    if (intervals.length === 0) continue;
+    intervals.sort((a, b) => a[0] - b[0]);
+    let coveredY = 0;
+    let curStart = intervals[0]![0];
+    let curEnd = intervals[0]![1];
+    for (let i = 1; i < intervals.length; i += 1) {
+      const [start, end] = intervals[i]!;
+      if (start <= curEnd) curEnd = Math.max(curEnd, end);
+      else { coveredY += curEnd - curStart; curStart = start; curEnd = end; }
+    }
+    coveredY += curEnd - curStart;
+    unionArea += (right - left) * coveredY;
+  }
+  return Math.max(0, Math.min(1, unionArea));
+}
+
+/**
+ * Classifies a finding as global from measured scope — the candidate's streak/repetition measurement and the finding's
+ * normalized box coverage — rather than words in the critic's prose.
+ */
+export function isGlobalScopeFinding(finding: GeneralImageQualityFinding, options?: GeneralImageFindingScopeOptions): boolean {
+  return options?.streakFlagged === true || generalImageFindingBoxCoverage(finding.bbox) >= GENERAL_IMAGE_GLOBAL_FINDING_BOX_COVERAGE;
+}
+
+/** True when a non-critical finding is local in measured scope and describes a local rim, border, or edge compositing issue. */
+export function isLocalEdgeOrRimFinding(finding: GeneralImageQualityFinding, options?: GeneralImageFindingScopeOptions): boolean {
+  if (finding.severity === 'critical') return false;
+  if (finding.suggestedIntervention === 'regenerate') return false;
+  if (isGlobalScopeFinding(finding, options)) return false;
+  if (finding.category === 'matte-edge') return true;
+  if (finding.category !== 'lighting' && finding.category !== 'contact' && finding.category !== 'other') return false;
+  if (finding.suggestedIntervention === 'local-compositing') return true;
+  const text = `${finding.candidateObservation} ${finding.sourceObservation}`;
+  return LOCAL_EDGE_OR_RIM_TEXT_RE.test(text);
+}
+
+/** True when every open finding on `candidate` is local in measured scope (not streak-flagged and bounded box union), or none exist. */
+export function hasOnlyLocalEdgeOrRimFindings(candidate: GeneralImageCandidate, options?: GeneralImageFindingScopeOptions): boolean {
+  if (options?.streakFlagged === true) return false;
+  const open = openFindings(candidate);
+  if (open.length === 0) return true;
+  if (generalImageFindingsUnionCoverage(open) >= GENERAL_IMAGE_GLOBAL_FINDINGS_UNION_COVERAGE) return false;
+  return open.every(finding => isLocalEdgeOrRimFinding(finding, options));
 }
 
 /** Verified facts are read defensively: a candidate recorded before a fact existed simply passes it. */
@@ -133,7 +211,7 @@ export function generalImageDeliveryRank(
     const localRimFallback = ineligibility === 'introduced-artifact'
       && options?.allowLocalEdgeOrRimIntroduced === true
       && options?.streakFlagged !== true
-      && hasOnlyLocalEdgeOrRimFindings(candidate);
+      && hasOnlyLocalEdgeOrRimFindings(candidate, { streakFlagged: false });
     if (!localRimFallback) return null;
   }
   if (!generalImageDeliveryGateResult(candidate, gate).pass) return null;
@@ -181,7 +259,7 @@ export function generalImageBestEffortPick(
       const localFallback = allowLocalEdgeOrRimIntroduced
         && !flagged
         && ineligibility === 'introduced-artifact'
-        && hasOnlyLocalEdgeOrRimFindings(candidate);
+        && hasOnlyLocalEdgeOrRimFindings(candidate, { streakFlagged: flagged });
       if (!localFallback) return currentBest;
     }
     const gate = generalImageDeliveryGateResult(candidate, options.gate);
@@ -197,9 +275,12 @@ export function generalImageBestEffortPick(
     return currentBest;
   };
   for (const candidate of candidates) best = consider(best, candidate, false);
-  // If the best statically eligible candidate is flagged for repeated streaks, prefer any gated clean candidate
-  // whose findings are only local (rim, border, edge) even when the critic marked that local rim as introduced.
-  if (best !== null && options.streakFlagged?.(best.candidate) === true) {
+  // If the best statically eligible candidate is flagged for repeated streaks — or every candidate was statically
+  // excluded while at least one competitor is streak-flagged — prefer any gated clean candidate whose findings are
+  // local in measured scope even when the critic marked that local rim as introduced.
+  const hasStreakCompetitor = (best !== null && options.streakFlagged?.(best.candidate) === true)
+    || (best === null && candidates.some(candidate => options.streakFlagged?.(candidate) === true));
+  if (hasStreakCompetitor) {
     for (const candidate of candidates) {
       if (generalImageDeliveryStaticIneligibility(candidate) === 'introduced-artifact') {
         best = consider(best, candidate, true);

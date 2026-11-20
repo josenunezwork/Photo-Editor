@@ -3,7 +3,19 @@ import type { GeneralImageCandidate, GeneralImageCandidateReview, GeneralImageDe
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { formatGeneralImageCollateralFact } from '@/lib/automation/generalImage/collateralFacts';
-import { generalImageBestEffortDelivery, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryRank, generalImageMaskBounds, generalImageRelaxedAccept } from './generalImageBestEffortDelivery';
+import {
+  generalImageBestEffortDelivery,
+  generalImageBestEffortPick,
+  generalImageCitedAreaChange,
+  generalImageDeliveryRank,
+  generalImageFindingBoxCoverage,
+  generalImageFindingsUnionCoverage,
+  generalImageMaskBounds,
+  generalImageRelaxedAccept,
+  hasOnlyLocalEdgeOrRimFindings,
+  isGlobalScopeFinding,
+  isLocalEdgeOrRimFinding,
+} from './generalImageBestEffortDelivery';
 import { generalImageMinorFindingDelivery } from './generalImageDeadlineReserve';
 
 const W = 8, H = 8;
@@ -228,5 +240,77 @@ describe('relaxed accept', () => {
 
     // 5. Without a streak-flagged candidate, introduced major rim findings stay excluded by the static artifact guard.
     expect(pickId([glassRecessIntroducedRim], { gate: pass })).toBeNull();
+  });
+
+  it('classifies findings as global from measured scope (streak measurement and box coverage), not critic prose words like "repetitive"', () => {
+    // Exact critic prose from the T1 tuned glass_recess v2 candidate (cand-3) whose rim comment contained "repetitive" and "milky".
+    const t1Cand3RimFinding: GeneralImageQualityFinding = {
+      requirementId: 'req-1',
+      viewIds: ['v1', 'v2'],
+      bbox: { x: 0.04, y: 0.28, width: 0.22, height: 0.58 },
+      category: 'matte-edge',
+      sourceObservation: 'Clean metal door frames around the locker glass openings.',
+      candidateObservation: 'Added interior darkening to the lockers, but introduced repetitive per-pane vertical edge smudges and bright frosty border rings inside the glass openings. Per-pane vertical edge smudges and milky grey inner-border rings appear repeatedly around glass openings.',
+      origin: 'introduced',
+      disposition: 'defect',
+      severity: 'major',
+      confidence: 'high',
+      suggestedIntervention: 'local-compositing',
+    };
+    const t1Cand3HaloFinding: GeneralImageQualityFinding = {
+      requirementId: 'req-1',
+      viewIds: ['v3', 'v4'],
+      bbox: { x: 0.27, y: 0.17, width: 0.25, height: 0.45 },
+      category: 'lighting',
+      sourceObservation: 'Bright foreground items inside locker openings.',
+      candidateObservation: 'Several bright foreground cutouts (such as the yellow hardhats, red/white coolers, and white plastic container) remain flatly lit in the center with frosty edge halos.',
+      origin: 'introduced',
+      disposition: 'defect',
+      severity: 'major',
+      confidence: 'high',
+      suggestedIntervention: 'local-compositing',
+    };
+
+    // Measured scope is local (~0.128 and ~0.113 box coverage, union ~0.24 < 0.6) and not streak-flagged.
+    expect(generalImageFindingBoxCoverage(t1Cand3RimFinding.bbox)).toBeCloseTo(0.1276, 4);
+    expect(generalImageFindingsUnionCoverage([t1Cand3RimFinding, t1Cand3HaloFinding])).toBeLessThan(0.3);
+    expect(isGlobalScopeFinding(t1Cand3RimFinding, { streakFlagged: false })).toBe(false);
+    expect(isLocalEdgeOrRimFinding(t1Cand3RimFinding, { streakFlagged: false })).toBe(true);
+    expect(isLocalEdgeOrRimFinding(t1Cand3HaloFinding, { streakFlagged: false })).toBe(true);
+
+    // Same prose becomes global when the measured streak check flags the candidate.
+    expect(isGlobalScopeFinding(t1Cand3RimFinding, { streakFlagged: true })).toBe(true);
+    expect(isLocalEdgeOrRimFinding(t1Cand3RimFinding, { streakFlagged: true })).toBe(false);
+
+    // A finding with clean rim prose still classifies as global when its measured bbox covers >= 50% of the frame.
+    const wholeFrameRim: GeneralImageQualityFinding = {
+      ...t1Cand3RimFinding,
+      candidateObservation: 'Subtle grey border rim.',
+      bbox: { x: 0.05, y: 0.05, width: 0.85, height: 0.70 },
+    };
+    expect(generalImageFindingBoxCoverage(wholeFrameRim.bbox)).toBeCloseTo(0.595, 3);
+    expect(isGlobalScopeFinding(wholeFrameRim, { streakFlagged: false })).toBe(true);
+    expect(isLocalEdgeOrRimFinding(wholeFrameRim, { streakFlagged: false })).toBe(false);
+
+    // Split boxes whose union covers >= 60% of the frame also classify the candidate as global.
+    const leftHalf: GeneralImageQualityFinding = { ...t1Cand3RimFinding, bbox: { x: 0.0, y: 0.1, width: 0.45, height: 0.75 } };
+    const rightHalf: GeneralImageQualityFinding = { ...t1Cand3RimFinding, bbox: { x: 0.5, y: 0.1, width: 0.45, height: 0.75 } };
+    expect(generalImageFindingsUnionCoverage([leftHalf, rightHalf])).toBeCloseTo(0.675, 3);
+    expect(hasOnlyLocalEdgeOrRimFindings(candidate(9, { findings: [leftHalf, rightHalf] }), { streakFlagged: false })).toBe(false);
+
+    // Full T1 replay: cand-1 (default glass_recess, clean), cand-2 (IE1, streak-flagged), cand-3 (tuned glass_recess, clean with "repetitive" rim prose),
+    // cand-4 (ad-hoc dimming, streak-flagged). Every candidate has introduced major findings, and tuned cand-3 wins over both streak-flagged competitors and cand-1.
+    const cand1DefaultGlass = candidate(1, { pixels: changedInBox, findings: [t1Cand3RimFinding, t1Cand3HaloFinding] });
+    const cand2StreakyIE = candidate(2, { pixels: changedInBox, findings: [t1Cand3RimFinding] });
+    const cand3TunedGlass = candidate(3, { pixels: changedInBox, findings: [t1Cand3RimFinding, t1Cand3HaloFinding] });
+    const cand4StreakyAdHoc = candidate(4, { pixels: changedInBox, findings: [t1Cand3RimFinding] });
+    const streakFlagged = (entry: GeneralImageCandidate) => entry.id === 'candidate-2' || entry.id === 'candidate-4';
+
+    expect(pickId([cand1DefaultGlass, cand2StreakyIE, cand3TunedGlass, cand4StreakyAdHoc], { gate: pass, streakFlagged })).toBe('candidate-3');
+    expect(pickId([cand4StreakyAdHoc, cand3TunedGlass, cand2StreakyIE, cand1DefaultGlass], { gate: pass, streakFlagged })).toBe('candidate-3');
+
+    // A candidate whose findings span >= 60% of the frame in union is still excluded beside a streak-flagged competitor.
+    const globalCoverageCand = candidate(5, { pixels: changedInBox, findings: [leftHalf, rightHalf] });
+    expect(pickId([globalCoverageCand, cand2StreakyIE], { gate: pass, streakFlagged })).toBeNull();
   });
 });
