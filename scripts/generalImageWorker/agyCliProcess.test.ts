@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   agyCliArguments,
+  createAgyAcpWarmRunner,
   runAgyCliProcess,
   verifyAgyExecutable,
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
+import { admitAgyStream } from './agyCliProtocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
 vi.mock('node:child_process', async importOriginal => {
@@ -223,4 +226,282 @@ describe('Agy process owner', () => {
     expect(authRes.notSignedIn).toBe(true);
     expect(authRes.stdout.length).toBe(0);
   });
+});
+
+describe('Agy warm ACP server runner', () => {
+  const sampleRequest: GeneralImageModelRequest = {
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'task-warm',
+    intentEpoch: 0,
+    role: 'planner',
+    routingPolicyId: 'a'.repeat(64),
+    routing: { route: 'routine', reason: 'routine' },
+    maxModelCostMicros: 210_000,
+    planAllowed: true,
+    goal: 'Recolor the chair',
+    assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }],
+    journal: [],
+    previews: [],
+    feedback: '',
+    shareEvidence: false,
+    remainingInspections: 4,
+    observations: [],
+    userDirections: [],
+    previousProgram: null,
+    remainingExperiments: 8,
+    imageServicesAllowed: false,
+    maxImageCostMicros: 0,
+    requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }],
+    step: 1,
+  };
+
+  it('reuses one warm ACP server across sequential and concurrent turns, routes updates strictly by sessionId, closes each session, and shuts down cleanly', async () => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let nextSess = 0;
+      const closedSessions = [];
+      const historyBySession = new Map();
+      const pendingPrompts = [];
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          const sid = 'warm-sess-' + (++nextSess);
+          historyBySession.set(sid, []);
+          console.log(JSON.stringify({
+            jsonrpc: '2.0', id: msg.id,
+            result: {
+              sessionId: sid,
+              configOptions: [{ id: 'thought_level', currentValue: 'low', options: [{ value: 'low' }, { value: 'medium' }] }],
+            },
+          }));
+        } else if (msg.method === 'session/set_model') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/close') {
+          closedSessions.push(msg.params.sessionId);
+          historyBySession.delete(msg.params.sessionId);
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const sid = msg.params.sessionId;
+          const promptText = msg.params.prompt[0].text;
+          const priorTurns = historyBySession.get(sid).length;
+          historyBySession.get(sid).push(promptText);
+          const payload = JSON.stringify({
+            proposal: {
+              kind: 'finish',
+              outcome: 'partial',
+              summary: JSON.stringify({ pid: process.pid, sid, promptText, priorTurns, closedSoFar: closedSessions.length }),
+              unmet: ['none'],
+            },
+          });
+          if (promptText.startsWith('concurrent-')) {
+            pendingPrompts.push({ id: msg.id, sid, payload });
+            if (pendingPrompts.length === 2) {
+              const [a, b] = pendingPrompts.splice(0, 2);
+              // Interleave chunks from both concurrent sessions to prove strict sessionId routing.
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: a.sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: a.payload.slice(0, 25) } } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: b.sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: b.payload.slice(0, 25) } } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: a.sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: a.payload.slice(25) } } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: b.sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: b.payload.slice(25) } } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', id: b.id, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', id: a.id, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } } }));
+            }
+          } else {
+            console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+            console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 20 } } }));
+          }
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    const run = (text: string) => runner.runTurn({
+      executable,
+      model: 'gemini-4-neon-low',
+      effort: 'low',
+      systemAppend: 'no tools',
+      promptBlocks: [{ type: 'text', text }],
+      deadline: performance.now() + 8000,
+    }, new AbortController().signal);
+
+    try {
+      const turn1 = await run('turn-1');
+      const [turn2, turn3] = await Promise.all([run('concurrent-A'), run('concurrent-B')]);
+      const turn4 = await run('turn-4');
+
+      const results = [turn1, turn2, turn3, turn4];
+      const pids = new Set(results.map(r => r.receipt.pid));
+      expect(pids.size).toBe(1);
+      const warmPid = turn1.receipt.pid!;
+      expect(warmPid).toBeGreaterThan(0);
+
+      const parsed = results.map(r => {
+        expect(r.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+        const admitted = admitAgyStream(r.stdout, sampleRequest, 64_000, 8192, r.expectedIds);
+        expect(admitted.error).toBeNull();
+        expect(admitted.proposal?.kind).toBe('finish');
+        return JSON.parse((admitted.proposal as { summary: string }).summary) as {
+          pid: number; sid: string; promptText: string; priorTurns: number; closedSoFar: number;
+        };
+      });
+
+      expect(parsed.map(p => p.promptText)).toEqual(['turn-1', 'concurrent-A', 'concurrent-B', 'turn-4']);
+      expect(new Set(parsed.map(p => p.sid)).size).toBe(4);
+      expect(parsed.every(p => p.priorTurns === 0)).toBe(true);
+      // Turn 4 sees that all 3 earlier sessions were explicitly closed.
+      expect(parsed[3]!.closedSoFar).toBe(3);
+
+      await runner.close();
+      expect(() => process.kill(-warmPid, 0)).toThrow();
+    } finally {
+      await runner.close().catch(() => undefined);
+    }
+  }, 15_000);
+
+  it('sends session/cancel on abort and respawns the warm server after a protocol error or close hang', async () => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let nextSess = 0;
+      const cancelled = [];
+      let activePrompt = null;
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-' + (++nextSess), configOptions: [] } }));
+        } else if (msg.method === 'session/set_model') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/cancel') {
+          cancelled.push(msg.params.sessionId);
+          if (activePrompt && activePrompt.sid === msg.params.sessionId) {
+            console.log(JSON.stringify({ jsonrpc: '2.0', id: activePrompt.id, result: { stopReason: 'cancelled', usage: { inputTokens: 1, outputTokens: 0 } } }));
+            activePrompt = null;
+          }
+        } else if (msg.method === 'session/close') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const mode = msg.params.prompt[0].text;
+          if (mode === 'hang-abort') {
+            activePrompt = { id: msg.id, sid: msg.params.sessionId };
+          } else if (mode === 'proto-error') {
+            console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'internal failure' } }));
+          } else {
+            const payload = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: JSON.stringify({ pid: process.pid, cancelled }), unmet: ['none'] } });
+            console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+            console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 10 } } }));
+          }
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    try {
+      // 1. Abort an active prompt -> session/cancel + session/close keep the warm server healthy (same pid).
+      const abortCtrl = new AbortController();
+      setTimeout(() => abortCtrl.abort(), 150);
+      const aborted = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'hang-abort' }],
+        deadline: performance.now() + 8000,
+      }, abortCtrl.signal);
+      expect(aborted.receipt).toMatchObject({ failure: 'aborted', workspaceRemoved: true, groupAbsent: true });
+      const pidBeforeError = aborted.receipt.pid!;
+
+      const afterAbort = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'ok' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(afterAbort.receipt.pid).toBe(pidBeforeError);
+      const afterAbortAdmitted = admitAgyStream(afterAbort.stdout, sampleRequest, 64_000, 8192, afterAbort.expectedIds);
+      const summaryAfterAbort = JSON.parse((afterAbortAdmitted.proposal as { summary: string }).summary) as { pid: number; cancelled: string[] };
+      expect(summaryAfterAbort.cancelled).toEqual(['s-1']);
+
+      // 2. Protocol error tears down the warm server and the next turn respawns a fresh pid.
+      const errored = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'proto-error' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(errored.receipt).toMatchObject({ failure: 'protocol-error', groupAbsent: true, workspaceRemoved: true });
+
+      const respawned = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'ok' }],
+        deadline: performance.now() + 8000,
+      }, new AbortController().signal);
+      expect(respawned.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+      expect(respawned.receipt.pid).not.toBe(pidBeforeError);
+    } finally {
+      await runner.close();
+    }
+  }, 15_000);
+
+  it('respawns the warm server when a turn hangs during session/close', async () => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let nextSess = 0;
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-' + (++nextSess), configOptions: [] } }));
+        } else if (msg.method === 'session/set_model') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/close') {
+          // Intentionally hang on the first turn's close (when prompt was 'hang-close').
+          if (globalThis.shouldHangClose) return;
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const text = msg.params.prompt[0].text;
+          if (text === 'hang-close') globalThis.shouldHangClose = true;
+          const payload = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: String(process.pid), unmet: ['none'] } });
+          console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 10, outputTokens: 10 } } }));
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    try {
+      const hung = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'hang-close' }],
+        deadline: performance.now() + 9000,
+      }, new AbortController().signal);
+      expect(hung.receipt).toMatchObject({ failure: 'protocol-error', groupAbsent: true, workspaceRemoved: true });
+      const hungPid = hung.receipt.pid!;
+
+      const fresh = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'ok' }],
+        deadline: performance.now() + 9000,
+      }, new AbortController().signal);
+      expect(fresh.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+      expect(fresh.receipt.pid).not.toBe(hungPid);
+    } finally {
+      await runner.close();
+    }
+  }, 15_000);
 });

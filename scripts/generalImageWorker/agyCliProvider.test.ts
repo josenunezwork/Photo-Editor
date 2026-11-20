@@ -22,21 +22,30 @@ import {
 } from './agyCliProtocol';
 import {
   AgyCliCleanupUncertainError,
+  createAgyAcpWarmRunner,
   runAgyCliProcess,
   verifyAgyExecutable,
   type AgyProcessResult,
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
+import { createGeneralImageMixedBackend } from './mixedBackend';
+
+const warmCloseSpy = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock('./agyCliProtocol', async importOriginal => {
   const actual = await importOriginal<typeof import('./agyCliProtocol')>();
   return { ...actual, projectAgyRequest: vi.fn(actual.projectAgyRequest), admitAgyStream: vi.fn(actual.admitAgyStream) };
 });
-vi.mock('./agyCliProcess', async importOriginal => ({
-  ...await importOriginal<typeof import('./agyCliProcess')>(),
-  verifyAgyExecutable: vi.fn(),
-  runAgyCliProcess: vi.fn(),
-}));
+vi.mock('./agyCliProcess', async importOriginal => {
+  const actual = await importOriginal<typeof import('./agyCliProcess')>();
+  const runTurn = vi.fn();
+  return {
+    ...actual,
+    verifyAgyExecutable: vi.fn(),
+    runAgyCliProcess: runTurn,
+    createAgyAcpWarmRunner: vi.fn(() => ({ runTurn, close: warmCloseSpy })),
+  };
+});
 
 const MODEL = 'gemini-4-neon-low';
 const EXPERT_MODEL = 'gemini-4-neon-medium';
@@ -96,6 +105,11 @@ const signal = () => new AbortController().signal;
 beforeEach(() => {
   vi.mocked(verifyAgyExecutable).mockResolvedValue(identity);
   vi.mocked(runAgyCliProcess).mockResolvedValue(success());
+  vi.mocked(createAgyAcpWarmRunner).mockImplementation(() => ({
+    runTurn: runAgyCliProcess,
+    close: warmCloseSpy,
+  }));
+  warmCloseSpy.mockResolvedValue(undefined);
 });
 afterEach(() => { vi.resetAllMocks(); });
 
@@ -235,5 +249,21 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('closes the warm ACP runner when backend.close() is called directly or through mixedBackend', async () => {
+    const provider = backend();
+    await provider.close?.();
+    expect(warmCloseSpy).toHaveBeenCalledTimes(1);
+
+    const mixed = createGeneralImageMixedBackend({
+      planner: provider,
+      imageService: {
+        status: async () => { throw new Error('unused'); },
+        imageEdit: async () => { throw new Error('unused'); },
+      },
+    });
+    await mixed.close?.();
+    expect(warmCloseSpy).toHaveBeenCalledTimes(2);
   });
 });

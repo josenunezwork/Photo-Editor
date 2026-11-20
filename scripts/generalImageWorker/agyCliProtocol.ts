@@ -156,12 +156,29 @@ export type AgyCliAdmission = Readonly<{
   usage: GeneralImageModelUsage | null;
 }>;
 
+export interface AgyAcpExpectedIds {
+  readonly initializeId: number;
+  readonly sessionNewId: number;
+  readonly setModelId: number;
+  readonly setEffortId?: number | null;
+  readonly promptId: number;
+}
+
+const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
+  initializeId: AGY_ACP_ID_INITIALIZE,
+  sessionNewId: AGY_ACP_ID_SESSION_NEW,
+  setModelId: AGY_ACP_ID_SET_MODEL,
+  setEffortId: AGY_ACP_ID_SET_EFFORT,
+  promptId: AGY_ACP_ID_PROMPT,
+});
+
 /** Independently verifies the captured ACP JSON-RPC transcript and admits only tool-free, schema-valid proposals. */
 export function admitAgyStream(
   stdout: Uint8Array,
   request: GeneralImageModelRequest,
   inputLimit = 64_000,
   outputLimit = 8192,
+  expectedIds: AgyAcpExpectedIds = DEFAULT_EXPECTED_IDS,
 ): AgyCliAdmission {
   let events = 0;
   let malformedEvents = 0;
@@ -288,19 +305,19 @@ export function admitAgyStream(
       return refuse('stream-invalid');
     }
 
-    if (id === AGY_ACP_ID_INITIALIZE) {
+    if (id === expectedIds.initializeId) {
       initialized = true;
-    } else if (id === AGY_ACP_ID_SESSION_NEW) {
+    } else if (id === expectedIds.sessionNewId) {
       if (typeof result.sessionId !== 'string' || result.sessionId.length === 0) {
         malformedEvents += 1;
         return refuse('stream-invalid');
       }
       sessionId = result.sessionId;
-    } else if (id === AGY_ACP_ID_SET_MODEL) {
+    } else if (id === expectedIds.setModelId) {
       modelSet = true;
-    } else if (id === AGY_ACP_ID_SET_EFFORT) {
+    } else if (expectedIds.setEffortId !== undefined && expectedIds.setEffortId !== null && id === expectedIds.setEffortId) {
       // Config option responses carry updated configOptions; no extra state required.
-    } else if (id === AGY_ACP_ID_PROMPT) {
+    } else if (id === expectedIds.promptId) {
       promptResponses += 1;
       promptResult = result;
       if (typeof result.stopReason === 'string') stopReason = result.stopReason;

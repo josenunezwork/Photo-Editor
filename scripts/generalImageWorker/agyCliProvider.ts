@@ -26,11 +26,12 @@ import {
   AGY_CLI_EFFORTS,
   AGY_CLI_PROFILE,
   AgyCliCleanupUncertainError,
-  runAgyCliProcess,
+  createAgyAcpWarmRunner,
   verifyAgyExecutable,
   type AgyCliEffort,
   type AgyCliExecutableProfile,
   type AgyProcessReceipt,
+  type AgyProcessResult,
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
 
@@ -191,6 +192,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   };
   let verified: VerifiedClaudeExecutable | null = null;
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
+  const warmRunner = createAgyAcpWarmRunner();
 
   return {
     async status(signal) {
@@ -258,9 +260,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
         stage = 'process';
-        let result: Awaited<ReturnType<typeof runAgyCliProcess>>;
+        let result: AgyProcessResult;
         try {
-          result = await runAgyCliProcess({
+          result = await warmRunner.runTurn({
             executable: admitted,
             model,
             effort,
@@ -291,7 +293,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
         }
         stage = 'admission';
-        const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens);
+        const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
         stream = admission.diagnostic;
         usage = admission.usage;
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
@@ -327,6 +329,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     },
     async imageEdit() {
       throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
+    },
+    async close() {
+      await warmRunner.close();
     },
   };
 }
