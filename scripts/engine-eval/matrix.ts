@@ -240,6 +240,7 @@ function normalizeFailureCause(raw: string): string {
   const text = raw.trim();
   if (!text) return 'unknown';
   if (/provider-auth|not signed in|authentication required/i.test(text)) return 'provider-auth';
+  if (/quota-blocked/i.test(text)) return 'quota-blocked';
   if (/rate-limit|usage limit|quota/i.test(text)) return 'provider-rate-limited';
   if (/invalid-json|binding-refused/i.test(text)) return 'invalid-json';
   if (/invalid-proposal|proposal-refused/i.test(text)) return 'invalid-proposal';
@@ -372,7 +373,7 @@ export function aggregateConfigMetrics(input: {
     criticJudgeCounts[agreement] += 1;
   }
 
-  if (records.length === 0 && config.blockedReason) {
+  if (config.blockedReason) {
     bumpFailure(config.blockedReason);
   } else if (records.length === 0 && runnerExitCode !== null && runnerExitCode !== 0) {
     bumpFailure(`runner-exit-${String(runnerExitCode)}`);
@@ -528,8 +529,19 @@ export async function buildMatrixComparisonReport(options: {
   for (const config of options.configs) {
     const subDir = join(options.outRoot, config.id);
     const records = await readRunRecords(subDir);
+    let effectiveConfig = config;
+    if (!config.blockedReason) {
+      try {
+        const quotaData = JSON.parse(await readFile(join(subDir, 'quota-blocked.json'), 'utf8')) as { reason?: unknown };
+        if (typeof quotaData.reason === 'string' && quotaData.reason.trim()) {
+          effectiveConfig = Object.freeze({ ...config, blockedReason: quotaData.reason.trim() });
+        }
+      } catch {
+        // No quota-blocked marker recorded for this config.
+      }
+    }
     configRows.push(aggregateConfigMetrics({
-      config,
+      config: effectiveConfig,
       subDir,
       records,
       runnerExitCode: options.exitCodes?.[config.id] ?? null,

@@ -30,7 +30,8 @@ import {
   formatMatrixMarkdown,
   parseMatrixConfigSpec,
 } from './matrix';
-import { buildManagedEngineArgs, classifyImagePricingBasis, loopbackHttpFetch, parseCliArgs } from './run';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -1178,5 +1179,40 @@ describe('eval runner flags and planner matrix comparison', () => {
     });
     const md = formatMatrixMarkdown({ generatedAt: '2026-11-20T00:00:00.000Z', configs: [summary], tasks: [] });
     expect(md).toContain('codex-cli/gpt-6.2-sol (fast) + critic:agy-cli/gemini-4-carbon');
+  });
+
+  it('formats model-turn refusal causes and flags Antigravity quota-blocked runs', () => {
+    const err = new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:exit', 'provider-rate-limited');
+    const formatted = formatModelTurnError(err);
+    expect(formatted).toBe('provider-refused/provider-rate-limited: agy-cli:process:exit');
+    const quota = detectAgyQuotaBlock({
+      runKey: 'T1-glass',
+      plannerTurns: [{
+        turnIndex: 3,
+        role: 'critic',
+        route: 'critic',
+        startedAtMs: 0,
+        durationMs: 1000,
+        provider: 'agy-cli',
+        model: null,
+        usage: null,
+        proposalKind: null,
+        explanation: null,
+        summary: null,
+        prompt: null,
+        program: null,
+        verdict: null,
+        issues: [],
+        metRequirementIds: [],
+        unmetRequirementIds: [],
+        targetRegionId: null,
+        maskAssetId: null,
+        inspectViewsCount: 0,
+        error: formatted,
+      }],
+    });
+    expect(quota).toContain('quota-blocked');
+    expect(quota).toContain('provider-rate-limited');
+    expect(detectAgyQuotaBlock({ runKey: 'T1-glass', plannerTurns: [] })).toBeNull();
   });
 });

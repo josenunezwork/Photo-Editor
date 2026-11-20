@@ -7,7 +7,10 @@ import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import {
+  GeneralImageImageServiceError,
+  GeneralImageModelTurnError,
+} from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -64,6 +67,26 @@ const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
+
+/** Formats a model-turn error with its closed reason, refusal cause, and diagnostic detail so quota blocks remain visible. */
+export function formatModelTurnError(error: unknown): string {
+  if (error instanceof GeneralImageModelTurnError) {
+    const tags = [error.reason, ...(error.refusalCause ? [error.refusalCause] : [])].join('/');
+    return error.detail ? `${tags}: ${error.detail}` : tags;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Returns a short quota-blocked reason when an Antigravity turn failed due to usage/allowance limits. */
+export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | 'plannerTurns'>): string | null {
+  for (const turn of record.plannerTurns) {
+    if (turn.provider !== 'agy-cli' || !turn.error) continue;
+    if (/provider-rate-limited|allowance-exhausted|rate-limit|usage limit|quota/i.test(turn.error)) {
+      return `quota-blocked (agy-cli ${turn.role} turn ${String(turn.turnIndex)} on ${record.runKey}: ${turn.error})`;
+    }
+  }
+  return null;
+}
 
 /** Classifies how an image service call was priced from its receipt and dispatch state. */
 export function classifyImagePricingBasis(
@@ -720,7 +743,7 @@ async function runSingleTask(input: {
               targetRegionId: null,
               maskAssetId: null,
               inspectViewsCount: 0,
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -756,7 +779,7 @@ async function runSingleTask(input: {
               operation: request.operation,
               outcome: null,
               regions: [],
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -792,7 +815,7 @@ async function runSingleTask(input: {
               operation: { taskId: request.taskId, intentEpoch: request.intentEpoch, assetCount: request.assets.length },
               outcome: null,
               regions: [],
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -832,7 +855,7 @@ async function runSingleTask(input: {
               outcomeKind: null,
               summary: null,
               measurements: null,
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -970,7 +993,7 @@ async function runSingleTask(input: {
               measurements: null,
               localCritic: null,
               blockedByBench: null,
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -1071,7 +1094,7 @@ async function runSingleTask(input: {
               failures: [],
               notes: [],
               metrics: null,
-              error: error instanceof Error ? error.message : String(error),
+              error: formatModelTurnError(error),
             });
             throw error;
           }
@@ -1475,6 +1498,17 @@ async function main(): Promise<void> {
         process.stdout.write(
           `[eval] <<< Finished ${runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel} cumulative=$${(budget.settledMicros() / 1_000_000).toFixed(4)}/$${(budget.capMicros / 1_000_000).toFixed(2)}\n`,
         );
+        const quotaBlock = detectAgyQuotaBlock(record);
+        if (quotaBlock) {
+          await writeFile(
+            join(options.outRoot, 'quota-blocked.json'),
+            JSON.stringify({ runKey, reason: quotaBlock, recordedAt: new Date().toISOString() }, null, 2) + '\n',
+            'utf8',
+          );
+          process.stdout.write(`[eval] QUOTA-BLOCKED STOP after ${runKey}: ${quotaBlock}\n`);
+          process.exitCode = 2;
+          break;
+        }
       }
     }
 
