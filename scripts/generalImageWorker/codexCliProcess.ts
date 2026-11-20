@@ -3,10 +3,13 @@ import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { PlannerExecutableProfileError, verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
+/** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so valid planner repair requests are not refused before dispatch. */
+export const CODEX_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ version: '0.162.1', versionLine: 'codex-cli 0.162.1', bytes: 246_642_624, sha256: '74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0' });
 export const CODEX_CLI_DEFAULT_EXECUTABLE = '/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex';
 export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
@@ -62,7 +65,7 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
 }
 export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
   const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
-  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
+  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > CODEX_CLI_MAX_IMAGES || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
     const rel = relative(input.workspace, path);
     if (!isAbsolute(path) || resolve(path) !== path || !rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Invalid planner workspace path.');
