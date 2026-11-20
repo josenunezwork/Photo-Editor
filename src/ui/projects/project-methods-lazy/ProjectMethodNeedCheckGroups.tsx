@@ -8,11 +8,17 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
+import {
+  buildCapabilitySetRasters,
+  openMethodCapabilitySessions,
+  resolveBrowserCapabilitySandboxFactory,
+} from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { KEEP_SIZE_MIN_FILL, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
-import { runLocalMethod, type LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
+import { runLocalMethod, type LocalMethodCandidate, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -73,6 +79,7 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly readCandidate?: (jobId: string, ordinal: number) => Promise<{ readonly candidate: Pick<LocalMethodCandidate, 'preview'> } | null>;
   readonly readDraftSource?: ProjectMethodSourceReader;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
@@ -123,6 +130,7 @@ export function ProjectMethodNeedCheckGroups({
   parameters,
   readCandidate,
   readDraftSource = defaultReadSource,
+  openCapabilitySandbox,
   onOpenInEditor,
   onOpenInAsk,
   onTryGroupAgain,
@@ -197,6 +205,21 @@ export function ProjectMethodNeedCheckGroups({
     return () => controller.abort();
   }, [jobId, marginScanKey, marginTextGroupOrdinals, project, readDraftSource, scanMarginMarks]);
 
+  const capabilitySessionsRef = useRef<{
+    readonly key: string;
+    readonly promise: Promise<{ readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null>;
+  } | null>(null);
+  const boundCapabilities = useMemo(
+    () => (lookDefinition?.schema === 'general-image-method-v6' ? (lookDefinition.artifact.capabilities ?? []) : []),
+    [lookDefinition],
+  );
+  const capabilitySessionKey = boundCapabilities.length > 0 ? `${jobId}:${project.id}:${project.updatedAt}` : '';
+  useEffect(() => () => {
+    const current = capabilitySessionsRef.current;
+    capabilitySessionsRef.current = null;
+    if (current) void current.promise.then(opened => opened?.close()).catch(() => undefined);
+  }, [capabilitySessionKey, lookDefinition, openCapabilitySandbox, readDraftSource]);
+
   useEffect(() => {
     const next = rows.find(row => !drafts.has(row.ordinal) && (
       row.hasCandidate || Boolean(readCandidate) || Boolean(terminal && row.failure?.hasDraft && lookDefinition)
@@ -217,7 +240,34 @@ export function ProjectMethodNeedCheckGroups({
         try {
           const source = await readDraftSource(project, next.documentRefId);
           if (!active) return;
-          const rendered = await runLocalMethod(lookDefinition, source, parameters ?? {});
+          let capabilityRunOptions: { readonly capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> } | undefined;
+          if (boundCapabilities.length > 0 && capabilitySessionKey) {
+            let entry = capabilitySessionsRef.current;
+            if (!entry || entry.key !== capabilitySessionKey) {
+              const previous = entry;
+              const promise = (async () => {
+                const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
+                if (!openSandbox) return null;
+                let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
+                if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
+                  setRasters = await buildCapabilitySetRasters(
+                    projectMethodPhotos(project),
+                    doc => readDraftSource(project, doc.id),
+                  );
+                }
+                return openMethodCapabilitySessions(boundCapabilities, { openSandbox, setRasters });
+              })();
+              entry = { key: capabilitySessionKey, promise };
+              capabilitySessionsRef.current = entry;
+              if (previous) void previous.promise.then(opened => opened?.close()).catch(() => undefined);
+            }
+            const opened = await entry.promise;
+            if (!active) return;
+            if (opened && opened.sessions.size > 0) {
+              capabilityRunOptions = { capabilitySessions: opened.sessions };
+            }
+          }
+          const rendered = await runLocalMethod(lookDefinition, source, parameters ?? {}, undefined, capabilityRunOptions);
           const candidate = rendered.status === 'checks-passed' ? rendered.candidate : rendered.draft;
           if (candidate?.preview) pixels = downscaleRgba(candidate.preview, DRAFT_PREVIEW_EDGE);
         } catch {
@@ -229,7 +279,7 @@ export function ProjectMethodNeedCheckGroups({
       }
     })();
     return () => { active = false; };
-  }, [drafts, jobId, lookDefinition, parameters, project, readCandidate, readDraftSource, rows, terminal]);
+  }, [boundCapabilities, capabilitySessionKey, drafts, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
     const ref = refs.get(row.documentRefId);

@@ -4,6 +4,7 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
@@ -142,12 +143,27 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const versionJson = job?.plan.projectMethod?.versionJson;
   const proofJson = job?.plan.projectMethod?.proofJson;
   const projectId = project.id;
-  const lookDefinition = useMemo(() => {
+  const jobVersion = useMemo(() => {
     if (!versionJson) return null;
     try {
-      return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson))?.definition ?? null;
+      return parseStoredGeneralImageMethodVersion(JSON.parse(versionJson));
     } catch { return null; }
   }, [versionJson]);
+  const lookDefinition = jobVersion?.definition ?? null;
+  const [lookFreshness, setLookFreshness] = useState<{ readonly versionJson: string; readonly stale: boolean } | null>(null);
+  useEffect(() => {
+    if (!versionJson || !jobVersion) return;
+    let active = true;
+    void requireCurrentProjectLook(jobVersion)
+      .then(() => { if (active) setLookFreshness({ versionJson, stale: false }); })
+      .catch(() => { if (active) setLookFreshness({ versionJson, stale: true }); });
+    return () => { active = false; };
+  }, [jobVersion, versionJson]);
+  const checkingLookVersion = Boolean(versionJson && jobVersion && lookFreshness?.versionJson !== versionJson);
+  const staleJobVersion = Boolean(versionJson && jobVersion && lookFreshness?.versionJson === versionJson && lookFreshness.stale);
+  const supersededCapabilityProof = Boolean(
+    jobVersion && methodCapabilityBindingsSuperseded(jobVersion, savedMethod?.versions.at(-1)?.version),
+  );
   const proofParameters = useMemo(() => {
     if (!proofJson) return undefined;
     try {
@@ -563,7 +579,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }
   const blockedByStaleRun = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleRun;
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
-  const staleLook = blockedByStaleLook || rows.some(row => row.staleLook);
+  const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain' || row.state === 'stale');
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
@@ -687,8 +703,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               </ul>
             </details> : null}
             <div className="flex min-h-8 flex-wrap items-center gap-2">
-              {row.state === 'changed' && terminal && actions && !refusal
-                ? <button className={PRIMARY} disabled={busy || checking} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
+              {row.state === 'changed' && terminal && actions && !refusal && !staleLook
+                ? <button className={PRIMARY} disabled={busy || checking || checkingLookVersion} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
               {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
                 ? <button className={BUTTON} disabled={busy} onClick={() => {
                   refreshHeadroom();
@@ -700,7 +716,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               </> : null}
               {row.state === 'undone' ? <>
                 <span className="text-[12px] text-secondary">{COPY.undone}</span>
-                {readyUndone.has(row.ordinal) ? <button className={BUTTON} disabled={busy} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
+                {readyUndone.has(row.ordinal) && !staleLook ? <button className={BUTTON} disabled={busy || checkingLookVersion} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
               </> : null}
               {canApplyAgain
                 ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
@@ -770,7 +786,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           ...(keptOrdinals.length ? [{ key: 'undo-all', label: COPY.undoAllKept(keptOrdinals.length), dataAttribute: 'data-project-method-undo-all-kept',
             onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
         ]} /> : null}
-        {terminal && actions && prepared.length > 0 ? <button className={PRIMARY} disabled={busy || passing.length === 0 || changed.some(awaitingCapacity)}
+        {terminal && actions && prepared.length > 0 && !staleLook ? <button className={PRIMARY} disabled={busy || checkingLookVersion || passing.length === 0 || changed.some(awaitingCapacity)}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
         <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>

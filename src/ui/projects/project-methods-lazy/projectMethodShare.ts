@@ -298,6 +298,7 @@ export async function serializeProjectLookFile(
           ...(artifact.whenTooSmall !== undefined ? { whenTooSmall: artifact.whenTooSmall } : {}),
           ...(artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: artifact.keepSizeMinFill } : {}),
           ...(artifact.marginText !== undefined ? { marginText: artifact.marginText } : {}),
+          ...(artifact.capabilities !== undefined ? { capabilities: artifact.capabilities } : {}),
         },
       });
       const validated = sanitized ? await resolveLocalMethodInvocation(sanitized).catch(() => null) : null;
@@ -306,7 +307,16 @@ export async function serializeProjectLookFile(
   }
 
   const clean = await handBuiltMethodVersion({ ...settings, name, request: purpose });
-  const validated = await resolveLocalMethodInvocation(clean.definition);
+  const exportDefinition = updated.artifact.capabilities?.length && clean.definition.schema === 'general-image-method-v6'
+    ? parseStoredGeneralImageMethodDefinition({
+        ...clean.definition,
+        artifact: {
+          ...clean.definition.artifact,
+          capabilities: updated.artifact.capabilities,
+        },
+      }) ?? clean.definition
+    : clean.definition;
+  const validated = await resolveLocalMethodInvocation(exportDefinition);
   return `${JSON.stringify(validated.method, null, 2)}\n`;
 }
 

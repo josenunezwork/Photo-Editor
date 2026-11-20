@@ -862,3 +862,95 @@ it('derives staged results as stale when their recorded head no longer matches o
   });
   expect(coverage.get('method-1')?.prepared).toBe(1);
 });
+
+it('blocks Keep and shows the stale-look message when a finished job was computed under an older capability runtime or proof digest', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+
+  const base = await sampleTestVersion();
+  if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const sourceCode = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+
+  // 1. Older capability runtimeDigest on a finished job with staged candidates.
+  const staleRuntimeBinding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: 'f'.repeat(64),
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const staleRuntimeDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [staleRuntimeBinding] } };
+  const staleRuntimeVersion = {
+    ...base,
+    definition: staleRuntimeDef,
+    contentDigest: await digestGeneralImageMethodDefinition(staleRuntimeDef),
+  };
+  await capacityJob([0, 2], staleRuntimeVersion);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const footer1 = renderReview();
+  expect(await screen.findByText(COPY.staleLook)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(footer1.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+
+  cleanup();
+  document.querySelector('footer')?.remove();
+
+  // 2. Older capability proofDigest superseded by v2 in savedMethod.
+  const v1Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const v1Def = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [v1Binding] } };
+  const v1Version = { ...base, version: 1, definition: v1Def, contentDigest: await digestGeneralImageMethodDefinition(v1Def) };
+  const v2Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '2'.repeat(64),
+  });
+  const v2Def = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [v2Binding] } };
+  const v2Version = { ...v1Version, version: 2, parentDigest: v1Version.contentDigest, definition: v2Def, contentDigest: await digestGeneralImageMethodDefinition(v2Def) };
+  await capacityJob([0, 2], v1Version);
+  const footer2 = renderReview({
+    savedMethod: {
+      methodId: v1Version.methodId,
+      name: v2Version.definition.name,
+      versions: [
+        { version: v1Version, proof: {} as never, stale: false },
+        { version: v2Version, proof: {} as never, stale: false },
+      ],
+    },
+  });
+  expect(await screen.findByText(COPY.staleLook)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+  expect(footer2.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
+  expect(keep).not.toHaveBeenCalled();
+});

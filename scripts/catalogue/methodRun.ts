@@ -4,10 +4,13 @@ import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { downsampleCapabilitySetTile, packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
+import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, executeMethodWork, methodWorkerCount, type MethodWork, type MethodWorkResult } from './methodWorker';
@@ -211,6 +214,51 @@ async function resolveRunBrandMarkSet(
   const finished = learner.finish();
   return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
 }
+async function resolveRunCapabilitySetSummaries(
+  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
+  input: string,
+  entries: readonly string[],
+): Promise<Readonly<Record<string, Uint8Array>> | undefined> {
+  const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
+    binding => binding.inputKind === 'photo-and-set-summary',
+  );
+  if (setCapabilities.length === 0) return undefined;
+  const supportedFiles: string[] = [];
+  for (const name of entries) {
+    if (!isSupportedInput(name)) continue;
+    const sourcePath = join(input, name);
+    if ((await exists(sourcePath))?.isFile()) supportedFiles.push(sourcePath);
+  }
+  const tiles: Uint8Array[] = [];
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  try {
+    for (const sourcePath of supportedFiles) {
+      const bytes = await readOriginal(sourcePath, invocation.method.artifact.limits.bytes).catch(() => null);
+      if (!bytes) continue;
+      const decoded = await decodeSourceSrgb(bytes, () => (decoder ??= startBrowserColorDecoder())).catch(() => null);
+      if (!decoded?.ok) continue;
+      tiles.push(downsampleCapabilitySetTile(decoded.source.width, decoded.source.height, decoded.source.rgba));
+    }
+  } finally {
+    await (await decoder)?.close();
+  }
+  const setRasters = packCapabilitySetRasters(tiles);
+  if (!setRasters) return undefined;
+  const summaries: Record<string, Uint8Array> = {};
+  for (const binding of setCapabilities) {
+    const def = await buildCapabilityDefinitionFromBinding(binding);
+    const session = openNodeCapabilitySandbox(def);
+    try {
+      const { summary } = await session.reduceSet(setRasters);
+      summaries[binding.capabilityId] = summary;
+    } catch (error) {
+      throw new Error(`Capability "${binding.name}" failed while summarizing the input set: ${formatPreparationError(error)}`);
+    } finally {
+      await session.close();
+    }
+  }
+  return summaries;
+}
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
@@ -291,11 +339,20 @@ export async function runMethodFiles(options: MethodRunOptions) {
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
   const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
+  const capabilitySetSummaries = await resolveRunCapabilitySetSummaries(invocation, input, entries);
+  const capabilitySummariesDigest = capabilitySetSummaries
+    ? hash(new TextEncoder().encode(JSON.stringify(
+        Object.entries(capabilitySetSummaries)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([id, bytes]) => [id, hash(bytes)]),
+      )))
+    : undefined;
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
+    ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
     subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
@@ -354,7 +411,15 @@ export async function runMethodFiles(options: MethodRunOptions) {
             let result: MethodWorkResult;
             let distance: number | null;
             try {
-              result = await execute({ ...(subjectOverride ? { subjectOverride } : {}), method: invocation.method, bytes, parameters: invocation.parameters, ...(matteDirectory ? { matteDirectory } : {}), ...(markSet ? { markSet } : {}) });
+              result = await execute({
+                ...(subjectOverride ? { subjectOverride } : {}),
+                method: invocation.method,
+                bytes,
+                parameters: invocation.parameters,
+                ...(matteDirectory ? { matteDirectory } : {}),
+                ...(markSet ? { markSet } : {}),
+                ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
+              });
               distance = thresholdDistance(result, invocation);
             } catch (error) {
               if (error instanceof MethodSubjectAdmissionError) throw error;

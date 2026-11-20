@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
-import { runLocalMethod, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { runLocalMethod, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
+import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
@@ -20,6 +22,7 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
+import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -44,6 +47,12 @@ export interface CatalogueMethodInput {
   readonly subjectOverride?: string;
   readonly markSet?: BrandMarkSet;
   readonly markEvidence?: LocalMethodMarkEvidence;
+  /** Optional long-lived Node sandbox sessions owned by the caller (for example a CLI worker). */
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  /** Precomputed set-reducer summaries keyed by `capabilityId` for `photo-and-set-summary` capabilities. */
+  readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
+  /** Optional override for the Node child-process capability sandbox opener. */
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
 type Evidence = NonNullable<LocalMethodSource['evidence']>;
 type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: LocalMethodMarkEvidence };
@@ -65,7 +74,17 @@ async function suppliedMatte(directory: string, digest: string, width: number, h
  * A digest-bound matte is an explicit answer for that source. Otherwise the shared automatic routes try classical
  * separation, SAM 3.1 and IS-Net in order. The receipt names the route.
  */
-export async function resolveCatalogueSubject(method: unknown, source: Source, originalByteDigest: string, support: CatalogueSubjectSupport, subjectOverride?: string): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
+export async function resolveCatalogueSubject(
+  method: unknown,
+  source: Source,
+  originalByteDigest: string,
+  support: CatalogueSubjectSupport,
+  subjectOverride?: string,
+  capabilityOptions?: {
+    readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+    readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  },
+): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
   const parsed = parseStoredGeneralImageMethodDefinition(method);
   if (!parsed || parsed.schema !== 'general-image-method-v6') return null;
   const artifact = parsed.artifact;
@@ -89,7 +108,13 @@ export async function resolveCatalogueSubject(method: unknown, source: Source, o
     }
   }
   const { segmenter, objectModel } = support;
-  return resolveMethodSubject(artifact, source, { segmenter, subjectOverride, getObjectModel: objectModel ? () => objectModel : undefined });
+  return resolveMethodSubject(artifact, source, {
+    segmenter,
+    subjectOverride,
+    getObjectModel: objectModel ? () => objectModel : undefined,
+    ...(capabilityOptions?.capabilitySessions ? { capabilitySessions: capabilityOptions.capabilitySessions } : {}),
+    ...(capabilityOptions?.openCapabilitySandbox ? { openCapabilitySandbox: capabilityOptions.openCapabilitySandbox } : {}),
+  });
 }
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
@@ -109,15 +134,38 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   const pixelDigest = await sha256Bytes(source.rgba);
   const markEvidence = input.markEvidence ?? (input.markSet ? await buildLocalMethodMarkEvidence(source, input.markSet, pixelDigest) : undefined);
   const sourceWithMark: Source = markEvidence ? { ...source, markEvidence } : source;
-  const subject = input.subject ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride) : null;
-  const result = await runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
-    revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
-    ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
-    ...(subject ? { evidence: subject.evidence } : {}),
-    ...(markEvidence ? { markEvidence } : {}),
-    decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' }, input.parameters, reportMethodExecutionError);
-  // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
-  return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as unknown as typeof result : result;
+  const parsedMethod = parseStoredGeneralImageMethodDefinition(input.method);
+  const boundCapabilities = parsedMethod?.schema === 'general-image-method-v6'
+    ? (parsedMethod.artifact.capabilities ?? [])
+    : [];
+  let ownedSessions: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
+  let activeCapabilitySessions = input.capabilitySessions;
+  try {
+    if (boundCapabilities.length > 0 && !activeCapabilitySessions) {
+      ownedSessions = await openMethodCapabilitySessions(boundCapabilities, {
+        openSandbox: input.openCapabilitySandbox ?? (def => openNodeCapabilitySandbox(def)),
+        precomputedSummaries: input.capabilitySetSummaries,
+      });
+      activeCapabilitySessions = ownedSessions.sessions;
+    }
+    const capabilityOptions = activeCapabilitySessions && activeCapabilitySessions.size > 0
+      ? { capabilitySessions: activeCapabilitySessions }
+      : undefined;
+    const subject = input.subject
+      ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions)
+      : null;
+    const result = await runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
+      revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
+      ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
+      ...(subject ? { evidence: subject.evidence } : {}),
+      ...(markEvidence ? { markEvidence } : {}),
+      decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' },
+    input.parameters, reportMethodExecutionError, capabilityOptions);
+    // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
+    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as unknown as typeof result : result;
+  } finally {
+    await ownedSessions?.close();
+  }
 }
 
 /**

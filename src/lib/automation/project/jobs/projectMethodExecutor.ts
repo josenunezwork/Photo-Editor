@@ -10,17 +10,23 @@ import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethod
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
-  buildCapabilityDefinitionFromBinding,
   runLocalMethod,
   type LocalMethodCapabilitySessionHandle,
   type LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
+import {
+  buildCapabilitySetRasters,
+  closeMethodCapabilitySessions,
+  openMethodCapabilitySessions,
+  resolveBrowserCapabilitySandboxFactory,
+} from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilityDefinition } from '@/lib/automation/generalImage/capability/capabilityProtocol';
-import type { CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
+import { projectMethodPhotos } from './projectMethodCoverage';
 import { readProjectMethodPlan, projectMethodTargetCurrent, projectMethodTargetHead, methodJobJson, requireCurrentProjectLook } from './projectMethodPlan';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
@@ -40,10 +46,20 @@ function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
   learnedMarkSetCache.set(key, value);
 }
 
+export interface ProjectMethodSubjectEvidenceOptions {
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+}
+
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
-  readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
+  readonly subjectEvidence?: (
+    definition: GeneralImageMethodDefinition,
+    source: LocalMethodSource,
+    signal?: AbortSignal,
+    options?: ProjectMethodSubjectEvidenceOptions,
+  ) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly learnBrandMarks?: (
     project: LibraryProject,
@@ -57,37 +73,6 @@ export interface ProjectMethodExecutionPorts {
   ) => CapabilitySandboxSession | Promise<CapabilitySandboxSession>;
 }
 
-const CAPABILITY_SET_EDGE = 256;
-
-function downsampleCapabilitySetTile(
-  width: number,
-  height: number,
-  rgba: Uint8Array,
-): Uint8Array {
-  const out = new Uint8Array(CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE * 4);
-  for (let y = 0; y < CAPABILITY_SET_EDGE; y++) {
-    const y0 = Math.floor((y * height) / CAPABILITY_SET_EDGE);
-    const y1 = Math.max(y0 + 1, Math.ceil(((y + 1) * height) / CAPABILITY_SET_EDGE));
-    for (let x = 0; x < CAPABILITY_SET_EDGE; x++) {
-      const x0 = Math.floor((x * width) / CAPABILITY_SET_EDGE);
-      const x1 = Math.max(x0 + 1, Math.ceil(((x + 1) * width) / CAPABILITY_SET_EDGE));
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let sy = y0; sy < y1; sy++) {
-        for (let sx = x0; sx < x1; sx++) {
-          const p = (sy * width + sx) * 4;
-          r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; a += rgba[p + 3]!;
-        }
-      }
-      const count = (x1 - x0) * (y1 - y0);
-      const dp = (y * CAPABILITY_SET_EDGE + x) * 4;
-      out[dp] = Math.round(r / count);
-      out[dp + 1] = Math.round(g / count);
-      out[dp + 2] = Math.round(b / count);
-      out[dp + 3] = Math.round(a / count);
-    }
-  }
-  return out;
-}
 function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
   return result.job;
@@ -400,52 +385,31 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   const boundCapabilities = version.definition.schema === 'general-image-method-v6'
     ? (version.definition.artifact.capabilities ?? [])
     : [];
-  const capabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
+  let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
   try {
     if (boundCapabilities.length > 0 && startOrdinal < scope.targets.length && markCheckError === null) {
-      let openSandbox = ports.openCapabilitySandbox;
-      if (!openSandbox && typeof document !== 'undefined') {
-        const { openBrowserCapabilitySandbox } = await import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox');
-        openSandbox = def => openBrowserCapabilitySandbox(def);
-      }
+      const openSandbox = await resolveBrowserCapabilitySandboxFactory(ports.openCapabilitySandbox);
       if (openSandbox) {
-        let setRasters: { readonly count: number; readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null = null;
+        let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
         if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
           const projectForSet = await getProject(projectId);
           guard.assertActive();
           if (projectForSet) {
-            const tiles: Uint8Array[] = [];
-            for (const target of scope.targets) {
-              guard.assertActive();
-              if (!projectMethodTargetCurrent(projectForSet, scope, target)) continue;
-              try {
-                const src = await ports.readSource(projectForSet, target.documentRefId);
-                guard.assertActive();
-                tiles.push(downsampleCapabilitySetTile(src.width, src.height, src.rgba));
-              } catch {
-                guard.assertActive();
-              }
-            }
-            if (tiles.length > 0) {
-              const tileBytes = CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE * 4;
-              const combined = new Uint8Array(tiles.length * tileBytes);
-              for (let i = 0; i < tiles.length; i++) combined.set(tiles[i]!, i * tileBytes);
-              setRasters = { count: tiles.length, width: CAPABILITY_SET_EDGE, height: CAPABILITY_SET_EDGE, rgba: combined };
-            }
+            // Set summaries are computed over the whole project photo set so scoped/retry runs keep full-set consensus.
+            setRasters = await buildCapabilitySetRasters(
+              projectMethodPhotos(projectForSet),
+              doc => ports.readSource(projectForSet, doc.id),
+              () => guard.assertActive(),
+            );
           }
         }
         // Open exactly one sandbox session per capability for the entire batch job; closed in `finally`.
-        for (const binding of boundCapabilities) {
-          guard.assertActive();
-          const definition = await buildCapabilityDefinitionFromBinding(binding);
-          const session = await openSandbox(definition);
-          capabilitySessions.set(binding.capabilityId, { session });
-          if (binding.inputKind === 'photo-and-set-summary' && setRasters) {
-            guard.assertActive();
-            const { summary } = await session.reduceSet(setRasters);
-            capabilitySessions.set(binding.capabilityId, { session, setSummary: summary });
-          }
-        }
+        const opened = await openMethodCapabilitySessions(boundCapabilities, {
+          openSandbox,
+          setRasters,
+          assertActive: () => guard.assertActive(),
+        });
+        capabilitySessions = opened.sessions;
       }
     }
     const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
@@ -495,7 +459,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             if (evidenceError === null) {
               guard.assertActive();
               const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-              const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
+              const evidence = await (
+                capabilityRunOptions
+                  ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, capabilityRunOptions)
+                  : subjectEvidence?.(version.definition, sourceWithMark, guard.signal)
+              )?.catch(() => undefined);
               guard.assertActive();
               result = await runLocalMethod(
                 version.definition,
@@ -542,13 +510,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       }
     }
   } finally {
-    for (const handle of capabilitySessions.values()) {
-      try {
-        await handle.session.close();
-      } catch {
-        // Never let a sandbox close error mask the job outcome or cancellation error.
-      }
-    }
+    await closeMethodCapabilitySessions(capabilitySessions);
   }
   fresh = (await database.load(job.id)).job;
   if (!fresh?.batchSummary) throw new Error(COPY.summaryUnavailable);

@@ -548,10 +548,10 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       projectMethod: {
         readSource: async (project, documentRefId) => (await import('@/lib/automation/project/jobs/projectMethodSourceReader'))
           .readProjectMethodSource(project, documentRefId, { ensureReadPermission: queryOnlyReadPermission }),
-        subjectEvidence: async (definition, source, signal) => (await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection'))
-          .projectMethodSubjectEvidence(definition, source, signal),
-        browserSubjectEvidence: async (definition, source, signal) => (await import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject'))
-          .browserProjectMethodSubjectEvidence(definition, source, signal),
+        subjectEvidence: async (definition, source, signal, options) => (await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection'))
+          .projectMethodSubjectEvidence(definition, source, signal, options),
+        browserSubjectEvidence: async (definition, source, signal, options) => (await import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject'))
+          .browserProjectMethodSubjectEvidence(definition, source, signal, options),
         learnBrandMarks: async (project, definition, photoSetDigest, signal) => {
           if (definition.schema !== 'general-image-method-v6') return null;
           const [{ readProjectMethodSource }, { learnProjectBrandMarks }] = await Promise.all([
