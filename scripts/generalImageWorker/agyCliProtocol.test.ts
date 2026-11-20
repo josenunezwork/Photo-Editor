@@ -121,8 +121,13 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(agyCliModelUsage({ inputTokens: 3000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, totalTokens: 3050 }, 64_000, 8192)).toEqual({
       inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
+    // High-effort thinking models may exceed 8192 total outputTokens due to internal thoughtTokens while visible output fits.
+    expect(agyCliModelUsage({ inputTokens: 12_000, outputTokens: 10_500, thoughtTokens: 9_900, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 22_500 }, 64_000, 8192)).toEqual({
+      inputTokens: 12_000, outputTokens: 600, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0,
+    });
     expect(agyCliModelUsage({ inputTokens: 64_001, outputTokens: 10 }, 64_000, 8192)).toBeNull();
     expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 8193 }, 64_000, 8192)).toBeNull();
+    expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 10_000, thoughtTokens: 1_000 }, 64_000, 8192)).toBeNull();
   });
 
   it('refuses any turn that attempted a tool call or triggered a permission request', () => {
