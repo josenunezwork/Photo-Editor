@@ -731,3 +731,92 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   const offReceipt = await runMethodFiles({ method, input, out: outOff, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
 });
+
+it('executes saved capabilities (including photo-and-set-summary) through the Node sandbox in runMethodFiles', async () => {
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+
+  const root = await mkdtemp(join(tmpdir(), 'local-method-cap-'));
+  roots.push(root);
+  const input = join(root, 'in');
+  const out = join(root, 'out');
+  await mkdir(input);
+
+  // 3 normal product photos + 1 wider product photo so the verdict capability passes 3 and holds 1.
+  const normal = localMethodPixels();
+  await writeFile(join(input, 'a-normal-1.png'), encodeRgba8Png({ width: normal.width, height: normal.height, data: normal.rgba }));
+  const normal2 = { ...normal, rgba: normal.rgba.slice() };
+  for (let i = 0; i < normal2.rgba.length; i += 4) {
+    if (normal2.rgba[i]! < 200) normal2.rgba[i] = 40;
+  }
+  await writeFile(join(input, 'b-normal-2.png'), encodeRgba8Png({ width: normal2.width, height: normal2.height, data: normal2.rgba }));
+  const normal3 = { ...normal, rgba: normal.rgba.slice() };
+  for (let i = 0; i < normal3.rgba.length; i += 4) {
+    if (normal3.rgba[i]! < 200) normal3.rgba[i + 1] = 80;
+  }
+  await writeFile(join(input, 'c-normal-3.png'), encodeRgba8Png({ width: normal3.width, height: normal3.height, data: normal3.rgba }));
+
+  const wideW = normal.width + 20, wideH = normal.height;
+  const wideRgba = new Uint8Array(wideW * wideH * 4).fill(255);
+  for (let y = Math.floor(wideH * 0.2); y < Math.floor(wideH * 0.8); y++) {
+    for (let x = Math.floor(wideW * 0.2); x < Math.floor(wideW * 0.8); x++) {
+      wideRgba.set([30, 50, 90, 255], (y * wideW + x) * 4);
+    }
+  }
+  await writeFile(join(input, 'd-wide-4.png'), encodeRgba8Png({ width: wideW, height: wideH, data: wideRgba }));
+
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 4_000_000, maxMilliseconds: 500 } as const;
+  const setVerdictCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-cli-set-verdict',
+    name: 'Check Width Against Set',
+    sentence: 'Verifies at least 3 photos are in the set and holds photos wider than the standard width.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-and-set-summary',
+    outputKind: 'verdict',
+    limits,
+    setReducerSource: [
+      'function reduceSet(rasters, std) {',
+      '  const out = std.u8(2);',
+      '  out[0] = rasters.count >= 3 ? 1 : 0;',
+      '  out[1] = rasters.count > 255 ? 255 : rasters.count;',
+      '  return out;',
+      '}',
+    ].join('\n'),
+    source: [
+      'function run(photo, std, summary) {',
+      '  const o = std.u8(2);',
+      `  const ok = summary && summary.length >= 2 && summary[0] === 1 && photo.width <= ${normal.width};`,
+      '  o[0] = ok ? 1 : 0;',
+      '  o[1] = ok ? 0 : 1;',
+      '  return o;',
+      '}',
+    ].join('\n'),
+    proofDigest: 'a'.repeat(64),
+  });
+
+  const baseMethod = await localMethodFixture();
+  const method = {
+    ...baseMethod,
+    artifact: {
+      ...baseMethod.artifact,
+      capabilities: [setVerdictCap],
+    },
+  };
+
+  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
+  expect(receipt.rows.map(r => ({ source: r.source, status: r.status, failures: r.failures }))).toEqual([
+    { source: 'a-normal-1.png', status: 'written', failures: [] },
+    { source: 'b-normal-2.png', status: 'written', failures: [] },
+    { source: 'c-normal-3.png', status: 'written', failures: [] },
+    { source: 'd-wide-4.png', status: 'needs-check', failures: [`capability-verdict:${setVerdictCap.name}`] },
+  ]);
+  expect(receipt).toMatchObject({ count: 4, written: 3, needsCheck: 1 });
+  expect(receipt.rows.every(r => !r.failures.includes('capability-sandbox-unavailable'))).toBe(true);
+
+  // Resume verifies run.json (including capabilitySummariesDigest) and skips already-written rows.
+  const resumed = await runMethodFiles({ method, input, out, jobs: 1, resume: true, execute: executeMethodWork, brandMarks: 'off' });
+  expect(resumed).toEqual(receipt);
+}, 30_000);

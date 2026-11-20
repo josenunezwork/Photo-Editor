@@ -1,4 +1,5 @@
-import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
+import { readProjectMethods, type StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -11,6 +12,8 @@ export interface SavedProjectMethodVersion {
   readonly samplePreviewDataUrl?: string;
   readonly markLearningDocumentIds?: readonly string[];
   readonly provedWithLearnedMarks?: true;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+  readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
 }
 
 export interface SavedProjectMethod {
@@ -31,7 +34,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
   const groups = new Map<string, SavedProjectMethodVersion[]>();
   for (const version of list.methods) {
     if (version.definition.schema !== 'general-image-method-v6') continue;
-    const proof = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary.sampleProof;
+    const evidenceSummary = list.evidence.find(e => e.methodId === version.methodId && e.contentDigest === version.contentDigest)?.summary;
+    const proof = evidenceSummary?.sampleProof;
     if (!proof) continue;
     const meta = list.recipeMeta?.find(item => item.methodId === version.methodId && item.contentDigest === version.contentDigest);
     const entry: SavedProjectMethodVersion = {
@@ -42,6 +46,8 @@ export async function readSavedProjectMethods(projectId: string): Promise<{
       ...(meta?.samplePreviewDataUrl ? { samplePreviewDataUrl: meta.samplePreviewDataUrl } : {}),
       ...(meta?.markLearningDocumentIds?.length ? { markLearningDocumentIds: meta.markLearningDocumentIds } : {}),
       ...(meta?.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
+      ...(evidenceSummary?.capabilityProofs ? { capabilityProofs: evidenceSummary.capabilityProofs } : {}),
+      ...(meta?.capabilityVerificationBundles ? { capabilityVerificationBundles: meta.capabilityVerificationBundles } : {}),
     };
     const group = groups.get(version.methodId);
     if (group) group.push(entry);

@@ -772,3 +772,205 @@ it('refuses portable look files with duplicate JSON keys at both browser import 
   expect(cliStderr).toMatch(/duplicate keys/i);
   expect(existsSync(outDir)).toBe(false);
 }, 30_000);
+
+async function makeCapabilityLookFixture() {
+  const {
+    buildSavedCapability,
+    CAPABILITY_PROOF_SCHEMA,
+    CAPABILITY_RUNTIME_DIGEST,
+    computeCapabilityOutputDigest,
+    computeCapabilityPhotoDigest,
+    computeCapabilityTaskDigest,
+    finalizeCapabilityProof,
+  } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const {
+    CAPABILITY_RUNTIME_ID,
+    CAPABILITY_STD_REVISION,
+    CAPABILITY_VERDICT_REASONS,
+    computeCapabilitySourceDigest,
+  } = await import('@/lib/automation/generalImage/capability/capabilityProtocol');
+  const { buildMethodCapabilityBindingFromSaved } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+  const { openNodeCapabilitySandbox } = await import('../../../../scripts/catalogue/capabilityNodeSandbox');
+
+  const verdictSource = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+  const makePhoto = (fill: number) => {
+    const rgba = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 16 * 16; i++) {
+      rgba[i * 4] = fill; rgba[i * 4 + 1] = fill; rgba[i * 4 + 2] = fill; rgba[i * 4 + 3] = 255;
+    }
+    return { width: 16, height: 16, rgba };
+  };
+  const samplePhotos = [makePhoto(240), makePhoto(20)];
+  const heldOutPhotos = [makePhoto(230), makePhoto(180), makePhoto(120), makePhoto(15)];
+  const sampleDigests = samplePhotos.map(computeCapabilityPhotoDigest);
+  const heldOutDigests = heldOutPhotos.map(computeCapabilityPhotoDigest);
+  const passOutputDigest = computeCapabilityOutputDigest({ kind: 'verdict', pass: true, reasonCode: 0, reasonText: CAPABILITY_VERDICT_REASONS[0] });
+  const failOutputDigest = computeCapabilityOutputDigest({ kind: 'verdict', pass: false, reasonCode: 4, reasonText: CAPABILITY_VERDICT_REASONS[4] });
+  const taskDigest = computeCapabilityTaskDigest({
+    taskKind: 'verdict',
+    outputKind: 'verdict',
+    stage: 'pre-check',
+    thresholdPolicyName: null,
+    samples: [
+      { photoDigest: sampleDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: sampleDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [4] } },
+    ],
+    heldOut: [
+      { photoDigest: heldOutDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[2]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+      { photoDigest: heldOutDigests[3]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [4] } },
+    ],
+  });
+  const sourceDigest = computeCapabilitySourceDigest({
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: CAPABILITY_STD_REVISION,
+    source: verdictSource,
+  });
+  const capProof = finalizeCapabilityProof({
+    schema: CAPABILITY_PROOF_SCHEMA,
+    languageVersion: CAPABILITY_RUNTIME_ID,
+    stdRevision: CAPABILITY_STD_REVISION,
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    taskDigest,
+    taskKind: 'verdict',
+    outputKind: 'verdict',
+    inputKind: 'photo-rgba8',
+    stage: 'pre-check',
+    thresholdPolicyName: null,
+    limits,
+    sourceDigest,
+    setSummaryDigest: null,
+    status: 'proven',
+    attemptsUsed: 1,
+    distinctHeldOut: 4,
+    samplePhotoDigests: sampleDigests,
+    heldOutPhotoDigests: heldOutDigests,
+    samples: [
+      { photoId: 'doc-s0', photoDigest: sampleDigests[0]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-s1', photoDigest: sampleDigests[1]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 4, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: failOutputDigest },
+    ],
+    heldOut: [
+      { photoId: 'doc-h0', photoDigest: heldOutDigests[0]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h1', photoDigest: heldOutDigests[1]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h2', photoDigest: heldOutDigests[2]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: passOutputDigest },
+      { photoId: 'doc-h3', photoDigest: heldOutDigests[3]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 4, failureReason: null }, fuelUsed: 100, usedBytes: 2, outputDigest: failOutputDigest },
+    ],
+  });
+  const savedCap = buildSavedCapability({ source: verdictSource, proof: capProof });
+  const binding = await buildMethodCapabilityBindingFromSaved(savedCap, {
+    capabilityId: 'cap-room-triage',
+    name: 'Hold room scenes',
+    sentence: 'Hold full-room installation photographs for review.',
+  });
+  const bundle = {
+    task: { kind: 'verdict' as const, capabilityId: 'cap-room-triage', name: 'Hold room scenes' },
+    sampleBindings: [
+      { documentRefId: 'doc-s0', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-s1', expected: { kind: 'verdict' as const, pass: false, allowedReasonCodes: [4] } },
+    ],
+    heldOutBindings: [
+      { documentRefId: 'doc-h0', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h1', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h2', expected: { kind: 'verdict' as const, pass: true } },
+      { documentRefId: 'doc-h3', expected: { kind: 'verdict' as const, pass: false, allowedReasonCodes: [4] } },
+    ],
+  };
+
+  const base = await sampleTestVersion();
+  if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const defWithCap = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [binding] } };
+  const versionWithCap = {
+    ...base,
+    definition: defWithCap,
+    contentDigest: await digestGeneralImageMethodDefinition(defWithCap),
+  };
+  const { context, proof } = await sampleTestProof(versionWithCap, 3, {
+    openCapabilitySandbox: def => openNodeCapabilitySandbox(def),
+  });
+  return { savedCap, binding, bundle, versionWithCap, context, proof, CAPABILITY_RUNTIME_DIGEST };
+}
+
+it('saveProvenProjectMethod carries capabilityProofs and capabilityVerificationBundles through to methodLibrary', async () => {
+  await saveProject({ id: 'cap-save-proj', name: 'Cap Save', createdAt: 1, updatedAt: 2, documents: [] });
+  const { savedCap, bundle, context, proof } = await makeCapabilityLookFixture();
+  expect(await saveProvenProjectMethod('cap-save-proj', context, proof, {
+    capabilityProofs: { 'cap-room-triage': savedCap },
+    capabilityVerificationBundles: { 'cap-room-triage': bundle },
+  })).toBe('saved');
+
+  const listed = await listProjectMethods('cap-save-proj');
+  expect(listed.status).toBe('ready');
+  if (listed.status !== 'ready') throw new Error('Expected ready');
+  expect(listed.evidence[0]?.summary.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(listed.recipeMeta?.[0]?.capabilityVerificationBundles?.['cap-room-triage']?.task.capabilityId).toBe('cap-room-triage');
+
+  const saved = await readSavedProjectMethods('cap-save-proj');
+  expect(saved?.methods[0]?.versions[0]?.capabilityProofs?.['cap-room-triage']?.proof.proofDigest).toBe(savedCap.proof.proofDigest);
+  expect(saved?.methods[0]?.versions[0]?.capabilityVerificationBundles?.['cap-room-triage']?.task.capabilityId).toBe('cap-room-triage');
+}, 30_000);
+
+it('withLookPresentation preserves artifact.capabilities and recomputes contentDigest', async () => {
+  const { binding, versionWithCap } = await makeCapabilityLookFixture();
+  const updated = await withLookPresentation(versionWithCap, { whenTooSmall: 'keep-size' });
+  expect(updated.definition.schema).toBe('general-image-method-v6');
+  if (updated.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  expect(updated.definition.artifact.whenTooSmall).toBe('keep-size');
+  expect(updated.definition.artifact.capabilities).toEqual([binding]);
+  expect(updated.contentDigest).not.toBe(versionWithCap.contentDigest);
+}, 30_000);
+
+it('serializeProjectLookFile preserves artifact.capabilities for both on-device and engine looks', async () => {
+  const { binding, versionWithCap, proof } = await makeCapabilityLookFixture();
+  const onDeviceVersion = { ...versionWithCap, provenance: { model: 'on-device', route: 'routine' as const } };
+  const engineVersion = { ...versionWithCap, provenance: { model: 'gpt-5.4', route: 'routine' as const } };
+
+  for (const candidateVersion of [onDeviceVersion, engineVersion]) {
+    const exportedJson = await serializeProjectLookFile({ name: 'Cap Export' }, { version: candidateVersion, proof });
+    const parsed = JSON.parse(exportedJson) as { artifact?: { capabilities?: unknown[] } };
+    expect(parsed.artifact?.capabilities).toEqual([binding]);
+  }
+}, 30_000);
+
+it('prepareProjectLookReproof refreshes stale capability runtimeDigests to the installed runtime digest', async () => {
+  const { buildMethodCapabilityBinding, verifyMethodCapabilityBindingDigests } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { binding, versionWithCap, proof, CAPABILITY_RUNTIME_DIGEST } = await makeCapabilityLookFixture();
+
+  const { contentDigest: _oldDigest, sourceDigest: _oldSrc, ...bindingInput } = binding;
+  const staleBinding = await buildMethodCapabilityBinding({
+    ...bindingInput,
+    runtimeDigest: 'f'.repeat(64),
+  });
+  if (versionWithCap.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const staleDef = {
+    ...versionWithCap.definition,
+    artifact: { ...versionWithCap.definition.artifact, capabilities: [staleBinding] },
+  };
+  const staleVersion = {
+    ...versionWithCap,
+    definition: staleDef,
+    contentDigest: await digestGeneralImageMethodDefinition(staleDef),
+  };
+  const staleProof = { ...proof, methodContentDigest: staleVersion.contentDigest };
+  const retried = await prepareProjectLookReproof(
+    {
+      methodId: staleVersion.methodId,
+      name: staleVersion.definition.name,
+      versions: [{ version: staleVersion, proof: staleProof, stale: true }],
+    },
+    { version: staleVersion, proof: staleProof, stale: true },
+  );
+  expect(retried?.next).not.toBeNull();
+  expect(retried?.next?.definition.schema).toBe('general-image-method-v6');
+  if (retried?.next?.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const rebound = retried.next.definition.artifact.capabilities;
+  expect(rebound).toHaveLength(1);
+  expect(rebound![0]!.runtimeDigest).toBe(CAPABILITY_RUNTIME_DIGEST);
+  expect(rebound![0]!.capabilityId).toBe(binding.capabilityId);
+  expect(rebound![0]!.proofDigest).toBe(binding.proofDigest);
+  expect(await verifyMethodCapabilityBindingDigests(rebound![0]!)).toBe(true);
+}, 30_000);

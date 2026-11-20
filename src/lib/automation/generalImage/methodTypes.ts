@@ -5,6 +5,7 @@ import type { MethodSampleProof } from './methodSampleProof';
 import type { GeneralImageMethodQualification } from './methodQualification';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 import type { GeneralImageCompositionPlan } from './compositionTypes';
+import type { SavedCapability } from './capability/capabilityProof';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V2 = 'general-image-method-v2' as const;
@@ -123,6 +124,7 @@ export interface GeneralImageSelectedMethodEvidence {
 }
 export interface GeneralImageMethodEvidence {
   readonly sampleProof?: MethodSampleProof;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
   readonly basis: 'model' | 'human';
   readonly requirementCount: number;
   readonly sourceDigest?: string;

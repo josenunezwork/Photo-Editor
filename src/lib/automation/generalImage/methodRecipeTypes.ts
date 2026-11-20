@@ -94,6 +94,71 @@ export type GeneralImageMethodApprovedMarginText = Readonly<{
 }>;
 export type GeneralImageMethodWhenTooSmall = 'needs-check' | 'keep-size';
 export type GeneralImageMethodMarginText = 'check' | GeneralImageMethodApprovedMarginText;
+export const MAX_METHOD_CAPABILITIES = 2 as const;
+export const GENERAL_IMAGE_METHOD_CAPABILITY_LIMITS = Object.freeze({
+  maxCapabilities: MAX_METHOD_CAPABILITIES,
+  maxIdLength: 64,
+  maxNameLength: 80,
+  maxSentenceLength: 240,
+  maxCodeBytes: 16_384,
+  minMemoryBytes: 1_024,
+  maxMemoryBytesV1: 64 * 1024 * 1024,
+  maxMemoryBytes: 96 * 1024 * 1024,
+  minFuel: 1_000,
+  maxFuel: 60_000_000,
+  minMilliseconds: 10,
+  maxMilliseconds: 1_000,
+  minChangedFraction: 0.001,
+  maxExclusionChangedFraction: 0.25,
+  maxSubjectChangedFraction: 0.80,
+  maxMeasurementCount: 16,
+  maxMeasurementMagnitude: 1_000_000_000,
+});
+export type GeneralImageMethodCapabilityStdRevision = 'capability-std-v1' | 'capability-std-v2';
+export type GeneralImageMethodCapabilityStage = 'pre-subject' | 'post-subject' | 'pre-check';
+export type GeneralImageMethodCapabilityInputKind = 'photo-rgba8' | 'photo-and-set-summary';
+export type GeneralImageMethodCapabilityOutputKind = 'exclusion-mask' | 'subject-mask' | 'measurement' | 'verdict';
+export type GeneralImageMethodCapabilityRegionScope = 'corners' | 'border-band' | 'exterior-only' | 'full-frame';
+export interface GeneralImageMethodCapabilityRegionBound {
+  readonly scope: GeneralImageMethodCapabilityRegionScope;
+  readonly maxChangedFraction: number;
+}
+export interface GeneralImageMethodCapabilityMeasurementSpec {
+  readonly count: number;
+  readonly min: number;
+  readonly max: number;
+}
+export interface GeneralImageMethodCapabilityMeasurementPassBand {
+  readonly passMin: readonly number[];
+  readonly passMax: readonly number[];
+}
+export interface GeneralImageMethodCapabilityLimits {
+  readonly maxCodeBytes: number;
+  readonly maxMemoryBytes: number;
+  readonly maxFuel: number;
+  readonly maxMilliseconds: number;
+}
+/** Privacy-clean, deterministic capability identity bound inside a saved look (`general-image-method-v6`). */
+export interface GeneralImageMethodCapabilityBinding {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly sentence: string;
+  readonly runtime: 'capability-js-v1';
+  readonly stdRevision: GeneralImageMethodCapabilityStdRevision;
+  readonly runtimeDigest: string;
+  readonly stage: GeneralImageMethodCapabilityStage;
+  readonly inputKind: GeneralImageMethodCapabilityInputKind;
+  readonly outputKind: GeneralImageMethodCapabilityOutputKind;
+  readonly regionBound?: GeneralImageMethodCapabilityRegionBound;
+  readonly measurementSpec?: GeneralImageMethodCapabilityMeasurementSpec;
+  readonly measurementPassBand?: GeneralImageMethodCapabilityMeasurementPassBand;
+  readonly limits: GeneralImageMethodCapabilityLimits;
+  readonly source: string;
+  readonly setReducerSource?: string;
+  readonly sourceDigest: string;
+  readonly proofDigest: string;
+  readonly contentDigest: string;
+}
 export interface GeneralImageMethodRecipeArtifact {
   readonly kind: 'recipe';
   readonly execution: 'device-local';
@@ -121,4 +186,6 @@ export interface GeneralImageMethodRecipeArtifact {
   readonly keepSizeMinFill?: number;
   /** What to do with detached caption text on the plain margin beside the product; defaults to `'check'`. */
   readonly marginText?: GeneralImageMethodMarginText;
+  /** Optional sandboxed engine-written capabilities bound to this look (at most 2, unique per `(stage, outputKind)`). */
+  readonly capabilities?: readonly GeneralImageMethodCapabilityBinding[];
 }

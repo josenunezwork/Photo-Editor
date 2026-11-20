@@ -219,3 +219,160 @@ it('keeps method jobs inert without a local source adapter and refuses missing c
   const { batchSummary: _summary, ...withoutSummary } = job;
   expect(decodeAutomationJobRecord(withoutSummary)).toBeNull();
 });
+
+it('refuses Keep with stale-look when a staged candidate was computed under an older capability runtime or proof digest', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const { methodJobJson, createProjectMethodSubmission } = await import('./projectMethodPlan');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+
+  const s = await setup();
+  if (s.version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const sourceCode = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+  const passSandbox = async () => ({
+    reduceSet: async () => { throw new Error('unused'); },
+    executePhoto: async () => ({ result: { kind: 'verdict' as const, pass: true, reasonCode: 0, reasonText: '' }, elapsedMs: 1, usedBytes: 8, fuelRemaining: 100 }),
+    close: async () => {},
+  });
+
+  // 1. Staged candidate computed under an older capability runtimeDigest ('f'.repeat(64) != CAPABILITY_RUNTIME_DIGEST).
+  const oldRuntimeDigest = 'f'.repeat(64);
+  const oldRuntimeBinding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: oldRuntimeDigest,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const oldRuntimeDef = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [oldRuntimeBinding] } };
+  const oldRuntimeVersion = {
+    ...s.version,
+    definition: oldRuntimeDef,
+    contentDigest: await digestGeneralImageMethodDefinition(oldRuntimeDef),
+  };
+  const oldRuntimeProof = { ...s.proof, methodContentDigest: oldRuntimeVersion.contentDigest };
+  const staleResult = await runLocalMethod(oldRuntimeDef, s.sources[0]!, oldRuntimeProof.parameters, undefined, {
+    expectedCapabilityRuntimeDigest: oldRuntimeDigest,
+    openCapabilitySandbox: passSandbox,
+  });
+  if (staleResult.status !== 'checks-passed') throw new Error('Expected passing fixture candidate under old runtime');
+  const staleScope = s.submission.plan.projectMethod!;
+  const staleSub = {
+    ...s.submission,
+    id: 'stale-runtime-job',
+    dedupeKey: 'stale-runtime-job',
+    plan: {
+      ...s.submission.plan,
+      projectMethod: {
+        ...staleScope,
+        targets: [staleScope.targets[0]!],
+        versionJson: methodJobJson(oldRuntimeVersion),
+        proofJson: methodJobJson(oldRuntimeProof),
+      },
+      attachments: [s.submission.plan.attachments[0]!],
+    },
+  };
+  const dbOld = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `stale-rt-${crypto.randomUUID()}`, readProject: async () => s.project });
+  await dbOld.submit(staleSub);
+  const claimed = await dbOld.claim('stale-runtime-job', 'worker', 60_000);
+  if (claimed.status !== 'claimed') throw new Error('Expected claim');
+  await dbOld.updateStep('stale-runtime-job', claimed.fence, 'run-batch', { status: 'running' });
+  await dbOld.beginItem('stale-runtime-job', claimed.fence, 0);
+  const cand = await createMethodCandidateRecord('stale-runtime-job', 0, staleResult);
+  expect((await dbOld.stageMethodCandidate('stale-runtime-job', claimed.fence, cand)).status).toBe('updated');
+  await dbOld.updateStep('stale-runtime-job', claimed.fence, 'run-batch', { status: 'succeeded' });
+  await dbOld.updateStep('stale-runtime-job', claimed.fence, 'record-report', { status: 'running' });
+  await dbOld.updateStep('stale-runtime-job', claimed.fence, 'record-report', { status: 'succeeded' });
+  expect((await dbOld.transition('stale-runtime-job', claimed.fence, { status: 'succeeded' })).status).toBe('updated');
+  expect((await dbOld.load('stale-runtime-job')).job?.status).toBe('succeeded');
+  expect((await dbOld.listItems('stale-runtime-job')).items[0]?.status).toBe('succeeded');
+
+  const runtimeKeepOutcomes = await keepProjectMethodResults('stale-runtime-job', [0], { database: dbOld, ...s.publication });
+  expect(runtimeKeepOutcomes).toEqual(['stale-look']);
+  expect(s.publication.publish).not.toHaveBeenCalled();
+
+  // 2. Staged candidate computed under an older capability proofDigest after v2 re-proved the capability.
+  const v1Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const v1Def = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [v1Binding] } };
+  const v1Version = {
+    ...s.version,
+    version: 1,
+    definition: v1Def,
+    contentDigest: await digestGeneralImageMethodDefinition(v1Def),
+  };
+  const v1Proof = { ...s.proof, version: 1, methodContentDigest: v1Version.contentDigest };
+  const witness0 = (await methodSampleWitness(s.sources[0]!.identity, s.sources[0]!))!;
+  const v1Sub = await createProjectMethodSubmission({
+    id: 'old-proof-job',
+    dedupeKey: 'old-proof-job',
+    project: s.project,
+    version: v1Version,
+    proof: v1Proof,
+    targets: [{ documentRefId: s.sources[0]!.identity, source: witness0 }],
+  });
+  const dbProof = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `stale-pf-${crypto.randomUUID()}`, readProject: async () => s.project });
+  await dbProof.submit(v1Sub);
+  const coordProof = new AutomationJobCoordinator({
+    database: dbProof,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => s.project,
+    projectMethod: { readSource: s.publication.readSource, openCapabilitySandbox: passSandbox },
+  });
+  await coordProof.runNext();
+  expect((await dbProof.load('old-proof-job')).job?.status).toBe('succeeded');
+
+  const v2Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '2'.repeat(64),
+  });
+  const v2Def = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [v2Binding] } };
+  const v2Version = {
+    ...v1Version,
+    version: 2,
+    parentDigest: v1Version.contentDigest,
+    definition: v2Def,
+    contentDigest: await digestGeneralImageMethodDefinition(v2Def),
+  };
+  const proofKeepOutcomes = await keepProjectMethodResults('old-proof-job', [0], {
+    database: dbProof,
+    ...s.publication,
+    currentLookVersion: async () => v2Version,
+  });
+  expect(proofKeepOutcomes).toEqual(['stale-look']);
+  expect(s.publication.publish).not.toHaveBeenCalled();
+});

@@ -21,11 +21,12 @@ import {
   type OverlayTextKind,
   type ReplacementMarkMatchInput,
 } from '@/lib/marketplace/brandMarks';
-import { chooseMarketplaceCutout, estimateStudioSweepField, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { chooseMarketplaceCutout, estimateStudioSweepField, sampleStudioSweepAt, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
-import { labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
@@ -33,12 +34,33 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation'
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Constants and Classical Subject Separation — Route identifiers, working-grid downsampling, classical cutouts, and subject-evidence dispatch.
+//   2. Matte Admission and Consolidation          — Contour edge-agreement scoring, component consolidation, and capability subject-mask admission.
+//   3. Brand Mark and Overlay-Text Validation     — Template verification, overlay-text classification, replacement-logo matching, and matte mark clearing.
+//   4. Approved Detached Margin Marks             — Human-approved margin-mark template decoding and fail-closed leave-out application.
+//   5. Capability Exclusion-Mask Guards           — Product non-erasure, plain-backdrop ring verification, and post-mark exclusion composition.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Constants and Classical Subject Separation ──────────────────────────────
+
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
 export const LOCAL_OBJECT_ROUTE = 'local-object-model';
+export const CAPABILITY_SUBJECT_ROUTE = 'capability-subject-mask';
+export const CAPABILITY_MAX_PRODUCT_SET_PIECES = 16;
+export const CAPABILITY_SUBJECT_MIN_COVERAGE = 0.005;
+export const CAPABILITY_SUBJECT_MAX_FRAME_CONTACT = 0.02;
 
 export function methodRequiresSubject(artifact: GeneralImageMethodRecipeArtifact): boolean {
   return artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone')
     || artifact.checks.some(c => c.scope === 'subject' || c.scope === 'background');
+}
+
+export interface LocalSubjectExcludedMask {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
 }
 
 export interface LocalSubjectEvidence {
@@ -48,6 +70,30 @@ export interface LocalSubjectEvidence {
   readonly reason: string | null;
   readonly route: string;
   readonly borderContact: number;
+  /** Admitted piece count for a verified multi-piece `capability-subject-mask` product set (`1..16`). */
+  readonly allowedPieces?: number;
+  /** Person/animal exclusion masks returned by local SAM (`[]` = checked, none found; `undefined` = not checked). */
+  readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+}
+
+export function resampleSubjectExcludedMasks(
+  excludedMasks: readonly LocalSubjectExcludedMask[] | undefined,
+  targetWidth: number,
+  targetHeight: number,
+): { readonly ok: true; readonly masks: readonly Uint8Array[] | undefined } | { readonly ok: false } {
+  if (excludedMasks === undefined) return { ok: true, masks: undefined };
+  if (!Array.isArray(excludedMasks)) return { ok: false };
+  const masks: Uint8Array[] = [];
+  for (const entry of excludedMasks) {
+    if (!entry || typeof entry !== 'object'
+      || !Number.isSafeInteger(entry.width) || !Number.isSafeInteger(entry.height)
+      || entry.width < 1 || entry.height < 1
+      || !(entry.alpha instanceof Uint8Array) || entry.alpha.length !== entry.width * entry.height) {
+      return { ok: false };
+    }
+    masks.push(resampleAlphaArea(entry.alpha, entry.width, entry.height, targetWidth, targetHeight));
+  }
+  return { ok: true, masks };
 }
 export function localMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, maxEdge = 768) {
   const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
@@ -134,6 +180,43 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const working = localMethodWorkingSource(source);
   const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
+  if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
+    const resampledExcluded = resampleSubjectExcludedMasks(admitted.excludedMasks, width, height);
+    if (!resampledExcluded.ok) {
+      return {
+        alpha: null,
+        confidence: 0,
+        reason: 'capability-subject-mask:invalid-excluded-masks',
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 1,
+      };
+    }
+    const consolidated = consolidateCapabilitySubjectMatte(admitted.alpha, source.width, source.height, CAPABILITY_MAX_PRODUCT_SET_PIECES);
+    const workingCap = resampleAlphaArea(consolidated.mask, source.width, source.height, width, height);
+    const assessed = assessCapabilitySubjectMatte(working, workingCap, {
+      pieces: consolidated.pieces,
+      maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
+      anchorClipped,
+      excluded: resampledExcluded.masks,
+    });
+    if (assessed.reason) {
+      return {
+        alpha: null,
+        confidence: 0,
+        reason: `capability-subject-mask:${assessed.reason}`,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: assessed.measures.frameContact,
+      };
+    }
+    return {
+      alpha: consolidated.mask,
+      confidence: admittedMatteConfidence(assessed.measures),
+      reason: null,
+      route: CAPABILITY_SUBJECT_ROUTE,
+      borderContact: assessed.measures.frameContact,
+      allowedPieces: consolidated.pieces,
+    };
+  }
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
@@ -144,6 +227,8 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
     : (clipped || !verifiedPair) && consolidateSubjectMatte(alpha, width, height).pieces > 1 ? 'more-than-one-product' : null;
   return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
 }
+
+// ── 2. Matte Admission and Consolidation ───────────────────────────────────────
 
 /** Thresholds for admitting a matte the classical routes did not produce (a local model's, or one an agent supplied). */
 export const SUBJECT_MATTE_ADMISSION = Object.freeze({
@@ -327,12 +412,95 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
   return { measures: { ...(model ? { modelScore: model.value } : {}), pieces: options.pieces, coverage, frameContact, edgeAgreement: agreement, classicalOverlap, classicalCoverage, excludedOverlap }, reason };
 }
 
+/**
+ * Consolidates a capability-authored binary `subject-mask` representing a 1..16 piece studio product set,
+ * dropping tiny single-pixel dust while preserving every significant piece and filling internal pinholes.
+ */
+export function consolidateCapabilitySubjectMatte(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  maxPieces = CAPABILITY_MAX_PRODUCT_SET_PIECES,
+): { readonly mask: Uint8Array; readonly pieces: number } {
+  const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
+  const { labels, components } = labelComponents(on, width, height, 8);
+  if (!components.length) return { mask: new Uint8Array(mask.length), pieces: 0 };
+  const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
+  const minPiecePixels = Math.max(16, Math.floor(largest.pixels * 0.005));
+  const significant = components.filter(c => c.pixels >= minPiecePixels);
+  const pieces = significant.length;
+  if (pieces < 1 || pieces > maxPieces) {
+    return { mask: new Uint8Array(mask.length), pieces };
+  }
+  const keep = new Set(significant.map(c => c.id));
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < out.length; i++) if (keep.has(labels[i]!)) out[i] = 255;
+  const holes = labelComponents(Uint8Array.from(out, v => (v ? 0 : 1)), width, height, 4);
+  const pinhole = Math.max(4, largest.pixels * 0.002);
+  const small = new Set(holes.components.filter(c => !c.touchesFrame && c.pixels <= pinhole).map(c => c.id));
+  if (small.size) for (let i = 0; i < out.length; i++) if (!out[i] && small.has(holes.labels[i]!)) out[i] = 255;
+  return { mask: out, pieces };
+}
+
+/**
+ * Independent host admission gate for a `post-subject` `subject-mask` capability.
+ * Enforces piece bounds (`1..16`), coverage (`0.005..0.80`), photographic edge agreement (`>= 0.85`),
+ * no frame contact (`<= 0.02` unless anchored), and no person/animal overlap (`<= 0.30`).
+ */
+export function assessCapabilitySubjectMatte(
+  working: { readonly width: number; readonly height: number; readonly data: Uint8Array },
+  alpha: Uint8Array,
+  options: {
+    readonly pieces?: number;
+    readonly maxPieces?: number;
+    readonly anchorClipped?: boolean;
+    readonly excluded?: readonly Uint8Array[];
+  } = {},
+): { readonly measures: SubjectMatteMeasures; readonly reason: string | null } {
+  const { width, height } = working;
+  const n = width * height;
+  const maxPieces = Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, options.maxPieces ?? CAPABILITY_MAX_PRODUCT_SET_PIECES));
+  const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
+  let area = 0;
+  for (let i = 0; i < n; i++) area += on[i]!;
+  const pieces = options.pieces ?? consolidateCapabilitySubjectMatte(alpha, width, height, maxPieces).pieces;
+  const coverage = n > 0 ? area / n : 0;
+  const frameContact = measureMaxSourceEdgeContact(alpha, { width, height });
+  const agreement = area > 0 ? edgeAgreement(working, on) : 0;
+  const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => subjectMaskOverlap(alpha, mask).inside));
+  const clippedSides = options.anchorClipped && options.excluded !== undefined
+    ? Object.values(measureSourceEdgeContacts(alpha, working)).filter(contact => contact > METHOD_CLIPPED_CONTACT).length
+    : 0;
+  const canAnchor = clippedSides >= 1 && clippedSides <= 2 && excludedOverlap === 0;
+  const limits = SUBJECT_MATTE_ADMISSION;
+  const reason = pieces < 1 ? 'no-subject'
+    : pieces > maxPieces ? 'split-subject'
+    : coverage < CAPABILITY_SUBJECT_MIN_COVERAGE || coverage > limits.maximumCoverage ? 'implausible-subject-size'
+    : frameContact > CAPABILITY_SUBJECT_MAX_FRAME_CONTACT && !canAnchor ? 'cropped-at-source-frame'
+    : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'
+    : agreement < limits.minimumEdgeAgreement ? 'edge-disagreement' : null;
+  return {
+    measures: {
+      pieces,
+      coverage,
+      frameContact,
+      edgeAgreement: agreement,
+      classicalOverlap: null,
+      classicalCoverage: null,
+      excludedOverlap,
+    },
+    reason,
+  };
+}
+
 /** A deterministic admission score above the runner's floor, rising with how well the contour sits on photographic edges. */
 export function admittedMatteConfidence(measures: SubjectMatteMeasures): number {
   const floor = SUBJECT_MATTE_ADMISSION.minimumEdgeAgreement;
   return 0.95 + 0.04 * Math.max(0, Math.min(1, (measures.edgeAgreement - floor) / (1 - floor)));
 }
 export { estimateStudioSweepField };
+
+// ── 3. Brand Mark and Overlay-Text Validation ──────────────────────────────────
 
 export interface LocalMethodMarkFindingInput {
   readonly template: string;
@@ -867,6 +1035,8 @@ export function clearMarkFromAlpha(
   return { ok: true };
 }
 
+// ── 4. Approved Detached Margin Marks ──────────────────────────────────────────
+
 export type DecodedApprovedMarginMarks =
   | { readonly status: 'none' }
   | { readonly status: 'invalid' }
@@ -982,5 +1152,503 @@ export function applyApprovedMarginMarks(
     overlayTextPlacement: undefined,
     cleanedRgba: mt.cleanedRgba,
     marginTextLeftOut: true,
+  };
+}
+
+// ── 5. Capability Exclusion-Mask Guards ────────────────────────────────────────
+
+const CAPABILITY_EXCLUSION_RING_MAX_STD = 14;
+const CAPABILITY_EXCLUSION_RING_MAX_BG_DIFF = 20;
+const CAPABILITY_EXCLUSION_RING_LOCAL_DIFF = 12;
+const CAPABILITY_EXCLUSION_RING_MAX_LOCAL_NEIGHBORS = 3;
+const CAPABILITY_EXCLUSION_RING_MAX_LOCAL_RANGE = 20;
+const CAPABILITY_EXCLUSION_FG_DIFF = 14;
+
+export type CapabilityExclusionMaskOutcome =
+  | { readonly ok: true; readonly applied: false; readonly cleanedRgba: null }
+  | {
+      readonly ok: true;
+      readonly applied: true;
+      readonly cleanedRgba: Uint8Array;
+      readonly mask: Uint8Array;
+      readonly grownMask: Uint8Array;
+      readonly maskedPixels: number;
+    }
+  | { readonly ok: false; readonly reason: 'capability-mask-touched-product' | 'capability-mask-not-on-plain-background' };
+
+function estimatePlainBackdropRgb(
+  working: { readonly width: number; readonly height: number; readonly data: Uint8Array },
+  workingMask: Uint8Array,
+): {
+  readonly plain: boolean;
+  readonly sweep: ReturnType<typeof estimateStudioSweepField>;
+  readonly fallbackRgb: readonly [number, number, number];
+} {
+  const { width: w, height: h, data } = working;
+  const sweep = estimateStudioSweepField(working);
+  const border = cutoutBorderStatistics(working);
+  if (border) {
+    return {
+      plain: true,
+      sweep,
+      fallbackRgb: [border.mean[0]!, border.mean[1]!, border.mean[2]!],
+    };
+  }
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  for (let y = 0; y < h; y++) {
+    const stepX = (y === 0 || y === h - 1) ? 1 : Math.max(1, w - 1);
+    for (let x = 0; x < w; x += stepX) {
+      const i = y * w + x;
+      if (workingMask[i]! > 0) continue;
+      const p = i * 4;
+      if (data[p + 3]! < 250) continue;
+      rs.push(data[p]!);
+      gs.push(data[p + 1]!);
+      bs.push(data[p + 2]!);
+    }
+  }
+  if (rs.length < 16) {
+    return { plain: sweep !== null, sweep, fallbackRgb: [255, 255, 255] };
+  }
+  const sr = [...rs].sort((a, b) => a - b);
+  const sg = [...gs].sort((a, b) => a - b);
+  const sb = [...bs].sort((a, b) => a - b);
+  const mid = sr.length >> 1;
+  const med: readonly [number, number, number] = [sr[mid]!, sg[mid]!, sb[mid]!];
+  let inliers = 0;
+  let rSum = 0, gSum = 0, bSum = 0;
+  let rSq = 0, gSq = 0, bSq = 0;
+  for (let k = 0; k < rs.length; k++) {
+    const r = rs[k]!, g = gs[k]!, b = bs[k]!;
+    if (Math.max(Math.abs(r - med[0]), Math.abs(g - med[1]), Math.abs(b - med[2])) <= 24) {
+      inliers++;
+      rSum += r; gSum += g; bSum += b;
+      rSq += r * r; gSq += g * g; bSq += b * b;
+    }
+  }
+  const inlierFrac = inliers / rs.length;
+  if (inliers < 16 || inlierFrac < 0.78) {
+    return { plain: sweep !== null, sweep, fallbackRgb: med };
+  }
+  const mr = rSum / inliers, mg = gSum / inliers, mb = bSum / inliers;
+  const std = Math.sqrt(Math.max(
+    0,
+    rSq / inliers - mr * mr,
+    gSq / inliers - mg * mg,
+    bSq / inliers - mb * mb,
+  ));
+  return {
+    plain: sweep !== null || std <= 12,
+    sweep,
+    fallbackRgb: [mr, mg, mb],
+  };
+}
+
+function isSmallDetachedCornerMarkCandidate(
+  comp: {
+    readonly pixels: number;
+    readonly touchesFrame: boolean;
+    readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  },
+  largestPixels: number,
+  w: number,
+  h: number,
+  wN: number,
+): boolean {
+  if (comp.touchesFrame) return false;
+  if (comp.pixels > Math.floor(wN * 0.02)) return false;
+  if (largestPixels > 0 && comp.pixels > Math.floor(largestPixels * 0.06)) return false;
+  const { x, y, width: cw, height: ch } = comp.box;
+  if (cw > w * 0.34 || ch > h * 0.12) return false;
+  if (cw < ch * 1.3) return false;
+  const nearLeft = x <= w * 0.08 && x + cw <= w * 0.36;
+  const nearRight = w - (x + cw) <= w * 0.08 && x >= w * 0.64;
+  const nearTop = y <= h * 0.08 && y + ch <= h * 0.18;
+  const nearBottom = h - (y + ch) <= h * 0.08 && y >= h * 0.82;
+  return (nearLeft || nearRight) && (nearTop || nearBottom);
+}
+
+/**
+ * Validates a `pre-subject` `exclusion-mask` capability output against two independent host guards
+ * before constructing a working `cleanedRgba` copy (leaving `source.rgba` strictly untouched):
+ * 1. Product non-erasure: refuses `'capability-mask-touched-product'` if the mask overlaps ANY pixel
+ *    of the un-eroded footprint (including rims, handles, and thin parts) of the largest foreground
+ *    object or any other product-sized foreground component.
+ * 2. Local plain-backdrop verification: refuses `'capability-mask-not-on-plain-background'` if the
+ *    photo lacks a plain backdrop (or a genuinely transparent cutout border) or if ANY exterior ring
+ *    pixel around a 2-px-grown mask component deviates locally from the backdrop colour or has local
+ *    edge/texture contrast.
+ */
+export function applyCapabilityExclusionMask(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  exclusionMask: Uint8Array,
+): CapabilityExclusionMaskOutcome {
+  const { width, height, rgba } = source;
+  const n = width * height;
+  if (width < 4 || height < 4 || rgba.length !== n * 4 || exclusionMask.length !== n) {
+    return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+  }
+  const binary = new Uint8Array(n);
+  let maskedPixels = 0;
+  for (let i = 0; i < n; i++) {
+    if (exclusionMask[i]! > 0) {
+      binary[i] = 1;
+      maskedPixels++;
+    }
+  }
+  if (maskedPixels === 0) {
+    return { ok: true, applied: false, cleanedRgba: null };
+  }
+
+  const working = localMethodWorkingSource(source);
+  const { width: w, height: h, data: wRgba } = working;
+  const wN = w * h;
+  const workingMask = new Uint8Array(wN);
+  for (let wy = 0; wy < h; wy++) {
+    const sy0 = Math.floor(wy * height / h);
+    const sy1 = Math.max(sy0 + 1, Math.ceil((wy + 1) * height / h));
+    for (let wx = 0; wx < w; wx++) {
+      const sx0 = Math.floor(wx * width / w);
+      const sx1 = Math.max(sx0 + 1, Math.ceil((wx + 1) * width / w));
+      let hit = 0;
+      for (let sy = sy0; sy < sy1 && !hit; sy++) {
+        for (let sx = sx0; sx < sx1; sx++) {
+          if (binary[sy * width + sx]! > 0) { hit = 1; break; }
+        }
+      }
+      if (hit) {
+        workingMask[wy * w + wx] = 1;
+      }
+    }
+  }
+
+  // Only treat alpha as a transparent backdrop when the frame border itself is predominantly
+  // transparent and separates a bounded foreground cutout; stray alpha < 255 pixels never bypass
+  // the plain-backdrop or product guards.
+  let borderTotal = 0;
+  let borderTransparent = 0;
+  for (let y = 0; y < h; y++) {
+    const stepX = (y === 0 || y === h - 1) ? 1 : Math.max(1, w - 1);
+    for (let x = 0; x < w; x += stepX) {
+      borderTotal++;
+      if (wRgba[(y * w + x) * 4 + 3]! < 16) borderTransparent++;
+    }
+  }
+  let opaqueWorkingPixels = 0;
+  for (let i = 0; i < wN; i++) {
+    if (wRgba[i * 4 + 3]! >= 128) opaqueWorkingPixels++;
+  }
+  const transparentBackdrop = borderTotal > 0
+    && borderTransparent >= borderTotal * 0.75
+    && opaqueWorkingPixels <= wN * 0.92;
+
+  const backdrop = estimatePlainBackdropRgb(working, workingMask);
+  const plainPhoto = transparentBackdrop || backdrop.plain;
+  if (!plainPhoto) {
+    return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+  }
+
+  // Guard 1: Protect the full un-eroded footprint of the largest foreground object and every
+  // other product-sized foreground component with zero overlap slack.
+  const fg = new Uint8Array(wN);
+  const sweepBuf = new Float64Array(3);
+  if (transparentBackdrop) {
+    for (let i = 0; i < wN; i++) if (wRgba[i * 4 + 3]! >= 16) fg[i] = 1;
+  } else {
+    const plainCut = chooseMarketplaceCutout(working, null);
+    if (plainCut) {
+      for (let i = 0; i < wN; i++) if (plainCut.alpha[i]! >= 32) fg[i] = 1;
+    }
+    const rawFgThresh = backdrop.sweep
+      ? Math.max(CAPABILITY_EXCLUSION_FG_DIFF, Math.min(18, Math.round(backdrop.sweep.sweepThreshold + 2)))
+      : CAPABILITY_EXCLUSION_FG_DIFF;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (fg[i]) continue;
+        const p = i * 4;
+        let br = backdrop.fallbackRgb[0], bg = backdrop.fallbackRgb[1], bb = backdrop.fallbackRgb[2];
+        if (backdrop.sweep) {
+          sampleStudioSweepAt(backdrop.sweep, x, y, sweepBuf);
+          br = sweepBuf[0]!; bg = sweepBuf[1]!; bb = sweepBuf[2]!;
+        }
+        if (Math.max(Math.abs(wRgba[p]! - br), Math.abs(wRgba[p + 1]! - bg), Math.abs(wRgba[p + 2]! - bb)) > rawFgThresh) {
+          fg[i] = 1;
+        }
+      }
+    }
+  }
+  const fgCc = labelComponents(fg, w, h, 8);
+  if (fgCc.components.some(c => c.pixels > wN * 0.92)) {
+    return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+  }
+  const largest = fgCc.components.length
+    ? fgCc.components.reduce((a, b) => (b.pixels > a.pixels ? b : a))
+    : null;
+  const protectedIds = new Set<number>();
+  if (largest && largest.pixels >= 64) {
+    protectedIds.add(largest.id);
+    const minProductPx = Math.max(64, Math.floor(wN * 0.005));
+    const minSignificantPx = Math.max(64, Math.floor(largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece));
+    for (const c of fgCc.components) {
+      if (c.id === largest.id) continue;
+      if ((c.pixels >= minProductPx || c.pixels >= minSignificantPx)
+        && !isSmallDetachedCornerMarkCandidate(c, largest.pixels, w, h, wN)) {
+        protectedIds.add(c.id);
+      }
+    }
+  }
+  if (protectedIds.size > 0) {
+    for (let i = 0; i < wN; i++) {
+      if (workingMask[i] && protectedIds.has(fgCc.labels[i]!)) {
+        return { ok: false, reason: 'capability-mask-touched-product' };
+      }
+    }
+  }
+
+  // Guard 2: Every pixel in the 3-px exterior ring of every 2-px-grown exclusion component must
+  // locally match the plain backdrop (never averaged away by a large plain-margin component).
+  const grown = dilate(binary, width, height, 2);
+  const grownCc = labelComponents(grown, width, height, 8);
+  const fillByComp = new Map<number, readonly [number, number, number, number]>();
+  const ringDist = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  const visitedRing: number[] = [];
+  const maxPixelBgDiff = backdrop.sweep
+    ? Math.max(CAPABILITY_EXCLUSION_RING_MAX_BG_DIFF, Math.min(24, Math.round(backdrop.sweep.sweepThreshold + 8)))
+    : CAPABILITY_EXCLUSION_RING_MAX_BG_DIFF;
+
+  const sampleBackdropAtSource = (sx: number, sy: number, out: Float64Array): void => {
+    if (backdrop.sweep) {
+      const swx = Math.min(backdrop.sweep.width - 1, Math.floor((sx / width) * backdrop.sweep.width));
+      const swy = Math.min(backdrop.sweep.height - 1, Math.floor((sy / height) * backdrop.sweep.height));
+      sampleStudioSweepAt(backdrop.sweep, swx, swy, out);
+    } else {
+      out[0] = backdrop.fallbackRgb[0];
+      out[1] = backdrop.fallbackRgb[1];
+      out[2] = backdrop.fallbackRgb[2];
+    }
+  };
+  const localBgBuf = new Float64Array(3);
+
+  for (const comp of grownCc.components) {
+    visitedRing.length = 0;
+    let head = 0, tail = 0;
+    const x0 = Math.max(0, comp.box.x);
+    const y0 = Math.max(0, comp.box.y);
+    const x1 = Math.min(width - 1, comp.box.x + comp.box.width - 1);
+    const y1 = Math.min(height - 1, comp.box.y + comp.box.height - 1);
+    for (let y = y0; y <= y1; y++) {
+      const row = y * width;
+      for (let x = x0; x <= x1; x++) {
+        const idx = row + x;
+        if (grownCc.labels[idx] !== comp.id) continue;
+        // Seed only boundary pixels of this component.
+        const isBoundary = x === 0 || x === width - 1 || y === 0 || y === height - 1
+          || grownCc.labels[idx - 1] !== comp.id || grownCc.labels[idx + 1] !== comp.id
+          || grownCc.labels[idx - width] !== comp.id || grownCc.labels[idx + width] !== comp.id;
+        if (!isBoundary) continue;
+        const dirs = [
+          x > 0 ? idx - 1 : -1,
+          x + 1 < width ? idx + 1 : -1,
+          y > 0 ? idx - width : -1,
+          y + 1 < height ? idx + width : -1,
+        ];
+        for (const ni of dirs) {
+          if (ni < 0 || grown[ni]! > 0 || ringDist[ni]! !== 0) continue;
+          ringDist[ni] = 1;
+          visitedRing.push(ni);
+          queue[tail++] = ni;
+        }
+      }
+    }
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const d = ringDist[cur]!;
+      if (d >= 3) continue;
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+      const dirs = [
+        cx > 0 ? cur - 1 : -1,
+        cx + 1 < width ? cur + 1 : -1,
+        cy > 0 ? cur - width : -1,
+        cy + 1 < height ? cur + width : -1,
+      ];
+      for (const ni of dirs) {
+        if (ni < 0 || grown[ni]! > 0 || ringDist[ni]! !== 0) continue;
+        ringDist[ni] = d + 1;
+        visitedRing.push(ni);
+        queue[tail++] = ni;
+      }
+    }
+
+    const ringCount = visitedRing.length;
+    if (ringCount < 8) {
+      return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+    }
+    if (transparentBackdrop) {
+      for (let k = 0; k < ringCount; k++) {
+        const idx = visitedRing[k]!;
+        if (rgba[idx * 4 + 3]! >= 16) {
+          return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+        }
+      }
+      for (let k = 0; k < ringCount; k++) ringDist[visitedRing[k]!] = 0;
+      fillByComp.set(comp.id, [0, 0, 0, 0]);
+      continue;
+    }
+
+    let rSum = 0, gSum = 0, bSum = 0;
+    let rSq = 0, gSq = 0, bSq = 0;
+    for (let k = 0; k < ringCount; k++) {
+      const idx = visitedRing[k]!;
+      const p = idx * 4;
+      if (rgba[p + 3]! < 250) {
+        return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+      }
+      const rx = idx % width;
+      const ry = (idx - rx) / width;
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+      sampleBackdropAtSource(rx, ry, localBgBuf);
+      const bgR = localBgBuf[0]!, bgG = localBgBuf[1]!, bgB = localBgBuf[2]!;
+      const pixDiff = Math.max(Math.abs(r - bgR), Math.abs(g - bgG), Math.abs(b - bgB));
+      if (pixDiff > maxPixelBgDiff) {
+        return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+      }
+      // Catch contiguous pale product rims/handles (diff 13..20) while tolerating lone 1-px JPEG ringing.
+      if (pixDiff > CAPABILITY_EXCLUSION_RING_LOCAL_DIFF) {
+        let elevatedNeighbors = 0;
+        const ny0 = Math.max(0, ry - 2), ny1 = Math.min(height - 1, ry + 2);
+        const nx0 = Math.max(0, rx - 2), nx1 = Math.min(width - 1, rx + 2);
+        for (let ny = ny0; ny <= ny1; ny++) {
+          const nRow = ny * width;
+          for (let nx = nx0; nx <= nx1; nx++) {
+            const ni = nRow + nx;
+            if (ringDist[ni] === 0) continue;
+            const np = ni * 4;
+            const nd = Math.max(
+              Math.abs(rgba[np]! - bgR),
+              Math.abs(rgba[np + 1]! - bgG),
+              Math.abs(rgba[np + 2]! - bgB),
+            );
+            if (nd > CAPABILITY_EXCLUSION_RING_LOCAL_DIFF) {
+              elevatedNeighbors++;
+              if (elevatedNeighbors > CAPABILITY_EXCLUSION_RING_MAX_LOCAL_NEIGHBORS) {
+                return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+              }
+            }
+          }
+        }
+      }
+      // Catch local edges/texture directly in the ring around every pixel.
+      const nDirs = [
+        rx > 0 ? idx - 1 : -1,
+        rx + 1 < width ? idx + 1 : -1,
+        ry > 0 ? idx - width : -1,
+        ry + 1 < height ? idx + width : -1,
+      ];
+      for (const ni of nDirs) {
+        if (ni < 0 || ringDist[ni] === 0) continue;
+        const np = ni * 4;
+        const step = Math.max(
+          Math.abs(r - rgba[np]!),
+          Math.abs(g - rgba[np + 1]!),
+          Math.abs(b - rgba[np + 2]!),
+        );
+        if (step > CAPABILITY_EXCLUSION_RING_MAX_LOCAL_RANGE) {
+          return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+        }
+      }
+      rSum += r; gSum += g; bSum += b;
+      rSq += r * r; gSq += g * g; bSq += b * b;
+    }
+    for (let k = 0; k < ringCount; k++) ringDist[visitedRing[k]!] = 0;
+
+    const mr = rSum / ringCount;
+    const mg = gSum / ringCount;
+    const mb = bSum / ringCount;
+    const ringStd = Math.sqrt(Math.max(
+      0,
+      rSq / ringCount - mr * mr,
+      gSq / ringCount - mg * mg,
+      bSq / ringCount - mb * mb,
+    ));
+    if (ringStd > CAPABILITY_EXCLUSION_RING_MAX_STD) {
+      return { ok: false, reason: 'capability-mask-not-on-plain-background' };
+    }
+    fillByComp.set(comp.id, [Math.round(mr), Math.round(mg), Math.round(mb), 255]);
+  }
+
+  // Only clean a working copy; `source.rgba` is never mutated.
+  const cleanedRgba = rgba.slice();
+  for (let i = 0; i < n; i++) {
+    if (!grown[i]) continue;
+    const fill = fillByComp.get(grownCc.labels[i]!);
+    if (!fill) continue;
+    const p = i * 4;
+    cleanedRgba[p] = fill[0];
+    cleanedRgba[p + 1] = fill[1];
+    cleanedRgba[p + 2] = fill[2];
+    cleanedRgba[p + 3] = fill[3];
+  }
+  return { ok: true, applied: true, cleanedRgba, mask: binary, grownMask: grown, maskedPixels };
+}
+
+/**
+ * Composes an already-verified `pre-subject` `exclusion-mask` cleaning onto the mark/margin-text
+ * outcome AFTER `validateLocalMethodMarkEvidence` has verified any learned mark templates against the
+ * original uncleaned `source`. Re-checks detached `margin-text` beside the product on the composed
+ * working pixels; text over the product, low-confidence overlay findings, and set-level repeated
+ * overlays are never excused.
+ */
+export function applyCapabilityExclusionToMarkOutcome(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  marginTextOutcome: MarginTextLeaveOutOutcome,
+  suppliedOverlay: LocalMethodMarkEvidence['overlayText'],
+  exclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }>,
+): {
+  readonly overlayText: 'high' | 'low' | null;
+  readonly overlayTextPlacement?: 'over' | 'beside';
+  readonly cleanedRgba: Uint8Array;
+} {
+  let cleanedRgba: Uint8Array;
+  if (!marginTextOutcome.cleanedRgba) {
+    cleanedRgba = exclusion.cleanedRgba;
+  } else {
+    cleanedRgba = marginTextOutcome.cleanedRgba.slice();
+    const n = source.width * source.height;
+    for (let i = 0; i < n; i++) {
+      if (!exclusion.grownMask[i]) continue;
+      const p = i * 4;
+      cleanedRgba[p] = exclusion.cleanedRgba[p]!;
+      cleanedRgba[p + 1] = exclusion.cleanedRgba[p + 1]!;
+      cleanedRgba[p + 2] = exclusion.cleanedRgba[p + 2]!;
+      cleanedRgba[p + 3] = exclusion.cleanedRgba[p + 3]!;
+    }
+  }
+  const suppliedIsMarginOnly = !suppliedOverlay
+    || (Array.isArray(suppliedOverlay.kinds)
+      && suppliedOverlay.kinds.length > 0
+      && suppliedOverlay.kinds.every(k => k === 'margin-text'));
+  if (
+    marginTextOutcome.overlayText === 'high'
+    && marginTextOutcome.overlayTextPlacement === 'beside'
+    && suppliedIsMarginOnly
+  ) {
+    const remaining = detectOverlayText({ width: source.width, height: source.height, rgba: cleanedRgba }, null);
+    if (!remaining) {
+      return { overlayText: null, overlayTextPlacement: undefined, cleanedRgba };
+    }
+    const placement = remaining.confidence === 'high'
+      ? (remaining.kinds.length > 0 && remaining.kinds.every(k => k === 'margin-text') ? 'beside' : 'over')
+      : undefined;
+    return { overlayText: remaining.confidence, overlayTextPlacement: placement, cleanedRgba };
+  }
+  return {
+    overlayText: marginTextOutcome.overlayText,
+    overlayTextPlacement: marginTextOutcome.overlayTextPlacement,
+    cleanedRgba,
   };
 }

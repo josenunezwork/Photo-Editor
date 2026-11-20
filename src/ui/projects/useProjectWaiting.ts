@@ -117,7 +117,13 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
     if (!canOfferNewPhotos || !looks?.length) return;
     let current = true;
     void (async () => {
-      const coverage = await readProjectMethodCoverage(project, looks.map(look => look.methodId), {
+      const coverage = await readProjectMethodCoverage(
+        project,
+        looks.map(look => ({
+          methodId: look.methodId,
+          ...(look.contentDigest ? { contentDigest: look.contentDigest } : {}),
+        })),
+        {
         list: async () => ({ jobs: [...jobs], corruptCount: 0 }),
         listItems: id => {
           const cached = reviewReady ? review?.ledgers.get(id) : undefined;

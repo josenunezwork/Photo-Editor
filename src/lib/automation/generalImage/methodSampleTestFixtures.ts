@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import { acceptMethodSampleTrial, createMethodSampleProof, methodSampleWitness, runMethodSampleTrial, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
-import type { LocalMethodSource } from './methodLocalRunner';
+import type { LocalMethodRunOptions, LocalMethodSource } from './methodLocalRunner';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
 export async function sampleTestVersion(): Promise<GeneralImageMethodVersion> {
@@ -32,12 +32,12 @@ export async function sampleTestSources(count = 3): Promise<LocalMethodSource[]>
       originalByteDigest: await sha256Bytes(rgba) };
   }));
 }
-export async function sampleTestProof(version: GeneralImageMethodVersion, count = 3) {
+export async function sampleTestProof(version: GeneralImageMethodVersion, count = 3, options?: LocalMethodRunOptions) {
   const sources = await sampleTestSources(count);
   const samples = await Promise.all(sources.map((s, i) => methodSampleWitness(`sample-${i}`, s)));
   if (samples.some(s => !s)) throw new Error('Invalid samples');
   const context: MethodProofContext = { version, parameters: {}, samples: samples.filter(s => s !== null) };
-  const trials = await Promise.all(sources.map((source, i) => runMethodSampleTrial(version, context.samples[i]!, source)));
+  const trials = await Promise.all(sources.map((source, i) => runMethodSampleTrial(version, context.samples[i]!, source, {}, options)));
   for (const trial of trials) if (!trial || !await acceptMethodSampleTrial(trial)) throw new Error(`Unaccepted trial: ${JSON.stringify(trial?.result.receipt)}`);
   const proof = await createMethodSampleProof(context, trials.filter(t => t !== null));
   if (!proof) throw new Error('Missing proof');

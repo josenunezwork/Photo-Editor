@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyCapabilityExclusionMask,
+  assessCapabilitySubjectMatte,
+  CAPABILITY_SUBJECT_ROUTE,
+  deriveLocalSubjectEvidence,
+  localMethodWorkingSource,
+} from './methodLocalSubject';
+
+function makeSolidPhoto(width: number, height: number, bg: readonly [number, number, number] = [255, 255, 255]) {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    rgba[i * 4] = bg[0];
+    rgba[i * 4 + 1] = bg[1];
+    rgba[i * 4 + 2] = bg[2];
+    rgba[i * 4 + 3] = 255;
+  }
+  return { width, height, rgba };
+}
+
+function paintRect(
+  photo: { width: number; height: number; rgba: Uint8Array },
+  x0: number,
+  y0: number,
+  w: number,
+  h: number,
+  rgb: readonly [number, number, number],
+  alpha = 255,
+) {
+  for (let y = y0; y < y0 + h; y++) {
+    for (let x = x0; x < x0 + w; x++) {
+      const p = (y * photo.width + x) * 4;
+      photo.rgba[p] = rgb[0];
+      photo.rgba[p + 1] = rgb[1];
+      photo.rgba[p + 2] = rgb[2];
+      photo.rgba[p + 3] = alpha;
+    }
+  }
+}
+
+function maskRect(width: number, height: number, x0: number, y0: number, w: number, h: number, mask?: Uint8Array) {
+  const out = mask ?? new Uint8Array(width * height);
+  for (let y = y0; y < y0 + h; y++) {
+    for (let x = x0; x < x0 + w; x++) {
+      out[y * width + x] = 255;
+    }
+  }
+  return out;
+}
+
+describe('applyCapabilityExclusionMask host guards', () => {
+  it('Claim 1a: refuses a mask shaving a light product 6-px rim (including very pale [238,238,238])', () => {
+    for (const rgb of [[228, 228, 228] as const, [238, 238, 238] as const]) {
+      const photo = makeSolidPhoto(200, 200);
+      paintRect(photo, 50, 40, 100, 120, rgb);
+      // Shave a 4-px rim along the left side of the light product
+      const mask = maskRect(200, 200, 50, 50, 4, 100);
+      const outcome = applyCapabilityExclusionMask(photo, mask);
+      expect(outcome.ok, `rim rgb=${rgb.join(',')}`).toBe(false);
+    }
+  });
+
+  it('Claim 1b: refuses a mask erasing a thin product handle or wire bail (light and dark)', () => {
+    for (const rgb of [[228, 228, 228] as const, [50, 60, 75] as const]) {
+      const photo = makeSolidPhoto(200, 200);
+      // Product body + 4-px thin handle sticking out to the left
+      paintRect(photo, 60, 40, 100, 120, rgb);
+      paintRect(photo, 36, 88, 24, 4, rgb);
+      // Mask covers the entire thin handle
+      const mask = maskRect(200, 200, 36, 88, 24, 4);
+      const outcome = applyCapabilityExclusionMask(photo, mask);
+      expect(outcome.ok, `handle rgb=${rgb.join(',')}`).toBe(false);
+    }
+  });
+
+  it('Claim 2: refuses a connected mask over plain margin with a small spur biting into a dark product', () => {
+    const photo = makeSolidPhoto(600, 600);
+    // Large dark product [20, 20, 20] at x=[260..540), y=[120..480) (280x360 = 100,800 px)
+    paintRect(photo, 260, 120, 280, 360, [20, 20, 20]);
+    // Connected comb-like mask in plain white margin well away from the product (~30,000 white ring px)
+    // plus a narrow 2-px spur bridging across into the dark product's eroded core (penetrates 10 px inside product)
+    const mask = new Uint8Array(600 * 600);
+    maskRect(600, 600, 240, 20, 4, 560, mask);
+    for (let y = 20; y < 570; y += 16) {
+      maskRect(600, 600, 10, y, 232, 2, mask);
+    }
+    // Spur reaching into the dark product's eroded core (x=[244..270), y=[300..302))
+    maskRect(600, 600, 244, 300, 26, 2, mask);
+    const outcome = applyCapabilityExclusionMask(photo, mask);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.reason).toBe('capability-mask-touched-product');
+
+    // Local ring check independently refuses even when the spur stops 1 px outside the product
+    const nearMask = new Uint8Array(600 * 600);
+    maskRect(600, 600, 240, 20, 4, 560, nearMask);
+    for (let y = 20; y < 570; y += 16) {
+      maskRect(600, 600, 10, y, 232, 2, nearMask);
+    }
+    maskRect(600, 600, 244, 300, 15, 2, nearMask); // ends at x=258, 2 px before product at x=260
+    const nearOutcome = applyCapabilityExclusionMask(photo, nearMask);
+    expect(nearOutcome.ok).toBe(false);
+    if (!nearOutcome.ok) expect(nearOutcome.reason).toBe('capability-mask-not-on-plain-background');
+  });
+
+  it('Claim 3: refuses a mask covering a whole second product on a plain white backdrop (including compact corner objects)', () => {
+    const photo = makeSolidPhoto(300, 300);
+    // Product 1 (largest)
+    paintRect(photo, 160, 40, 100, 200, [60, 80, 110]);
+    // Product 2 (smaller second product, ~10.7% of frame)
+    paintRect(photo, 30, 100, 80, 120, [140, 85, 65]);
+    // Mask covers the entire second product with a 2-px white margin around it
+    const mask = maskRect(300, 300, 28, 98, 84, 124);
+    const outcome = applyCapabilityExclusionMask(photo, mask);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.reason).toBe('capability-mask-touched-product');
+    }
+
+    // Even a compact second object sitting inside a corner is protected
+    const cornerObj = makeSolidPhoto(300, 300);
+    paintRect(cornerObj, 60, 40, 140, 200, [60, 80, 110]);
+    paintRect(cornerObj, 250, 250, 40, 40, [120, 75, 60]);
+    const cornerObjMask = maskRect(300, 300, 248, 248, 44, 44);
+    const cornerObjOutcome = applyCapabilityExclusionMask(cornerObj, cornerObjMask);
+    expect(cornerObjOutcome.ok).toBe(false);
+    if (!cornerObjOutcome.ok) {
+      expect(cornerObjOutcome.reason).toBe('capability-mask-touched-product');
+    }
+  });
+
+  it('Claim 4a: one pixel with alpha=254 does not force plainPhoto on a busy scene', () => {
+    const photo = makeSolidPhoto(200, 200);
+    for (let y = 0; y < 200; y++) {
+      for (let x = 0; x < 200; x++) {
+        const p = (y * 200 + x) * 4;
+        // Textured busy background except a flat patch at [20..50, 20..50] near the border median
+        photo.rgba[p] = ((x * 37 + y * 53) % 220) + 15;
+        photo.rgba[p + 1] = ((x * 19 + y * 71) % 210) + 20;
+        photo.rgba[p + 2] = ((x * 43 + y * 29) % 200) + 25;
+        photo.rgba[p + 3] = 255;
+      }
+    }
+    // Flat patch close to median (~125)
+    paintRect(photo, 16, 16, 40, 40, [125, 125, 125]);
+    // One single semi-transparent pixel
+    photo.rgba[3] = 254;
+    const mask = maskRect(200, 200, 24, 24, 20, 20);
+    const outcome = applyCapabilityExclusionMask(photo, mask);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.reason).toBe('capability-mask-not-on-plain-background');
+    }
+  });
+
+  it('Claim 4b: one pixel with alpha=254 does not skip the product guard on a studio photo', () => {
+    const photo = makeSolidPhoto(200, 200);
+    paintRect(photo, 60, 50, 80, 100, [50, 70, 95]);
+    // Single pixel with alpha=254
+    photo.rgba[3] = 254;
+    // Mask covering the entire product (exterior ring is pure white)
+    const mask = maskRect(200, 200, 58, 48, 84, 104);
+    const outcome = applyCapabilityExclusionMask(photo, mask);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.reason).toBe('capability-mask-touched-product');
+    }
+  });
+
+  it('still allows a legitimate small detached corner mark on plain background and on transparent-backdrop cutouts', () => {
+    const photo = makeSolidPhoto(200, 200);
+    paintRect(photo, 50, 40, 100, 120, [70, 95, 130]);
+    // Small detached corner mark (16x10 = 160 px, well below product size)
+    paintRect(photo, 10, 10, 16, 10, [90, 90, 90]);
+    const mask = maskRect(200, 200, 10, 10, 16, 10);
+    expect(applyCapabilityExclusionMask(photo, mask).ok).toBe(true);
+
+    // Genuine transparent-backdrop cutout PNG with a detached corner mark vs touching the cutout edge
+    const transparent = { width: 200, height: 200, rgba: new Uint8Array(200 * 200 * 4) };
+    paintRect(transparent, 50, 40, 100, 120, [70, 95, 130], 255);
+    paintRect(transparent, 10, 10, 16, 10, [90, 90, 90], 255);
+    expect(applyCapabilityExclusionMask(transparent, maskRect(200, 200, 10, 10, 16, 10)).ok).toBe(true);
+    expect(applyCapabilityExclusionMask(transparent, maskRect(200, 200, 48, 50, 6, 40)).ok).toBe(false);
+  });
+});
+
+describe('assessCapabilitySubjectMatte and deriveLocalSubjectEvidence person/animal exclusions', () => {
+  it('Claim 6: deriveLocalSubjectEvidence forwards excludedMasks for person/animal refusal and anchor-flush eligibility', () => {
+    const photo = makeSolidPhoto(200, 200);
+    // Clipped product touching the left frame edge
+    paintRect(photo, 0, 50, 100, 100, [70, 90, 120]);
+    const mask = maskRect(200, 200, 0, 50, 100, 100);
+    const working = localMethodWorkingSource(photo);
+    expect(assessCapabilitySubjectMatte(working, mask, { pieces: 1, anchorClipped: true, excluded: [] }).reason).toBeNull();
+
+    // Without excludedMasks, anchorClipped stays fail-closed (cropped-at-source-frame)
+    const noExclusions = deriveLocalSubjectEvidence(
+      photo,
+      { alpha: mask, confidence: 0.99, reason: null, route: CAPABILITY_SUBJECT_ROUTE, borderContact: 0.5 },
+      true,
+    );
+    expect(noExclusions.reason).toBe('capability-subject-mask:cropped-at-source-frame');
+
+    // With excludedMasks: [] (SAM confirmed zero people/animals), anchorClipped admits it
+    const confirmedNoPeople = deriveLocalSubjectEvidence(
+      photo,
+      { alpha: mask, confidence: 0.99, reason: null, route: CAPABILITY_SUBJECT_ROUTE, borderContact: 0.5, excludedMasks: [] },
+      true,
+    );
+    expect(confirmedNoPeople.reason).toBeNull();
+    expect(confirmedNoPeople.alpha).not.toBeNull();
+
+    // With an overlapping SAM person exclusion mask on an unclipped subject, refuses with person-or-animal
+    const centered = makeSolidPhoto(200, 200);
+    paintRect(centered, 50, 50, 100, 100, [70, 90, 120]);
+    const centeredMask = maskRect(200, 200, 50, 50, 100, 100);
+    const personRefused = deriveLocalSubjectEvidence(
+      centered,
+      {
+        alpha: centeredMask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0,
+        excludedMasks: [{ width: 200, height: 200, alpha: centeredMask }],
+      },
+      false,
+    );
+    expect(personRefused.reason).toBe('capability-subject-mask:person-or-animal');
+    expect(personRefused.alpha).toBeNull();
+
+    // Clipped photo with overlapping SAM person mask cannot anchor and is refused
+    const clippedPersonRefused = deriveLocalSubjectEvidence(
+      photo,
+      {
+        alpha: mask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0.5,
+        excludedMasks: [{ width: 200, height: 200, alpha: mask }],
+      },
+      true,
+    );
+    expect(clippedPersonRefused.alpha).toBeNull();
+    expect(clippedPersonRefused.reason).not.toBeNull();
+
+    // Malformed excludedMasks fail closed
+    const badExcluded = deriveLocalSubjectEvidence(
+      photo,
+      {
+        alpha: mask,
+        confidence: 0.99,
+        reason: null,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: 0.5,
+        excludedMasks: [{ width: 10, height: 10, alpha: new Uint8Array(5) }],
+      },
+      true,
+    );
+    expect(badExcluded.reason).toBe('capability-subject-mask:invalid-excluded-masks');
+  });
+});

@@ -1,5 +1,7 @@
 import { matchesProjectPhotoHead, photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
 import { PROJECT_METHOD_JOB_KIND, type ProjectMethodKeepJournal, type ProjectMethodTarget } from './projectMethodTypes';
 import { projectMethodItemHasStaleLook } from './projectMethodStaleResult';
@@ -10,6 +12,35 @@ export interface ProjectMethodCoverage {
   readonly prepared: number;
   readonly total: number;
   readonly newPhotoIds: readonly string[];
+}
+
+export interface ProjectMethodCoverageQuery {
+  readonly methodId: string;
+  readonly contentDigest?: string;
+}
+
+type ParseStoredMethodVersion = (value: unknown) => GeneralImageMethodVersion | null;
+
+function readJobLookVersion(
+  job: AutomationJobRecord,
+  parseStoredVersion: ParseStoredMethodVersion,
+): {
+  readonly contentDigest: string;
+  readonly version: GeneralImageMethodVersion | null;
+} | null {
+  const versionJson = job.plan.projectMethod?.versionJson;
+  if (!versionJson) return null;
+  try {
+    const raw: unknown = JSON.parse(versionJson);
+    const version = parseStoredVersion(raw);
+    if (version) return { contentDigest: version.contentDigest, version };
+    if (raw && typeof raw === 'object' && 'contentDigest' in raw
+      && typeof (raw as { contentDigest?: unknown }).contentDigest === 'string'
+      && (raw as { contentDigest: string }).contentDigest.length > 0) {
+      return { contentDigest: (raw as { contentDigest: string }).contentDigest, version: null };
+    }
+  } catch { /* Malformed version JSON cannot match a current look digest. */ }
+  return null;
 }
 
 export function projectMethodPhotos(project: LibraryProject): LibraryDocumentRef[] {
@@ -88,9 +119,11 @@ function itemCoverage(
   ref: LibraryDocumentRef,
   active: boolean,
   lineage: PhotoReplacementLineageState,
+  unkeptAllowed: boolean,
 ): number {
   const keep = item.methodKeep;
   if (itemKeptCoversPhoto(keep, target, ref, lineage)) return KEPT;
+  if (!unkeptAllowed) return 0;
   if (!itemMatchesTargetCurrent(target, ref, item)) return 0;
   if (item.status === 'succeeded' && item.methodResult && !keep) return PREPARED;
   if (projectMethodItemHasStaleLook(item)) return 0;
@@ -99,18 +132,34 @@ function itemCoverage(
 }
 
 /** Uses only saved Job metadata. Samples, detached pixels, and source files are never loaded here. */
-async function readProjectMethodStates(project: LibraryProject, methodIds: readonly string[] | null,
+async function readProjectMethodStates(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[] | null,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>, signal?: AbortSignal) {
   const photos = projectMethodPhotos(project);
-  const states = new Map((methodIds ?? []).map(id => [id, new Map<string, number>()]));
+  const states = new Map<string, Map<string, number>>();
+  const expectedDigests = new Map<string, string | undefined>();
+  if (methodQueries !== null) {
+    for (const query of methodQueries) {
+      const methodId = typeof query === 'string' ? query : query.methodId;
+      const contentDigest = typeof query === 'string' ? undefined : query.contentDigest;
+      if (!states.has(methodId)) states.set(methodId, new Map<string, number>());
+      if (contentDigest !== undefined) expectedDigests.set(methodId, contentDigest);
+    }
+  }
   const refs = new Map(photos.map(ref => [ref.id, ref]));
   const lineageById = new Map(photos.map(ref => [ref.id, readPhotoReplacementLineageState(ref)]));
   const jobs = projectMethodJobs((await database.list()).jobs, project);
+  // Load the stored-version parser on demand so the install-precached project screen never statically imports the lazy contracts root.
+  const [catalog, parseStoredVersion] = jobs.length > 0
+    ? await Promise.all([
+        installedLocalMethodCatalog(),
+        import('@/lib/automation/generalImage/methodProtocol').then(m => m.parseStoredGeneralImageMethodVersion),
+      ])
+    : [null, null];
   for (const job of jobs) {
     signal?.throwIfAborted();
-    const methodKey = methodIds === null ? JSON.stringify([job.plan.recipeId, job.plan.recipeVersion]) : job.plan.recipeId;
+    const methodKey = methodQueries === null ? JSON.stringify([job.plan.recipeId, job.plan.recipeVersion]) : job.plan.recipeId;
     let method = states.get(methodKey);
-    if (!method && methodIds === null) { method = new Map(); states.set(methodKey, method); }
+    if (!method && methodQueries === null) { method = new Map(); states.set(methodKey, method); }
     const targets = job.plan.projectMethod!.targets;
     if (!method || !targets.some(target => refs.has(target.documentRefId))) continue;
     const { items, corruptCount } = await database.listItems(job.id);
@@ -119,19 +168,26 @@ async function readProjectMethodStates(project: LibraryProject, methodIds: reado
       throw new Error('Project look coverage is unavailable.');
     }
     const active = !isTerminalAutomationJob(job.status);
+    const jobVersion = parseStoredVersion ? readJobLookVersion(job, parseStoredVersion) : null;
+    const versionCurrent = !jobVersion?.version || !catalog
+      || (jobVersion.version.definition.schema === 'general-image-method-v6'
+        && localMethodCapabilitiesMatch(jobVersion.version.definition.artifact, catalog));
+    const expectedDigest = methodQueries === null ? undefined : expectedDigests.get(methodKey);
+    const digestMatches = expectedDigest === undefined || jobVersion?.contentDigest === expectedDigest;
+    const unkeptAllowed = versionCurrent && digestMatches;
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
       const lineage = lineageById.get(ref.id)!;
-      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active, lineage)));
+      method.set(ref.id, Math.max(method.get(ref.id) ?? 0, itemCoverage(item, targets[item.ordinal], ref, active, lineage, unkeptAllowed)));
     }
   }
   return { photos, states };
 }
 
-export async function readProjectMethodCoverage(project: LibraryProject, methodIds: readonly string[],
+export async function readProjectMethodCoverage(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[],
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, ProjectMethodCoverage>> {
-  const { photos, states } = await readProjectMethodStates(project, methodIds, database);
+  const { photos, states } = await readProjectMethodStates(project, methodQueries, database);
   return new Map([...states].map(([id, coverage]) => {
     let kept = 0, prepared = 0;
     const newPhotoIds = photos.filter(ref => {
@@ -180,11 +236,13 @@ function itemLookStateRank(
   ref: LibraryDocumentRef,
   active: boolean,
   lineage: PhotoReplacementLineageState,
+  unkeptAllowed: boolean,
 ): number {
   const keep = item.methodKeep;
   if (itemKeptCoversPhoto(keep, target, ref, lineage)) {
     return LOOK_STATE_RANK.kept;
   }
+  if (!unkeptAllowed) return LOOK_STATE_RANK.none;
   if (!itemMatchesTargetCurrent(target, ref, item)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
@@ -210,6 +268,12 @@ export async function readProjectPhotoLookStates(
   const lineageById = new Map(photos.map(ref => [ref.id, readPhotoReplacementLineageState(ref)]));
   const ranks = new Map<string, number>();
   const jobs = projectMethodJobs((await database.list()).jobs, project);
+  const [catalog, parseStoredVersion] = jobs.length > 0
+    ? await Promise.all([
+        installedLocalMethodCatalog(),
+        import('@/lib/automation/generalImage/methodProtocol').then(m => m.parseStoredGeneralImageMethodVersion),
+      ])
+    : [null, null];
   for (const job of jobs) {
     signal?.throwIfAborted();
     const targets = job.plan.projectMethod?.targets;
@@ -220,11 +284,15 @@ export async function readProjectPhotoLookStates(
       continue;
     }
     const active = !isTerminalAutomationJob(job.status);
+    const jobVersion = parseStoredVersion ? readJobLookVersion(job, parseStoredVersion) : null;
+    const unkeptAllowed = !jobVersion?.version || !catalog
+      || (jobVersion.version.definition.schema === 'general-image-method-v6'
+        && localMethodCapabilitiesMatch(jobVersion.version.definition.artifact, catalog));
     for (const item of items) {
       const ref = refs.get(item.documentRefId);
       if (!ref) continue;
       const lineage = lineageById.get(ref.id)!;
-      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active, lineage);
+      const rank = itemLookStateRank(item, targets[item.ordinal], ref, active, lineage, unkeptAllowed);
       if (rank > (ranks.get(ref.id) ?? 0)) ranks.set(ref.id, rank);
     }
   }

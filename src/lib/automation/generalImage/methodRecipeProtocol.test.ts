@@ -3,8 +3,21 @@ import { GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA } from './methodRecipeSchem
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { bytesToBase64 } from './pixels';
-import { parseGeneralImageMethodRecipeArtifact } from './methodRecipeProtocol';
-import type { GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeHelper, GeneralImageMethodRecipeCheck } from './methodRecipeTypes';
+import {
+  buildMethodCapabilityBinding,
+  computeMethodCapabilitySourceDigest,
+  parseGeneralImageMethodRecipeArtifact,
+  verifyMethodCapabilityBindingDigests,
+} from './methodRecipeProtocol';
+import { digestGeneralImageMethodDefinition } from './methodProtocol';
+import { computeCapabilitySourceDigest } from './capability/capabilityProtocol';
+import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
+import type {
+  GeneralImageMethodCapabilityBinding,
+  GeneralImageMethodRecipeArtifact,
+  GeneralImageMethodRecipeCheck,
+  GeneralImageMethodRecipeHelper,
+} from './methodRecipeTypes';
 import type { GeneralImageMethodParameter } from './methodTypes';
 
 const hash = 'a'.repeat(64);
@@ -136,5 +149,146 @@ describe('closed local method operations', () => {
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, width: 60 } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(64) } } }, parameters)).toBeNull();
     expect(parseGeneralImageMethodRecipeArtifact({ ...base, logos: { policy: 'replace', mark: { ...mark, pngBase64: 'A'.repeat(43696) } } }, parameters)).toBeNull();
+  });
+
+  it('validates capability bindings, folds sourceDigest and proofDigest into the look fingerprint, and rejects malformed or unsafe bindings', async () => {
+    const validate = new Ajv().compile(GENERAL_IMAGE_METHOD_RECIPE_ARTIFACT_SCHEMA);
+    const base = artifact();
+    const exclusionSource = 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }';
+    const subjectSource = 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }';
+    const measureSource = 'function run(photo, std, summary) { const o = std.f64(2); o[0] = 1; o[1] = 2; return o; }';
+    const verdictSource = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+
+    const exclusionCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-margin-captions',
+      name: 'Ignore margin captions',
+      sentence: 'Ignore grey captions on plain white margins.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.12 },
+      limits,
+      source: exclusionSource,
+      proofDigest: '1'.repeat(64),
+    });
+    const subjectCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-product-set',
+      name: 'Keep studio kit together',
+      sentence: 'Keep multi-piece studio kits grouped as one product.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'post-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'subject-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.65 },
+      limits,
+      source: subjectSource,
+      proofDigest: '2'.repeat(64),
+    });
+    const measureCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-measure-luma',
+      name: 'Check border brightness',
+      sentence: 'Measure border brightness and dark pixel share.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'measurement',
+      measurementSpec: { count: 2, min: 0, max: 255 },
+      measurementPassBand: { passMin: [0, 0], passMax: [255, 200] },
+      limits,
+      source: measureSource,
+      proofDigest: '3'.repeat(64),
+    });
+    const verdictCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-triage-rooms',
+      name: 'Hold room scenes',
+      sentence: 'Hold full-room installation photographs for review.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: verdictSource,
+      proofDigest: '4'.repeat(64),
+    });
+
+    // Source digest matches capabilityProtocol.ts byte-for-byte.
+    expect(await computeMethodCapabilitySourceDigest({
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      source: exclusionSource,
+    })).toBe(computeCapabilitySourceDigest({
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      source: exclusionSource,
+    }));
+
+    for (const caps of [[exclusionCap], [subjectCap], [measureCap], [verdictCap], [exclusionCap, verdictCap]] as readonly (readonly GeneralImageMethodCapabilityBinding[])[]) {
+      const candidate = { ...base, capabilities: caps };
+      expect(validate(candidate), JSON.stringify(validate.errors)).toBe(true);
+      expect(parseGeneralImageMethodRecipeArtifact(candidate, parameters)).toEqual(candidate);
+      for (const cap of caps) expect(await verifyMethodCapabilityBindingDigests(cap)).toBe(true);
+    }
+
+    // Look fingerprint changes whenever capability source, sourceDigest, or proofDigest changes.
+    const wrap = (caps?: readonly GeneralImageMethodCapabilityBinding[]) => ({
+      schema: 'general-image-method-v6' as const,
+      name: 'Studio',
+      purpose: 'Frame',
+      appliesWhen: 'Single product',
+      excludes: '',
+      guidance: '',
+      parameters: [],
+      referenceSlots: [] as const,
+      artifact: { ...base, ...(caps ? { capabilities: caps } : {}) },
+    });
+    const withoutCapDigest = await digestGeneralImageMethodDefinition(wrap());
+    const withCapDigest = await digestGeneralImageMethodDefinition(wrap([verdictCap]));
+    const differentProofCap = await buildMethodCapabilityBinding({ ...verdictCap, proofDigest: '5'.repeat(64) });
+    const differentSourceCap = await buildMethodCapabilityBinding({
+      ...verdictCap,
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 0; o[1] = 4; return o; }',
+    });
+    expect(withCapDigest).not.toBe(withoutCapDigest);
+    expect(await digestGeneralImageMethodDefinition(wrap([differentProofCap]))).not.toBe(withCapDigest);
+    expect(await digestGeneralImageMethodDefinition(wrap([differentSourceCap]))).not.toBe(withCapDigest);
+
+    // Rejects > 2 capabilities, duplicate IDs, duplicate slots, out-of-range mask bounds, and credential strings.
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, capabilities: [] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, capabilities: [exclusionCap, subjectCap, verdictCap] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({ ...base, capabilities: [verdictCap, verdictCap] }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [verdictCap, { ...verdictCap, capabilityId: 'cap-triage-rooms-2' }],
+    }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [{ ...exclusionCap, regionBound: { scope: 'full-frame', maxChangedFraction: 0.30 } }],
+    }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [{ ...subjectCap, regionBound: { scope: 'full-frame', maxChangedFraction: 0.85 } }],
+    }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [{ ...verdictCap, stage: 'pre-subject' }],
+    }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [{ ...verdictCap, inputKind: 'photo-and-set-summary' }],
+    }, parameters)).toBeNull();
+    expect(parseGeneralImageMethodRecipeArtifact({
+      ...base,
+      capabilities: [{ ...verdictCap, name: 'Bearer sk-secret-token-1234567890' }],
+    }, parameters)).toBeNull();
   });
 });

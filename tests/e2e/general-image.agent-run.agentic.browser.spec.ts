@@ -14,6 +14,7 @@ import { GENERAL_IMAGE_INSPECTOR_COPY as INSPECTOR_COPY } from '@/ui/automation/
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from '@/ui/automation/agentRun/generalImage/generalImageRecoveryCopy';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -1742,7 +1743,13 @@ for (const reviewTiming of ['keep-first', 'accept-first', 'concern-first'] as co
       await page.screenshot({ path: testInfo.outputPath(`${reviewTiming}-checking-1440x900.png`), animations: 'disabled' });
       if (reviewTiming !== 'keep-first') {
         review.resolve();
-        await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
+        if (reviewTiming === 'accept-first') {
+          // An accepted review appears in the result headline itself rather than duplicating as a "Checked: …" advice line.
+          await expect(panel.locator('[data-general-image-result-headline]')).toHaveText(advice);
+          await expect(panel.locator('[data-general-image-review-advice]')).toHaveCount(0);
+        } else {
+          await expect(panel.locator('[data-general-image-review-advice]')).toHaveText(CANVAS_RESULT_COPY.checked(advice));
+        }
         await expect(keep).toBeEnabled();
         await expect(page.locator('[data-contextual-action-bar="true"]')).toHaveCount(0);
         expect(await nativeStatus(page)).toEqual(before);
@@ -1767,6 +1774,21 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
   const plannerHold = deferred<void>();
   const criticHold = deferred<void>();
   let plannerEntered = false;
+  const assignments = new Map<string, { allowanceMicros: number; settledMicros: number }>();
+  const wholePhotoGrants = new Set<string>();
+  const ledgerSnapshot = (assignmentId: string) => {
+    const record = assignments.get(assignmentId);
+    if (!record) return null;
+    return {
+      assignmentId,
+      allowanceMicros: record.allowanceMicros,
+      settledMicros: record.settledMicros,
+      heldMicros: 0,
+      unconfirmedMicros: 0,
+      remainingMicros: Math.max(0, record.allowanceMicros - record.settledMicros),
+      calls: [],
+    };
+  };
   const workerWithPainter = {
     ...status,
     imageService: { executionRevision: 'openai-image-png-v4', provider: 'openai', model: 'gpt-image-2.5-sunburst', maxCostMicrosPerCall: 250_000 },
@@ -1777,6 +1799,7 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     const state = {
       accept: null as string | null,
       source: null as { width: number; height: number; rgbaBase64: string } | null,
+      requestKey: null as string | null,
       controller: null as ReadableStreamDefaultController<Uint8Array> | null,
       enqueue(line: unknown) {
         this.controller?.enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
@@ -1792,8 +1815,9 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
       if (parsedUrl.origin === 'http://127.0.0.1:48732' && parsedUrl.pathname === '/v1/image-edit') {
         const headers = new Headers(init?.headers);
         state.accept = headers.get('Accept');
-        const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { source: { width: number; height: number; rgbaBase64: string } } : null;
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { taskId?: string; intentEpoch?: number; source: { width: number; height: number; rgbaBase64: string } } : null;
         state.source = body?.source ?? null;
+        state.requestKey = body?.taskId !== undefined && body?.intentEpoch !== undefined ? `${body.taskId}:${String(body.intentEpoch)}` : null;
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
             state.controller = controller;
@@ -1808,10 +1832,44 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     };
   });
   await page.route(`${worker}/v1/**`, async route => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     let response: unknown = { ok: true };
     if (path === '/v1/status') response = workerWithPainter;
     if (path === '/v1/delivery-gate/status') response = deliveryGateWithoutSegmentation;
+    if (path === '/v1/spend/ledger') {
+      const assignmentId = url.searchParams.get('assignmentId');
+      response = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        ledgerState: 'ready',
+        assignment: assignmentId ? ledgerSnapshot(assignmentId) : null,
+        unconfirmed: [],
+      };
+    }
+    if (path === '/v1/spend/allowance') {
+      const body = route.request().postDataJSON() as { assignmentId: string; allowanceMicros: number };
+      const existing = assignments.get(body.assignmentId);
+      assignments.set(body.assignmentId, {
+        allowanceMicros: body.allowanceMicros,
+        settledMicros: existing?.settledMicros ?? 0,
+      });
+      response = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        assignment: ledgerSnapshot(body.assignmentId),
+        unconfirmed: [],
+      };
+    }
+    if (path === '/v1/edit-scope/whole-photo') {
+      const body = route.request().postDataJSON() as { taskId: string; turnId: number };
+      wholePhotoGrants.add(`${body.taskId}:${String(body.turnId)}`);
+      response = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: body.taskId,
+        turnId: body.turnId,
+        grantedBy: 'user-click',
+        expiresAt: Date.now() + 60_000,
+      };
+    }
     if (path.endsWith('/turn')) {
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       if (request.role === 'planner') {
@@ -1857,10 +1915,20 @@ test('on-photo engine wait pill, emerging NDJSON partial previews, left-to-right
     await expect(page.locator('[data-general-image-photo-sheen="full"]')).toBeVisible();
 
     plannerHold.resolve();
+    // Whole-photo image-model edits require the person's explicit click for this turn before any image call runs (ADR 0163).
+    const authorizeWholePhoto = panel.getByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption, exact: true });
+    await expect(authorizeWholePhoto).toBeVisible();
+    expect(wholePhotoGrants.size).toBe(0);
+    expect(await page.evaluate(() => Boolean((window as unknown as { __engineLivePartialStream: { controller: unknown } }).__engineLivePartialStream.controller))).toBe(false);
+    await authorizeWholePhoto.click();
+
     await expect(pill).toHaveAttribute('data-general-image-photo-pill', 'painting');
     await expect(pill).toContainText(CANVAS_RESULT_COPY.photoStep.painting);
     await expect.poll(() => page.evaluate(() => (window as unknown as { __engineLivePartialStream: { controller: unknown; accept: string | null } }).__engineLivePartialStream.accept)).toBe('application/x-ndjson, application/json');
     await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __engineLivePartialStream: { controller: unknown } }).__engineLivePartialStream.controller))).toBe(true);
+    const requestKey = await page.evaluate(() => (window as unknown as { __engineLivePartialStream: { requestKey: string | null } }).__engineLivePartialStream.requestKey);
+    expect(requestKey).not.toBeNull();
+    expect(wholePhotoGrants.has(requestKey!)).toBe(true);
 
     // Emit partial 0 and verify changed pixels shimmer on the sharp photo without any Keep button or document mutation.
     await page.evaluate(() => {

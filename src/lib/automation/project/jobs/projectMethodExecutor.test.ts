@@ -16,7 +16,11 @@ import { createMethodCandidateRecord, validateMethodCandidate } from './projectM
 import { runProjectMethodJob } from './projectMethodExecutor';
 import { createProjectMethodSubmission, methodJobJson } from './projectMethodPlan';
 import { decodeProjectMethodScope, projectMethodSource } from './projectMethodTypes';
-import { staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { staleSampleTestLook, sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { buildMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { CAPABILITY_RUNTIME_DIGEST } from '@/lib/automation/generalImage/capability/capabilityProof';
+import { openNodeCapabilitySandbox } from '@/../scripts/catalogue/capabilityNodeSandbox';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 
 it('refuses new stale jobs and stops a persisted stale job before source intake or either subject model', async () => {
@@ -1318,3 +1322,498 @@ it('R4 cold-resumes a main-era run with the exact same learned-set digest when d
   expect(finalItems.map(item => item.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
   expect(await s.database.readMethodCandidate('cold-resume-job-2', 0)).not.toBeNull();
 }, 30_000);
+
+it('Ruling 5: opens one sandbox session per capability per batch job, records verdict name on fail, and closes sessions in finally on completion, pause, or error', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { sha256Bytes } = await import('@/lib/automation/core/digest');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { AutomationJobsDatabase } = await import('./database');
+
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 500 };
+
+  // Verdict capability passes for the 3 sample photos (widths 80, 90, 100) and fails on the 4th batch photo (width 120).
+  const verdictCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-110',
+    name: 'Hold Wide Photo',
+    sentence: 'Holds photos wider than 110 px for manual check.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: 'function run(photo, std, summary) { const o = std.u8(2); if (photo.width >= 110) { o[0] = 0; o[1] = 4; } else { o[0] = 1; o[1] = 0; } return o; }',
+    proofDigest: '1'.repeat(64),
+  });
+  const measureCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-measure-width',
+    name: 'Measure Width',
+    sentence: 'Measures photo width.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'measurement',
+    measurementSpec: { count: 1, min: 0, max: 10000 },
+    limits,
+    source: 'function run(photo, std, summary) { const o = std.f64(1); o[0] = photo.width; return o; }',
+    proofDigest: '2'.repeat(64),
+  });
+
+  const capDef = {
+    ...baseVersion.definition,
+    artifact: { ...baseVersion.definition.artifact, capabilities: [measureCap, verdictCap] },
+  };
+  const capVersion = {
+    ...baseVersion,
+    definition: capDef,
+    contentDigest: await digestGeneralImageMethodDefinition(capDef),
+  };
+  const { proof, sources: sampleSources } = await sampleTestProof(capVersion, 3, {
+    openCapabilitySandbox: def => openNodeCapabilitySandbox(def),
+  });
+
+  const makeWide = async (): Promise<LocalMethodSource> => {
+    const width = 120, height = 80;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 20; y < 60; y++) for (let x = 30; x < 90; x++) rgba.set([95, 100, 120, 255], (y * width + x) * 4);
+    return {
+      width, height, rgba, identity: 'photo-wide', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+      originalByteDigest: await sha256Bytes(rgba),
+    };
+  };
+  const allSources = [...sampleSources, await makeWide()];
+  const project: import('@/lib/library/types').LibraryProject = {
+    id: 'cap-project',
+    name: 'Cap Photos',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: allSources.map((source, index) => ({
+      thumbnail: null,
+      id: source.identity,
+      title: `Photo ${index}`,
+      addedAt: 1,
+      width: source.width,
+      height: source.height,
+      layerCount: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const },
+      versions: [],
+    })),
+  };
+  const witnesses = await Promise.all(allSources.map(src => methodSampleWitness(src.identity, src)));
+  const targets = witnesses.map((src, i) => ({ documentRefId: allSources[i]!.identity, source: src! }));
+
+  const readSource = vi.fn(async (_project: import('@/lib/library/types').LibraryProject, id: string) => allSources.find(src => src.identity === id)!);
+
+  // 1. Normal completion across 4 photos: exactly 1 open + 1 close per capability, and photo 3 held with capability name.
+  const openCalls: string[] = [];
+  const closeCalls: string[] = [];
+  const executeCounts = new Map<string, number>();
+  const trackedOpen = async (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => {
+    openCalls.push(def.capabilityId);
+    const real = openNodeCapabilitySandbox(def);
+    return {
+      reduceSet: real.reduceSet.bind(real),
+      executePhoto: async (photo: Parameters<typeof real.executePhoto>[0], summary?: Uint8Array) => {
+        executeCounts.set(def.capabilityId, (executeCounts.get(def.capabilityId) ?? 0) + 1);
+        return real.executePhoto(photo, summary);
+      },
+      close: async () => {
+        closeCalls.push(def.capabilityId);
+        await real.close();
+      },
+    };
+  };
+
+  const db1 = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cap-${crypto.randomUUID()}`, readProject: async () => project });
+  const sub1 = await createProjectMethodSubmission({ id: 'cap-job-1', dedupeKey: 'cap-1', project, version: capVersion, proof, targets });
+  await db1.submit(sub1);
+  const coord1 = new AutomationJobCoordinator({
+    database: db1,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: { readSource, openCapabilitySandbox: trackedOpen },
+  });
+  await coord1.runNext();
+
+  expect((await db1.load('cap-job-1')).job?.status).toBe('succeeded');
+  expect(openCalls).toEqual(['cap-measure-width', 'cap-verdict-110']);
+  expect(closeCalls).toEqual(['cap-measure-width', 'cap-verdict-110']);
+  expect(executeCounts.get('cap-measure-width')).toBe(4);
+  expect(executeCounts.get('cap-verdict-110')).toBe(4);
+
+  const items1 = (await db1.listItems('cap-job-1')).items;
+  expect(items1.map(i => i.status)).toEqual(['succeeded', 'succeeded', 'succeeded', 'skipped']);
+  expect(items1[3]?.skipReason).toBe('Hold Wide Photo');
+
+  // 2. Partial open failure (capability #2 throws while opening): capability #1's session MUST still close in finally.
+  const openCalls2: string[] = [];
+  const closeCalls2: string[] = [];
+  const partialFailOpen = async (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => {
+    openCalls2.push(def.capabilityId);
+    if (def.capabilityId === 'cap-verdict-110') throw new Error('sandbox-boot-failed');
+    const real = openNodeCapabilitySandbox(def);
+    return {
+      reduceSet: real.reduceSet.bind(real),
+      executePhoto: real.executePhoto.bind(real),
+      close: async () => {
+        closeCalls2.push(def.capabilityId);
+        await real.close();
+      },
+    };
+  };
+  const db2 = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cap-${crypto.randomUUID()}`, readProject: async () => project });
+  const sub2 = await createProjectMethodSubmission({ id: 'cap-job-2', dedupeKey: 'cap-2', project, version: capVersion, proof, targets });
+  await db2.submit(sub2);
+  const coord2 = new AutomationJobCoordinator({
+    database: db2,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: { readSource, openCapabilitySandbox: partialFailOpen },
+  });
+  await coord2.runNext();
+  expect((await db2.load('cap-job-2')).job?.status).toBe('failed');
+  expect(openCalls2).toEqual(['cap-measure-width', 'cap-verdict-110']);
+  expect(closeCalls2).toEqual(['cap-measure-width']);
+
+  // 3. Pause mid-batch after photo 0: every opened capability session MUST still close in finally.
+  const closeCalls3: string[] = [];
+  let reads3 = 0;
+  const db3 = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cap-${crypto.randomUUID()}`, readProject: async () => project });
+  const sub3 = await createProjectMethodSubmission({ id: 'cap-job-3', dedupeKey: 'cap-3', project, version: capVersion, proof, targets });
+  await db3.submit(sub3);
+  const coord3 = new AutomationJobCoordinator({
+    database: db3,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: {
+      readSource: async (p, id) => {
+        reads3++;
+        const src = await readSource(p, id);
+        if (reads3 === 1) await db3.requestControl('cap-job-3', 'pause', 'tab');
+        return src;
+      },
+      openCapabilitySandbox: async def => {
+        const real = openNodeCapabilitySandbox(def);
+        return {
+          reduceSet: real.reduceSet.bind(real),
+          executePhoto: real.executePhoto.bind(real),
+          close: async () => {
+            closeCalls3.push(def.capabilityId);
+            await real.close();
+          },
+        };
+      },
+    },
+  });
+  await coord3.runNext();
+  expect((await db3.load('cap-job-3')).job?.status).toBe('paused');
+  expect(closeCalls3).toEqual(['cap-measure-width', 'cap-verdict-110']);
+
+  // 4. Persisted job with a stale capability runtimeDigest stops with COPY.staleLook before opening sandboxes or reading photos.
+  const staleCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-110',
+    name: 'Hold Wide Photo',
+    sentence: 'Holds photos wider than 110 px.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: 'f'.repeat(64),
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: 'function run(photo, std, summary) { return { pass: photo.width <= 110, score: photo.width <= 110 ? 1 : 0, reasonText: "wide" }; }',
+    proofDigest: '1'.repeat(64),
+  });
+  const staleCapDef = { ...baseVersion.definition, artifact: { ...baseVersion.definition.artifact, capabilities: [staleCap] } };
+  const staleCapVersion = {
+    ...baseVersion,
+    definition: staleCapDef,
+    contentDigest: await digestGeneralImageMethodDefinition(staleCapDef),
+  };
+  const staleScope = sub1.plan.projectMethod!;
+  const staleSub = {
+    ...sub1,
+    id: 'cap-job-stale',
+    dedupeKey: 'cap-stale',
+    plan: {
+      ...sub1.plan,
+      projectMethod: {
+        ...staleScope,
+        versionJson: methodJobJson(staleCapVersion),
+        proofJson: methodJobJson({ ...proof, methodContentDigest: staleCapVersion.contentDigest }),
+      },
+    },
+  };
+  const openCalls4 = vi.fn();
+  const readSource4 = vi.fn(readSource);
+  const db4 = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cap-${crypto.randomUUID()}`, readProject: async () => project });
+  await db4.submit(staleSub);
+  const coord4 = new AutomationJobCoordinator({
+    database: db4,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: { readSource: readSource4, openCapabilitySandbox: openCalls4 },
+  });
+  await coord4.runNext();
+  expect((await db4.load('cap-job-stale')).job).toMatchObject({ status: 'failed', outcome: { error: COPY.staleLook } });
+  expect(openCalls4).not.toHaveBeenCalled();
+  expect(readSource4).not.toHaveBeenCalled();
+}, 30_000);
+
+it('wires batch capabilitySessions into production subjectEvidence ports for pre-subject and post-subject capabilities', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { browserProjectMethodSubjectEvidence } = await import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject');
+  const { projectMethodSubjectEvidence } = await import('@/ui/projects/project-methods-lazy/projectMethodSamConnection');
+
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+
+  const preCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-pre-edge-tag',
+    name: 'Remove Edge Tag',
+    sentence: 'Excludes a small tag touching the photo border before subject separation.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-subject',
+    inputKind: 'photo-rgba8',
+    outputKind: 'exclusion-mask',
+    regionBound: { scope: 'border-band', maxChangedFraction: 0.15 },
+    limits,
+    source: 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }',
+    proofDigest: '3'.repeat(64),
+  });
+  const postCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-post-subject',
+    name: 'Refine Product Mask',
+    sentence: 'Provides a refined product mask after subject separation.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'post-subject',
+    inputKind: 'photo-rgba8',
+    outputKind: 'subject-mask',
+    regionBound: { scope: 'full-frame', maxChangedFraction: 0.7 },
+    limits,
+    source: 'function run(photo, std, summary) { return std.u8(photo.width * photo.height); }',
+    proofDigest: '4'.repeat(64),
+  });
+
+  const capDef = {
+    ...baseVersion.definition,
+    artifact: { ...baseVersion.definition.artifact, capabilities: [preCap, postCap] },
+  };
+  const capVersion = {
+    ...baseVersion,
+    definition: capDef,
+    contentDigest: await digestGeneralImageMethodDefinition(capDef),
+  };
+  const { proof: baseProof, sources } = await sampleTestProof(baseVersion);
+  const capProof = { ...baseProof, methodContentDigest: capVersion.contentDigest };
+
+  // Build a photo with a dark product in the center and a small dark mark touching the top-left border
+  // (0..9, 0..3 — 40 px, below the 64-px second-product floor, yet 12.5% top-edge contact) so without
+  // pre-subject exclusion in resolveMethodSubject, classical separation refuses with 'cropped-at-source-frame'.
+  const photo0 = { ...sources[0]!, rgba: sources[0]!.rgba.slice() };
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 10; x++) {
+      const p = (y * photo0.width + x) * 4;
+      photo0.rgba[p] = 20;
+      photo0.rgba[p + 1] = 20;
+      photo0.rgba[p + 2] = 20;
+      photo0.rgba[p + 3] = 255;
+    }
+  }
+  const project: import('@/lib/library/types').LibraryProject = {
+    id: 'proj-cap-subject',
+    name: 'Subject Cap Wiring',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: [{
+      id: photo0.identity,
+      title: 'Edge Tag Photo',
+      width: photo0.width,
+      height: photo0.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'head-0', fidelity: 'editable' },
+      versions: [],
+    }],
+  };
+  const witness0 = (await methodSampleWitness(photo0.identity, photo0))!;
+  const sub = await createProjectMethodSubmission({
+    id: 'cap-subject-job',
+    dedupeKey: 'cap-subject-job',
+    project,
+    version: capVersion,
+    proof: capProof,
+    targets: [{ documentRefId: photo0.identity, source: witness0 }],
+    browserOnly: true,
+  });
+
+  const preExecCalls: string[] = [];
+  const postExecCalls: string[] = [];
+  const openCapabilitySandbox = vi.fn(async (def: { readonly capabilityId: string }) => ({
+    reduceSet: async () => { throw new Error('unused'); },
+    executePhoto: async (photo: { readonly width: number; readonly height: number }) => {
+      if (def.capabilityId === preCap.capabilityId) {
+        preExecCalls.push(def.capabilityId);
+        const mask = new Uint8Array(photo.width * photo.height);
+        for (let y = 0; y < 4; y++) {
+          for (let x = 0; x < 10; x++) mask[y * photo.width + x] = 255;
+        }
+        return {
+          result: { kind: 'exclusion-mask' as const, mask, nonZeroPixels: 40, changedFraction: 40 / mask.length },
+          elapsedMs: 1,
+          usedBytes: mask.byteLength,
+          fuelRemaining: 100,
+        };
+      }
+      postExecCalls.push(def.capabilityId);
+      const empty = new Uint8Array(photo.width * photo.height);
+      return {
+        result: { kind: 'subject-mask' as const, mask: empty, nonZeroPixels: 0, changedFraction: 0 },
+        elapsedMs: 1,
+        usedBytes: empty.byteLength,
+        fuelRemaining: 100,
+      };
+    },
+    close: async () => {},
+  }));
+
+  const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cap-subj-${crypto.randomUUID()}`, readProject: async () => project });
+  await db.submit(sub);
+  const browserSpy = vi.fn(browserProjectMethodSubjectEvidence);
+  const coord = new AutomationJobCoordinator({
+    database: db,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: {
+      readSource: async () => photo0,
+      browserSubjectEvidence: browserSpy,
+      subjectEvidence: projectMethodSubjectEvidence,
+      openCapabilitySandbox,
+    },
+  });
+  await coord.runNext();
+
+  expect(browserSpy).toHaveBeenCalledTimes(1);
+  // Pre-subject exclusion must have executed inside browserProjectMethodSubjectEvidence -> resolveMethodSubject
+  // using the batch capabilitySessions so the border tag did not trigger 'cropped-at-source-frame'.
+  const item0 = (await db.listItems('cap-subject-job')).items[0]!;
+  expect(item0.status).toBe('succeeded');
+  // Post-subject capability also ran inside resolveMethodSubject (using the same session, no extra opens).
+  expect(openCapabilitySandbox).toHaveBeenCalledTimes(2);
+  expect(preExecCalls.length).toBeGreaterThanOrEqual(1);
+  expect(postExecCalls.length).toBeGreaterThanOrEqual(2);
+});
+
+it('computes photo-and-set-summary rasters from the whole project photo set even on a single-photo scoped job', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const setCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-project-set-consensus',
+    name: 'Project Set Consensus',
+    sentence: 'Checks a set summary computed over the whole project photo set.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-and-set-summary',
+    outputKind: 'verdict',
+    limits,
+    setReducerSource: 'function reduceSet(rasters, std) { const o = std.u8(2); o[0] = rasters.count >= 3 ? 1 : 0; o[1] = rasters.count; return o; }',
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = summary && summary[0] === 1 ? 1 : 0; o[1] = o[0] ? 0 : 1; return o; }',
+    proofDigest: '5'.repeat(64),
+  });
+  const capDef = { ...baseVersion.definition, artifact: { ...baseVersion.definition.artifact, capabilities: [setCap] } };
+  const capVersion = { ...baseVersion, definition: capDef, contentDigest: await digestGeneralImageMethodDefinition(capDef) };
+  const { proof: baseProof, sources } = await sampleTestProof(baseVersion);
+  const capProof = { ...baseProof, methodContentDigest: capVersion.contentDigest };
+
+  // Project has 3 photos, but the job targets ONLY 1 photo (as in "Apply to 1 New Photo" / "Retry Photo").
+  const project: import('@/lib/library/types').LibraryProject = {
+    id: 'proj-set-scope',
+    name: 'Scoped Set Summary',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((source, index) => ({
+      id: source.identity,
+      title: `Photo ${index}`,
+      width: source.width,
+      height: source.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const },
+      versions: [],
+    })),
+  };
+  const witness0 = (await methodSampleWitness(sources[0]!.identity, sources[0]!))!;
+  const sub = await createProjectMethodSubmission({
+    id: 'scoped-set-job',
+    dedupeKey: 'scoped-set-job',
+    project,
+    version: capVersion,
+    proof: capProof,
+    targets: [{ documentRefId: sources[0]!.identity, source: witness0 }],
+  });
+
+  const observedCounts: number[] = [];
+  const openCapabilitySandbox = vi.fn(async () => ({
+    reduceSet: async (rasters: { readonly count: number }) => {
+      observedCounts.push(rasters.count);
+      const summary = new Uint8Array([rasters.count >= 3 ? 1 : 0, rasters.count]);
+      return { summary, elapsedMs: 1, usedBytes: 2, fuelRemaining: 100 };
+    },
+    executePhoto: async (_photo: unknown, summary?: Uint8Array) => {
+      const ok = Boolean(summary && summary[0] === 1);
+      return {
+        result: { kind: 'verdict' as const, pass: ok, reasonCode: ok ? 0 : 1, reasonText: ok ? '' : 'too-few' },
+        elapsedMs: 1,
+        usedBytes: 2,
+        fuelRemaining: 100,
+      };
+    },
+    close: async () => {},
+  }));
+
+  const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `set-scope-${crypto.randomUUID()}`, readProject: async () => project });
+  await db.submit(sub);
+  const coord = new AutomationJobCoordinator({
+    database: db,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: {
+      readSource: async (_proj, id) => sources.find(s => s.identity === id)!,
+      openCapabilitySandbox,
+    },
+  });
+  await coord.runNext();
+
+  expect(observedCounts).toEqual([3]);
+  expect((await db.listItems('scoped-set-job')).items[0]?.status).toBe('succeeded');
+});

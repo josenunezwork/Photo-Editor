@@ -422,4 +422,98 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(staleRows[ord]!.state).toBe('stale');
     expect(staleRows[ord]!.reason).toBe(PROJECT_METHODS_COPY.stalePhoto);
   });
+
+  it('runs photo-and-set-summary capabilities with project set summaries during resolveNeedCheckGroupInReview', async () => {
+    const { vi } = await import('vitest');
+    const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+    const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+    const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+    const { createProjectMethodSubmission } = await import('@/lib/automation/project/jobs/projectMethodPlan');
+    const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+    const { IDBFactory } = await import('fake-indexeddb');
+    const { AutomationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    const { AutomationJobCoordinator } = await import('@/lib/automation/project/jobs/coordinator');
+
+    const eligibleSmall = await makeSmallEligibleSource('small-set-cap', 18);
+    const s = await methodJobTestSetup(undefined, false, [eligibleSmall]);
+    if (s.version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+    const setCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-review-set',
+      name: 'Review Set Check',
+      sentence: 'Checks photo against project set during review resolution.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-and-set-summary',
+      outputKind: 'verdict',
+      limits,
+      setReducerSource: 'function reduceSet(rasters, std) { const o = std.u8(2); o[0] = rasters.count >= 3 ? 1 : 0; o[1] = rasters.count; return o; }',
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = summary && summary[0] === 1 ? 1 : 0; o[1] = o[0] ? 0 : 1; return o; }',
+      proofDigest: '7'.repeat(64),
+    });
+    const capDef = { ...s.version.definition, artifact: { ...s.version.definition.artifact, capabilities: [setCap] } };
+    const capVersion = { ...s.version, definition: capDef, contentDigest: await digestGeneralImageMethodDefinition(capDef) };
+    const capProof = { ...s.proof, methodContentDigest: capVersion.contentDigest };
+    const witnesses = await Promise.all(s.sources.map(src => methodSampleWitness(src.identity, src)));
+    const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `rev-set-${crypto.randomUUID()}`, readProject: async () => s.project });
+    await db.submit(await createProjectMethodSubmission({
+      id: 'review-set-job',
+      dedupeKey: 'review-set-job',
+      project: s.project,
+      version: capVersion,
+      proof: capProof,
+      targets: s.sources.map((src, idx) => ({ documentRefId: src.identity, source: witnesses[idx]! })),
+    }));
+    let closedCount = 0;
+    const reducedCounts: number[] = [];
+    const openCapabilitySandbox = vi.fn(async () => ({
+      reduceSet: async (rasters: { readonly count: number }) => {
+        reducedCounts.push(rasters.count);
+        return { summary: new Uint8Array([rasters.count >= 3 ? 1 : 0, rasters.count]), elapsedMs: 1, usedBytes: 2, fuelRemaining: 100 };
+      },
+      executePhoto: async (_photo: unknown, summary?: Uint8Array) => {
+        const ok = Boolean(summary && summary[0] === 1);
+        return {
+          result: { kind: 'verdict' as const, pass: ok, reasonCode: ok ? 0 : 1, reasonText: ok ? '' : 'missing-summary' },
+          elapsedMs: 1,
+          usedBytes: 2,
+          fuelRemaining: 100,
+        };
+      },
+      close: async () => { closedCount++; },
+    }));
+    const coord = new AutomationJobCoordinator({
+      database: db,
+      ownerId: 'tab',
+      getRuntime: () => null,
+      getProject: async () => s.project,
+      projectMethod: { readSource: s.publication.readSource, openCapabilitySandbox },
+    });
+    await coord.runNext();
+
+    const items = (await db.listItems('review-set-job')).items;
+    const smallOrdinal = items.findIndex(item => item.documentRefId === 'small-set-cap');
+    expect(items[smallOrdinal]?.status).toBe('skipped');
+
+    reducedCounts.length = 0;
+    closedCount = 0;
+    openCapabilitySandbox.mockClear();
+
+    const outcome = await resolveNeedCheckGroupInReview({
+      jobId: 'review-set-job',
+      ordinals: [smallOrdinal],
+      override: 'keep-size',
+      project: s.project,
+      database: db,
+      readSource: s.publication.readSource,
+      openCapabilitySandbox,
+    });
+
+    expect(outcome).toEqual({ promoted: 1, stillNeedsCheck: 0, total: 1 });
+    expect(reducedCounts).toEqual([4]);
+    expect(openCapabilitySandbox).toHaveBeenCalledTimes(1);
+    expect(closedCount).toBe(1);
+  });
 });

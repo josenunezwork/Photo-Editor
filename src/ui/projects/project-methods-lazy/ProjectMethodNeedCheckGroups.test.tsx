@@ -691,4 +691,93 @@ describe('ProjectMethodNeedCheckGroups', () => {
       vi.stubGlobal('IntersectionObserver', OriginalIO);
     }
   });
+
+  it('renders a held draft for a look with a photo-and-set-summary capability using the project photo set and closes its sandbox on unmount', async () => {
+    const { waitFor } = await import('@testing-library/react');
+    const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+    const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+    const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+
+    const base = await sampleTestVersion();
+    if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+    const setCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-draft-set',
+      name: 'Draft Set Check',
+      sentence: 'Checks draft against project photo set.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-and-set-summary',
+      outputKind: 'verdict',
+      limits,
+      setReducerSource: 'function reduceSet(rasters, std) { const o = std.u8(2); o[0] = rasters.count >= 3 ? 1 : 0; o[1] = rasters.count; return o; }',
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = summary && summary[0] === 1 ? 1 : 0; o[1] = o[0] ? 0 : 1; return o; }',
+      proofDigest: '8'.repeat(64),
+    });
+    const capDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [setCap] } };
+    const { sources } = await sampleTestProof(base);
+    const project: LibraryProject = {
+      id: 'proj-draft-set',
+      name: 'Draft Set',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: sources.map((s, idx) => ({
+        id: s.identity,
+        title: `Photo ${idx}`,
+        width: s.width,
+        height: s.height,
+        layerCount: 1,
+        thumbnail: null,
+        addedAt: 1,
+        revisionAtAdd: 1,
+        source: { kind: 'snapshot' as const, tileDocumentId: `tile-${idx}`, fidelity: 'editable' as const },
+      })),
+    };
+    let closedCount = 0;
+    const reducedCounts: number[] = [];
+    const openCapabilitySandbox = vi.fn(async () => ({
+      reduceSet: async (rasters: { readonly count: number }) => {
+        reducedCounts.push(rasters.count);
+        return { summary: new Uint8Array([rasters.count >= 3 ? 1 : 0, rasters.count]), elapsedMs: 1, usedBytes: 2, fuelRemaining: 100 };
+      },
+      executePhoto: async (_photo: unknown, summary?: Uint8Array) => {
+        const ok = Boolean(summary && summary[0] === 1);
+        return {
+          result: { kind: 'verdict' as const, pass: ok, reasonCode: ok ? 0 : 1, reasonText: ok ? '' : 'missing-summary' },
+          elapsedMs: 1,
+          usedBytes: 2,
+          fuelRemaining: 100,
+        };
+      },
+      close: async () => { closedCount++; },
+    }));
+
+    const rows: ProjectMethodResultRow[] = [
+      row(0, sources[0]!.identity, {
+        failure: { failures: ['source-enlargement-required'], hasDraft: true },
+      }),
+    ];
+    const view = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false}
+        connected={false}
+        jobId="job-draft-set"
+        lookDefinition={capDef}
+        openCapabilitySandbox={openCapabilitySandbox}
+        parameters={{}}
+        project={project}
+        readDraftSource={async (_proj, id) => sources.find(s => s.identity === id)!}
+        rows={rows}
+        terminal
+      />,
+    );
+
+    expect(await screen.findByText(COPY.resultDraft)).toBeTruthy();
+    expect(reducedCounts).toEqual([3]);
+    expect(openCapabilitySandbox).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await waitFor(() => expect(closedCount).toBe(1));
+  });
 });

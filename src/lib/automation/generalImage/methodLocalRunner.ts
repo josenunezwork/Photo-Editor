@@ -13,28 +13,44 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
+import { verifyMethodCapabilityBindingDigests } from './methodRecipeProtocol';
+import { computeInstalledCapabilityRuntimeDigest, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
+  type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodNumberBinding,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
+import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
+  admittedMatteConfidence,
   applyApprovedMarginMarks,
+  applyCapabilityExclusionMask,
+  applyCapabilityExclusionToMarkOutcome,
+  assessCapabilitySubjectMatte,
+  CAPABILITY_MAX_PRODUCT_SET_PIECES,
+  CAPABILITY_SUBJECT_ROUTE,
   clearMarkFromAlpha,
+  consolidateCapabilitySubjectMatte,
   decodeApprovedMarginMarkSpecs,
   decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   localMethodWorkingSource,
   methodRequiresSubject,
+  resampleAlphaArea,
+  resampleSubjectExcludedMasks,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
+  type CapabilityExclusionMaskOutcome,
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
   type LocalSubjectEvidence,
+  type LocalSubjectExcludedMask,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 import {
@@ -73,6 +89,11 @@ export interface LocalMethodSource {
     readonly refusalReason?: string;
     /** Which local route produced the supplied matte, recorded in the receipt; defaults to `admitted-matte`. */
     readonly route?: string;
+    /**
+     * Person/animal exclusion masks from local SAM (`[]` means SAM ran and found none; `undefined`
+     * means no person/animal detector ran). Forwarded to `post-subject` `subject-mask` admission.
+     */
+    readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   };
   toneEvidence?: {
     readonly width: number;
@@ -144,6 +165,25 @@ export function localMethodPlanPayload(input: {
     ...(logo ? { logo } : {}),
   };
 }
+export interface LocalMethodCapabilitySessionHandle {
+  readonly session: CapabilitySandboxSession;
+  readonly setSummary?: Uint8Array;
+}
+export interface LocalMethodRunOptions {
+  /** Pre-opened sandbox sessions keyed by `binding.capabilityId`; caller owns lifecycle. */
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  /** Optional sandbox opener used when no pre-opened session was supplied; opened sessions close in `finally`. */
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  /** Optional runtime digest override for staleness checks in tests. */
+  readonly expectedCapabilityRuntimeDigest?: string;
+}
+export interface LocalMethodCapabilityVerdictRecord {
+  readonly capabilityId: string;
+  readonly name: string;
+  readonly pass: boolean;
+  readonly reasonCode: number;
+  readonly reasonText: string;
+}
 export interface LocalMethodReceipt {
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
@@ -161,6 +201,8 @@ export interface LocalMethodReceipt {
   readonly maskDigest?: string;
   readonly logoDigest?: string;
   readonly planDigest?: string;
+  readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+  readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
   readonly measurements?: {
     readonly sourceBounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
     readonly backgroundRgb: readonly number[] | null;
@@ -413,9 +455,71 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
   return out;
 }
 
+/**
+ * Constructs a strict `CapabilityDefinition` from a saved look's capability binding so the browser
+ * or Node sandbox can execute it without importing the capability runtime when no capability is bound.
+ */
+export async function buildCapabilityDefinitionFromBinding(
+  binding: GeneralImageMethodCapabilityBinding,
+): Promise<CapabilityDefinition> {
+  const { buildCapabilityDefinition, CAPABILITY_RUNTIME_ID, PROJECT_CAPABILITY_SCHEMA } = await import('./capability/capabilityProtocol');
+  const placeholderSelfTest: CapabilitySelfTest = binding.outputKind === 'measurement'
+    ? {
+        name: 'schema-placeholder',
+        width: 1,
+        height: 1,
+        rgba: [255, 255, 255, 255],
+        expectMin: new Array<number>(binding.measurementSpec?.count ?? 1).fill(binding.measurementSpec?.min ?? 0),
+        expectMax: new Array<number>(binding.measurementSpec?.count ?? 1).fill(binding.measurementSpec?.max ?? 1),
+      }
+    : binding.outputKind === 'verdict'
+      ? {
+          name: 'schema-placeholder',
+          width: 1,
+          height: 1,
+          rgba: [255, 255, 255, 255],
+          expectPass: 1,
+          expectReasonCode: 0,
+        }
+      : {
+          name: 'schema-placeholder',
+          width: 1,
+          height: 1,
+          rgba: [255, 255, 255, 255],
+          expectNonZeroMin: 0,
+          expectNonZeroMax: 1,
+        };
+  const definition = buildCapabilityDefinition({
+    schema: PROJECT_CAPABILITY_SCHEMA,
+    capabilityId: binding.capabilityId,
+    version: 1,
+    name: binding.name,
+    description: binding.sentence.slice(0, 160),
+    runtime: CAPABILITY_RUNTIME_ID,
+    stdRevision: binding.stdRevision,
+    stage: binding.stage,
+    inputKind: binding.inputKind,
+    outputKind: binding.outputKind,
+    ...(binding.regionBound !== undefined ? { regionBound: { ...binding.regionBound } } : {}),
+    ...(binding.measurementSpec !== undefined ? { measurementSpec: { ...binding.measurementSpec } } : {}),
+    limits: { ...binding.limits },
+    source: binding.source,
+    ...(binding.setReducerSource !== undefined ? { setReducerSource: binding.setReducerSource } : {}),
+    selfTests: [placeholderSelfTest],
+  });
+  if (definition.sourceDigest !== binding.sourceDigest) {
+    throw new Error(`Capability '${binding.capabilityId}' source digest mismatch.`);
+  }
+  return definition;
+}
+
+type CapabilityExecResult =
+  | { readonly ok: true; readonly result: CapabilityValidatedResult }
+  | { readonly ok: false; readonly reason: string };
+
 /** This API has no provider, export, storage or document-publication ports. */
 export async function runLocalMethod(raw: unknown, input: LocalMethodSource, parameters: Readonly<Record<string, number | boolean | string>> = {},
-  reportUnexpected = reportBrowserMethodError): Promise<LocalMethodResult> {
+  reportUnexpected = reportBrowserMethodError, options?: LocalMethodRunOptions): Promise<LocalMethodResult> {
   const { rgba: _pixels, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...sourceWitness } = input;
   let receipt: LocalMethodReceipt = { methodDigest: null, invocationDigest: null, catalogDigest: null, pixelDigest: null, source: sourceWitness, failures: [], checks: [] };
   let requestedChecks: readonly GeneralImageMethodRecipeCheck[] = [];
@@ -423,9 +527,28 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
   const refuse = (...failures: string[]): LocalMethodResult => ({ status: 'needs-check', ...(draft ? { draft } : {}), receipt: { ...receipt, failures,
     checks: receipt.checks.length ? receipt.checks : requestedChecks.map(check => ({ metric: check.metric, required: check.required, value: null, status: 'unavailable', reason: failures.join('; ') })) } });
   const start = performance.now();
+  const ownedCapabilitySessions: CapabilitySandboxSession[] = [];
+  const localCapabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
   try {
     const markEvidenceSnapshot = cloneMarkEvidence(input.markEvidence);
-    input = { ...input, ...(input.evidence ? { evidence: { ...input.evidence, alpha: input.evidence.alpha?.slice() } } : {}), ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}) };
+    const clonedExcludedMasks = Array.isArray(input.evidence?.excludedMasks)
+      ? input.evidence.excludedMasks.map(m => (m && typeof m === 'object'
+          ? { width: m.width, height: m.height, alpha: m.alpha instanceof Uint8Array ? m.alpha.slice() : m.alpha }
+          : m))
+      : input.evidence?.excludedMasks;
+    input = {
+      ...input,
+      ...(input.evidence
+        ? {
+            evidence: {
+              ...input.evidence,
+              alpha: input.evidence.alpha?.slice(),
+              ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: clonedExcludedMasks } : {}),
+            },
+          }
+        : {}),
+      ...(input.toneEvidence ? { toneEvidence: { ...input.toneEvidence } } : {}),
+    };
     const method = parseStoredGeneralImageMethodDefinition(raw);
     if (!method || method.schema !== 'general-image-method-v6') return refuse('invalid-local-method');
     requestedChecks = method.artifact.checks;
@@ -452,6 +575,55 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (artifact.capabilityRevision !== catalog.revision
       || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
       || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))) return refuse('local-capability-mismatch');
+    const boundCapabilities = artifact.capabilities ?? [];
+    if (boundCapabilities.length > 0) {
+      const expectedRuntimeDigest = options?.expectedCapabilityRuntimeDigest ?? await computeInstalledCapabilityRuntimeDigest();
+      for (const binding of boundCapabilities) {
+        if (binding.runtime !== 'capability-js-v1'
+          || !(SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS as readonly string[]).includes(binding.stdRevision)
+          || binding.runtimeDigest !== expectedRuntimeDigest
+          || !await verifyMethodCapabilityBindingDigests(binding)) {
+          return refuse('local-capability-mismatch');
+        }
+      }
+    }
+    const executeBoundCapability = async (
+      binding: GeneralImageMethodCapabilityBinding,
+      photo: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+    ): Promise<CapabilityExecResult> => {
+      try {
+        let handle = options?.capabilitySessions?.get(binding.capabilityId)
+          ?? localCapabilitySessions.get(binding.capabilityId);
+        if (!handle) {
+          const def = await buildCapabilityDefinitionFromBinding(binding);
+          let session: CapabilitySandboxSession | null = null;
+          if (options?.openCapabilitySandbox) {
+            session = await options.openCapabilitySandbox(def);
+          } else if (typeof document !== 'undefined') {
+            const { openBrowserCapabilitySandbox } = await import('./capability/capabilityBrowserSandbox');
+            session = await openBrowserCapabilitySandbox(def);
+          }
+          if (!session) return { ok: false, reason: 'capability-sandbox-unavailable' };
+          ownedCapabilitySessions.push(session);
+          handle = { session };
+          localCapabilitySessions.set(binding.capabilityId, handle);
+        }
+        if (binding.inputKind === 'photo-and-set-summary' && !handle.setSummary) {
+          return { ok: false, reason: 'capability-invalid-set-summary' };
+        }
+        const { result } = await handle.session.executePhoto(
+          { width: photo.width, height: photo.height, rgba: photo.rgba },
+          handle.setSummary,
+        );
+        if (result.kind !== binding.outputKind) return { ok: false, reason: 'capability-output-invalid' };
+        return { ok: true, result };
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : 'capability-execution-failed';
+        return { ok: false, reason: code };
+      }
+    };
     // Fixed-step recipes are descriptive here. Only the installed view step is executable; export never enters a pixel port.
     if (artifact.recipe.steps.some(step => !catalog.recipeSteps.some(allowed => canonicalStableJson(step) === canonicalStableJson(allowed)))) return refuse('unsupported-fixed-step');
     const ops = artifact.helpers.map(h => h.op);
@@ -459,6 +631,26 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const source: LocalMethodSource = { ...sourceWitness, rgba: input.rgba };
     const pixelDigest = await sha256Bytes(source.rgba);
     receipt = { ...receipt, pixelDigest };
+
+    // Slot 1: validate any pre-subject exclusion-mask against the untouched `source` before any pixel
+    // use, but do NOT overwrite `source` before `validateLocalMethodMarkEvidence` — mark evidence was
+    // computed against the uncleaned `source` and erasing a shared corner logo first would falsely
+    // trigger `invalid-mark-evidence` and fail mark learning for the batch.
+    let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
+    let capExclusionMask: Uint8Array | null = null;
+    const preSubjectCap = boundCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+    if (preSubjectCap) {
+      const exec = await executeBoundCapability(preSubjectCap, source);
+      if (!exec.ok) return refuse(exec.reason);
+      if (exec.result.kind !== 'exclusion-mask') return refuse('capability-output-invalid');
+      const exclusionOutcome = applyCapabilityExclusionMask(source, exec.result.mask);
+      if (!exclusionOutcome.ok) return refuse(exclusionOutcome.reason);
+      if (exclusionOutcome.applied) {
+        appliedExclusion = exclusionOutcome;
+        capExclusionMask = exclusionOutcome.mask;
+      }
+    }
+
     const target = artifact.targetProfile;
     const logosPolicy = artifact.logos?.policy ?? 'keep';
     const decodedReplacementMark = artifact.logos?.policy === 'replace'
@@ -484,10 +676,15 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       validatedMark,
       approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
     );
-    if (marginTextOutcome.overlayText === 'high') {
-      return refuse(marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
+    const exclusionComposed = appliedExclusion
+      ? applyCapabilityExclusionToMarkOutcome(source, marginTextOutcome, markEvidenceSnapshot?.overlayText, appliedExclusion)
+      : null;
+    const effectiveOverlayText = exclusionComposed ? exclusionComposed.overlayText : marginTextOutcome.overlayText;
+    const effectiveOverlayPlacement = exclusionComposed ? exclusionComposed.overlayTextPlacement : marginTextOutcome.overlayTextPlacement;
+    if (effectiveOverlayText === 'high') {
+      return refuse(effectiveOverlayPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }
-    if (marginTextOutcome.overlayText === 'low') return refuse('possible-overlay-text');
+    if (effectiveOverlayText === 'low') return refuse('possible-overlay-text');
     if (validatedMark.replacementMarkDiffers) return refuse('logo-differs');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
@@ -503,20 +700,148 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
-    const cleanSource = marginTextOutcome.cleanedRgba ? { ...source, rgba: marginTextOutcome.cleanedRgba } : source;
+    const cleanedPixels = exclusionComposed?.cleanedRgba ?? marginTextOutcome.cleanedRgba;
+    const cleanSource = cleanedPixels ? { ...source, rgba: cleanedPixels } : source;
+
+    // Pre-check measurement and verdict capabilities are strictly tighten-only: a passing verdict or
+    // in-band measurement never waives any built-in refusal or post-render check.
+    const preCheckCapabilities = boundCapabilities.filter(cap => cap.stage === 'pre-check');
+    if (preCheckCapabilities.length > 0) {
+      const recordedVerdicts: LocalMethodCapabilityVerdictRecord[] = [];
+      const recordedMeasurements: Record<string, readonly number[]> = {};
+      let hasMeasurements = false;
+      for (const binding of preCheckCapabilities) {
+        const exec = await executeBoundCapability(binding, cleanSource);
+        if (!exec.ok) return refuse(exec.reason);
+        if (binding.outputKind === 'measurement' && exec.result.kind === 'measurement') {
+          const vals = Array.from(exec.result.values);
+          recordedMeasurements[binding.capabilityId] = vals;
+          hasMeasurements = true;
+          receipt = { ...receipt, capabilityMeasurements: { ...recordedMeasurements } };
+          if (binding.measurementPassBand) {
+            const { passMin, passMax } = binding.measurementPassBand;
+            for (let i = 0; i < vals.length; i++) {
+              const v = vals[i]!;
+              if (v < passMin[i]! || v > passMax[i]!) {
+                return refuse('capability-measurement-out-of-range');
+              }
+            }
+          }
+        } else if (binding.outputKind === 'verdict' && exec.result.kind === 'verdict') {
+          recordedVerdicts.push({
+            capabilityId: binding.capabilityId,
+            name: binding.name,
+            pass: exec.result.pass,
+            reasonCode: exec.result.reasonCode,
+            reasonText: exec.result.reasonText,
+          });
+          receipt = { ...receipt, capabilityVerdicts: [...recordedVerdicts] };
+          if (!exec.result.pass) {
+            return refuse(`capability-verdict:${binding.name}`);
+          }
+        }
+      }
+      if (hasMeasurements) {
+        receipt = { ...receipt, capabilityMeasurements: { ...recordedMeasurements } };
+      }
+    }
     let admitted: LocalSubjectEvidence | undefined;
     if (input.evidence) {
-      const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
-      if (admittedAlpha && verifiedPlainMark) {
-        const cleared = clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
-        if (!cleared.ok) return refuse(cleared.reason);
+      // A pre-subject exclusion mask may only supersede mark/text refusals, never `more-than-one-product`.
+      const preExclusionSuperseded = capExclusionMask !== null
+        && !input.evidence.alpha
+        && (input.evidence.refusalReason === 'margin-text'
+          || input.evidence.refusalReason === 'edge-text-or-marks');
+      if (!preExclusionSuperseded) {
+        const admittedAlpha = input.evidence.alpha ? input.evidence.alpha.slice() : null;
+        if (admittedAlpha && verifiedPlainMark) {
+          const cleared = clearMarkFromAlpha(admittedAlpha, source.width, verifiedPlainMark, markCleared);
+          if (!cleared.ok) return refuse(cleared.reason);
+        }
+        admitted = {
+          alpha: admittedAlpha,
+          confidence: input.evidence.confidence ?? 0,
+          reason: input.evidence.refusalReason ?? null,
+          route: input.evidence.route ?? 'admitted-matte',
+          borderContact: 0,
+          ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: input.evidence.excludedMasks } : {}),
+        };
       }
-      admitted = { alpha: admittedAlpha, confidence: input.evidence.confidence ?? 0, reason: input.evidence.refusalReason ?? null, route: input.evidence.route ?? 'admitted-matte', borderContact: 0 };
     }
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
-    const subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, frame?.edgeClipped === 'anchor-flush') : null;
-    if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
+    const anchorClipped = frame?.edgeClipped === 'anchor-flush';
+    let subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, anchorClipped) : null;
+
+    // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
+    // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
+    const postSubjectCap = boundCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
+    if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
+      const personRefused = subject?.reason?.includes('person-or-animal') === true;
+      // Fail-closed: if local SAM ran (`sam31*`) and did not attach its `excludedMasks`, never admit a
+      // post-subject capability mask blind to SAM's person/animal detections.
+      const samRanWithoutExclusions = input.evidence !== undefined
+        && typeof input.evidence.route === 'string'
+        && input.evidence.route.startsWith('sam31')
+        && input.evidence.excludedMasks === undefined;
+      if (!personRefused && !samRanWithoutExclusions) {
+        const exec = await executeBoundCapability(postSubjectCap, cleanSource);
+        if (!exec.ok) return refuse(exec.reason);
+        if (exec.result.kind !== 'subject-mask') return refuse('capability-output-invalid');
+        if (exec.result.nonZeroPixels > 0) {
+          const consolidated = consolidateCapabilitySubjectMatte(
+            exec.result.mask,
+            source.width,
+            source.height,
+            CAPABILITY_MAX_PRODUCT_SET_PIECES,
+          );
+          const capWorking = localMethodWorkingSource(cleanSource);
+          const resampledExcluded = resampleSubjectExcludedMasks(
+            input.evidence?.excludedMasks,
+            capWorking.width,
+            capWorking.height,
+          );
+          if (!resampledExcluded.ok) return refuse('capability-subject-mask:invalid-excluded-masks');
+          const workingCapMask = resampleAlphaArea(
+            consolidated.mask,
+            source.width,
+            source.height,
+            capWorking.width,
+            capWorking.height,
+          );
+          const assessed = assessCapabilitySubjectMatte(capWorking, workingCapMask, {
+            pieces: consolidated.pieces,
+            maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
+            anchorClipped,
+            excluded: resampledExcluded.masks,
+          });
+          if (assessed.reason) {
+            receipt = {
+              ...receipt,
+              subject: {
+                confidence: 0,
+                reason: `capability-subject-mask:${assessed.reason}`,
+                route: CAPABILITY_SUBJECT_ROUTE,
+                borderContact: assessed.measures.frameContact,
+              },
+            };
+            return refuse(`capability-subject-mask:${assessed.reason}`);
+          }
+          subject = {
+            alpha: consolidated.mask,
+            confidence: admittedMatteConfidence(assessed.measures),
+            reason: null,
+            route: CAPABILITY_SUBJECT_ROUTE,
+            borderContact: assessed.measures.frameContact,
+            allowedPieces: consolidated.pieces,
+          };
+        }
+      }
+    }
+    if (subject) {
+      const { alpha: _alpha, allowedPieces: _allowedPieces, excludedMasks: _excludedMasks, ...summary } = subject;
+      receipt = { ...receipt, subject: summary };
+    }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
     for (const helper of artifact.helpers) {
@@ -524,6 +849,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       if (helper.op === 'cutout-subject' && (subject?.confidence ?? 0) < numeric(helper.minimumConfidence)) return refuse('matte-confidence-too-low');
     }
     const mask = subject?.alpha ? subject.alpha.slice() : new Uint8Array(n).fill(255);
+    if (capExclusionMask) {
+      for (let i = 0; i < n; i++) if (capExclusionMask[i]) mask[i] = 0;
+    }
     if (subject?.alpha && verifiedPlainMark) {
       const cleared = clearMarkFromAlpha(mask, source.width, verifiedPlainMark, markCleared);
       if (!cleared.ok) return refuse(cleared.reason);
@@ -531,10 +859,14 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if ((logosPolicy === 'remove' || logosPolicy === 'replace') && !verifiedPlainMark) {
       // Corner-emptiness excuses a non-matching photo only when the set actually learned at least one shared logo.
       if (validatedMark.setLearnedLogos !== true) return refuse('logo-uncertain');
-      const corners = checkSourceCornerZonesEmpty(marginTextOutcome.marginTextLeftOut ? cleanSource : source, mask);
+      const corners = checkSourceCornerZonesEmpty((marginTextOutcome.marginTextLeftOut || capExclusionMask !== null) ? cleanSource : source, mask);
       if (!corners.empty) return refuse('logo-uncertain');
     }
-    const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
+    const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
+      ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
+      : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour'
+        ? 2
+        : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
@@ -731,5 +1063,13 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     reportUnexpected(error);
     draft = undefined;
     return refuse(INTERNAL_METHOD_ERROR);
+  } finally {
+    for (const session of ownedCapabilitySessions) {
+      try {
+        await session.close();
+      } catch {
+        // Closing a sandbox session must never mask the photo's runner outcome.
+      }
+    }
   }
 }

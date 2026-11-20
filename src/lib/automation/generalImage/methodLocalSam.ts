@@ -7,11 +7,16 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, applyApprovedMarginMarks, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
+  admittedMatteConfidence, applyApprovedMarginMarks, applyCapabilityExclusionMask, assessCapabilitySubjectMatte, assessSubjectMatte, CAPABILITY_MAX_PRODUCT_SET_PIECES, CAPABILITY_SUBJECT_ROUTE, clearMarkFromAlpha, consolidateCapabilitySubjectMatte, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
-import type { LocalMethodSource } from './methodLocalRunner';
+import {
+  buildCapabilityDefinitionFromBinding,
+  type LocalMethodCapabilitySessionHandle,
+  type LocalMethodSource,
+} from './methodLocalRunner';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 
 export interface MethodSamPort {
@@ -23,6 +28,8 @@ interface MethodSubjectOptions {
   readonly getObjectModel?: () => LocalObjectModelPorts | Promise<LocalObjectModelPorts>;
   readonly subjectOverride?: string;
   readonly signal?: AbortSignal;
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
@@ -96,9 +103,63 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
 /** Resolves pixel-bound subject evidence in the same order for samples, jobs and the CLI. */
 export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source,
   options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
-  const { segmenter, getObjectModel, subjectOverride, signal: runSignal } = options;
+  const { segmenter, getObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
+  let workingIntakeSource = source;
+  const preSubjectCap = artifact.capabilities?.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+  if (preSubjectCap && (capabilitySessions?.has(preSubjectCap.capabilityId) || openCapabilitySandbox)) {
+    let ownedSession: CapabilitySandboxSession | null = null;
+    try {
+      let handle = capabilitySessions?.get(preSubjectCap.capabilityId);
+      if (!handle && openCapabilitySandbox) {
+        const def = await buildCapabilityDefinitionFromBinding(preSubjectCap);
+        ownedSession = await openCapabilitySandbox(def);
+        handle = { session: ownedSession };
+      }
+      if (handle) {
+        if (preSubjectCap.inputKind === 'photo-and-set-summary' && !handle.setSummary) {
+          return {
+            evidence: { ...bound, refusalReason: 'capability-invalid-set-summary', route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        const { result } = await handle.session.executePhoto(
+          { width: source.width, height: source.height, rgba: source.rgba },
+          handle.setSummary,
+        );
+        if (result.kind !== 'exclusion-mask') {
+          return {
+            evidence: { ...bound, refusalReason: 'capability-output-invalid', route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        const excluded = applyCapabilityExclusionMask(source, result.mask);
+        if (!excluded.ok) {
+          return {
+            evidence: { ...bound, refusalReason: excluded.reason, route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        if (excluded.applied) {
+          workingIntakeSource = { ...source, rgba: excluded.cleanedRgba };
+        }
+      }
+    } catch (error) {
+      runSignal?.throwIfAborted();
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'capability-execution-failed';
+      return {
+        evidence: { ...bound, refusalReason: code, route: 'capability-exclusion-mask' },
+        record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+      };
+    } finally {
+      if (ownedSession) {
+        try { await ownedSession.close(); } catch { /* ignore */ }
+      }
+    }
+  }
   const decodedReplacementMark = artifact.logos?.policy === 'replace'
     ? await decodeReplacementMarkSpec(artifact.logos.mark)
     : null;
@@ -109,10 +170,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
+  const intakeMarkEvidence = workingIntakeSource !== source && source.markEvidence?.overlayText?.kinds?.length
+    && source.markEvidence.overlayText.kinds.every(k => k === 'margin-text')
+    ? { ...source.markEvidence, overlayText: null }
+    : source.markEvidence;
   const validatedMark = validateLocalMethodMarkEvidence(
-    source,
+    workingIntakeSource,
     bound.pixelDigest,
-    source.markEvidence,
+    intakeMarkEvidence,
     decodedReplacementMark,
   );
   if (!validatedMark.ok) {
@@ -122,7 +187,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     };
   }
   const marginTextOutcome = applyApprovedMarginMarks(
-    source,
+    workingIntakeSource,
     validatedMark,
     approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
   );
@@ -162,7 +227,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   }
   const cleanSource = marginTextOutcome.cleanedRgba
     ? { width: source.width, height: source.height, rgba: marginTextOutcome.cleanedRgba }
-    : source;
+    : workingIntakeSource;
   const attempts: Attempt[] = [];
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
@@ -189,12 +254,76 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   const refuse = (route: string, reason: string) => outcome(route, {
     refusalReason: classicalReason && classicalReason !== reason ? classicalReason + '; ' + reason : reason,
   });
-  const tryObject = async (route: string, samReason?: string) => {
+  const postSubjectCap = artifact.capabilities?.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
+  const tryPostSubjectCapability = async (
+    fallback: ReturnType<typeof outcome>,
+    excludedMasks?: readonly Uint8Array[],
+  ): Promise<ReturnType<typeof outcome>> => {
+    if (!postSubjectCap || (!capabilitySessions?.has(postSubjectCap.capabilityId) && !openCapabilitySandbox)) {
+      return fallback;
+    }
+    if (fallback.evidence.refusalReason?.includes('person-or-animal')) return fallback;
+    let ownedSession: CapabilitySandboxSession | null = null;
+    try {
+      let handle = capabilitySessions?.get(postSubjectCap.capabilityId);
+      if (!handle && openCapabilitySandbox) {
+        const def = await buildCapabilityDefinitionFromBinding(postSubjectCap);
+        ownedSession = await openCapabilitySandbox(def);
+        handle = { session: ownedSession };
+      }
+      if (!handle) return fallback;
+      if (postSubjectCap.inputKind === 'photo-and-set-summary' && !handle.setSummary) {
+        return outcome(CAPABILITY_SUBJECT_ROUTE, { refusalReason: 'capability-invalid-set-summary' });
+      }
+      const { result } = await handle.session.executePhoto(
+        { width: cleanSource.width, height: cleanSource.height, rgba: cleanSource.rgba },
+        handle.setSummary,
+      );
+      if (result.kind !== 'subject-mask') {
+        return outcome(CAPABILITY_SUBJECT_ROUTE, { refusalReason: 'capability-output-invalid' });
+      }
+      if (result.nonZeroPixels === 0) return fallback;
+      const consolidated = consolidateCapabilitySubjectMatte(
+        result.mask,
+        cleanSource.width,
+        cleanSource.height,
+        CAPABILITY_MAX_PRODUCT_SET_PIECES,
+      );
+      const workingCap = resampleAlphaArea(consolidated.mask, cleanSource.width, cleanSource.height, working.width, working.height);
+      const assessed = assessCapabilitySubjectMatte(working, workingCap, {
+        pieces: consolidated.pieces,
+        maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
+        anchorClipped,
+        excluded: excludedMasks,
+      });
+      attempts.push({ route: CAPABILITY_SUBJECT_ROUTE, reason: assessed.reason, measures: assessed.measures });
+      if (assessed.reason) {
+        return outcome(CAPABILITY_SUBJECT_ROUTE, { refusalReason: `capability-subject-mask:${assessed.reason}` });
+      }
+      return outcome(CAPABILITY_SUBJECT_ROUTE, {
+        alpha: consolidated.mask,
+        confidence: admittedMatteConfidence(assessed.measures),
+      });
+    } catch (error) {
+      runSignal?.throwIfAborted();
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'capability-execution-failed';
+      return outcome(CAPABILITY_SUBJECT_ROUTE, { refusalReason: code });
+    } finally {
+      if (ownedSession) {
+        try { await ownedSession.close(); } catch { /* ignore */ }
+      }
+    }
+  };
+  const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
     const excluded = attempts.find(attempt => (attempt.measures?.excludedOverlap ?? 0) > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap);
     if (excluded) return refuse(excluded.route, 'person-or-animal');
-    if (!getObjectModel || !localObjectModelMayAnswer(classical)) return refuse(route, priorReason);
+    if (!getObjectModel || !localObjectModelMayAnswer(classical)) {
+      return tryPostSubjectCapability(refuse(route, priorReason), excludedMasks);
+    }
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
@@ -202,20 +331,24 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     if (object) {
       attempts.push(object.attempt);
-      if (object.status === 'admitted') return outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence });
+      if (object.status === 'admitted') {
+        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
+      }
     } else {
       attempts.push({ route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' });
     }
     const reason = object?.reason ?? 'local-object-model-unavailable';
-    return refuse(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason);
+    return tryPostSubjectCapability(refuse(LOCAL_OBJECT_ROUTE, samReason && samReason !== classicalReason ? samReason + '; ' + reason : reason), excludedMasks);
   };
   const savedNoun = artifact.subjectPrompt?.toLowerCase();
   const anchoring = anchorClipped && classicalReason === 'cropped-at-source-frame';
   const explicitSelection = subjectOverride && !GENERIC_NOUNS.has(subjectOverride.toLowerCase());
   if (initial.alpha && !classicalReason) {
-    return outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence });
+    return tryPostSubjectCapability(outcome(initial.route, { alpha: initial.alpha, confidence: initial.confidence }));
   }
-  if (anchorClipped && classicalReason === 'more-than-one-product') return refuse(initial.route, classicalReason);
+  if (anchorClipped && classicalReason === 'more-than-one-product') {
+    return tryPostSubjectCapability(refuse(initial.route, classicalReason));
+  }
   const recoverable = classicalReason === 'not-separated' || classicalReason === 'no-subject' || anchoring;
   if (!segmenter || classical.hasAlpha || (!recoverable && !(explicitSelection && classicalReason === 'more-than-one-product'))) {
     return tryObject(initial.route);
@@ -293,11 +426,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
           }
         }
         const alpha = upsampleAlpha8Bilinear(consolidated.mask, model.width, model.height, source.width, source.height);
-        return outcome(route, { alpha, confidence: admittedMatteConfidence(measures) });
+        return tryPostSubjectCapability(outcome(route, { alpha, confidence: admittedMatteConfidence(measures) }), excluded);
       }
     }
     if (!attempts.length) attempts.push(failure);
-    return tryObject(failure.route, failure.reason ?? 'no-subject');
+    return tryObject(failure.route, failure.reason ?? 'no-subject', excluded);
   } catch {
     runSignal?.throwIfAborted();
     attempts.push({ route: 'sam31-text', reason: 'local-segmenter-unavailable' });

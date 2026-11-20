@@ -6,11 +6,13 @@ import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodSource } from './projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
+import { readProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from './database';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
-import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, sameProjectMethodSourceHead } from './projectMethodPlan';
+import { methodCapabilityBindingsSuperseded, methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, requireCurrentProjectLook, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobItem } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 
@@ -44,9 +46,13 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
    */
   readonly refusePublication?: (project: LibraryProject, target: ProjectMethodTarget,
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
+  /** Optional override for the installed capability runtime digest (defaults to the installed manifest). */
+  readonly expectedCapabilityRuntimeDigest?: string;
+  /** Optional reader for the project's latest saved version of a look, used to reject superseded capability proofs. */
+  readonly currentLookVersion?: (projectId: string, methodId: string) => Promise<GeneralImageMethodVersion | null>;
 }
 export type ProjectMethodKeepRefusal = 'cannot-open' | 'keep-storage' | 'versions-full' | 'keep-check-unavailable';
-export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | ProjectPhotoWriteRefusal
+export type ProjectMethodKeepOutcome = ProjectMethodKeepRefusal | ProjectMethodRekeepEditorRefusal | 'kept' | 'already-kept' | 'stale-source' | 'stale-look' | 'storage-refused' | 'unavailable' | 'uncertain' | 'not-kept' | ProjectPhotoWriteRefusal
   | `editor-conflict-${ProjectPhotoConflictOrigin}`;
 
 export async function projectMethodSourceMatches(project: LibraryProject, target: ProjectMethodTarget,
@@ -90,6 +96,36 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     const previous = item.methodKeep ?? null;
     if (previous && previous.state !== 'undone') return previous.state === 'kept' ? 'already-kept' : 'uncertain';
     if (previous && readyOnly) return 'unavailable';
+    if (version.definition.schema !== 'general-image-method-v6') return 'unavailable';
+    try {
+      await requireCurrentProjectLook(
+        version,
+        ports.expectedCapabilityRuntimeDigest
+          ? { capabilityRuntimeDigest: ports.expectedCapabilityRuntimeDigest }
+          : undefined,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
+      return 'unavailable';
+    }
+    if (version.definition.artifact.capabilities?.length) {
+      let latestVersion: GeneralImageMethodVersion | null = null;
+      if (ports.currentLookVersion) {
+        latestVersion = await ports.currentLookVersion(projectId, version.methodId);
+      } else {
+        const stored = await readProjectMethods(projectId);
+        if (stored.status === 'corrupt') return 'stale-look';
+        if (stored.status === 'ready') {
+          for (const candidateVersion of stored.methods) {
+            if (candidateVersion.methodId === version.methodId
+              && (!latestVersion || candidateVersion.version > latestVersion.version)) {
+              latestVersion = candidateVersion;
+            }
+          }
+        }
+      }
+      if (methodCapabilityBindingsSuperseded(version, latestVersion)) return 'stale-look';
+    }
     return await withProjectPhotoWrite<ProjectMethodKeepOutcome>(projectId, target.documentRefId, async () => {
       let attempt: ProjectMethodKeepJournal | null = null;
       let startAttempted = false;
