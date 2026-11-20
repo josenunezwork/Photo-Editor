@@ -244,7 +244,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   });
   await expect(review.locator('[data-project-method-keep-refusal="keep-storage"]')).toHaveCount(5);
   await expect(footer.getByText(COPY.bulkStorageFit(0, 5))).toBeInViewport();
-  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toBeDisabled();
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toHaveCount(0);
   const firstResult = review.locator(`[data-project-method-result="${changed[0]}"]`);
   const checkAgain = firstResult.getByRole('button', { name: COPY.checkAgain, exact: true });
   await checkAgain.scrollIntoViewIfNeeded();
@@ -269,6 +269,7 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
   await expect(footer.getByText(COPY.keptCount(5, 5))).toBeVisible({ timeout: 600_000 });
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 600_000 });
+  await expect(footer.getByRole('button', { name: COPY.keepPassing(0), exact: true })).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await expect(review.getByRole('region', { name: COPY.keptSection(5), exact: true })).toBeVisible();
   await expect(review.locator('[data-project-method-keep-refusal]')).toHaveCount(0);

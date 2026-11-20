@@ -297,7 +297,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
     headroomRequest.current = request;
-    void request.then(bytes => {
+    return request.then(bytes => {
       if (headroomRequest.current === request) setAvailableBytes(bytes);
     });
   }, []);
@@ -370,8 +370,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } finally {
       await refresh();
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
-      setAvailableBytes(undefined);
-      refreshHeadroom();
+      await refreshHeadroom();
       setActivity(null);
     }
   };
