@@ -159,7 +159,7 @@ class PersonCheckFailedError extends Error {
 }
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
-interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
+interface TaskGrant { readonly assignmentId: string; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; diagnosticCandidateRevision?:number; diagnosticCandidate?:boolean; diagnosticRetirement?:boolean; diagnosticRaster?:boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -2613,7 +2613,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
           if(variantRecord?.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
-          if (parsed.role === 'planner') grant.regionChain = chainProposal ? { proposal: chainProposal, executed: false, targetRegionId: null } : undefined;
+          if (parsed.role === 'planner') { grant.regionChain = chainProposal ? { proposal: chainProposal, executed: false, targetRegionId: null } : undefined; grant.regionChainRetried = undefined; }
           if (child) await child.reviewed({ proposal, receipt });
           else grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;
@@ -2988,6 +2988,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         send(response, 409, { code: 'task-unavailable' }, origin);
         return;
       }
+      const priorRegionChainTargetId = grant.regionChain?.targetRegionId ?? null;
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
       syncGrantCost(grant, parsed.taskId);
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
@@ -3074,6 +3075,27 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         else if (child) child.finish();
         if ((parsed.workingInput || parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked = true; grant.working?.revoke(); }
         if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
+        const retryablePreImageChainFailure = callOutcome.kind === 'failed-settled'
+          && priorRegionChainTargetId !== null
+          && grant.regionChain !== undefined
+          && !grant.regionChainRetried
+          && !child
+          && !parsed.workingInput
+          && !parsed.repairInput
+          && failure.dispatch === 'sent'
+          && failure.reason === undefined
+          && callOutcome.receipt.usage === undefined
+          && (failure.kind === 'unknown' || failure.kind === 'invalid')
+          && (
+            callOutcome.receipt.usageStatus === 'not-billed-provider-docs'
+            || callOutcome.receipt.usageStatus === 'estimated-failed-no-image'
+            || (failure.kind === 'unknown' && failure.diagnostic === undefined)
+          );
+        if (retryablePreImageChainFailure && grant.regionChain) {
+          // Keep the region-chain edit target open for at most one automatic retry after a pre-image upstream failure.
+          grant.regionChain.targetRegionId = priorRegionChainTargetId;
+          grant.regionChainRetried = true;
+        }
         const settledReceipt = callOutcome.kind === 'failed-settled' && failure.receipt ? callOutcome.receipt : undefined;
         spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;

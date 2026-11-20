@@ -7,6 +7,8 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/se
 import { candidateFixtureService, candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type Sam31WorkerRunner } from './service';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { attachAdapterSettlementEvidence } from './paidImageCall';
 
 const origin = 'http://127.0.0.1:38481';
 const token = 'a'.repeat(64);
@@ -185,4 +187,45 @@ it('refuses a region-chain dilate step on an already-grown deterministic overlay
   expect(local?.regions[0]?.alreadyGrown).toBe(true);
   expect(local?.feedback).toContain('already-grown overlay-text mask');
   expect(local?.feedback).toContain(local!.regions[0]!.id);
+});
+
+it('permits one retry of a region-chain image-edit after a pre-image upstream failure and still refuses any third attempt', async () => {
+  const { backend, call, turn } = await setup(chain());
+  expect((await turn()).status).toBe(200);
+  const chainRes = await call('region-chain', chainRequest);
+  expect(chainRes.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await chainRes.json());
+  const edit = { ...imageRequest, targetRegionId: local?.targetRegionId };
+
+  let attempts = 0;
+  backend.imageEdit.mockImplementation(async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      const receipt = { chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: context.maxImageCostMicros, usageStatus: 'not-billed-provider-docs' as const };
+      throw attachAdapterSettlementEvidence(
+        new ImageServiceFailure('unknown', 'sent', 'The image service could not complete the request.', undefined, undefined, receipt),
+        { quoteMicros: context.maxImageCostMicros, failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, invalidUsageFlag: false },
+      );
+    }
+    return {
+      pixels: encodeGeneralImagePixels(8, 8, new Uint8Array(photo.length).fill(255))!,
+      summary: 'Recovered fixture result', measurements: {}, chargedMicros: context.maxImageCostMicros, costStatus: 'upper-bound',
+    };
+  });
+
+  const first = await call('image-edit', edit);
+  expect(first.status).toBe(422);
+  expect(await first.json()).toMatchObject({
+    code: 'image-service-failed',
+    kind: 'unknown',
+    dispatch: 'sent',
+    receipt: { chargedMicros: 0, costStatus: 'reported', usageStatus: 'not-billed-provider-docs' },
+  });
+
+  // Single automatic retry on the exact same region-chain target succeeds.
+  const retry = await call('image-edit', edit);
+  expect(retry.status).toBe(200);
+  // Any subsequent call is still refused.
+  expect((await call('image-edit', edit)).status).toBe(422);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(2);
 });
