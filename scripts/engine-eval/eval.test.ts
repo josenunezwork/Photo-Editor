@@ -1,7 +1,14 @@
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { createCodexCliRoutingPolicy } from '../generalImageWorker/codexCliProvider';
+import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
+import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from '../generalImageWorker/service';
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
   EvalBudgetExceededError,
@@ -14,6 +21,14 @@ import {
   detectNamedRemovalColour,
 } from './compare';
 import { writePngRgba } from './imageIo';
+import {
+  DEFAULT_MATRIX_CONFIGS,
+  aggregateConfigMetrics,
+  buildMatrixComparisonReport,
+  formatMatrixMarkdown,
+  parseMatrixConfigSpec,
+} from './matrix';
+import { buildManagedEngineArgs, loopbackHttpFetch, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -552,6 +567,471 @@ describe('buildComparisonSheetsAndMetrics', () => {
       expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('eval runner flags and planner matrix comparison', () => {
+  it('parses --planner-provider, --planner-model, --model-service-tier and forwards them to the managed engine', () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/eval-out',
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-neon-high',
+      '--model-service-tier', 'default',
+      '--dry-run',
+    ]);
+    expect(parsed).toMatchObject({
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-neon-high',
+      modelServiceTier: 'default',
+      dryRun: true,
+    });
+    const engineArgs = buildManagedEngineArgs({
+      port: 48750,
+      dryRun: true,
+      imageCostMicros: 1_500_000,
+      plannerProvider: parsed.plannerProvider,
+      plannerModel: parsed.plannerModel,
+      plannerExecutable: null,
+      modelServiceTier: parsed.modelServiceTier,
+    });
+    expect(engineArgs).toContain('--planner-provider');
+    expect(engineArgs).toContain('agy-cli');
+    expect(engineArgs).toContain('--planner-model');
+    expect(engineArgs).toContain('gemini-4-neon-high');
+    expect(engineArgs).toContain('--model-service-tier');
+    expect(engineArgs).toContain('default');
+    expect(engineArgs).not.toContain('--image-cost-micros');
+
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--planner-provider', 'unknown'])).toThrow('--planner-provider');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--planner-executable', 'relative/path'])).toThrow('--planner-executable');
+  });
+
+  it('parses matrix config specs and aggregates outcomes, rubric checks, critic-vs-judge agreement, timing, and failure causes', async () => {
+    expect(DEFAULT_MATRIX_CONFIGS).toHaveLength(6);
+    expect(parseMatrixConfigSpec('agy-cli:gemini-4-carbon-high')).toEqual({
+      id: 'agy-cli-gemini-4-carbon-high',
+      label: 'agy-cli / gemini-4-carbon-high',
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-carbon-high',
+    });
+    expect(parseMatrixConfigSpec('codex-std=codex-cli:gpt-6.2-sol:default')).toEqual({
+      id: 'codex-std',
+      label: 'codex-cli / gpt-6.2-sol (default)',
+      plannerProvider: 'codex-cli',
+      plannerModel: 'gpt-6.2-sol',
+      modelServiceTier: 'default',
+    });
+    expect(() => parseMatrixConfigSpec('bad-provider:m')).toThrow();
+
+    const makeRecord = (overrides: Partial<EvalTaskRunRecord>): EvalTaskRunRecord => ({
+      schemaVersion: 1,
+      runKey: 'T6-badge-55',
+      taskId: 'T6-badge-55',
+      runTag: null,
+      category: 'old-badge',
+      dryRun: false,
+      startedAt: '2026-11-19T00:00:00.000Z',
+      finishedAt: '2026-11-19T00:00:10.000Z',
+      sourcePhoto: '/tmp/a.jpg',
+      sourceWidth: 320,
+      sourceHeight: 320,
+      workingWidth: 320,
+      workingHeight: 320,
+      prompt: 'Remove badge.',
+      approvedArea: 'engine-finds-it',
+      paidCallCap: 3,
+      imageHoldMicrosPerCall: 1_500_000,
+      plannerProvider: 'agy-cli',
+      plannerModel: 'gemini-4-neon-high',
+      modelServiceTier: null,
+      imageProvider: 'gemini',
+      imageModel: 'gemini-nano-banana-2.1',
+      finalPhase: 'ready',
+      terminalReason: 'accepted',
+      finalSummary: 'ok',
+      deliveryBasis: 'accepted',
+      selectedCandidateId: 'cand-1',
+      resultFile: 'runs/T6-badge-55/result.png',
+      resultWidth: 320,
+      resultHeight: 320,
+      sourceFile: 'runs/T6-badge-55/source.png',
+      effectiveMaskFile: null,
+      firstResultMs: 4_000,
+      totalMs: 12_000,
+      paidImageCalls: 1,
+      settledImageMicros: 50_000,
+      heldImageMicros: 0,
+      modelCalls: 2,
+      experimentsCount: 1,
+      regionCallsCount: 0,
+      wholePhotoPauses: [],
+      autonomousAnswers: [],
+      cappedReason: null,
+      plannerTurns: [
+        {
+          turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 3_000, model: 'gemini-4-neon-high',
+          proposalKind: 'experiment', explanation: null, summary: null, prompt: null, program: 'pass', verdict: null,
+          issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+        },
+        {
+          turnIndex: 2, role: 'critic', route: 'critic', startedAtMs: 4_000, durationMs: 2_000, model: 'gemini-4-neon-high',
+          proposalKind: 'critique', explanation: null, summary: 'clean', prompt: null, program: null, verdict: 'accept',
+          issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+        },
+      ],
+      regions: [],
+      experiments: [],
+      imageEdits: [],
+      deliveryGateResults: [],
+      candidates: [],
+      outsideChange: null,
+      judge: {
+        model: 'gemini-4-carbon',
+        overallPass: true,
+        checks: [
+          { id: 'c1', pass: true, reason: 'ok' },
+          { id: 'c2', pass: true, reason: 'ok' },
+          { id: 'c3', pass: false, reason: 'minor' },
+        ],
+        summary: 'ok',
+        inputTokens: 10,
+        outputTokens: 10,
+        settledMicros: 10_000,
+        durationMs: 1_000,
+        error: null,
+      },
+      error: null,
+      ...overrides,
+    });
+
+    const configA = parseMatrixConfigSpec('agy-cli:gemini-4-neon-high');
+    const configB = parseMatrixConfigSpec('claude-cli:claude-opus-5-5');
+    const summaryA = aggregateConfigMetrics({
+      config: configA,
+      subDir: '/tmp/a',
+      records: [
+        makeRecord({ taskId: 'T6-badge-55' }),
+        makeRecord({
+          taskId: 'T7-badge-57',
+          finalPhase: 'failed',
+          terminalReason: 'provider-unavailable',
+          resultFile: null,
+          totalMs: 6_000,
+          paidImageCalls: 0,
+          settledImageMicros: 0,
+          judge: null,
+          plannerTurns: [
+            {
+              turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 5_000, model: null,
+              proposalKind: null, explanation: null, summary: null, prompt: null, program: null, verdict: null,
+              issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0,
+              error: 'agy-cli:binding-refused',
+            },
+          ],
+        }),
+      ],
+    });
+    expect(summaryA).toMatchObject({
+      tasksRun: 2,
+      intendedOutcomes: 1,
+      judgeTasks: 1,
+      judgePassedTasks: 1,
+      rubricChecksPassed: 2,
+      rubricChecksTotal: 3,
+      criticJudgeAgreementPct: 100,
+      paidImageCalls: 1,
+      totalSpendUsd: 0.06,
+      plannerTurns: 2,
+      meanPlannerSecPerTurn: 4,
+      criticTurns: 1,
+      meanCriticSecPerTurn: 2,
+      failuresByCause: { 'invalid-json': 1, 'provider-unavailable': 1 },
+    });
+
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-matrix-'));
+    try {
+      await mkdir(join(root, configA.id, 'runs'), { recursive: true });
+      await writeFile(join(root, configA.id, 'runs', 'T6-badge-55.json'), JSON.stringify(makeRecord({ taskId: 'T6-badge-55' })), 'utf8');
+      const report = await buildMatrixComparisonReport({
+        outRoot: root,
+        configs: [configA, configB],
+        exitCodes: { [configA.id]: 0, [configB.id]: 1 },
+      });
+      const md = formatMatrixMarkdown(report);
+      expect(md).toContain('agy-cli-gemini-4-neon-high');
+      expect(md).toContain('runner-exit-1: 1');
+      await access(join(root, 'matrix-comparison.md'));
+      await access(join(root, 'matrix-comparison.json'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('forwards --planner-turn-timeout-sec and extended --task-timeout-sec, preserves repeats by runKey, and reports longest turn and blocked configs', async () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/eval-out',
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-carbon-high',
+      '--planner-turn-timeout-sec', '600',
+      '--task-timeout-sec', '3600',
+      '--budget-ledger', '/tmp/shared-ledger.json',
+      '--budget-scope', 'agy-carbon',
+    ]);
+    expect(parsed).toMatchObject({
+      plannerTurnTimeoutSec: 600,
+      taskTimeoutSec: 3600,
+      budgetLedgerPath: resolve('/tmp/shared-ledger.json'),
+      budgetScope: 'agy-carbon',
+    });
+    const longArgs = buildManagedEngineArgs({
+      port: 48750,
+      dryRun: false,
+      imageCostMicros: 1_500_000,
+      plannerProvider: parsed.plannerProvider,
+      plannerModel: parsed.plannerModel,
+      plannerExecutable: null,
+      modelServiceTier: null,
+      plannerTurnTimeoutSec: parsed.plannerTurnTimeoutSec,
+      taskTimeoutSec: parsed.taskTimeoutSec,
+    });
+    expect(longArgs).toEqual(expect.arrayContaining(['--planner-turn-timeout-sec', '600', '--task-timeout-sec', '3600']));
+    const defaultTaskArgs = buildManagedEngineArgs({
+      port: 48750,
+      dryRun: true,
+      imageCostMicros: 1_500_000,
+      plannerProvider: 'codex-cli',
+      plannerModel: null,
+      plannerExecutable: null,
+      modelServiceTier: null,
+      plannerTurnTimeoutSec: 600,
+      taskTimeoutSec: 300,
+    });
+    expect(defaultTaskArgs).toContain('--planner-turn-timeout-sec');
+    expect(defaultTaskArgs).not.toContain('--task-timeout-sec');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--planner-turn-timeout-sec', '901'])).toThrow('--planner-turn-timeout-sec');
+
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-matrix-repeats-'));
+    try {
+      const cfg = parseMatrixConfigSpec('agy-cli:gemini-4-carbon-high');
+      const blockedCfg = { ...parseMatrixConfigSpec('claude-cli:claude-opus-5-5'), blockedReason: 'blocked: Claude Code sign-in expired' };
+      await mkdir(join(root, cfg.id, 'runs'), { recursive: true });
+      const baseRec: EvalTaskRunRecord = {
+        schemaVersion: 1, runKey: 'T1-glass', taskId: 'T1-glass', runTag: null, category: 'glass', dryRun: false,
+        startedAt: '2026-11-19T00:00:00.000Z', finishedAt: '2026-11-19T00:10:00.000Z', sourcePhoto: '/tmp/a.webp',
+        sourceWidth: 100, sourceHeight: 100, workingWidth: 100, workingHeight: 100, prompt: 'Fix glass',
+        approvedArea: 'engine-finds-it', paidCallCap: 3, imageHoldMicrosPerCall: 1_500_000,
+        plannerProvider: 'agy-cli', plannerModel: 'gemini-4-carbon-high', modelServiceTier: null, plannerTurnTimeoutSec: 600,
+        imageProvider: 'gemini', imageModel: 'gemini-nano-banana-2.1', finalPhase: 'ready', terminalReason: 'accepted',
+        finalSummary: 'ok', deliveryBasis: 'accepted', selectedCandidateId: 'cand-1', resultFile: 'runs/T1-glass/result.png',
+        resultWidth: 100, resultHeight: 100, sourceFile: 'runs/T1-glass/source.png', effectiveMaskFile: null,
+        firstResultMs: 540_000, totalMs: 600_000, paidImageCalls: 1, settledImageMicros: 50_000, heldImageMicros: 0,
+        modelCalls: 2, experimentsCount: 0, regionCallsCount: 1, wholePhotoPauses: [], autonomousAnswers: [], cappedReason: null,
+        plannerTurns: [
+          {
+            turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 540_000, model: 'gemini-4-carbon-high',
+            proposalKind: 'image-edit', explanation: null, summary: null, prompt: 'edit', program: null, verdict: null,
+            issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+          },
+          {
+            turnIndex: 2, role: 'critic', route: 'critic', startedAtMs: 550_000, durationMs: 40_000, model: 'gemini-4-carbon-high',
+            proposalKind: 'critique', explanation: null, summary: 'accepted', prompt: null, program: null, verdict: 'accept',
+            issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+          },
+        ],
+        regions: [], experiments: [], imageEdits: [], deliveryGateResults: [], candidates: [], outsideChange: null,
+        judge: { model: 'gemini-4-carbon', overallPass: false, checks: [{ id: 'c1', pass: false, reason: 'miss' }], summary: 'fail', inputTokens: 10, outputTokens: 10, settledMicros: 15_000, durationMs: 1_000, error: null },
+        error: null,
+      };
+      const repeatRec: EvalTaskRunRecord = { ...baseRec, runKey: 'T1-glass__r2', runTag: 'r2', totalMs: 120_000, plannerTurns: [{ ...baseRec.plannerTurns[0]!, durationMs: 60_000 }] };
+      await writeFile(join(root, cfg.id, 'runs', 'T1-glass.json'), JSON.stringify(baseRec), 'utf8');
+      await writeFile(join(root, cfg.id, 'runs', 'T1-glass__r2.json'), JSON.stringify(repeatRec), 'utf8');
+      const report = await buildMatrixComparisonReport({ outRoot: root, configs: [cfg, blockedCfg] });
+      expect(report.tasks.map(t => t.taskId)).toEqual(['T1-glass', 'T1-glass__r2']);
+      expect(report.configs[0]).toMatchObject({
+        baselineTasksRun: 1,
+        tasksRun: 2,
+        falseAccepts: 1,
+        longestTurnSec: 540,
+        longestTurnRole: 'planner',
+        longestTurnRunKey: 'T1-glass',
+      });
+      const md = formatMatrixMarkdown(report);
+      expect(md).toContain('540s (planner, T1-glass)');
+      expect(md).toContain('blocked: Claude Code sign-in expired');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('loopbackHttpFetch streams responses without undici headersTimeout and respects AbortSignal', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/slow') {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+        }, 50);
+        return;
+      }
+      const chunks: Buffer[] = [];
+      req.on('data', chunk => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'X-Echo-Origin': String(req.headers.origin ?? '') });
+        res.end(JSON.stringify({ method: req.method, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+    });
+    await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', () => resolveListen()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    try {
+      const res = await loopbackHttpFetch(`http://127.0.0.1:${port}/echo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:5173' },
+        body: JSON.stringify({ hello: 'world' }),
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-echo-origin')).toBe('http://127.0.0.1:5173');
+      expect(await res.json()).toEqual({ method: 'POST', body: '{"hello":"world"}' });
+
+      const ac = new AbortController();
+      const pending = loopbackHttpFetch(`http://127.0.0.1:${port}/slow`, { signal: ac.signal });
+      ac.abort(new DOMException('aborted', 'AbortError'));
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      await new Promise<void>(resolveClose => server.close(() => resolveClose()));
+    }
+  });
+
+  it('does not cut off a 9-minute planner turn across controller and worker when bench task timeout is 3600s', async () => {
+    const NINE_MIN_MS = 9 * 60_000;
+    const TASK_TIMEOUT_MS = 3_600_000;
+    const policy = createCodexCliRoutingPolicy();
+    let observedDeadlineRemainingMs: number | null = null;
+    const backend: GeneralImageWorkerBackend = {
+      async status() {
+        return {
+          version: GENERAL_IMAGE_PROTOCOL,
+          workerId: 'eval-timeout-worker',
+          runtime: 'ready',
+          provider: policy.plannerProvider,
+          model: policy.routine.model,
+          modelRouting: policy,
+          providerReady: true,
+          imageService: null,
+        };
+      },
+      async propose(req, signal, deadlineAt) {
+        observedDeadlineRemainingMs = deadlineAt === undefined ? null : deadlineAt - Date.now();
+        await new Promise<void>((resolveWait, rejectWait) => {
+          const timer = setTimeout(resolveWait, NINE_MIN_MS);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            rejectWait(new DOMException('aborted', 'AbortError'));
+          }, { once: true });
+        });
+        return {
+          proposal: { kind: 'finish', outcome: 'unsupported', summary: 'Cannot resize canvas.', unmet: ['Canvas dimensions cannot be changed.'] },
+          receipt: {
+            taskId: req.taskId,
+            intentEpoch: req.intentEpoch,
+            policyId: policy.policyId,
+            route: req.routing.route,
+            model: policy.routine.model,
+            reservedMicros: policy.routine.maxCostMicrosPerCall,
+            usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+          },
+        };
+      },
+      async imageEdit() {
+        throw new Error('unused');
+      },
+    };
+    const runner: GeneralImageComputeRunner = {
+      available: async () => true,
+      experiment: async () => { throw new Error('unused'); },
+      cancel: async () => undefined,
+    };
+    const portProbe = createServer();
+    await new Promise<void>(resolveListen => portProbe.listen(0, '127.0.0.1', () => resolveListen()));
+    const addr = portProbe.address();
+    const freePort = typeof addr === 'object' && addr ? addr.port : 54921;
+    await new Promise<void>(resolveClose => portProbe.close(() => resolveClose()));
+
+    const service = createGeneralImageWorkerService({
+      backend,
+      runner,
+      port: freePort,
+      origin: 'http://127.0.0.1:5173',
+      taskTimeoutMs: TASK_TIMEOUT_MS,
+      imageProviderTimeoutMs: 600_000,
+    });
+    await service.listen();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+    const encoded = encodeGeneralImagePixels(4, 4, new Uint8Array(4 * 4 * 4).fill(255))!;
+    const sourceAsset = { id: 'source', name: 'source.png', role: 'source' as const, ...encoded };
+    const canvas = createQualificationCanvasStub(sourceAsset);
+    let measuredTurnDurationMs = 0;
+    const workerPort = {
+      status: async (signal: AbortSignal) => {
+        const res = await loopbackHttpFetch(`http://127.0.0.1:${freePort}/v1/status`, {
+          headers: { Authorization: `Bearer ${service.token}`, Origin: 'http://127.0.0.1:5173' },
+          signal,
+        });
+        expect(res.status).toBe(200);
+        return await res.json();
+      },
+      propose: async (req: Parameters<GeneralImageWorkerBackend['propose']>[0], signal: AbortSignal) => {
+        const t0 = Date.now();
+        const res = await loopbackHttpFetch(`http://127.0.0.1:${freePort}/v1/turn`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${service.token}`,
+            Origin: 'http://127.0.0.1:5173',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(req),
+          signal,
+        });
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        measuredTurnDurationMs = Date.now() - t0;
+        return json;
+      },
+      experiment: async () => { throw new Error('unused'); },
+      imageEdit: async () => { throw new Error('unused'); },
+      cancel: async () => undefined,
+    };
+    const controller = createGeneralImageTaskController(workerPort, canvas.port, {
+      taskTimeoutMs: TASK_TIMEOUT_MS,
+      createTaskId: () => 'eval-9min-test',
+    });
+    try {
+      // Confirm app default GENERAL_IMAGE_LIMITS.taskTimeoutMs was not changed.
+      expect(GENERAL_IMAGE_LIMITS.taskTimeoutMs).toBe(1_200_000);
+      const startPromise = controller.start({
+        goal: 'Make this a sharp 1000x1000 photo.',
+        assets: [sourceAsset],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: null,
+        sharePreviews: true,
+        maxImageCostMicros: 0,
+        maxModelCostMicros: 1_000_000,
+      });
+      // Let HTTP /v1/status and /v1/turn arrive at backend.propose before advancing the 9-minute timer.
+      await vi.waitFor(() => {
+        expect(observedDeadlineRemainingMs).not.toBeNull();
+      }, { timeout: 2_000, interval: 10 });
+      await vi.advanceTimersByTimeAsync(NINE_MIN_MS + 500);
+      await startPromise;
+      const snap = controller.getSnapshot();
+      expect(snap.phase).toBe('unsupported');
+      expect(snap.terminalReason).toBe('planner-unsupported');
+      expect(measuredTurnDurationMs).toBeGreaterThanOrEqual(NINE_MIN_MS);
+      expect(observedDeadlineRemainingMs).toBeGreaterThanOrEqual(TASK_TIMEOUT_MS - 5_000);
+    } finally {
+      vi.useRealTimers();
+      controller.dispose();
+      await service.close();
     }
   });
 });

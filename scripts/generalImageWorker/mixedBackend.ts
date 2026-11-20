@@ -33,5 +33,6 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
     ...(options.imageService.imageEditWithOriginalReference?{imageEditWithOriginalReference:(request,signal,reference)=>options.imageService.imageEditWithOriginalReference!(request,signal,reference)} satisfies Pick<GeneralImageWorkerBackend,'imageEditWithOriginalReference'>:{}),
     ...(options.imageService.imageEditMany ? { imageEditMany: (request, count, signal, onPartial) => onPartial ? options.imageService.imageEditMany!(request, count, signal, onPartial) : options.imageService.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'> : {}),
     imageEdit: (request, signal, onPartial) => onPartial ? options.imageService.imageEdit(request, signal, onPartial) : options.imageService.imageEdit(request, signal),
+    ...(options.planner.close ? { close: () => options.planner.close!() } satisfies Pick<GeneralImageWorkerBackend, 'close'> : {}),
   };
 }

@@ -343,6 +343,9 @@ export interface SummaryRow {
   readonly runKey: string;
   readonly taskId: string;
   readonly category: string;
+  readonly plannerProvider: string | null;
+  readonly plannerModel: string | null;
+  readonly modelServiceTier: string | null;
   readonly phase: string;
   readonly firstResultSec: number | null;
   readonly totalSec: number;
@@ -396,6 +399,9 @@ export async function buildAllSheetsAndSummary(options: {
       runKey: record.runKey,
       taskId: record.taskId,
       category: record.category,
+      plannerProvider: record.plannerProvider,
+      plannerModel: record.plannerModel,
+      modelServiceTier: record.modelServiceTier ?? null,
       phase: record.finalPhase,
       firstResultSec: record.firstResultMs === null ? null : Number((record.firstResultMs / 1000).toFixed(1)),
       totalSec: Number((record.totalMs / 1000).toFixed(1)),
@@ -414,14 +420,15 @@ export async function buildAllSheetsAndSummary(options: {
   const lines = [
     '# Image Engine Eval Summary',
     '',
-    '| Task | Phase | First / Total | Paid Calls | Spend (Img + Judge) | Outside Changed | Gate | Critic Last Verdict | Judge | Sheet |',
-    '| --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |',
+    '| Task | Planner | Phase | First / Total | Paid Calls | Spend (Img + Judge) | Outside Changed | Gate | Critic Last Verdict | Judge | Sheet |',
+    '| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |',
   ];
   for (const r of rows) {
+    const plannerCol = `${r.plannerProvider ?? '?'}/${r.plannerModel ?? '?'}${r.modelServiceTier ? ` (${r.modelServiceTier})` : ''}`;
     const timeCol = `${r.firstResultSec === null ? '—' : `${r.firstResultSec}s`} / ${r.totalSec}s`;
     const spendCol = `$${r.totalSpendUsd.toFixed(4)} ($${r.imageSpendUsd.toFixed(4)} + $${r.judgeSpendUsd.toFixed(4)})`;
     lines.push(
-      `| ${r.runKey} | ${r.phase} | ${timeCol} | ${r.paidImageCalls} | ${spendCol} | ${r.outsideChanged} | ${r.gate} | ${r.criticLastVerdict.replace(/\|/g, '/')} | ${r.judgeVerdict} | \`${r.sheetFile}\` |`,
+      `| ${r.runKey} | ${plannerCol} | ${r.phase} | ${timeCol} | ${r.paidImageCalls} | ${spendCol} | ${r.outsideChanged} | ${r.gate} | ${r.criticLastVerdict.replace(/\|/g, '/')} | ${r.judgeVerdict} | \`${r.sheetFile}\` |`,
     );
   }
   const totalImg = rows.reduce((acc, r) => acc + r.imageSpendUsd, 0);

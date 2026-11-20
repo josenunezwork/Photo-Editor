@@ -13,10 +13,25 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
+import { resolveAgyCliRoutes } from './agyCliProvider';
+import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
+import { resolveClaudeCliRoutes } from './claudeCliProvider';
+import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
-import { GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER, GENERAL_IMAGE_MODEL_SERVICE_TIERS, GENERAL_IMAGE_PLANNER_PROVIDERS, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration, type GeneralImageModelServiceTier, type GeneralImagePlannerProvider } from './launcherBackend';
+import {
+  GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
+  GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_MODEL_SERVICE_TIERS,
+  GENERAL_IMAGE_PLANNER_PROVIDERS,
+  generalImagePlannerUsesCli,
+  type GeneralImageLauncherBackendConfiguration,
+  type GeneralImageModelServiceTier,
+  type GeneralImagePlannerProvider,
+} from './launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
@@ -25,7 +40,9 @@ const run = promisify(execFile);
 /** Every flag a settings file may carry: the worker's own value flags, by name. */
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
-  'planner-provider', 'planner-executable', 'planner-executable-profile', 'routine-model', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
+  'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model',
+  'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
+  'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
@@ -57,14 +74,27 @@ export function parseEngineSettings(text: string): EngineSettings {
 export function mergeEngineSettings(args: readonly string[], settings: EngineSettings): string[] {
   const merged = [...args];
   // The planner the run will use: the command line's, else the saved one. Settings that only a CLI planner takes are
-  // left out for an API planner, so overriding the provider for one run does not trip over a saved CLI path.
+  // left out for an API planner, and provider-specific executable/model overrides are not inherited across providers.
   const at = args.indexOf('--planner-provider');
-  const provider = (at >= 0 ? args[at + 1] : settings['planner-provider']) ?? 'openai';
-  const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli';
+  const savedProvider = settings['planner-provider'];
+  const provider = (at >= 0 ? args[at + 1] : savedProvider) ?? 'openai';
+  const providerOverridden = at >= 0 && savedProvider !== undefined && provider !== savedProvider;
+  const cliPlanner = provider === 'codex-cli' || provider === 'claude-cli' || provider === 'agy-cli';
+  const cliSpecifiedModel = args.includes('--planner-model') || args.includes('--routine-model');
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
-    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
+    if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile' || flag === 'planner-turn-timeout-sec')) continue;
+    if (cliSpecifiedModel && (flag === 'planner-model' || flag === 'routine-model')) continue;
+    if (providerOverridden && (
+      flag === 'planner-executable'
+      || flag === 'planner-model'
+      || flag === 'routine-model'
+      || flag === 'routine-reasoning-effort'
+      || flag === 'repair-reasoning-effort'
+      || flag === 'critic-reasoning-effort'
+      || flag === 'expert-critic-reasoning-effort'
+    )) continue;
     merged.push('--' + flag, value);
   }
   return merged;
@@ -109,7 +139,7 @@ async function sha256(path: string): Promise<string> {
 export async function installedPlannerProfile(provider: string, executable: string): Promise<string> {
   const target = await realpath(executable);
   const { size } = await stat(target), digest = await sha256(target);
-  if (provider !== 'codex-cli') return `${String(size)}:${digest}`;
+  if (provider !== 'codex-cli' && provider !== 'agy-cli') return `${String(size)}:${digest}`;
   const { stdout } = await run(target, ['--version'], { timeout: 15_000 });
   return `${String(size)}:${digest}:${stdout.trim().split('\n')[0] ?? ''}`;
 }
@@ -121,16 +151,21 @@ export interface EngineDoctorPorts {
   readonly command: (file: string, args: readonly string[]) => Promise<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly defaultCodexExecutable: string;
+  readonly defaultAgyExecutable?: string;
   /** Optional session client loader forwarded to `generalImageLauncherCredentials`; omitted in production runs. */
   readonly loadSessionClient?: () => Promise<unknown>;
   /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
   readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
 
-export const engineDoctorPorts = (environment: NodeJS.ProcessEnv, defaultCodexExecutable: string): EngineDoctorPorts => ({
+export const engineDoctorPorts = (
+  environment: NodeJS.ProcessEnv,
+  defaultCodexExecutable: string,
+  defaultAgyExecutable: string = AGY_CLI_DEFAULT_EXECUTABLE,
+): EngineDoctorPorts => ({
   exists: path => access(path).then(() => true, () => false),
   command: async (file, args) => (await run(file, [...args], { timeout: 20_000 })).stdout,
-  environment, defaultCodexExecutable,
+  environment, defaultCodexExecutable, defaultAgyExecutable,
 });
 
 const UNAVAILABLE_DETAIL = new RegExp(`^${launcherCredentialErrors.unavailable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\(failed check: (?:install-metadata|client-import|cache-lookup|response-shape)\\))?$`);
@@ -265,7 +300,21 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     ? ''
     : planner === 'codex-cli'
       ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
-      : ` Service tier: ${serviceTier}.`;
+      : planner === 'agy-cli' || planner === 'claude-cli'
+        ? ` Service tier: standard (not configurable for ${planner}).`
+        : ` Service tier: ${serviceTier}.`;
+  const rawTurnTimeoutSec = flag(args, 'planner-turn-timeout-sec');
+  const parsedTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
+  const turnTimeoutValid = rawTurnTimeoutSec === null
+    || (planner !== null
+      && generalImagePlannerUsesCli(planner)
+      && parsedTurnTimeoutSec !== null
+      && Number.isSafeInteger(parsedTurnTimeoutSec)
+      && parsedTurnTimeoutSec >= GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC
+      && parsedTurnTimeoutSec <= GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC);
+  const turnTimeoutNote = parsedTurnTimeoutSec !== null && turnTimeoutValid
+    ? ` Turn timeout: ${String(parsedTurnTimeoutSec)}s.`
+    : '';
   const imageConfig = parseImageServiceConfig(args, rawProvider);
   const credentials = await resolveDoctorCredentials(args, planner, imageConfig, ports);
   let credentialFailureReported = false;
@@ -273,10 +322,77 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`, fix: `Set planner-provider to one of: ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.` });
   } else if (serviceTier === null) {
     checks.push({ name: 'Planner', ok: false, detail: `Invalid --model-service-tier value (${rawServiceTier}); select ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(', ')}.`, fix: `Set model-service-tier to ${GENERAL_IMAGE_MODEL_SERVICE_TIERS.join(' or ')}, or remove model-service-tier.` });
+  } else if (!turnTimeoutValid) {
+    checks.push({
+      name: 'Planner',
+      ok: false,
+      detail: `Invalid --planner-turn-timeout-sec value (${rawTurnTimeoutSec ?? ''}).`,
+      fix: `Set planner-turn-timeout-sec to an integer from ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)} to ${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)} with a CLI planner provider, or remove planner-turn-timeout-sec.`,
+    });
   } else if (generalImagePlannerUsesCli(planner)) {
-    const executable = flag(args, 'planner-executable') ?? (planner === 'codex-cli' ? ports.defaultCodexExecutable : null);
-    if (executable === null || !await ports.exists(executable)) checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
-    else checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${serviceTierNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+    const executable = flag(args, 'planner-executable') ?? (
+      planner === 'codex-cli'
+        ? ports.defaultCodexExecutable
+        : planner === 'agy-cli'
+          ? (ports.defaultAgyExecutable ?? AGY_CLI_DEFAULT_EXECUTABLE)
+          : null
+    );
+    const plannerModel = flag(args, 'planner-model');
+    const routineModel = flag(args, 'routine-model');
+    if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) {
+      checks.push({ name: 'Planner', ok: false, detail: `Conflicting --planner-model (${plannerModel}) and --routine-model (${routineModel}).`, fix: 'Pass only --planner-model (or matching values).' });
+    } else if (executable === null || !await ports.exists(executable)) {
+      checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
+    } else {
+      const selectedModel = plannerModel ?? routineModel ?? undefined;
+      const allowedEfforts: readonly string[] = planner === 'claude-cli'
+        ? CLAUDE_CLI_EFFORTS
+        : planner === 'codex-cli'
+          ? CODEX_CLI_EFFORTS
+          : AGY_CLI_EFFORTS;
+      const routeEfforts: Partial<Record<'routine' | 'repair' | 'critic' | 'expert-critic', string>> = {};
+      let invalidEffort: { route: string; value: string } | null = null;
+      for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+        const value = flag(args, `${route}-reasoning-effort`);
+        if (value === null) continue;
+        if (!allowedEfforts.includes(value)) {
+          invalidEffort = { route, value };
+          break;
+        }
+        routeEfforts[route] = value;
+      }
+      if (invalidEffort !== null) {
+        checks.push({
+          name: 'Planner',
+          ok: false,
+          detail: `Invalid --${invalidEffort.route}-reasoning-effort value (${invalidEffort.value}) for ${planner}.`,
+          fix: `Set ${invalidEffort.route}-reasoning-effort to one of: ${allowedEfforts.join(', ')}.`,
+        });
+      } else {
+        const routeOverride = selectedModel === undefined && Object.keys(routeEfforts).length === 0
+          ? undefined
+          : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
+              const entry: { model?: string; effort?: string } = {};
+              if (selectedModel !== undefined) entry.model = selectedModel;
+              if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
+              return Object.keys(entry).length > 0 ? [[route, entry]] : [];
+            }));
+        try {
+          const resolved = planner === 'claude-cli'
+            ? resolveClaudeCliRoutes(routeOverride as Parameters<typeof resolveClaudeCliRoutes>[0])
+            : planner === 'codex-cli'
+              ? resolveCodexCliRoutes(routeOverride as Parameters<typeof resolveCodexCliRoutes>[0])
+              : resolveAgyCliRoutes(routeOverride as Parameters<typeof resolveAgyCliRoutes>[0]);
+          const uniqueModels = new Set([resolved.routine.model, resolved.repair.model, resolved.critic.model, resolved['expert-critic'].model]);
+          const modelNote = uniqueModels.size === 1
+            ? ` Model: ${resolved.routine.model} (routine/${resolved.routine.effort}, repair/${resolved.repair.effort}, critic/${resolved.critic.effort}, expert-critic/${resolved['expert-critic'].effort}).`
+            : ` Models: routine=${resolved.routine.model}/${resolved.routine.effort}, repair=${resolved.repair.model}/${resolved.repair.effort}, critic=${resolved.critic.model}/${resolved.critic.effort}, expert-critic=${resolved['expert-critic'].model}/${resolved['expert-critic'].effort}.`;
+          checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+        } catch {
+          checks.push({ name: 'Planner', ok: false, detail: `Invalid model (${selectedModel ?? ''}) for ${planner}.`, fix: `Choose a valid model slug for ${planner} with --planner-model.` });
+        }
+      }
+    }
   } else if (credentials.failure !== null) {
     credentialFailureReported = true;
     checks.push({ name: 'Planner', ok: false, detail: credentials.failure.detail, fix: credentials.failure.fix });

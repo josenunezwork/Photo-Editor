@@ -1,6 +1,9 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { request as httpRequest } from 'node:http';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
@@ -18,6 +21,12 @@ import {
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from '../generalImageWorker/geminiImageService';
+import {
+  GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
+  GENERAL_IMAGE_PLANNER_PROVIDERS,
+  type GeneralImagePlannerProvider,
+} from '../generalImageWorker/launcherBackend';
 import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
@@ -54,7 +63,7 @@ const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 
-interface CliOptions {
+export interface CliOptions {
   readonly tasksPath: string;
   readonly outRoot: string;
   readonly only: readonly string[] | null;
@@ -65,12 +74,18 @@ interface CliOptions {
   readonly attachUri: string | null;
   readonly port: number;
   readonly budgetMicros: number;
+  readonly budgetLedgerPath: string;
+  readonly budgetScope: string | null;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
+  readonly plannerTurnTimeoutSec: number | null;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
 }
 
-function parseCliArgs(args: readonly string[]): CliOptions {
+export function parseCliArgs(args: readonly string[]): CliOptions {
   const val = (flag: string): string | null => {
     const i = args.indexOf(flag);
     return i >= 0 && args[i + 1] && !args[i + 1]!.startsWith('--') ? args[i + 1]! : null;
@@ -78,9 +93,10 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--image-cost-micros 1500000] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
+  const resolvedOutRoot = resolve(outRoot);
   const tasksPath = resolve(val('--tasks') ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
   const onlyRaw: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -93,8 +109,22 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const port = Number(val('--port') ?? '48742');
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
+  const rawBudgetLedger = val('--budget-ledger');
+  const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : join(resolvedOutRoot, 'budget-ledger.json');
+  const budgetScope = val('--budget-scope');
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
+  const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
+  const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null ? null : Number(rawPlannerTurnTimeoutSec);
+  const rawPlannerProvider = val('--planner-provider');
+  if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
+    throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
+  const plannerModel = val('--planner-model');
+  const plannerExecutable = val('--planner-executable');
+  if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
+    throw new Error('Invalid --planner-executable value; path must be absolute.');
+  }
   const rawServiceTier = val('--model-service-tier');
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
@@ -102,11 +132,21 @@ function parseCliArgs(args: readonly string[]): CliOptions {
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   if (!Number.isSafeInteger(budgetMicros) || budgetMicros < 0) throw new Error('Invalid --budget-micros value.');
   if (!Number.isSafeInteger(imageCostMicros) || imageCostMicros < 1) throw new Error('Invalid --image-cost-micros value.');
-  if (!Number.isSafeInteger(taskTimeoutSec) || taskTimeoutSec < 10) throw new Error('Invalid --task-timeout-sec value.');
+  if (!Number.isSafeInteger(taskTimeoutSec) || taskTimeoutSec < 10 || taskTimeoutSec > 7200) throw new Error('Invalid --task-timeout-sec value.');
+  if (
+    plannerTurnTimeoutSec !== null
+    && (!Number.isSafeInteger(plannerTurnTimeoutSec)
+      || plannerTurnTimeoutSec < GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC
+      || plannerTurnTimeoutSec > GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)
+  ) {
+    throw new Error(
+      `Invalid --planner-turn-timeout-sec value; integer ${String(GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC)}..${String(GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC)} expected.`,
+    );
+  }
 
   return Object.freeze({
     tasksPath,
-    outRoot: resolve(outRoot),
+    outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
     runTag: val('--run-tag'),
     dryRun: args.includes('--dry-run'),
@@ -115,10 +155,64 @@ function parseCliArgs(args: readonly string[]): CliOptions {
     attachUri: val('--attach'),
     port,
     budgetMicros,
+    budgetLedgerPath,
+    budgetScope,
     imageCostMicros,
     taskTimeoutSec,
+    plannerTurnTimeoutSec,
+    plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
+    plannerModel,
+    plannerExecutable,
     modelServiceTier: rawServiceTier,
   });
+}
+
+const runExecFile = promisify(execFile);
+
+async function resolveClaudeExecutableFallback(): Promise<string | null> {
+  const candidates = [join(homedir(), '.local', 'bin', 'claude')];
+  for (const candidate of candidates) {
+    if (await fileExists(candidate)) return candidate;
+  }
+  try {
+    const { stdout } = await runExecFile('which', ['claude'], { timeout: 5_000 });
+    const found = stdout.trim().split('\n')[0]?.trim() ?? '';
+    return found && isAbsolute(found) ? found : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildManagedEngineArgs(options: {
+  readonly port: number;
+  readonly dryRun: boolean;
+  readonly imageCostMicros: number;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
+  readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly plannerTurnTimeoutSec?: number | null;
+  readonly taskTimeoutSec?: number | null;
+}): string[] {
+  const extendWorkerTaskTimeout = options.taskTimeoutSec !== undefined
+    && options.taskTimeoutSec !== null
+    && options.taskTimeoutSec * 1000 > GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+  return [
+    'vite-node',
+    'scripts/generalImageWorker/engine.ts',
+    '--',
+    '--port',
+    String(options.port),
+    '--origin',
+    DEFAULT_ORIGIN,
+    ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
+    ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
+    ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
+    ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
+    ...(options.plannerTurnTimeoutSec ? ['--planner-turn-timeout-sec', String(options.plannerTurnTimeoutSec)] : []),
+    ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
+    ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
+  ];
 }
 
 function redactPairLine(text: string): string {
@@ -139,19 +233,16 @@ async function startManagedEngine(options: {
   readonly port: number;
   readonly dryRun: boolean;
   readonly imageCostMicros: number;
+  readonly plannerProvider: GeneralImagePlannerProvider | null;
+  readonly plannerModel: string | null;
+  readonly plannerExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly plannerTurnTimeoutSec: number | null;
+  readonly taskTimeoutSec: number;
 }): Promise<ManagedEngine> {
-  const args = [
-    'vite-node',
-    'scripts/generalImageWorker/engine.ts',
-    '--',
-    '--port',
-    String(options.port),
-    '--origin',
-    DEFAULT_ORIGIN,
-    ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
-    ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
-  ];
+  const plannerExecutable = options.plannerExecutable
+    ?? (options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
+  const args = buildManagedEngineArgs({ ...options, plannerExecutable });
 
   const child: ChildProcess = spawn('npx', args, {
     cwd: process.cwd(),
@@ -183,7 +274,7 @@ async function startManagedEngine(options: {
           resolvePair(match[1]!);
           continue;
         }
-        if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('Using ') || line.startsWith('Named ')) {
+        if (stream === 'stderr' || line.startsWith('ok') || line.startsWith('fail') || line.startsWith('PROBLEM') || line.startsWith('         Fix:') || line.startsWith('Using ') || line.startsWith('Named ')) {
           process.stdout.write(`[engine:${stream}] ${redactPairLine(line)}\n`);
         }
       }
@@ -226,6 +317,131 @@ async function startManagedEngine(options: {
   return { pairUri, workerPort: options.port, close };
 }
 
+async function bodyToBuffer(body: BodyInit | null | undefined): Promise<Buffer | null> {
+  if (body === null || body === undefined) return null;
+  if (typeof body === 'string') return Buffer.from(body, 'utf8');
+  if (body instanceof Uint8Array) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof Blob) return Buffer.from(await body.arrayBuffer());
+  throw new Error('Unsupported loopback request body type.');
+}
+
+/**
+ * Sends a loopback HTTP request to the local worker via `node:http` instead of Node's built-in undici `fetch`,
+ * whose hardcoded 300 s `headersTimeout` would otherwise abort slow planner/critic turns before their configured
+ * turn timeout (e.g. 600 s). Respects `init.signal` end-to-end.
+ */
+export async function loopbackHttpFetch(url: string, init?: RequestInit): Promise<Response> {
+  const signal = init?.signal ?? undefined;
+  if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  const parsed = new URL(url);
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const headersObj: Record<string, string> = {};
+  if (init?.headers) {
+    new Headers(init.headers).forEach((value, key) => {
+      headersObj[key] = value;
+    });
+  }
+  const payload = await bodyToBuffer(init?.body);
+  if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  if (payload !== null && !Object.keys(headersObj).some(k => k.toLowerCase() === 'content-length')) {
+    headersObj['content-length'] = String(payload.byteLength);
+  }
+
+  return await new Promise<Response>((resolveResponse, rejectResponse) => {
+    let settled = false;
+    const req = httpRequest(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : 80,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers: headersObj,
+        timeout: 0,
+      },
+      res => {
+        if (settled) {
+          res.resume();
+          return;
+        }
+        settled = true;
+        const responseHeaders = new Headers();
+        for (const [key, value] of Object.entries(res.headers)) {
+          if (Array.isArray(value)) {
+            for (const entry of value) responseHeaders.append(key, entry);
+          } else if (value !== undefined) {
+            responseHeaders.set(key, value);
+          }
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(streamController) {
+            const onAbortBody = () => {
+              const err = signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+              res.destroy();
+              try {
+                streamController.error(err);
+              } catch {
+                // Already closed or errored.
+              }
+            };
+            signal?.addEventListener('abort', onAbortBody, { once: true });
+            res.on('data', (chunk: Buffer) => {
+              try {
+                streamController.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+              } catch {
+                res.destroy();
+              }
+            });
+            res.once('end', () => {
+              signal?.removeEventListener('abort', onAbortBody);
+              try {
+                streamController.close();
+              } catch {
+                // Already closed.
+              }
+            });
+            res.once('error', err => {
+              signal?.removeEventListener('abort', onAbortBody);
+              try {
+                streamController.error(err);
+              } catch {
+                // Already errored.
+              }
+            });
+          },
+          cancel() {
+            res.destroy();
+          },
+        });
+        signal?.removeEventListener('abort', onAbortBeforeHeaders);
+        resolveResponse(new Response(stream, {
+          status: res.statusCode ?? 500,
+          statusText: res.statusMessage ?? '',
+          headers: responseHeaders,
+        }));
+      },
+    );
+
+    const onAbortBeforeHeaders = () => {
+      if (settled) return;
+      settled = true;
+      req.destroy();
+      rejectResponse(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbortBeforeHeaders, { once: true });
+    req.once('error', err => {
+      signal?.removeEventListener('abort', onAbortBeforeHeaders);
+      if (settled) return;
+      settled = true;
+      rejectResponse(err);
+    });
+    if (payload !== null) req.end(payload);
+    else req.end();
+  });
+}
+
 function installLoopbackRedirect(targetPort: number): () => void {
   const original = globalThis.fetch;
   const canonicalOrigin = `http://127.0.0.1:${DEFAULT_WORKER_PORT}`;
@@ -237,7 +453,10 @@ function installLoopbackRedirect(targetPort: number): () => void {
       url = targetOrigin + url.slice(canonicalOrigin.length);
     }
     const headers = new Headers(init?.headers);
-    if (isWorker) headers.set('Origin', DEFAULT_ORIGIN);
+    if (isWorker) {
+      headers.set('Origin', DEFAULT_ORIGIN);
+      return loopbackHttpFetch(url, { ...init, headers });
+    }
     return original(url, { ...init, headers });
   }) as typeof fetch;
   return () => {
@@ -302,8 +521,12 @@ async function runSingleTask(input: {
   readonly skipJudge: boolean;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
+  readonly plannerTurnTimeoutSec: number | null;
+  readonly modelServiceTier: 'default' | 'fast' | null;
+  readonly budgetScope: string | null;
 }): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
+  const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
   const runDir = join(outRoot, 'runs', runKey);
   const masksDir = join(runDir, 'masks');
   const candidatesDir = join(runDir, 'candidates');
@@ -576,11 +799,11 @@ async function runSingleTask(input: {
           let budgetCallId: string | null = null;
           try {
             budgetCallId = budget.reserve({
-              taskRunId: runKey,
+              taskRunId: budgetTaskKey,
               kind: 'image-edit',
               holdMicros: request.maxCostMicros,
               taskImageCap: task.paidCallCap,
-              note: `${task.id} call #${callIndex}`,
+              note: `${budgetTaskKey} call #${callIndex}`,
             });
             await budget.persist();
           } catch (error) {
@@ -703,12 +926,12 @@ async function runSingleTask(input: {
           let budgetCallId: string | null = null;
           try {
             budgetCallId = budget.reserve({
-              taskRunId: runKey,
+              taskRunId: budgetTaskKey,
               kind: 'image-variants',
               holdMicros: hold,
               taskImageCap: task.paidCallCap,
               callWeight: count,
-              note: `${task.id} variants #${callIndex}`,
+              note: `${budgetTaskKey} variants #${callIndex}`,
             });
             await budget.persist();
           } catch (error) {
@@ -804,8 +1027,10 @@ async function runSingleTask(input: {
     : undefined;
 
   const canvasStub = createQualificationCanvasStub(sourceAsset);
+  const controllerTaskTimeoutMs = Math.max(GENERAL_IMAGE_LIMITS.taskTimeoutMs, input.taskTimeoutSec * 1000);
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
+    taskTimeoutMs: controllerTaskTimeoutMs,
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 
@@ -980,6 +1205,7 @@ async function runSingleTask(input: {
         judgeResult = await runMultimodalJudge({
           task,
           runKey,
+          budgetTaskRunId: budgetTaskKey,
           source: nativeSource,
           result: resultImage,
           budget,
@@ -1015,6 +1241,8 @@ async function runSingleTask(input: {
     imageHoldMicrosPerCall: input.imageCostMicros,
     plannerProvider: status.provider,
     plannerModel: status.model,
+    modelServiceTier: input.modelServiceTier,
+    plannerTurnTimeoutSec: input.plannerTurnTimeoutSec,
     imageProvider: status.imageService?.provider ?? null,
     imageModel: status.imageService?.model ?? null,
     finalPhase: view.phase,
@@ -1066,7 +1294,7 @@ async function main(): Promise<void> {
     throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
   }
 
-  const budget = await EvalBudgetTracker.open(join(options.outRoot, 'budget-ledger.json'), options.budgetMicros);
+  const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
   process.stdout.write(
     `[eval] Loaded ${selectedTasks.length} task(s). Mode: ${options.dryRun ? 'DRY-RUN (on-device only)' : 'LIVE PAID'}. Budget: $${(budget.settledMicros() / 1_000_000).toFixed(4)} settled + $${(budget.heldMicros() / 1_000_000).toFixed(4)} held / $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
   );
@@ -1094,7 +1322,12 @@ async function main(): Promise<void> {
           port: options.port,
           dryRun: options.dryRun,
           imageCostMicros: options.imageCostMicros,
+          plannerProvider: options.plannerProvider,
+          plannerModel: options.plannerModel,
+          plannerExecutable: options.plannerExecutable,
           modelServiceTier: options.modelServiceTier,
+          plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+          taskTimeoutSec: options.taskTimeoutSec,
         });
         rawPairUri = managed.pairUri;
       }
@@ -1128,6 +1361,9 @@ async function main(): Promise<void> {
           skipJudge: options.skipJudge,
           imageCostMicros: options.imageCostMicros,
           taskTimeoutSec: options.taskTimeoutSec,
+          plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+          modelServiceTier: options.modelServiceTier,
+          budgetScope: options.budgetScope,
         });
         const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
         const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);

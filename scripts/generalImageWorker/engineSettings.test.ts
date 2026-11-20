@@ -64,6 +64,48 @@ describe('engine settings', () => {
     await writeFile(file, 'abc');
     expect(await installedPlannerProfile('claude-cli', file)).toBe('3:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
+
+  it('persists planner-model and avoids leaking provider-specific executable/model overrides across providers', () => {
+    expect(parseEngineSettings('{"planner-provider":"agy-cli","planner-model":"gemini-4-carbon-high"}')).toEqual({
+      'planner-provider': 'agy-cli', 'planner-model': 'gemini-4-carbon-high',
+    });
+    const saved = {
+      'planner-provider': 'codex-cli',
+      'planner-executable': '/opt/codex',
+      'planner-executable-profile': 'installed',
+      'planner-model': 'gpt-6.2-sol',
+      'docker-socket': '/run/d.sock',
+    } as const;
+    expect(mergeEngineSettings(['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high'], saved)).toEqual([
+      '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high', '--docker-socket', '/run/d.sock', '--planner-executable-profile', 'installed',
+    ]);
+  });
+
+  it('persists planner-turn-timeout-sec for CLI planners, omits it for API planners, and validates it in doctor', async () => {
+    expect(parseEngineSettings('{"planner-provider":"agy-cli","planner-turn-timeout-sec":600}')).toEqual({
+      'planner-provider': 'agy-cli',
+      'planner-turn-timeout-sec': '600',
+    });
+    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
+      'planner-provider': 'codex-cli',
+      'planner-turn-timeout-sec': '600',
+    });
+    const saved = { 'planner-provider': 'codex-cli', 'planner-turn-timeout-sec': '600' } as const;
+    expect(mergeEngineSettings(['--planner-provider', 'agy-cli'], saved)).toEqual([
+      '--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600',
+    ]);
+    expect(mergeEngineSettings(['--planner-provider', 'openai'], saved)).toEqual([
+      '--planner-provider', 'openai',
+    ]);
+    const valid = (await engineDoctor(['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600'], ports({ defaultAgyExecutable: '/opt/agy' }))).find(c => c.name === 'Planner');
+    expect(valid?.ok).toBe(true);
+    expect(valid?.detail).toContain('Turn timeout: 600s.');
+    const tooHigh = (await engineDoctor(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '901'], ports())).find(c => c.name === 'Planner');
+    expect(tooHigh?.ok).toBe(false);
+    expect(tooHigh?.detail).toContain('--planner-turn-timeout-sec');
+    const apiPlanner = (await engineDoctor(['--planner-provider', 'openai', '--planner-turn-timeout-sec', '600'], ports({ environment: { OPENAI_API_KEY: 'present' } }))).find(c => c.name === 'Planner');
+    expect(apiPlanner?.ok).toBe(false);
+  });
 });
 
 describe('engine startup check', () => {
@@ -132,6 +174,45 @@ describe('engine startup check', () => {
     const session = await engineDoctor(['--planner-provider', 'gemini', '--credential-source', 'photo-editor-session'], ports({ loadSessionClient: readySessionClient({ gemini: 'AIzaSyFakeSessionPlannerKey0001' }) }));
     expect(session.find(check => check.name === 'Planner')).toMatchObject({ name: 'Planner', ok: true });
     expect(engineDoctorReport(session)).not.toContain('AIzaSyFakeSessionPlannerKey0001');
+
+    const agy = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(agy).toMatchObject({ ok: true });
+    expect(agy?.detail).toContain('agy-cli at /opt/agy.');
+    expect(agy?.detail).toContain('routine=gemini-4-carbon-low/low');
+    expect(agy?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+    expect(agy?.detail).toContain('Service tier: standard (not configurable for agy-cli).');
+    expect(agy?.detail).not.toContain('Service tier: fast');
+
+    const agyOverride = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high', '--critic-reasoning-effort', 'high'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(agyOverride).toMatchObject({ ok: true });
+    expect(agyOverride?.detail).toContain('critic=gemini-4-carbon-high/high');
+
+    const badEffort = (await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'xhigh'],
+      ports(),
+    )).find(check => check.name === 'Planner');
+    expect(badEffort).toMatchObject({ ok: false });
+    expect(badEffort?.detail).toContain('--routine-reasoning-effort');
+
+    const claudeOpus = (await engineDoctor(
+      ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-model', 'claude-opus-5-5'],
+      ports(),
+    )).find(check => check.name === 'Planner');
+    expect(claudeOpus).toMatchObject({ ok: true });
+    expect(claudeOpus?.detail).toContain('claude-opus-5-5');
+
+    const invalidModel = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'INVALID MODEL'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(invalidModel).toMatchObject({ ok: false });
+    expect(invalidModel?.fix).toBeTruthy();
   });
 });
 

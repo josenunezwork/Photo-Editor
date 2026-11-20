@@ -1,0 +1,1311 @@
+/** Owns one pinned Antigravity CLI (`agy acp --stdio`) process group and removes its read-only workspace before returning. */
+import { spawn } from 'node:child_process';
+import { chmod, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import {
+  PlannerExecutableProfileError,
+  recheckClaudeExecutable,
+  verifyClaudeExecutable,
+  type VerifiedClaudeExecutable,
+} from './claudeCliProcess';
+import { CLI_PLANNER_INACTIVITY_TIMEOUT_MS } from './cliPlannerRetry';
+import {
+  AGY_ACP_ID_INITIALIZE,
+  AGY_ACP_ID_PROMPT,
+  AGY_ACP_ID_SESSION_NEW,
+  AGY_ACP_ID_SET_EFFORT,
+  AGY_ACP_ID_SET_MODEL,
+  type AgyAcpExpectedIds,
+  type AgyPromptBlock,
+} from './agyCliProtocol';
+
+export type { VerifiedClaudeExecutable } from './claudeCliProcess';
+
+/** Abort a silent Antigravity CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming turns are never cut short. */
+export const AGY_CLI_INACTIVITY_TIMEOUT_MS = CLI_PLANNER_INACTIVITY_TIMEOUT_MS;
+
+export interface AgyCliExecutableProfile {
+  readonly version: string;
+  readonly versionLine: string;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+
+/** Pinned installed `agy` build (1.5.13); another build requires an explicit `--planner-executable-profile`. */
+export const AGY_CLI_PROFILE: AgyCliExecutableProfile = Object.freeze({
+  version: '1.5.13',
+  versionLine: '1.5.13',
+  bytes: 227_120_336,
+  sha256: '3f669d53b6a9807b161c327bf6ce33cdd24ecbf3026edcbb7347c004d1a2d9f2',
+});
+
+export const AGY_CLI_DEFAULT_EXECUTABLE = join(homedir(), '.local', 'bin', 'agy');
+export const AGY_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max'] as const);
+export type AgyCliEffort = typeof AGY_CLI_EFFORTS[number];
+
+const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
+const MAX_STDOUT = 4 * 1024 * 1024;
+const MAX_STDERR = 256 * 1024;
+
+/** Resolves as soon as `promise` settles or `deadline` (performance.now() clock) arrives, clearing its timer immediately. */
+function waitUntilOrSettled(promise: Promise<unknown>, deadline: number): Promise<void> {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, remaining);
+    promise.then(finish, finish);
+  });
+}
+
+/**
+ * Waits event-driven for the child's `close` event up to `deadline`, then confirms the detached process group is absent.
+ * Only when an orphan grandchild outlives the direct child does it check `groupAbsent` with a short bounded backoff.
+ */
+async function waitForChildCollection(
+  isClosed: () => boolean,
+  closePromise: Promise<void>,
+  pid: number | null,
+  deadline: number,
+): Promise<boolean> {
+  if (!isClosed()) {
+    await waitUntilOrSettled(closePromise, deadline);
+  }
+  if (!isClosed()) return false;
+  if (pid === null) return true;
+  let stepMs = 2;
+  while (!groupAbsent(pid)) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return false;
+    await new Promise<void>(resolve => setTimeout(resolve, Math.min(stepMs, remaining)));
+    stepMs = Math.min(10, stepMs * 2);
+  }
+  return true;
+}
+
+function active(signal: AbortSignal, deadline: number): void {
+  if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.');
+}
+function groupAbsent(pid: number): boolean {
+  try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; }
+}
+function killGroup(pid: number, signal: NodeJS.Signals): void {
+  try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); }
+}
+
+/**
+ * Allow-listed environment: no provider API keys, no NODE_OPTIONS, no terminal colour codes,
+ * and background auto-updates frozen so the pinned executable cannot mutate mid-run.
+ */
+function environment(): NodeJS.ProcessEnv {
+  const value: NodeJS.ProcessEnv = {};
+  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) {
+    if (process.env[key] !== undefined) value[key] = process.env[key];
+  }
+  return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
+}
+
+export class AgyCliCleanupUncertainError extends Error {
+  constructor() {
+    super('The planner version process could not be collected.');
+    this.name = 'AgyCliCleanupUncertainError';
+  }
+}
+
+export async function verifyAgyExecutable(
+  path: string,
+  signal: AbortSignal,
+  deadline: number,
+  profile: AgyCliExecutableProfile = AGY_CLI_PROFILE,
+): Promise<VerifiedClaudeExecutable> {
+  const verified = await verifyClaudeExecutable(path, signal, deadline, profile);
+  await recheckClaudeExecutable(verified, signal, deadline);
+  const now = performance.now();
+  const probeDeadline = Math.min(deadline, now + 5000);
+  const remaining = probeDeadline - now;
+  if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
+  const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
+  const child = spawn(verified.path, ['--version'], { env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  let size = 0;
+  let closed = false;
+  let code: number | null = null;
+  let failed = false;
+  let resolveClose!: () => void;
+  const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+  let resolveWork!: () => void;
+  const workPromise = new Promise<void>(resolve => { resolveWork = resolve; });
+  const onAbort = () => resolveWork();
+  child.stdout.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= 1024) output += chunk.toString('utf8');
+    else { failed = true; resolveWork(); }
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > 1024) { failed = true; resolveWork(); }
+  });
+  child.once('error', () => {
+    failed = true;
+    if (child.pid === undefined) { closed = true; resolveClose(); }
+    resolveWork();
+  });
+  child.once('close', value => {
+    closed = true;
+    code = value;
+    resolveClose();
+    resolveWork();
+  });
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    if (!closed && !failed && !signal.aborted) {
+      await waitUntilOrSettled(workPromise, workEnd);
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+  const pid = child.pid ?? null;
+  if (pid !== null && !groupAbsent(pid)) {
+    try { killGroup(pid, 'SIGTERM'); } catch { failed = true; }
+    const termEnd = Math.min(probeDeadline - 50, performance.now() + Math.min(250, Math.max(0, (probeDeadline - performance.now()) / 2)));
+    await waitForChildCollection(() => closed, closePromise, pid, termEnd);
+    if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { failed = true; }
+  }
+  const collected = await waitForChildCollection(() => closed, closePromise, pid, probeDeadline);
+  if (!collected) throw new AgyCliCleanupUncertainError();
+  if (failed || signal.aborted || performance.now() >= workEnd || code !== 0) throw new Error('The planner executable version is not approved.');
+  if (output !== profile.versionLine + '\n') {
+    throw new PlannerExecutableProfileError(
+      'The planner executable version is not approved.',
+      verified.path,
+      profile.bytes,
+      profile.sha256,
+      ` It reports ${JSON.stringify(output.trim().slice(0, 80))}; approved is ${JSON.stringify(profile.versionLine)}.`,
+    );
+  }
+  return verified;
+}
+
+/** Fixed argument vector: ACP stdio server with OS sandbox enabled, default customizations and telemetry off, and never --dangerously-skip-permissions. */
+export function agyCliArguments(input: Readonly<{ model: string; effort: AgyCliEffort }>): string[] {
+  if (!MODEL_PATTERN.test(input.model) || !AGY_CLI_EFFORTS.includes(input.effort)) {
+    throw new Error('Invalid planner process configuration.');
+  }
+  return ['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry'];
+}
+
+export interface AgyProcessReceipt {
+  readonly pid: number | null;
+  readonly exitCode: number | null;
+  readonly seconds: number;
+  readonly stdoutBytes: number;
+  readonly stderrBytes: number;
+  readonly signalFailures: number;
+  readonly groupAbsent: boolean;
+  readonly workspaceRemoved: boolean;
+  readonly retainedWorkspace: string | null;
+  readonly permissionDenials: number;
+  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | null;
+}
+
+export interface AgyProcessResult {
+  readonly stdout: Uint8Array;
+  readonly receipt: AgyProcessReceipt;
+  readonly expectedIds?: AgyAcpExpectedIds;
+  readonly notSignedIn?: true;
+  readonly usageLimited?: true;
+}
+
+export interface AgyAcpRunner {
+  runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
+  close(): Promise<void>;
+}
+
+export interface AgyProcessInput {
+  readonly executable: VerifiedClaudeExecutable;
+  readonly model: string;
+  readonly effort: AgyCliEffort;
+  readonly systemAppend: string;
+  readonly promptBlocks: readonly AgyPromptBlock[];
+  /** performance.now() clock; work stops 4 s early so TERM/KILL collection and workspace removal fit inside it. */
+  readonly deadline: number;
+  /** Maximum silence on the ACP output stream before treating the turn as hung (default AGY_CLI_INACTIVITY_TIMEOUT_MS). */
+  readonly inactivityTimeoutMs?: number;
+  readonly onStart?: (pid: number) => unknown;
+  readonly beforeDispatch?: () => void;
+}
+
+function findConfigOption(configOptions: unknown, id: string): { currentValue?: string; values: string[] } | null {
+  if (!Array.isArray(configOptions)) return null;
+  for (const item of configOptions) {
+    if (!isRecord(item) || item.id !== id) continue;
+    const options = Array.isArray(item.options) ? item.options : [];
+    const values = options.flatMap(opt => (isRecord(opt) && typeof opt.value === 'string' ? [opt.value] : []));
+    return {
+      currentValue: typeof item.currentValue === 'string' ? item.currentValue : undefined,
+      values,
+    };
+  }
+  return null;
+}
+
+function rejectPermissionResponse(id: unknown, params: unknown): string {
+  const options = isRecord(params) && Array.isArray(params.options) ? params.options : [];
+  let denyOptionId: string | null = null;
+  for (const opt of options) {
+    if (!isRecord(opt) || typeof opt.optionId !== 'string') continue;
+    if (opt.kind === 'reject_always' || opt.kind === 'reject_once') {
+      denyOptionId = opt.optionId;
+      if (opt.kind === 'reject_once') break;
+    }
+  }
+  const outcome = denyOptionId !== null
+    ? { outcome: 'selected', optionId: denyOptionId }
+    : { outcome: 'cancelled' };
+  return JSON.stringify({ jsonrpc: '2.0', id, result: { outcome } }) + '\n';
+}
+
+function selectThoughtLevel(values: readonly string[], requested: AgyCliEffort): string | null {
+  if (values.includes(requested)) return requested;
+  const requestedRank = AGY_CLI_EFFORTS.indexOf(requested);
+  const ranked = values
+    .filter((v): v is AgyCliEffort => (AGY_CLI_EFFORTS as readonly string[]).includes(v))
+    .sort((a, b) => AGY_CLI_EFFORTS.indexOf(a) - AGY_CLI_EFFORTS.indexOf(b));
+  if (ranked.length === 0) return null;
+  for (const candidate of ranked) {
+    if (AGY_CLI_EFFORTS.indexOf(candidate) >= requestedRank) return candidate;
+  }
+  return ranked[ranked.length - 1]!;
+}
+
+async function removeWorkspaceBounded(workspace: string, deadline: number): Promise<boolean> {
+  const remaining = Math.max(0, deadline - performance.now());
+  let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      chmod(workspace, 0o700)
+        .catch(() => undefined)
+        .then(() => rm(workspace, { recursive: true, force: false }))
+        .then(() => true, () => false),
+      new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), remaining); }),
+    ]);
+  } finally {
+    if (cleanupTimer !== undefined) clearTimeout(cleanupTimer);
+  }
+}
+
+function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean }> {
+  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
+  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
+  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
+  return { notSignedIn, usageLimited };
+}
+
+/** Runs one closed ACP turn against an empty read-only workspace, denying any tool permission request immediately. */
+export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
+  active(signal, input.deadline);
+  const inactivityTimeoutMs = input.inactivityTimeoutMs ?? AGY_CLI_INACTIVITY_TIMEOUT_MS;
+  if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) {
+    throw new Error('Invalid planner process configuration.');
+  }
+  const args = agyCliArguments({ model: input.model, effort: input.effort });
+  const start = performance.now();
+  const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-'));
+  let child: ReturnType<typeof spawn> | null = null;
+  let pid: number | null = null;
+  let exitCode: number | null = null;
+  let closed = false;
+  let absent = true;
+  let removed = false;
+  let stdoutBytes = 0;
+  let stderrBytes = 0;
+  let signalFailures = 0;
+  let permissionDenials = 0;
+  let failure: AgyProcessReceipt['failure'] = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+  let promptDone = false;
+  let protocolErrored = false;
+  let sessionId: string | null = null;
+  const stdoutChunks: Buffer[] = [];
+  const stderrChunks: Buffer[] = [];
+  let errorText = '';
+  let resolveClose!: () => void;
+  const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+  let resolveWork!: () => void;
+  const workPromise = new Promise<void>(resolve => { resolveWork = resolve; });
+
+  const clearInactivity = () => {
+    if (inactivityTimer !== null) {
+      clearTimeout(inactivityTimer);
+      inactivityTimer = null;
+    }
+  };
+
+  const sendCancelIfActive = () => {
+    if (sessionId !== null && child?.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+      try {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } }) + '\n');
+      } catch { /* Best-effort cancel before group teardown. */ }
+    }
+  };
+
+  const stop = (reason: NonNullable<AgyProcessReceipt['failure']>) => {
+    failure ??= reason;
+    clearInactivity();
+    if (reason === 'aborted' || reason === 'deadline' || reason === 'inactivity') sendCancelIfActive();
+    if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+    resolveWork();
+  };
+  const armInactivity = () => {
+    clearInactivity();
+    if (failure === null && !promptDone && !protocolErrored) {
+      inactivityTimer = setTimeout(() => stop('inactivity'), inactivityTimeoutMs);
+    }
+  };
+  const abort = () => stop('aborted');
+  const workEnd = input.deadline - 4000;
+
+  try {
+    // Empty workspace made read-only before launch so neither the agent nor any sandboxed helper can write into cwd.
+    await chmod(workspace, 0o500);
+    await recheckClaudeExecutable(input.executable, signal, workEnd);
+    input.beforeDispatch?.();
+    active(signal, workEnd);
+
+    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
+    pid = child.pid ?? null;
+    absent = false;
+    if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
+
+    const sendJson = (payload: Record<string, unknown>) => {
+      if (!child?.stdin || child.stdin.destroyed || child.stdin.writableEnded) return;
+      child.stdin.write(JSON.stringify(payload) + '\n');
+    };
+
+    let lineBuffer = '';
+    let latestConfigOptions: unknown = null;
+
+    const sendPrompt = () => {
+      if (sessionId === null) { protocolErrored = true; clearInactivity(); child?.stdin?.end(); resolveWork(); return; }
+      sendJson({
+        jsonrpc: '2.0',
+        id: AGY_ACP_ID_PROMPT,
+        method: 'session/prompt',
+        params: {
+          sessionId,
+          prompt: input.promptBlocks,
+        },
+      });
+    };
+
+    const advanceAfterModel = () => {
+      const thoughtOpt = findConfigOption(latestConfigOptions, 'thought_level');
+      const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
+      if (sessionId !== null && thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
+        sendJson({
+          jsonrpc: '2.0',
+          id: AGY_ACP_ID_SET_EFFORT,
+          method: 'session/set_config_option',
+          params: { sessionId, configId: 'thought_level', value: targetEffort },
+        });
+      } else {
+        sendPrompt();
+      }
+    };
+
+    const handleLine = (line: string) => {
+      if (!line.trim()) return;
+      let msg: unknown;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (!isRecord(msg)) return;
+
+      if (msg.method === 'session/request_permission' && msg.id !== undefined) {
+        permissionDenials += 1;
+        if (child?.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+          child.stdin.write(rejectPermissionResponse(msg.id, msg.params));
+        }
+        return;
+      }
+
+      if (msg.method === 'session/update' && isRecord(msg.params) && isRecord(msg.params.update)) {
+        if (msg.params.update.sessionUpdate === 'config_option_update') {
+          latestConfigOptions = msg.params.update.configOptions;
+        }
+        return;
+      }
+
+      if (msg.error !== undefined) {
+        protocolErrored = true;
+        clearInactivity();
+        errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
+        child?.stdin?.end();
+        resolveWork();
+        return;
+      }
+
+      if (msg.id === AGY_ACP_ID_INITIALIZE && isRecord(msg.result)) {
+        // Pinned agy 1.5.13 parses _meta.disableBuiltInTools as a bool but logs that the default agent does not support
+        // disabling built-in tools yet and keeps them; read-only isolation remains enforced by --sandbox, 0o500 cwd,
+        // mcpServers: [], immediate permission denial, and stream admission rejecting any tool_call.
+        sendJson({
+          jsonrpc: '2.0',
+          id: AGY_ACP_ID_SESSION_NEW,
+          method: 'session/new',
+          params: {
+            cwd: workspace,
+            mcpServers: [],
+            _meta: {
+              antigravity: {
+                systemPrompt: { append: input.systemAppend },
+              },
+            },
+          },
+        });
+        return;
+      }
+
+      if (msg.id === AGY_ACP_ID_SESSION_NEW && isRecord(msg.result)) {
+        if (typeof msg.result.sessionId !== 'string' || !msg.result.sessionId) {
+          protocolErrored = true;
+          clearInactivity();
+          child?.stdin?.end();
+          resolveWork();
+          return;
+        }
+        sessionId = msg.result.sessionId;
+        latestConfigOptions = msg.result.configOptions;
+        sendJson({
+          jsonrpc: '2.0',
+          id: AGY_ACP_ID_SET_MODEL,
+          method: 'session/set_model',
+          params: { sessionId, modelId: input.model },
+        });
+        return;
+      }
+
+      if (msg.id === AGY_ACP_ID_SET_MODEL) {
+        // Do not switch into mode='plan': agy's /plan prompt tells the model to explore the workspace and ask questions,
+        // directly conflicting with our JSON-only, zero-tool contract.
+        advanceAfterModel();
+        return;
+      }
+
+      if (msg.id === AGY_ACP_ID_SET_EFFORT) {
+        sendPrompt();
+        return;
+      }
+
+      if (msg.id === AGY_ACP_ID_PROMPT) {
+        promptDone = true;
+        clearInactivity();
+        child?.stdin?.end();
+        resolveWork();
+      }
+    };
+
+    child.once('close', code => { exitCode = code; closed = true; clearInactivity(); resolveClose(); resolveWork(); });
+    child.once('error', () => { if (pid === null) { closed = true; resolveClose(); } stop('spawn-error'); });
+    child.stdin!.on('error', () => { if (!promptDone && !protocolErrored) stop('stdin-error'); });
+    child.stdout!.on('data', (chunk: Buffer) => {
+      if (chunk.length > 0 && failure === null && !promptDone) armInactivity();
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > MAX_STDOUT) { stop('output-limit'); return; }
+      stdoutChunks.push(Buffer.from(chunk));
+      lineBuffer += chunk.toString('utf8');
+      const lines = lineBuffer.split(/\r?\n/);
+      lineBuffer = lines.pop() ?? '';
+      for (const line of lines) handleLine(line);
+    });
+    child.stderr!.on('data', (chunk: Buffer) => {
+      stderrBytes += chunk.length;
+      if (stderrBytes > MAX_STDERR) { stop('output-limit'); return; }
+      stderrChunks.push(Buffer.from(chunk));
+    });
+
+    signal.addEventListener('abort', abort, { once: true });
+    timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
+    armInactivity();
+
+    if (signal.aborted) {
+      abort();
+    } else {
+      sendJson({
+        jsonrpc: '2.0',
+        id: AGY_ACP_ID_INITIALIZE,
+        method: 'initialize',
+        params: { protocolVersion: 1, clientCapabilities: {} },
+      });
+    }
+
+    if (!closed && !promptDone && !protocolErrored && failure === null) {
+      await waitUntilOrSettled(workPromise, workEnd);
+    }
+    if ((promptDone || protocolErrored) && !closed && failure === null) {
+      // Allow the stdio ACP server a brief window to exit cleanly on stdin EOF before group teardown.
+      const graceEnd = Math.min(performance.now() + 500, workEnd);
+      await waitUntilOrSettled(closePromise, graceEnd);
+    }
+    if (!closed && !promptDone && !protocolErrored && failure === null) stop('deadline');
+  } catch {
+    failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error';
+  } finally {
+    if (timer) clearTimeout(timer);
+    clearInactivity();
+    signal.removeEventListener('abort', abort);
+    if (child) {
+      if (pid !== null && !groupAbsent(pid)) {
+        try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+        const termEnd = Math.min(performance.now() + 3000, input.deadline - 500);
+        await waitForChildCollection(() => closed, closePromise, pid, termEnd);
+        if (!groupAbsent(pid)) try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
+      }
+      const collectEnd = Math.min(performance.now() + 500, input.deadline);
+      absent = await waitForChildCollection(() => closed, closePromise, pid, collectEnd);
+    }
+    if (absent) {
+      removed = await removeWorkspaceBounded(workspace, input.deadline);
+    }
+    if (!absent || !removed) failure = 'cleanup-uncertain';
+    else if (signal.aborted) failure = 'aborted';
+    else if (performance.now() >= input.deadline) failure ??= 'deadline';
+    else if (protocolErrored && failure === null) failure = 'protocol-error';
+  }
+
+  // An ACP stdio server normally stays resident until stdin EOF or SIGTERM; once the prompt response arrived cleanly,
+  // a signal-terminated shutdown (exitCode === null) is expected after group collection succeeds.
+  const succeeded = failure === null && promptDone && (exitCode === 0 || exitCode === null);
+  const receipt: AgyProcessReceipt = Object.freeze({
+    pid,
+    exitCode: succeeded && exitCode === null ? 0 : exitCode,
+    seconds: (performance.now() - start) / 1000,
+    stdoutBytes,
+    stderrBytes,
+    signalFailures,
+    groupAbsent: absent,
+    workspaceRemoved: removed,
+    retainedWorkspace: removed ? null : workspace,
+    permissionDenials,
+    failure,
+  });
+
+  const combinedDiag = !succeeded
+    ? `${errorText} ${Buffer.concat(stderrChunks).subarray(0, 16_384).toString('utf8')}`
+    : '';
+  const { notSignedIn, usageLimited } = succeeded
+    ? { notSignedIn: false, usageLimited: false }
+    : classifyFailureDiagnostics(combinedDiag);
+
+  return Object.freeze({
+    stdout: succeeded ? Buffer.concat(stdoutChunks) : new Uint8Array(),
+    receipt,
+    ...(notSignedIn ? { notSignedIn: true as const } : {}),
+    ...(usageLimited ? { usageLimited: true as const } : {}),
+  });
+}
+
+interface PendingRpcEntry {
+  readonly resolve: (value: Readonly<{ msg: Record<string, unknown>; rawLine: string }>) => void;
+  readonly reject: (error: Error) => void;
+  readonly onSync?: (msg: Record<string, unknown>, rawLine: string) => void;
+}
+
+interface WarmTurnState {
+  readonly frames: string[];
+  stdoutBytes: number;
+  permissionDenials: number;
+  sessionId: string | null;
+  latestConfigOptions: unknown;
+  promptDone: boolean;
+  failure: AgyProcessReceipt['failure'];
+  errorText: string;
+  onActivity?: () => void;
+  failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
+}
+
+interface WarmAcpServer {
+  readonly executable: VerifiedClaudeExecutable;
+  readonly serverWorkspace: string;
+  readonly child: ReturnType<typeof spawn>;
+  readonly pid: number | null;
+  readonly closePromise: Promise<void>;
+  readonly resolveClose: () => void;
+  exitCode: number | null;
+  closed: boolean;
+  broken: boolean;
+  brokenReason: NonNullable<AgyProcessReceipt['failure']> | null;
+  nextId: number;
+  initFrameLine: string | null;
+  stderrTail: string;
+  stderrBytes: number;
+  readonly pending: Map<number, PendingRpcEntry>;
+  readonly sessions: Map<string, WarmTurnState>;
+  readonly turns: Set<WarmTurnState>;
+  teardownPromise: Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> | null;
+}
+
+const WARM_SESSION_CLOSE_TIMEOUT_MS = 2000;
+const MAX_STDERR_TAIL_CHARS = 16_384;
+
+/**
+ * Keeps one warm `agy acp --stdio` server process per worker and serves each turn in its own fresh ACP session
+ * (`session/new` -> `session/set_model` -> optional `thought_level` -> `session/prompt` -> `session/close`).
+ * Updates and permission requests are routed strictly by `sessionId`, aborts send `session/cancel`, and protocol
+ * errors or hangs tear down and respawn the warm server cleanly.
+ */
+export function createAgyAcpWarmRunner(): AgyAcpRunner {
+  let currentServer: WarmAcpServer | null = null;
+  let startingServer: Promise<WarmAcpServer> | null = null;
+  let runnerClosed = false;
+  const runnerAbort = new AbortController();
+
+  const sendRaw = (server: WarmAcpServer, text: string): boolean => {
+    if (server.closed || server.broken || !server.child.stdin || server.child.stdin.destroyed || server.child.stdin.writableEnded) {
+      return false;
+    }
+    try {
+      server.child.stdin.write(text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const failServer = (server: WarmAcpServer, reason: NonNullable<AgyProcessReceipt['failure']>) => {
+    if (!server.broken) {
+      server.broken = true;
+      server.brokenReason = reason;
+    }
+    const err = new Error(`ACP server failed: ${reason}`);
+    for (const entry of server.pending.values()) entry.reject(err);
+    server.pending.clear();
+    for (const turn of server.turns) turn.failTurn?.(reason);
+  };
+
+  const teardownServer = (
+    server: WarmAcpServer,
+    deadline: number,
+  ): Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> => {
+    if (server.teardownPromise) return server.teardownPromise;
+    server.broken = true;
+    if (currentServer === server) currentServer = null;
+    server.teardownPromise = (async () => {
+      let signalFailures = 0;
+      const pid = server.pid;
+      try {
+        if (server.child.stdin && !server.child.stdin.destroyed && !server.child.stdin.writableEnded) {
+          server.child.stdin.end();
+        }
+      } catch { /* Ignore stdin close error during teardown. */ }
+      if (!server.closed && server.brokenReason !== 'output-limit') {
+        const graceEnd = Math.min(performance.now() + 250, deadline - 1000);
+        await waitUntilOrSettled(server.closePromise, graceEnd);
+      }
+      if (pid !== null && !groupAbsent(pid)) {
+        try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+        const termEnd = Math.min(performance.now() + 2500, deadline - 500);
+        await waitForChildCollection(() => server.closed, server.closePromise, pid, termEnd);
+        if (!groupAbsent(pid)) {
+          try { killGroup(pid, 'SIGKILL'); } catch { signalFailures += 1; }
+        }
+      }
+      const collectEnd = Math.min(performance.now() + 500, deadline);
+      const absent = await waitForChildCollection(() => server.closed, server.closePromise, pid, collectEnd);
+      const workspaceRemoved = absent ? await removeWorkspaceBounded(server.serverWorkspace, Math.max(deadline, performance.now() + 500)) : false;
+      return Object.freeze({ groupAbsent: absent, workspaceRemoved, signalFailures });
+    })();
+    return server.teardownPromise;
+  };
+
+  const sendRpc = (
+    server: WarmAcpServer,
+    method: string,
+    params: Record<string, unknown>,
+    options: Readonly<{ onSync?: (msg: Record<string, unknown>, rawLine: string) => void; timeoutMs?: number; signal?: AbortSignal }> = {},
+  ): Readonly<{ id: number; promise: Promise<Readonly<{ msg: Record<string, unknown>; rawLine: string }>> }> => {
+    const id = server.nextId++;
+    const promise = new Promise<Readonly<{ msg: Record<string, unknown>; rawLine: string }>>((resolve, reject) => {
+      if (server.broken || server.closed) {
+        reject(new Error('ACP server is not running.'));
+        return;
+      }
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+        options.signal?.removeEventListener('abort', onAbort);
+      };
+      const finishResolve = (value: Readonly<{ msg: Record<string, unknown>; rawLine: string }>) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const onAbort = () => {
+        server.pending.delete(id);
+        finishReject(new Error('aborted'));
+      };
+      if (options.signal) {
+        if (options.signal.aborted) {
+          finishReject(new Error('aborted'));
+          return;
+        }
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (options.timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          server.pending.delete(id);
+          finishReject(new Error('timeout'));
+        }, Math.max(0, options.timeoutMs));
+      }
+      server.pending.set(id, { resolve: finishResolve, reject: finishReject, onSync: options.onSync });
+      const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
+      if (!sendRaw(server, payload)) {
+        server.pending.delete(id);
+        finishReject(new Error('stdin-error'));
+      }
+    });
+    return { id, promise };
+  };
+
+  const spawnAndInitialize = async (
+    executable: VerifiedClaudeExecutable,
+    args: readonly string[],
+    deadline: number,
+    signal: AbortSignal,
+  ): Promise<WarmAcpServer> => {
+    const serverWorkspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-srv-'));
+    await chmod(serverWorkspace, 0o500);
+    const child = spawn(executable.path, [...args], {
+      cwd: serverWorkspace,
+      env: environment(),
+      detached: true,
+      stdio: 'pipe',
+    });
+    let resolveClose!: () => void;
+    const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
+    const server: WarmAcpServer = {
+      executable,
+      serverWorkspace,
+      child,
+      pid: child.pid ?? null,
+      closePromise,
+      resolveClose,
+      exitCode: null,
+      closed: false,
+      broken: false,
+      brokenReason: null,
+      nextId: AGY_ACP_ID_INITIALIZE,
+      initFrameLine: null,
+      stderrTail: '',
+      stderrBytes: 0,
+      pending: new Map(),
+      sessions: new Map(),
+      turns: new Set(),
+      teardownPromise: null,
+    };
+
+    let lineBuffer = '';
+    const handleLine = (line: string) => {
+      if (!line.trim()) return;
+      let msg: unknown;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        failServer(server, 'protocol-error');
+        return;
+      }
+      if (!isRecord(msg) || msg.jsonrpc !== '2.0') {
+        failServer(server, 'protocol-error');
+        return;
+      }
+
+      if (msg.method === 'session/request_permission' && msg.id !== undefined) {
+        // Deny every permission request immediately, regardless of session state.
+        sendRaw(server, rejectPermissionResponse(msg.id, msg.params));
+        const sid = isRecord(msg.params) && typeof msg.params.sessionId === 'string' ? msg.params.sessionId : null;
+        const turn = sid ? server.sessions.get(sid) : undefined;
+        if (turn && !turn.promptDone) {
+          turn.permissionDenials += 1;
+          const bytes = Buffer.byteLength(line) + 1;
+          turn.stdoutBytes += bytes;
+          if (turn.stdoutBytes > MAX_STDOUT) {
+            turn.failTurn?.('output-limit');
+          } else {
+            turn.frames.push(line);
+            turn.onActivity?.();
+          }
+        }
+        return;
+      }
+
+      if (msg.method === 'session/update') {
+        const params = isRecord(msg.params) ? msg.params : null;
+        const sid = params && typeof params.sessionId === 'string' ? params.sessionId : null;
+        // Strict session routing: updates are delivered only to the turn owning `params.sessionId`.
+        const turn = sid ? server.sessions.get(sid) : undefined;
+        if (!turn || turn.promptDone) return;
+        const bytes = Buffer.byteLength(line) + 1;
+        turn.stdoutBytes += bytes;
+        if (turn.stdoutBytes > MAX_STDOUT) {
+          turn.failTurn?.('output-limit');
+          return;
+        }
+        turn.frames.push(line);
+        turn.onActivity?.();
+        if (params && isRecord(params.update) && params.update.sessionUpdate === 'config_option_update') {
+          turn.latestConfigOptions = params.update.configOptions;
+        }
+        return;
+      }
+
+      if (typeof msg.method === 'string') {
+        if (msg.id !== undefined) {
+          sendRaw(server, JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not supported' } }) + '\n');
+        }
+        const sid = isRecord(msg.params) && typeof msg.params.sessionId === 'string' ? msg.params.sessionId : null;
+        const turn = sid ? server.sessions.get(sid) : undefined;
+        if (turn && !turn.promptDone) {
+          turn.frames.push(line);
+          turn.failTurn?.('protocol-error');
+        }
+        return;
+      }
+
+      if (typeof msg.id === 'number') {
+        const entry = server.pending.get(msg.id);
+        if (!entry) return;
+        server.pending.delete(msg.id);
+        entry.onSync?.(msg, line);
+        entry.resolve({ msg, rawLine: line });
+      }
+    };
+
+    child.once('close', code => {
+      server.exitCode = code;
+      server.closed = true;
+      server.resolveClose();
+      failServer(server, server.brokenReason ?? 'protocol-error');
+    });
+    child.once('error', () => {
+      if (server.pid === null) {
+        server.closed = true;
+        server.resolveClose();
+      }
+      failServer(server, 'spawn-error');
+    });
+    child.stdin!.on('error', () => {
+      if (!server.closed) failServer(server, 'stdin-error');
+    });
+    child.stdout!.on('data', (chunk: Buffer) => {
+      lineBuffer += chunk.toString('utf8');
+      if (Buffer.byteLength(lineBuffer) > MAX_STDOUT) {
+        lineBuffer = '';
+        failServer(server, 'output-limit');
+        return;
+      }
+      const lines = lineBuffer.split(/\r?\n/);
+      lineBuffer = lines.pop() ?? '';
+      for (const line of lines) handleLine(line);
+    });
+    child.stderr!.on('data', (chunk: Buffer) => {
+      server.stderrBytes += chunk.length;
+      const appended = server.stderrTail + chunk.toString('utf8');
+      server.stderrTail = appended.length > MAX_STDERR_TAIL_CHARS ? appended.slice(-MAX_STDERR_TAIL_CHARS) : appended;
+    });
+
+    try {
+      const initTimeout = Math.max(500, deadline - performance.now() - 4000);
+      const initSignal = AbortSignal.any([signal, runnerAbort.signal]);
+      const { promise } = sendRpc(
+        server,
+        'initialize',
+        { protocolVersion: 1, clientCapabilities: {} },
+        { timeoutMs: initTimeout, signal: initSignal },
+      );
+      const { msg, rawLine } = await promise;
+      if (msg.error !== undefined || !isRecord(msg.result)) {
+        const errText = msg.error !== undefined ? JSON.stringify(msg.error).slice(0, 512) : 'invalid initialize result';
+        server.stderrTail = `${errText} ${server.stderrTail}`.slice(0, MAX_STDERR_TAIL_CHARS);
+        failServer(server, 'protocol-error');
+        await teardownServer(server, Math.max(deadline, performance.now() + 3000));
+        throw new Error(`initialize:${errText}`);
+      }
+      server.initFrameLine = rawLine;
+      return server;
+    } catch (error) {
+      await teardownServer(server, Math.max(deadline, performance.now() + 3000));
+      const detail = error instanceof Error ? error.message : '';
+      const combined = `${detail} ${server.stderrTail}`.trim();
+      throw new Error(detail.startsWith('initialize:') ? `initialize:${combined.slice('initialize:'.length)}` : `boot:${combined}`);
+    }
+  };
+
+  const ensureServer = async (
+    executable: VerifiedClaudeExecutable,
+    args: readonly string[],
+    deadline: number,
+    signal: AbortSignal,
+  ): Promise<WarmAcpServer> => {
+    if (runnerClosed) throw new Error('ACP runner is closed.');
+    if (startingServer) {
+      try {
+        const ready = await startingServer;
+        if (!ready.broken && !ready.closed && ready.executable.identity === executable.identity) {
+          return ready;
+        }
+      } catch { /* Fall through to spawn a fresh server. */ }
+    }
+    if (currentServer && !currentServer.broken && !currentServer.closed && currentServer.executable.identity === executable.identity) {
+      return currentServer;
+    }
+    if (currentServer) {
+      await teardownServer(currentServer, Math.max(deadline, performance.now() + 3000));
+      currentServer = null;
+    }
+    const boot = spawnAndInitialize(executable, args, deadline, signal);
+    startingServer = boot;
+    try {
+      const server = await boot;
+      if (runnerClosed) {
+        await teardownServer(server, performance.now() + 3000);
+        throw new Error('ACP runner is closed.');
+      }
+      currentServer = server;
+      return server;
+    } finally {
+      if (startingServer === boot) startingServer = null;
+    }
+  };
+
+  return {
+    async runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
+      active(signal, input.deadline);
+      const inactivityTimeoutMs = input.inactivityTimeoutMs ?? AGY_CLI_INACTIVITY_TIMEOUT_MS;
+      if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) {
+        throw new Error('Invalid planner process configuration.');
+      }
+      const args = agyCliArguments({ model: input.model, effort: input.effort });
+      const start = performance.now();
+      const workEnd = input.deadline - 4000;
+      const turnWorkspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-turn-'));
+      let server: WarmAcpServer | null = null;
+      let pid: number | null = null;
+      let removed = false;
+      let groupOk = true;
+      let signalFailures = 0;
+      let expectedIds: AgyAcpExpectedIds | undefined;
+      let turnTimer: ReturnType<typeof setTimeout> | null = null;
+      let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+      const turnAbort = new AbortController();
+      const turn: WarmTurnState = {
+        frames: [],
+        stdoutBytes: 0,
+        permissionDenials: 0,
+        sessionId: null,
+        latestConfigOptions: null,
+        promptDone: false,
+        failure: null,
+        errorText: '',
+      };
+
+      const clearInactivity = () => {
+        if (inactivityTimer !== null) {
+          clearTimeout(inactivityTimer);
+          inactivityTimer = null;
+        }
+      };
+
+      const cancelTurn = (reason: NonNullable<AgyProcessReceipt['failure']>) => {
+        clearInactivity();
+        if (turn.failure === null) turn.failure = reason;
+        if (turn.sessionId !== null && server && !server.broken && !server.closed) {
+          sendRaw(server, JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: turn.sessionId } }) + '\n');
+        }
+        if (!turnAbort.signal.aborted) turnAbort.abort();
+      };
+      const armInactivity = () => {
+        clearInactivity();
+        if (turn.failure === null && !turn.promptDone && !turnAbort.signal.aborted) {
+          inactivityTimer = setTimeout(() => cancelTurn('inactivity'), inactivityTimeoutMs);
+        }
+      };
+      turn.failTurn = cancelTurn;
+      turn.onActivity = armInactivity;
+      const onSignalAbort = () => cancelTurn('aborted');
+
+      try {
+        await chmod(turnWorkspace, 0o500);
+        await recheckClaudeExecutable(input.executable, signal, workEnd);
+        input.beforeDispatch?.();
+        active(signal, workEnd);
+
+        signal.addEventListener('abort', onSignalAbort, { once: true });
+        turnTimer = setTimeout(() => cancelTurn('deadline'), Math.max(0, workEnd - performance.now()));
+        armInactivity();
+
+        try {
+          server = await ensureServer(input.executable, args, input.deadline, turnAbort.signal);
+        } catch (bootErr) {
+          const msg = bootErr instanceof Error ? bootErr.message : '';
+          if (msg.startsWith('initialize:')) {
+            turn.errorText = msg.slice('initialize:'.length);
+            turn.failure ??= 'protocol-error';
+          } else {
+            if (msg.startsWith('boot:')) turn.errorText = msg.slice('boot:'.length);
+            turn.failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error';
+          }
+          throw bootErr;
+        }
+
+        pid = server.pid;
+        if (pid !== null) {
+          try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
+        }
+        server.turns.add(turn);
+        const initLine = server.initFrameLine!;
+        turn.frames.push(initLine);
+        turn.stdoutBytes = Buffer.byteLength(initLine) + 1;
+
+        const recordFrame = (rawLine: string) => {
+          const bytes = Buffer.byteLength(rawLine) + 1;
+          turn.stdoutBytes += bytes;
+          if (turn.stdoutBytes > MAX_STDOUT) {
+            cancelTurn('output-limit');
+            return false;
+          }
+          turn.frames.push(rawLine);
+          if (!turn.promptDone) armInactivity();
+          return true;
+        };
+
+        // 1. session/new with fresh read-only workspace cwd and isolated session state.
+        const newRpc = sendRpc(
+          server,
+          'session/new',
+          {
+            cwd: turnWorkspace,
+            mcpServers: [],
+            _meta: {
+              antigravity: {
+                systemPrompt: { append: input.systemAppend },
+              },
+            },
+          },
+          {
+            signal: turnAbort.signal,
+            timeoutMs: Math.max(1, workEnd - performance.now()),
+            onSync: (msg, rawLine) => {
+              recordFrame(rawLine);
+              if (msg.error === undefined && isRecord(msg.result) && typeof msg.result.sessionId === 'string' && msg.result.sessionId.length > 0) {
+                turn.sessionId = msg.result.sessionId;
+                turn.latestConfigOptions = msg.result.configOptions;
+                server!.sessions.set(turn.sessionId, turn);
+              }
+            },
+          },
+        );
+        const newRes = await newRpc.promise;
+        if (newRes.msg.error !== undefined || turn.sessionId === null) {
+          if (newRes.msg.error !== undefined) turn.errorText += ` ${JSON.stringify(newRes.msg.error).slice(0, 512)}`;
+          turn.failure ??= 'protocol-error';
+          failServer(server, 'protocol-error');
+          throw new Error('session/new failed');
+        }
+
+        // 2. session/set_model
+        const setModelRpc = sendRpc(
+          server,
+          'session/set_model',
+          { sessionId: turn.sessionId, modelId: input.model },
+          {
+            signal: turnAbort.signal,
+            timeoutMs: Math.max(1, workEnd - performance.now()),
+            onSync: (_msg, rawLine) => { recordFrame(rawLine); },
+          },
+        );
+        const setModelRes = await setModelRpc.promise;
+        if (setModelRes.msg.error !== undefined) {
+          turn.errorText += ` ${JSON.stringify(setModelRes.msg.error).slice(0, 512)}`;
+          turn.failure ??= 'protocol-error';
+          failServer(server, 'protocol-error');
+          throw new Error('session/set_model failed');
+        }
+
+        // 3. Optional thought_level config option (skipped when already matching).
+        let setEffortId: number | null = null;
+        const thoughtOpt = findConfigOption(turn.latestConfigOptions, 'thought_level');
+        const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
+        if (thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
+          const setEffortRpc = sendRpc(
+            server,
+            'session/set_config_option',
+            { sessionId: turn.sessionId, configId: 'thought_level', value: targetEffort },
+            {
+              signal: turnAbort.signal,
+              timeoutMs: Math.max(1, workEnd - performance.now()),
+              onSync: (_msg, rawLine) => { recordFrame(rawLine); },
+            },
+          );
+          setEffortId = setEffortRpc.id;
+          const setEffortRes = await setEffortRpc.promise;
+          if (setEffortRes.msg.error !== undefined) {
+            turn.errorText += ` ${JSON.stringify(setEffortRes.msg.error).slice(0, 512)}`;
+            turn.failure ??= 'protocol-error';
+            failServer(server, 'protocol-error');
+            throw new Error('session/set_config_option failed');
+          }
+        }
+
+        // 4. session/prompt
+        const promptRpc = sendRpc(
+          server,
+          'session/prompt',
+          { sessionId: turn.sessionId, prompt: input.promptBlocks },
+          {
+            signal: turnAbort.signal,
+            timeoutMs: Math.max(1, workEnd - performance.now()),
+            onSync: (msg, rawLine) => {
+              turn.promptDone = true;
+              clearInactivity();
+              recordFrame(rawLine);
+              if (msg.error !== undefined) {
+                turn.errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
+              }
+            },
+          },
+        );
+        expectedIds = Object.freeze({
+          initializeId: AGY_ACP_ID_INITIALIZE,
+          sessionNewId: newRpc.id,
+          setModelId: setModelRpc.id,
+          setEffortId,
+          promptId: promptRpc.id,
+        });
+        const promptRes = await promptRpc.promise;
+        if (promptRes.msg.error !== undefined) {
+          turn.failure ??= 'protocol-error';
+          failServer(server, 'protocol-error');
+        }
+      } catch {
+        if (turn.failure === null) {
+          turn.failure = signal.aborted
+            ? 'aborted'
+            : performance.now() >= workEnd
+              ? 'deadline'
+              : server?.brokenReason ?? 'protocol-error';
+        }
+      } finally {
+        if (turnTimer !== null) clearTimeout(turnTimer);
+        clearInactivity();
+        signal.removeEventListener('abort', onSignalAbort);
+
+        if (server) {
+          const activeServer = server;
+          // If the turn failed before receiving a sessionId or flooded stdout, tear down the warm server rather than leaking an orphaned session.
+          if (turn.failure !== null && (turn.sessionId === null || turn.failure === 'output-limit')) {
+            failServer(activeServer, turn.failure);
+          }
+          // Always close the session so turns never retain history or leak context on the warm server.
+          if (turn.sessionId !== null && !activeServer.broken && !activeServer.closed) {
+            const closeBudget = Math.min(WARM_SESSION_CLOSE_TIMEOUT_MS, Math.max(200, input.deadline - performance.now() - 500));
+            try {
+              const closeRpc = sendRpc(
+                activeServer,
+                'session/close',
+                { sessionId: turn.sessionId },
+                { timeoutMs: closeBudget },
+              );
+              const closeRes = await closeRpc.promise;
+              if (closeRes.msg.error !== undefined) {
+                failServer(activeServer, 'protocol-error');
+              }
+            } catch {
+              // A warm server that hangs or fails on session/close is torn down and respawned on the next turn.
+              failServer(activeServer, turn.failure ?? 'protocol-error');
+            }
+          }
+          if (turn.sessionId !== null) activeServer.sessions.delete(turn.sessionId);
+          activeServer.turns.delete(turn);
+
+          if (activeServer.broken || runnerClosed) {
+            const torn = await teardownServer(activeServer, Math.max(input.deadline, performance.now() + 1500));
+            groupOk = torn.groupAbsent && torn.workspaceRemoved;
+            signalFailures += torn.signalFailures;
+          }
+        }
+
+        if (groupOk) {
+          removed = await removeWorkspaceBounded(turnWorkspace, Math.max(input.deadline, performance.now() + 500));
+        }
+        if (!groupOk || !removed) turn.failure = 'cleanup-uncertain';
+        else if (signal.aborted) turn.failure = 'aborted';
+        else if (performance.now() >= input.deadline) turn.failure ??= 'deadline';
+      }
+
+      const succeeded = turn.failure === null && turn.promptDone;
+      const stderrSnapshot = server?.stderrTail ?? '';
+      const receipt: AgyProcessReceipt = Object.freeze({
+        pid,
+        exitCode: succeeded ? 0 : (server?.exitCode ?? null),
+        seconds: (performance.now() - start) / 1000,
+        stdoutBytes: turn.stdoutBytes,
+        stderrBytes: server?.stderrBytes ?? 0,
+        signalFailures,
+        groupAbsent: groupOk,
+        workspaceRemoved: removed,
+        retainedWorkspace: removed ? null : turnWorkspace,
+        permissionDenials: turn.permissionDenials,
+        failure: turn.failure,
+      });
+      const { notSignedIn, usageLimited } = succeeded
+        ? { notSignedIn: false, usageLimited: false }
+        : classifyFailureDiagnostics(`${turn.errorText} ${stderrSnapshot}`);
+
+      return Object.freeze({
+        stdout: succeeded ? Buffer.from(turn.frames.join('\n') + '\n', 'utf8') : new Uint8Array(),
+        receipt,
+        ...(expectedIds ? { expectedIds } : {}),
+        ...(notSignedIn ? { notSignedIn: true as const } : {}),
+        ...(usageLimited ? { usageLimited: true as const } : {}),
+      });
+    },
+
+    async close(): Promise<void> {
+      runnerClosed = true;
+      if (!runnerAbort.signal.aborted) runnerAbort.abort();
+      if (startingServer) {
+        try {
+          const booted = await startingServer;
+          await teardownServer(booted, performance.now() + 4000);
+        } catch { /* Boot already cleaned up on failure. */ }
+      }
+      if (currentServer) {
+        const srv = currentServer;
+        for (const turn of srv.turns) turn.failTurn?.('aborted');
+        const torn = await teardownServer(srv, performance.now() + 4000);
+        if (!torn.groupAbsent || !torn.workspaceRemoved) {
+          throw new AgyCliCleanupUncertainError();
+        }
+      }
+    },
+  };
+}

@@ -4,6 +4,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewCo
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TURN_GUIDANCE_HEADER, generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
+import { projectAgyRequest } from './agyCliProtocol';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 // wave18 (2026-11-04): prompt_cache_key was sent, yet 18.8% of input tokens were cached. Conditional guidance spliced into instructions,
@@ -83,5 +84,15 @@ describe('prompt-cache layout', () => {
     expect(format(after)).toBe(format(before));
     expect(format(critic('candidate-2', '2'.repeat(64)))).toBe(format(critic('candidate-1', '1'.repeat(64))));
     expect(format(critic('candidate-1', '1'.repeat(64)))).not.toContain('candidate-1');
+  });
+
+  it('keeps agy-cli leading prompt blocks identical across capability and schema changes by placing schemaLead last', () => {
+    const first = projectAgyRequest(planner);
+    const later = projectAgyRequest(laterPlanner());
+    expect(later.systemAppend).toBe(first.systemAppend);
+    expect(later.promptBlocks.slice(0, 3)).toEqual(first.promptBlocks.slice(0, 3));
+    const tail = later.promptBlocks.at(-1);
+    expect(tail?.type).toBe('text');
+    expect((tail as { text: string }).text).toContain(later.schemaText);
   });
 });

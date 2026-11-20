@@ -140,4 +140,88 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier', 'ultrafast'])).toThrow('--model-service-tier');
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--model-service-tier'])).toThrow('--model-service-tier');
   });
+
+  it('selects agy-cli with default executable and applies --planner-model across every route for claude-cli and agy-cli', async () => {
+    const environment = {
+      get OPENAI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+      get GOOGLE_API_KEY(): never { throw new Error('Unselected credential accessed.'); },
+    };
+    const fetcher = vi.fn<typeof fetch>(async () => { throw new Error('A CLI planner must not fetch.'); });
+
+    const agy = generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high']);
+    expect(agy).toMatchObject({ plannerProvider: 'agy-cli', model: 'gemini-4-carbon-high', imageCost: null });
+    expect(agy.plannerExecutable).toBeUndefined();
+    const agyStatus = await createGeneralImageLauncherBackend({ ...agy, plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(agyStatus.modelRouting).toMatchObject({
+      plannerProvider: 'agy-cli',
+      plannerAdapterRevision: 'agy-cli-acp-v1',
+      routine: { model: 'gemini-4-carbon-low' },
+      repair: { model: 'gemini-4-carbon-low' },
+      critic: { model: 'gemini-4-carbon-low' },
+      'expert-critic': { model: 'gemini-4-carbon-medium' },
+    });
+
+    const agyExplicit = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-carbon-high',
+      '--critic-reasoning-effort', 'high',
+    ]);
+    const agyExplicitStatus = await createGeneralImageLauncherBackend({ ...agyExplicit, plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(agyExplicitStatus.modelRouting).toMatchObject({
+      routine: { model: 'gemini-4-carbon-low' },
+      repair: { model: 'gemini-4-carbon-low' },
+      critic: { model: 'gemini-4-carbon-high' },
+      'expert-critic': { model: 'gemini-4-carbon-medium' },
+    });
+
+    // Per-route effort flags work across all three CLI providers and reject unsupported efforts.
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'medium', '--critic-reasoning-effort', 'high',
+    ]).reasoningEffort).toEqual({ routine: 'medium', critic: 'high' });
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--repair-reasoning-effort', 'high',
+    ]).reasoningEffort).toEqual({ repair: 'high' });
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'agy-cli', '--expert-critic-reasoning-effort', 'xhigh',
+    ]).reasoningEffort).toEqual({ 'expert-critic': 'xhigh' });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'xhigh'])).toThrow();
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--routine-reasoning-effort', 'none'])).toThrow();
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--routine-reasoning-effort', 'none'])).toThrow();
+
+    const sha = 'cd'.repeat(32);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `227120336:${sha}:1.5.13`]).plannerExecutableProfile).toEqual({
+      bytes: 227120336, sha256: sha, versionLine: '1.5.13',
+    });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `227120336:${sha}`])).toThrow('--planner-executable-profile');
+
+    const claudeOpus = generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--planner-model', 'claude-opus-5-5']);
+    const claudeStatus = await createGeneralImageLauncherBackend(claudeOpus, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(claudeStatus.modelRouting).toMatchObject({
+      plannerProvider: 'claude-cli',
+      routine: { model: 'claude-opus-5-5' },
+      repair: { model: 'claude-opus-5-5' },
+      critic: { model: 'claude-opus-5-5' },
+      'expert-critic': { model: 'claude-opus-5-5' },
+    });
+
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--planner-model', 'claude-opus-5-5', '--routine-model', 'claude-fable-5-2'])).toThrow('Cannot set both');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('parses --planner-turn-timeout-sec for all CLI planner providers and refuses invalid or non-CLI usage', () => {
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli']).plannerTurnTimeoutSec).toBeUndefined();
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-turn-timeout-sec', '600']).plannerTurnTimeoutSec).toBe(600);
+    for (const bad of [
+      ['--planner-provider', 'openai', '--planner-turn-timeout-sec', '600'],
+      ['--planner-provider', 'gemini', '--planner-turn-timeout-sec', '600'],
+      ['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '9'],
+      ['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '901'],
+      ['--planner-provider', 'agy-cli', '--planner-turn-timeout-sec', 'abc'],
+    ]) {
+      expect(() => generalImageLauncherBackendConfiguration(bad), bad.join(' ')).toThrow('--planner-turn-timeout-sec');
+    }
+  });
 });
