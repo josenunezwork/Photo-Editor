@@ -288,8 +288,9 @@ describe('general image task controller', () => {
       role: 'planner',
       previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
     });
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('experiment/candidate/revise attempted req-1:');
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback.split('\n').find(line => line.startsWith('experiment/candidate/revise'))).toBe('experiment/candidate/revise attempted req-1: The first result is too blue. Reduce blue.');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('#1 candidate-1 [BEST #1] experiment base=source');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback.split('\n').find(line => line.startsWith('#1 candidate-1'))).toBe('#1 candidate-1 [BEST #1] experiment base=source changed=1px crit=revise — The first result is too blue. Reduce blue.');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].journal).toEqual([expect.objectContaining({ candidateId: 'candidate-1', stage: 'review' })]);
     expect(vi.mocked(worker.propose).mock.calls[2]![0].observations).toEqual(expect.arrayContaining([expect.objectContaining({ report: expect.objectContaining({ summary: 'Blue candidate.' }) })]));
   });
 
@@ -1661,4 +1662,71 @@ it('records actual spend before rejecting an unexpected post-response method rec
  await controller.start({...input(source),maxImageCostMicros:100});
  expect(controller.getSnapshot()).toMatchObject({phase:'failed',imageCostMicros:12,imageReceipts:[{chargedMicros:12,reservedMicros:10,costStatus:'actual'}]});
  expect(worker.imageEdit).toHaveBeenCalledOnce();controller.dispose();
+});
+
+it('feeds a structured cross-attempt ledger in feedback and journal, tags observations with candidateId, and keeps candidate-1 program across gate-fail and compile:resource-limit refusal', async () => {
+  const { worker, canvas, source } = fixture();
+  const gate = vi.fn((candidate: { id: string }) =>
+    candidate.id === 'candidate-1'
+      ? { pass: true, failures: [], measured: ['person-identity'] }
+      : { pass: false, failures: ['person-identity: p95 deltaE 14.2 > 6.0'], measured: ['person-identity'] },
+  );
+  const controller = createGeneralImageTaskController(worker, canvas, {
+    deliveryPolicy: { gate, gateVetoesAccept: true },
+  });
+  const goodProgram = 'def edit(images, context):\n    return refine_overlay_residue(images["source"], images["source"][..., 3] > 0)';
+  const badGateProgram = 'def edit(images, context):\n    return unmix_overlay_text(images["source"], images["source"][..., 3] > 0)';
+  const oversizedProgram = 'def edit(images, context):\n    # huge\n    return images["source"]';
+
+  let plannerTurn = 0;
+  vi.mocked(worker.propose).mockImplementation(async request => {
+    if (request.role === 'critic') {
+      return generalImageTestTurn(request, {
+        kind: 'critique',
+        verdict: 'revise',
+        summary: 'Residual edge remains.',
+        issues: ['Faint edge at left side.'],
+        metRequirementIds: [],
+        unmetRequirementIds: [request.requirements[0]!.id],
+      });
+    }
+    plannerTurn += 1;
+    if (plannerTurn === 1) return generalImageTestTurn(request, { kind: 'experiment', program: goodProgram, explanation: 'First attempt with refine_overlay_residue.' });
+    if (plannerTurn === 2) return generalImageTestTurn(request, { kind: 'experiment', program: badGateProgram, explanation: 'Second attempt that fails person-identity gate.' });
+    if (plannerTurn === 3) return generalImageTestTurn(request, { kind: 'experiment', program: oversizedProgram, explanation: 'Third attempt hits compile resource limit.' });
+    return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Deliver best candidate.', unmet: [] });
+  });
+  vi.mocked(worker.experiment)
+    .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'Cleaned plate.', measurements: {} } })
+    .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([90, 100, 110, 255]), report: { summary: 'Over-edited face.', measurements: {} } })
+    .mockResolvedValueOnce({ kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } });
+
+  await controller.start({ ...input(source), sharePreviews: true });
+  const plannerRequests = vi.mocked(worker.propose).mock.calls
+    .map(([req]) => req)
+    .filter(req => req.role === 'planner');
+  expect(plannerRequests).toHaveLength(4);
+  const turn4 = plannerRequests[3]!;
+  expect(turn4.previousProgram).toBe(goodProgram);
+  expect(turn4.feedback).toContain('candidate-1 [BEST #1]');
+  expect(turn4.feedback).toContain('gate=PASS');
+  expect(turn4.feedback).toContain('candidate-2 [GATE-FAIL]');
+  expect(turn4.feedback).toContain('gate=FAIL(person-identity)');
+  expect(turn4.feedback).toContain('helpers=refine_overlay_residue');
+  expect(turn4.feedback).toContain('reason=compile:resource-limit');
+  expect(turn4.journal.length).toBeGreaterThanOrEqual(3);
+  expect(turn4.journal.some(entry => entry.candidateId === 'candidate-1' && entry.summary.includes('candidate-1 [BEST #1]'))).toBe(true);
+  expect(turn4.journal.some(entry => entry.candidateId === 'candidate-2' && entry.summary.includes('gate=FAIL(person-identity)'))).toBe(true);
+  expect(turn4.journal.some(entry => entry.stage === 'failure' && entry.summary.includes('compile:resource-limit'))).toBe(true);
+  expect(turn4.observations.some(obs => 'report' in obs && obs.candidateId === 'candidate-1')).toBe(true);
+  expect(turn4.observations.some(obs => 'report' in obs && obs.candidateId === 'candidate-2')).toBe(true);
+  // Critic turns always keep journal and previousProgram empty.
+  const criticRequests = vi.mocked(worker.propose).mock.calls
+    .map(([req]) => req)
+    .filter(req => req.role === 'critic');
+  for (const criticReq of criticRequests) {
+    expect(criticReq.journal).toEqual([]);
+    expect(criticReq.previousProgram).toBeNull();
+  }
+  controller.dispose();
 });

@@ -61,10 +61,18 @@ describe('prompt-cache layout', () => {
   });
 
   it('sends task-stable metadata first, the previews next, per-turn metadata and guidance last', () => {
-    const first = prepareGeneralImageModelContract(planner), later = prepareGeneralImageModelContract(laterPlanner());
+    const first = prepareGeneralImageModelContract(planner);
+    const withLedger = {
+      ...laterPlanner(),
+      journal: [
+        { sequence: 1, stage: 'review' as const, candidateId: 'candidate-1', summary: '#1 candidate-1 [BEST #1] image-edit base=source gate=PASS crit=revise(1M)' },
+        { sequence: 2, stage: 'failure' as const, summary: '#2 [REFUSED] experiment base=REPAIR(candidate-1) reason=compile:resource-limit' },
+      ],
+    };
+    const later = prepareGeneralImageModelContract(withLedger);
     expect(later.metadata).toBe(first.metadata);
     expect(Object.keys(JSON.parse(later.metadata) as object)).toEqual(['role', 'regionCapabilities', 'experimentContract', 'taskId', 'goal', 'assets', 'requirements']);
-    expect(JSON.parse(later.turnMetadata)).toMatchObject({ step: 7, feedback: expect.stringContaining('pale halo'), remainingTaskMs: 300_000, cycleEstimateMs: 200_000 });
+    expect(JSON.parse(later.turnMetadata)).toMatchObject({ step: 7, feedback: expect.stringContaining('pale halo'), journal: withLedger.journal, remainingTaskMs: 300_000, cycleEstimateMs: 200_000 });
     expect(generalImageModelInputParts(later)).toEqual([
       { text: later.metadata },
       { text: later.previews[0]!.metadata }, { image: sourcePreview.dataUrl },
