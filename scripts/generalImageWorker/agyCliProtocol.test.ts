@@ -6,7 +6,7 @@ import {
   AGY_ACP_ID_INITIALIZE,
   AGY_ACP_ID_PROMPT,
   AGY_ACP_ID_SESSION_NEW,
-  AGY_ACP_ID_SET_MODE,
+  AGY_ACP_ID_SET_EFFORT,
   AGY_ACP_ID_SET_MODEL,
   admitAgyStream,
   agyCliModelUsage,
@@ -53,7 +53,7 @@ function acpFrames(
     { jsonrpc: '2.0', id: AGY_ACP_ID_INITIALIZE, result: { protocolVersion: 1 } },
     { jsonrpc: '2.0', id: AGY_ACP_ID_SESSION_NEW, result: { sessionId: 'sess-1' } },
     { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODEL, result: {} },
-    { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODE, result: { configOptions: [] } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SET_EFFORT, result: { configOptions: [] } },
     ...extra,
     ...chunks.map(text => ({
       jsonrpc: '2.0',

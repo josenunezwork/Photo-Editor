@@ -68,16 +68,16 @@ const invoke = (
 }, controller.signal);
 
 describe('Agy process owner', () => {
-  it('builds sandboxed ACP arguments without --dangerously-skip-permissions and rejects invalid model/effort', () => {
-    const args = agyCliArguments({ model: 'gemini-4-neon-high', effort: 'high' });
-    expect(args).toEqual(['acp', '--stdio', '--sandbox', '--include-default-customizations=false']);
+  it('builds sandboxed ACP arguments with telemetry disabled, without --dangerously-skip-permissions, and rejects invalid model/effort', () => {
+    const args = agyCliArguments({ model: 'gemini-4-neon-low', effort: 'low' });
+    expect(args).toEqual(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(() => agyCliArguments({ model: '--bad', effort: 'high' })).toThrow();
     expect(() => agyCliArguments({ model: 'BAD UPPER', effort: 'high' })).toThrow();
     expect(() => agyCliArguments({ model: 'gemini-4-neon-high', effort: 'turbo' as never })).toThrow();
   });
 
-  it('uses a read-only 0o500 empty workspace, strips provider keys, drives the ACP handshake, and passes image blocks', async () => {
+  it('uses a read-only 0o500 empty workspace, strips provider keys, freezes auto-updates, omits plan mode, and passes image blocks', async () => {
     for (const key of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY', 'NODE_OPTIONS']) {
       vi.stubEnv(key, 'fixture-secret');
     }
@@ -115,10 +115,11 @@ describe('Agy process owner', () => {
             mode: fs.statSync(process.cwd()).mode & 0o777,
             writeBlocked,
             leaked,
+            disableAutoUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE,
             methods: seen.map(m => m.method),
             modelId: seen.find(m => m.method === 'session/set_model').params.modelId,
-            modeSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'mode')?.params.value,
-            effortSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'thought_level')?.params.value,
+            modeSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'mode')?.params.value ?? null,
+            effortSet: seen.find(m => m.method === 'session/set_config_option' && m.params.configId === 'thought_level')?.params.value ?? null,
             promptBlocks: msg.params.prompt,
           };
           console.log(JSON.stringify({
@@ -139,13 +140,14 @@ describe('Agy process owner', () => {
     const chunk = frames.find(f => f.method === 'session/update').params.update.content.text;
     const observedPayload = JSON.parse(chunk);
     expect(observedPayload).toMatchObject({
-      argv: ['acp', '--stdio', '--sandbox', '--include-default-customizations=false'],
+      argv: ['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry'],
       mode: 0o500,
       writeBlocked: true,
       leaked: [],
-      methods: ['initialize', 'session/new', 'session/set_model', 'session/set_config_option', 'session/set_config_option', 'session/prompt'],
+      disableAutoUpdate: 'true',
+      methods: ['initialize', 'session/new', 'session/set_model', 'session/set_config_option', 'session/prompt'],
       modelId: 'gemini-4-carbon-high',
-      modeSet: 'plan',
+      modeSet: null,
       effortSet: 'medium',
       promptBlocks: [{ type: 'text', text: 'hello' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }],
     });

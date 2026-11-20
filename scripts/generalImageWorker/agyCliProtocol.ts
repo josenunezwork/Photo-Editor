@@ -11,7 +11,6 @@ export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-neon-low';
 export const AGY_ACP_ID_INITIALIZE = 1;
 export const AGY_ACP_ID_SESSION_NEW = 2;
 export const AGY_ACP_ID_SET_MODEL = 3;
-export const AGY_ACP_ID_SET_MODE = 4;
 export const AGY_ACP_ID_SET_EFFORT = 5;
 export const AGY_ACP_ID_PROMPT = 6;
 
@@ -299,7 +298,7 @@ export function admitAgyStream(
       sessionId = result.sessionId;
     } else if (id === AGY_ACP_ID_SET_MODEL) {
       modelSet = true;
-    } else if (id === AGY_ACP_ID_SET_MODE || id === AGY_ACP_ID_SET_EFFORT) {
+    } else if (id === AGY_ACP_ID_SET_EFFORT) {
       // Config option responses carry updated configOptions; no extra state required.
     } else if (id === AGY_ACP_ID_PROMPT) {
       promptResponses += 1;

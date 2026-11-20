@@ -15,7 +15,6 @@ import {
   AGY_ACP_ID_PROMPT,
   AGY_ACP_ID_SESSION_NEW,
   AGY_ACP_ID_SET_EFFORT,
-  AGY_ACP_ID_SET_MODE,
   AGY_ACP_ID_SET_MODEL,
   type AgyPromptBlock,
 } from './agyCliProtocol';
@@ -56,13 +55,16 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
   try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); }
 }
 
-/** Allow-listed environment: no provider API keys, no NODE_OPTIONS, and no terminal colour codes. */
+/**
+ * Allow-listed environment: no provider API keys, no NODE_OPTIONS, no terminal colour codes,
+ * and background auto-updates frozen so the pinned executable cannot mutate mid-run.
+ */
 function environment(): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) {
     if (process.env[key] !== undefined) value[key] = process.env[key];
   }
-  return { ...value, NO_COLOR: '1' };
+  return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
 
 export class AgyCliCleanupUncertainError extends Error {
@@ -118,12 +120,12 @@ export async function verifyAgyExecutable(
   return verified;
 }
 
-/** Fixed argument vector: ACP stdio server with OS sandbox enabled, default customizations off, and never --dangerously-skip-permissions. */
+/** Fixed argument vector: ACP stdio server with OS sandbox enabled, default customizations and telemetry off, and never --dangerously-skip-permissions. */
 export function agyCliArguments(input: Readonly<{ model: string; effort: AgyCliEffort }>): string[] {
   if (!MODEL_PATTERN.test(input.model) || !AGY_CLI_EFFORTS.includes(input.effort)) {
     throw new Error('Invalid planner process configuration.');
   }
-  return ['acp', '--stdio', '--sandbox', '--include-default-customizations=false'];
+  return ['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry'];
 }
 
 export interface AgyProcessReceipt {
@@ -254,19 +256,28 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       });
     };
 
-    const advanceAfterMode = () => {
+    const selectThoughtLevel = (values: readonly string[], requested: AgyCliEffort): string | null => {
+      if (values.includes(requested)) return requested;
+      const requestedRank = AGY_CLI_EFFORTS.indexOf(requested);
+      const ranked = values
+        .filter((v): v is AgyCliEffort => (AGY_CLI_EFFORTS as readonly string[]).includes(v))
+        .sort((a, b) => AGY_CLI_EFFORTS.indexOf(a) - AGY_CLI_EFFORTS.indexOf(b));
+      if (ranked.length === 0) return null;
+      for (const candidate of ranked) {
+        if (AGY_CLI_EFFORTS.indexOf(candidate) >= requestedRank) return candidate;
+      }
+      return ranked[ranked.length - 1]!;
+    };
+
+    const advanceAfterModel = () => {
       const thoughtOpt = findConfigOption(latestConfigOptions, 'thought_level');
-      if (
-        sessionId !== null
-        && thoughtOpt
-        && thoughtOpt.currentValue !== input.effort
-        && thoughtOpt.values.includes(input.effort)
-      ) {
+      const targetEffort = thoughtOpt ? selectThoughtLevel(thoughtOpt.values, input.effort) : null;
+      if (sessionId !== null && thoughtOpt && targetEffort !== null && thoughtOpt.currentValue !== targetEffort) {
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SET_EFFORT,
           method: 'session/set_config_option',
-          params: { sessionId, configId: 'thought_level', value: input.effort },
+          params: { sessionId, configId: 'thought_level', value: targetEffort },
         });
       } else {
         sendPrompt();
@@ -306,6 +317,9 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_INITIALIZE && isRecord(msg.result)) {
+        // Pinned agy 1.5.13 parses _meta.disableBuiltInTools as a bool but logs that the default agent does not support
+        // disabling built-in tools yet and keeps them; read-only isolation remains enforced by --sandbox, 0o500 cwd,
+        // mcpServers: [], immediate permission denial, and stream admission rejecting any tool_call.
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SESSION_NEW,
@@ -341,25 +355,9 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_SET_MODEL) {
-        const modeOpt = findConfigOption(latestConfigOptions, 'mode');
-        if (sessionId !== null && modeOpt && modeOpt.values.includes('plan') && modeOpt.currentValue !== 'plan') {
-          sendJson({
-            jsonrpc: '2.0',
-            id: AGY_ACP_ID_SET_MODE,
-            method: 'session/set_config_option',
-            params: { sessionId, configId: 'mode', value: 'plan' },
-          });
-        } else {
-          advanceAfterMode();
-        }
-        return;
-      }
-
-      if (msg.id === AGY_ACP_ID_SET_MODE) {
-        if (isRecord(msg.result) && Array.isArray(msg.result.configOptions) && msg.result.configOptions.length > 0) {
-          latestConfigOptions = msg.result.configOptions;
-        }
-        advanceAfterMode();
+        // Do not switch into mode='plan': agy's /plan prompt tells the model to explore the workspace and ask questions,
+        // directly conflicting with our JSON-only, zero-tool contract.
+        advanceAfterModel();
         return;
       }
 
