@@ -425,40 +425,40 @@ export function ProjectMethodNeedCheckGroups({
         data-project-method-result-state={row.state}
         key={row.ordinal}
       >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-          <h4 className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
-          {inspectableMask ? (
-            <div
-              aria-label={COPY.viewLabel(title)}
-              className="flex shrink-0 items-center gap-1"
-              data-project-method-mask-toggle={row.documentRefId}
-              role="group"
-            >
-              <button
-                aria-pressed={activeView === 'original'}
-                className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
-                onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
-                type="button"
-              >
-                {COPY.cardMaskViewOriginal}
-              </button>
-              <button
-                aria-pressed={activeView === 'mask'}
-                className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
-                onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
-                type="button"
-              >
-                {inspectableMask.toggleLabel}
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
-          <figcaption className="text-[11px] text-secondary">
-            {activeView === 'mask' && inspectableMask
-              ? inspectableMask.toggleLabel
-              : draft ? COPY.resultDraft : COPY.original}
-          </figcaption>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <figcaption className="text-[11px] text-secondary">
+              {activeView === 'mask' && inspectableMask
+                ? inspectableMask.toggleLabel
+                : draft ? COPY.resultDraft : COPY.original}
+            </figcaption>
+            {inspectableMask ? (
+              <div
+                aria-label={COPY.viewLabel(title)}
+                className="flex shrink-0 items-center gap-1"
+                data-project-method-mask-toggle={row.documentRefId}
+                role="group"
+              >
+                <button
+                  aria-pressed={activeView === 'original'}
+                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                  onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
+                  type="button"
+                >
+                  {COPY.cardMaskViewOriginal}
+                </button>
+                <button
+                  aria-pressed={activeView === 'mask'}
+                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                  onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
+                  type="button"
+                >
+                  {inspectableMask.toggleLabel}
+                </button>
+              </div>
+            ) : null}
+          </div>
           {activeView === 'mask' && inspectableMask ? (
             <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
               {maskEntry?.status === 'ready' ? (
@@ -558,7 +558,7 @@ export function ProjectMethodNeedCheckGroups({
         const canKeepOwnSize = terminal && Boolean(onKeepOwnSize) && keepSizeEligibleOrdinals.length > 0;
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
-          && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
+          && group.kind !== 'capability-held' && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         const heldCapability = group.kind === 'capability-held' ? group.capability : undefined;
         const canTurnOffStep = Boolean(
