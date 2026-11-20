@@ -2,7 +2,12 @@
 import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
-import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import {
+  GENERAL_IMAGE_LIMITS,
+  type GeneralImageModelRequest,
+  type GeneralImageModelUsage,
+  type GeneralImageProposal,
+} from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-neon-low';
@@ -17,7 +22,8 @@ export const AGY_ACP_ID_PROMPT = 6;
 const MAX_INPUT_BYTES = 12 * 1024 * 1024;
 const MAX_SCHEMA_BYTES = 65_536;
 const MAX_IMAGE_URL_CHARS = 8 * 1024 * 1024;
-const MAX_IMAGES = 16;
+/** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so 17-preview repair requests are not refused. */
+export const AGY_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_LINES = 8192;
 const MAX_MESSAGE_BYTES = 262_144;
@@ -48,13 +54,10 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     '- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.',
     '- Return ONLY one raw JSON object matching the required JSON Schema. No prose, no markdown fences, and no text outside the JSON object.',
   ].join('\n');
+  // Place task-stable parts (metadata + ORIGINAL preview) before turn-specific parts and append schemaLead last so
+  // dynamic schema transitions between turns do not invalidate the prompt-cache prefix over stable metadata and images.
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
-  const promptBlocks: AgyPromptBlock[] = [
-    Object.freeze({
-      type: 'text',
-      text: schemaLead,
-    }),
-  ];
+  const promptBlocks: AgyPromptBlock[] = [];
   let imageCount = 0;
   let totalBytes = Buffer.byteLength(systemAppend) + Buffer.byteLength(schemaText) + Buffer.byteLength(schemaLead);
   for (const part of generalImageModelInputParts(contract)) {
@@ -64,14 +67,18 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
       continue;
     }
     const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image);
-    if (!match || part.image.length > MAX_IMAGE_URL_CHARS || ++imageCount > MAX_IMAGES) {
-      throw new GeneralImageModelTurnError('invalid-proposal');
+    if (!match || part.image.length > MAX_IMAGE_URL_CHARS) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:invalid-image-preview');
+    }
+    if (++imageCount > AGY_CLI_MAX_IMAGES) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:image-count-limit');
     }
     const mimeType = `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp';
     const data = match[2]!;
     totalBytes += Buffer.byteLength(data);
     promptBlocks.push(Object.freeze({ type: 'image', mimeType, data }));
   }
+  promptBlocks.push(Object.freeze({ type: 'text', text: schemaLead }));
   if (totalBytes > MAX_INPUT_BYTES) {
     throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:input-bound', 'request-too-large');
   }
@@ -115,16 +122,23 @@ export function agyCliModelUsage(rawUsage: unknown, inputLimit: number, outputLi
   return Object.freeze({ inputTokens, outputTokens: effectiveOutput, cachedInputTokens: cached, cacheWriteTokens: written, estimatedCostMicros: 0 });
 }
 
-/** Extracts a single raw JSON object string, unwrapping one outer fenced JSON block only if no text surrounds it. */
+/**
+ * Extracts a single raw JSON object string: accepts a bare `{...}` object or one unambiguous ` ```json ` fenced block
+ * (even with brief surrounding prose) while rejecting multiple fenced blocks, unclosed fences, or competing objects.
+ */
 export function extractAgyJsonText(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('```')) {
-    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(trimmed);
-    if (!fenced) return null;
-    return fenced[1]!.trim() || null;
-  }
-  return trimmed;
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) return trimmed;
+  const fenceMarkers = trimmed.match(/```/g);
+  if (!fenceMarkers || fenceMarkers.length !== 2) return null;
+  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed);
+  if (!fenced || fenced.index === undefined) return null;
+  const candidate = fenced[1]!.trim();
+  if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
+  const outside = `${trimmed.slice(0, fenced.index)}\n${trimmed.slice(fenced.index + fenced[0].length)}`;
+  if (/\{[\s\S]*\}/.test(outside)) return null;
+  return candidate;
 }
 
 export interface AgyCliStreamDiagnostic {

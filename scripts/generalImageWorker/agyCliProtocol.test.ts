@@ -88,7 +88,29 @@ describe('Agy ACP protocol projection and admission', () => {
       { type: 'image', mimeType: 'image/jpeg', data: 'ZGVm' },
     ]);
     expect(() => projectAgyRequest({ ...request, shareEvidence: true, previews: [{ ...previews[0]!, dataUrl: 'data:image/gif;base64,YWJj' }] })).toThrow();
-    expect(() => projectAgyRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]!) })).toThrow();
+    expect(projectAgyRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]!) }).imageCount).toBe(17);
+    expect(() => projectAgyRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 18 }, () => previews[0]!) })).toThrow(
+      expect.objectContaining({ reason: 'invalid-proposal', detail: 'agy-cli:image-count-limit' }),
+    );
+  });
+
+  it('orders stable metadata and source preview before turn metadata and appends schemaLead last for prompt-cache stability', () => {
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,YWJj' };
+    const turn1 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: true, previews: [sourcePreview] });
+    const turn2 = projectAgyRequest({
+      ...request,
+      shareEvidence: true,
+      planAllowed: false,
+      step: 2,
+      feedback: 'Refine edges.',
+      previews: [sourcePreview, { assetId: 'cand-1', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,ZGVm' }],
+    });
+    expect(turn1.schemaText).not.toBe(turn2.schemaText);
+    // Leading blocks [0..2] (stable metadata, source preview metadata, source preview image) stay byte-identical even when the schema changes.
+    expect(turn2.promptBlocks.slice(0, 3)).toEqual(turn1.promptBlocks.slice(0, 3));
+    const lastBlock = turn1.promptBlocks.at(-1);
+    expect(lastBlock?.type).toBe('text');
+    expect((lastBlock as { text: string }).text).toContain(turn1.schemaText);
   });
 
   it('refuses oversized requests before spawn with request-too-large', () => {
@@ -109,7 +131,17 @@ describe('Agy ACP protocol projection and admission', () => {
 
     const fenced = admit(acpFrames(['```json\n', answer, '\n```']));
     expect(fenced).toMatchObject({ proposal: { kind: 'finish' }, error: null, diagnostic: { admission: 'accepted' } });
-    expect(extractAgyJsonText('prose ```json\n{}\n```')).toBe('prose ```json\n{}\n```');
+
+    // Tolerant single-fenced-JSON parser accepts brief preamble/postamble while refusing multi-block or competing-object ambiguity.
+    const withPreamble = admit(acpFrames(['Here is the JSON proposal:\n```json\n', answer, '\n```\n']));
+    expect(withPreamble).toMatchObject({ proposal: { kind: 'finish' }, error: null, diagnostic: { admission: 'accepted' } });
+    expect(extractAgyJsonText('Sure:\n```json\n{"ok":true}\n```\nDone.')).toBe('{"ok":true}');
+    expect(extractAgyJsonText('```JSON\n{"ok":true}\n```')).toBe('{"ok":true}');
+    expect(extractAgyJsonText('```json\n{"a":1}\n```\n```json\n{"b":2}\n```')).toBeNull();
+    expect(extractAgyJsonText('{"a":1}\n```json\n{"b":2}\n```')).toBeNull();
+    expect(extractAgyJsonText('```json\n{"a":1}')).toBeNull();
+    expect(extractAgyJsonText('```python\n{"a":1}\n```')).toBeNull();
+    expect(extractAgyJsonText('plain prose without json')).toBeNull();
   });
 
   it('handles both additive and inclusive ACP token usage accounting and enforces token limits', () => {
