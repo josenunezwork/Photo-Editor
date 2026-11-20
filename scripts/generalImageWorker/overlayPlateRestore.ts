@@ -1,0 +1,271 @@
+/**
+ * Deterministic post-edit plate restoration for overlay-text removals.
+ *
+ * Runs unmix_overlay_text(..., mode='plates', base_rgba=<edit result>, clean_white_backdrop=True)
+ * directly in the worker sandbox after an image edit on an overlay-text removal mask whenever the
+ * overlay is purely translucent with no drop shadow (hasDropShadow == 0) and at least one plate
+ * or label area is recovered. Keeps outside-mask pixels bit-exact and records compact telemetry
+ * plus recovered plate rectangles for the critic review gate.
+ */
+import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
+import {
+  GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageExperimentOutcome,
+  type GeneralImageExperimentRequest,
+  type GeneralImageInspectionRect,
+  type GeneralImagePixels,
+} from '@/lib/automation/generalImage/types';
+
+export const OVERLAY_PLATE_RESTORE_MAX_RECTS = 6;
+const MAX_MEASUREMENTS = 32;
+const MAX_SUMMARY = 4000;
+
+const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
+const OVERLAY_TEXT_REMOVAL_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|letters?|promo(?:tional)?|watermark|overlay|caption|typography)\b/i;
+
+/** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
+export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[]): boolean {
+  for (const raw of texts) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (OVERLAY_TEXT_REMOVAL_RE.test(trimmed) && !ERASE_BACKGROUND_RE.test(trimmed)) return true;
+  }
+  return false;
+}
+
+/** Deterministic worker program that invokes unmix_overlay_text in mode='plates' inside the sandboxed Python toolkit. */
+export const OVERLAY_PLATE_RESTORE_PROGRAM = [
+  'def edit(images, context):',
+  "    src = images[context['sourceAssetId']]",
+  "    mask = images['mask'][..., 3] > 0",
+  "    base = images['edit_result']",
+  "    r = unmix_overlay_text(src, mask, mode='plates', base_rgba=base, edit_mask=mask, clean_white_backdrop=True)",
+  "    m = r['measurements']",
+  "    rects = r.get('plateRects') or []",
+  '    out_m = {',
+  "        'overlayPlateRestoreApplied': 0,",
+  "        'overlayPlateIsTranslucent': int(m.get('isTranslucent', 0)),",
+  "        'overlayPlateHasDropShadow': int(m.get('hasDropShadow', 0)),",
+  "        'overlayPlateCount': len(rects),",
+  "        'overlayPlatePixels': int(m.get('platePixels', 0)),",
+  "        'overlayPlateWhiteCleanedPx': int(m.get('whiteBackdropCleanedPx', 0)),",
+  "        'overlayPlateChangedPixels': int(m.get('changedPixels', 0)),",
+  '    }',
+  `    for i, box in enumerate(rects[:${OVERLAY_PLATE_RESTORE_MAX_RECTS}], 1):`,
+  "        out_m[f'overlayPlate{i}X0'] = int(box[0])",
+  "        out_m[f'overlayPlate{i}Y0'] = int(box[1])",
+  "        out_m[f'overlayPlate{i}X1'] = int(box[2])",
+  "        out_m[f'overlayPlate{i}Y1'] = int(box[3])",
+  "    if int(m.get('isTranslucent', 0)) == 1 and int(m.get('hasDropShadow', 0)) == 0 and len(rects) > 0:",
+  "        out_m['overlayPlateRestoreApplied'] = 1",
+  "        return {'pixels': r['pixels'], 'summary': 'Restored overlay-text plates on device.', 'measurements': out_m}",
+  "    return {'kind': 'observation', 'summary': 'Skipped overlay-text plate composite.', 'measurements': out_m}",
+].join('\n');
+
+export interface ParsedOverlayPlateMeasurements {
+  readonly applied: boolean;
+  readonly isTranslucent: boolean;
+  readonly hasDropShadow: boolean;
+  readonly platesRecovered: number;
+  readonly platePixels: number;
+  readonly whiteBackdropCleanedPx: number;
+  readonly changedPixels: number;
+  readonly plateRects: readonly GeneralImageInspectionRect[];
+}
+
+export interface OverlayPlateRestoreReview {
+  readonly platesRecovered: number;
+  readonly restoreApplied: boolean;
+  readonly hasDropShadow: boolean;
+  readonly plateRects: readonly GeneralImageInspectionRect[];
+}
+
+export interface PostEditOverlayPlateRestoreOutcome {
+  readonly applied: boolean;
+  readonly pixels: GeneralImagePixels;
+  readonly measurements: Readonly<Record<string, number>>;
+  readonly summaryNote: string | null;
+  readonly review: OverlayPlateRestoreReview | null;
+}
+
+const RESERVED_KEYS: readonly string[] = Object.freeze([
+  'overlayPlateRestoreApplied',
+  'overlayPlateCount',
+  'overlayPlatePixels',
+  'overlayPlateWhiteCleanedPx',
+  'overlayPlateHasDropShadow',
+  'overlayPlateChangedPixels',
+  'taskRegionsOracle',
+  'taskRegionsMismatch',
+  'collateralFlagged',
+  'collateralGateSkipped',
+  'collateralAllowedRegionsOnly',
+  'collateral_d_meanshift_max',
+  'collateral_a_task_comparea',
+  'collateral_c_halo_dL_max',
+  'collateral_s_smear',
+  'collateral_g_edge_shift',
+  'registrationShiftX',
+  'registrationShiftY',
+  'registrationScale',
+]);
+
+/** Extracts typed overlay-plate measurements and clamped source-pixel rectangles from the worker program report. */
+export function parseOverlayPlateRestoreMeasurements(
+  measurements: Readonly<Record<string, number>>,
+  width: number,
+  height: number,
+): ParsedOverlayPlateMeasurements | null {
+  if (typeof measurements.overlayPlateRestoreApplied !== 'number') return null;
+  const num = (key: string) => {
+    const value = measurements[key];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  };
+  const plateRects: GeneralImageInspectionRect[] = [];
+  for (let i = 1; i <= OVERLAY_PLATE_RESTORE_MAX_RECTS; i += 1) {
+    const rawX0 = measurements[`overlayPlate${i}X0`];
+    const rawY0 = measurements[`overlayPlate${i}Y0`];
+    const rawX1 = measurements[`overlayPlate${i}X1`];
+    const rawY1 = measurements[`overlayPlate${i}Y1`];
+    if (
+      typeof rawX0 !== 'number' || !Number.isFinite(rawX0)
+      || typeof rawY0 !== 'number' || !Number.isFinite(rawY0)
+      || typeof rawX1 !== 'number' || !Number.isFinite(rawX1)
+      || typeof rawY1 !== 'number' || !Number.isFinite(rawY1)
+    ) continue;
+    const x0 = Math.max(0, Math.min(width - 1, Math.floor(rawX0)));
+    const y0 = Math.max(0, Math.min(height - 1, Math.floor(rawY0)));
+    const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil(rawX1)));
+    const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil(rawY1)));
+    if (x1 > x0 && y1 > y0) {
+      plateRects.push(Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }));
+    }
+  }
+  return Object.freeze({
+    applied: num('overlayPlateRestoreApplied') === 1,
+    isTranslucent: num('overlayPlateIsTranslucent') === 1,
+    hasDropShadow: num('overlayPlateHasDropShadow') === 1,
+    platesRecovered: Math.max(num('overlayPlateCount'), plateRects.length),
+    platePixels: num('overlayPlatePixels'),
+    whiteBackdropCleanedPx: num('overlayPlateWhiteCleanedPx'),
+    changedPixels: num('overlayPlateChangedPixels'),
+    plateRects: Object.freeze(plateRects),
+  });
+}
+
+/** Merges overlay-plate measurements into an image-edit result while keeping total keys within the 32-key wire cap. */
+export function mergeOverlayPlateMeasurements(
+  existing: Readonly<Record<string, number>>,
+  plateMetrics: Readonly<Record<string, number>>,
+  max = MAX_MEASUREMENTS,
+): Record<string, number> {
+  const combined: Record<string, number> = { ...existing, ...plateMetrics };
+  const entries = Object.entries(combined);
+  if (entries.length <= max) return combined;
+  const reserved = new Set(RESERVED_KEYS.filter(key => key in combined).slice(0, max));
+  let room = max - reserved.size;
+  return Object.fromEntries(entries.filter(([key]) => reserved.has(key) || room-- > 0));
+}
+
+export function appendOverlayPlateSummary(summary: string, note: string | null): string {
+  if (!note) return summary;
+  const joined = summary.trim().length > 0 ? `${summary.trim()} ${note}` : note;
+  return joined.length <= MAX_SUMMARY ? joined : summary;
+}
+
+export interface PostEditOverlayPlateRestoreRunner {
+  experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
+}
+
+export interface RunPostEditOverlayPlateRestoreInput {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly source: GeneralImageAsset;
+  readonly editResult: GeneralImagePixels;
+  readonly mask: GeneralImagePixels;
+  readonly runner: PostEditOverlayPlateRestoreRunner;
+  readonly signal: AbortSignal;
+  readonly restoreOutside?: (pixels: GeneralImagePixels) => GeneralImagePixels | null;
+}
+
+/**
+ * Runs deterministic post-edit unmix_overlay_text(mode='plates', clean_white_backdrop=True) inside the worker sandbox.
+ * Returns null when the image exceeds pixel limits, the runner is a test stub without plate telemetry, or execution fails.
+ */
+export async function runPostEditOverlayPlateRestore(
+  input: RunPostEditOverlayPlateRestoreInput,
+): Promise<PostEditOverlayPlateRestoreOutcome | null> {
+  const { source, editResult, mask } = input;
+  if (
+    source.width < 1 || source.height < 1
+    || editResult.width !== source.width || editResult.height !== source.height
+    || mask.width !== source.width || mask.height !== source.height
+    || source.width * source.height * 3 > GENERAL_IMAGE_LIMITS.maxTotalPixels
+  ) {
+    return null;
+  }
+  const assets: readonly GeneralImageAsset[] = [
+    { id: 'source', name: source.name, role: 'source', width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 },
+    { id: 'mask', name: 'Mask', role: 'mask', width: mask.width, height: mask.height, rgbaBase64: mask.rgbaBase64 },
+    { id: 'edit_result', name: 'Edit result', role: 'reference', width: editResult.width, height: editResult.height, rgbaBase64: editResult.rgbaBase64 },
+  ];
+  let rawOutcome: unknown;
+  try {
+    rawOutcome = await input.runner.experiment({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: input.taskId,
+      intentEpoch: input.intentEpoch,
+      program: OVERLAY_PLATE_RESTORE_PROGRAM,
+      assets,
+    }, input.signal);
+  } catch (error) {
+    if (input.signal.aborted) throw error;
+    return null;
+  }
+  const outcome = parseGeneralImageExperimentOutcome(rawOutcome);
+  if (!outcome || outcome.kind === 'refused') return null;
+  const parsed = parseOverlayPlateRestoreMeasurements(outcome.report.measurements, source.width, source.height);
+  if (!parsed) return null;
+
+  const telemetry: Record<string, number> = {
+    overlayPlateRestoreApplied: outcome.kind === 'candidate' && parsed.applied ? 1 : 0,
+    overlayPlateCount: parsed.platesRecovered,
+    overlayPlatePixels: parsed.platePixels,
+    overlayPlateWhiteCleanedPx: parsed.whiteBackdropCleanedPx,
+    overlayPlateHasDropShadow: parsed.hasDropShadow ? 1 : 0,
+    overlayPlateChangedPixels: parsed.changedPixels,
+  };
+
+  const review: OverlayPlateRestoreReview | null = parsed.plateRects.length > 0
+    ? Object.freeze({
+        platesRecovered: parsed.platesRecovered,
+        restoreApplied: outcome.kind === 'candidate' && parsed.applied,
+        hasDropShadow: parsed.hasDropShadow,
+        plateRects: parsed.plateRects,
+      })
+    : null;
+
+  if (outcome.kind === 'candidate' && parsed.applied) {
+    const locked = input.restoreOutside ? input.restoreOutside(outcome.pixels) : outcome.pixels;
+    if (!locked) return null;
+    const summaryNote = `Worker overlay-plate restore: composited ${parsed.platesRecovered} plate${parsed.platesRecovered === 1 ? '' : 's'} (${parsed.platePixels} px) and cleaned ${parsed.whiteBackdropCleanedPx} white-backdrop px.`;
+    return Object.freeze({
+      applied: true,
+      pixels: locked,
+      measurements: Object.freeze(telemetry),
+      summaryNote,
+      review,
+    });
+  }
+
+  return Object.freeze({
+    applied: false,
+    pixels: editResult,
+    measurements: Object.freeze(telemetry),
+    summaryNote: null,
+    review,
+  });
+}
