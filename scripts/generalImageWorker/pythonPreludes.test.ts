@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, encodePythonBase85, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
+import { GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, encodePythonBase85, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
 
 const B85_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~';
 function decodePythonBase85(text: string): Buffer {
@@ -94,7 +94,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(10_000);
   });
   it('ships each named helper once, in registry order, packed into one line with >10k room for 4-helper composites', () => {
-    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
     const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
     const prepared = prepareGeneralImageProgram(program)!;
     expect(prepared.lineOffset).toBe(1);
@@ -129,6 +129,9 @@ describe('host-shipped Python helper preludes', () => {
     const prog = prepareGeneralImageProgram('def edit(images, context):\n    return (defringe_subject_edges, harmonize_subject_to_scene, add_contact_shadow, refine_mask_edges, composite_floor_shadow)\n')!;
     const out = execFileSync('python3', ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
     expect(out.trim()).toBe('OK');
+    const overlayProg = prepareGeneralImageProgram('def edit(images, context):\n    return (unmix_overlay_text, refine_overlay_residue)\n')!;
+    const overlayOut = execFileSync('python3', ['-I', '-c', `${overlayProg.program}\nassert callable(unmix_overlay_text) and callable(refine_overlay_residue)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
+    expect(overlayOut.trim()).toBe('OK');
   });
 
   it('ships the new helpers only on a whole-word reference and pins their revisions to the Python sources', () => {
@@ -160,6 +163,15 @@ describe('host-shipped Python helper preludes', () => {
     expect(unmixSource).toContain(`UNMIX_OVERLAY_TEXT_REVISION = "${GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION}"`);
     expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v2');
     expect(unmixSource).toContain('def unmix_overlay_text(');
+    expect(unmixSource).toContain(`REFINE_OVERLAY_RESIDUE_REVISION = "${GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION}"`);
+    expect(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION).toBe('refine-overlay-residue-v1');
+    expect(unmixSource).toContain('def refine_overlay_residue(');
+    const refineResidueOnly = prepareGeneralImageProgram('def edit(images, context):\n    return refine_overlay_residue(images["previous-candidate"], images["source"], images["mask"][..., 3] > 0)\n')!;
+    expect(refineResidueOnly.lineOffset).toBe(1);
+    expect(shippedEntries(refineResidueOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME]);
+    const bothOverlay = prepareGeneralImageProgram('def edit(images, context):\n    r = unmix_overlay_text(images["source"], images["mask"][..., 3] > 0)\n    return refine_overlay_residue(r["pixels"], images["source"], images["mask"][..., 3] > 0)\n')!;
+    expect(bothOverlay.program.split('\n')[0]).toBe(refineResidueOnly.program.split('\n')[0]);
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - refineResidueOnly.program.length).toBeGreaterThan(10_000);
     const glassSource = generalImagePythonHelperSource(GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME);
     expect(glassSource).toContain(`GLASS_RECESS_REVISION = "${GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION}"`);
     expect(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION).toBe('glass-recess-v2');

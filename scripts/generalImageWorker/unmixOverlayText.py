@@ -979,3 +979,499 @@ def level_flat_panels(
             "flatPanelVarRatioAfter": round(float(max_var_ratio_after), 2),
         },
     }
+
+
+REFINE_OVERLAY_RESIDUE_REVISION = "refine-overlay-residue-v1"
+
+
+def _ror_boxes_mask(boxes, h, w):
+    # Accept normalized [x, y, w, h], pixel [x0, y0, x1, y1], or {"x", "y", "width", "height"} critic finding rects.
+    mask = np.zeros((h, w), dtype=bool)
+    for box in boxes:
+        if isinstance(box, dict):
+            x = float(box["x"])
+            y = float(box["y"])
+            bw = float(box["width"])
+            bh = float(box["height"])
+            if max(abs(x), abs(y), abs(bw), abs(bh)) <= 1.001 and h > 4 and w > 4:
+                x0, y0 = int(math.floor(x * w)), int(math.floor(y * h))
+                x1, y1 = int(math.ceil((x + bw) * w)), int(math.ceil((y + bh) * h))
+            else:
+                x0, y0 = int(math.floor(x)), int(math.floor(y))
+                x1, y1 = int(math.ceil(x + bw)), int(math.ceil(y + bh))
+        else:
+            vals = [float(v) for v in box]
+            if len(vals) != 4:
+                raise ValueError("each box must have 4 coordinates")
+            a, b0, c, d = vals
+            if max(abs(a), abs(b0), abs(c), abs(d)) <= 1.001 and h > 4 and w > 4:
+                x0, y0 = int(math.floor(a * w)), int(math.floor(b0 * h))
+                x1, y1 = int(math.ceil((a + c) * w)), int(math.ceil((b0 + d) * h))
+            else:
+                x0, y0 = int(math.floor(a)), int(math.floor(b0))
+                x1, y1 = int(math.ceil(c)), int(math.ceil(d))
+        x0, x1 = max(0, min(w, x0)), max(0, min(w, x1))
+        y0, y1 = max(0, min(h, y0)), max(0, min(h, y1))
+        if x1 > x0 and y1 > y0:
+            mask[y0:y1, x0:x1] = True
+    return mask
+
+
+def _ror_harmonic_fill(field, fixed_mask, valid_mask, n_iter):
+    # Initialize unknown interior pixels from the nearest clean surface pixel and relax harmonically inside valid_mask.
+    fill_mask = valid_mask & (~fixed_mask)
+    if not np.any(fill_mask) or not np.any(fixed_mask):
+        return field.copy()
+    _, idx = ndimage.distance_transform_edt(~fixed_mask, return_indices=True)
+    out = field.copy()
+    out[fill_mask] = field[idx[0][fill_mask], idx[1][fill_mask]]
+    del idx
+    valid_f = valid_mask.astype(np.float32)
+    den = np.maximum(ndimage.uniform_filter(valid_f, size=3), np.float32(1e-3))
+    buf = np.empty_like(out)
+    for _ in range(n_iter):
+        ndimage.uniform_filter(out * valid_f, size=3, output=buf)
+        out[fill_mask] = buf[fill_mask] / den[fill_mask]
+    del buf, den, valid_f
+    return out
+
+
+def refine_overlay_residue(
+    base_rgba,
+    source_rgba,
+    overlay_mask,
+    *,
+    edit_mask=None,
+    boxes=None,
+    overlay_color="auto",
+    antialias_px=5,
+    protect_mask=None,
+    clean_white_backdrop=True,
+):
+    """Refines residual ghost outlines, edge ticks, and panel mottling on a candidate using the original photo as the map.
+
+    Derives the exact letter footprint from the overlay colour's chroma/alpha in `source_rgba` inside `overlay_mask`
+    (dilated by `antialias_px`), then strictly inside `footprint & edit_mask` (and `boxes` when supplied) detects
+    pixels in `base_rgba` that still deviate from their surrounding surface (edge ghosts, mottling, luma/chroma
+    steps) and replaces them from that surface's own local statistics and texture while keeping structural seams,
+    rivets, locks, and plates sharp. Pixels outside `footprint & edit_mask` (and `boxes`) and all alpha bytes are
+    returned byte-identical to `base_rgba`.
+    """
+    base = np.asarray(base_rgba)
+    src = np.asarray(source_rgba)
+    if base.ndim != 3 or base.shape[2] != 4 or base.dtype != np.uint8:
+        raise ValueError("base_rgba must be uint8 HxWx4")
+    if src.shape != base.shape or src.dtype != np.uint8:
+        raise ValueError("source_rgba must be uint8 HxWx4 matching base_rgba")
+    h, w, _ = base.shape
+    if h * w > _UOT_MAX_PIXELS:
+        raise ValueError("image exceeds 4194304 pixel limit")
+    aa = int(antialias_px)
+    if aa < 1 or aa > 12:
+        raise ValueError("antialias_px must be between 1 and 12")
+
+    ov_full = _uot_as_mask(overlay_mask, (h, w), "overlay_mask")
+    perm_full = _uot_as_mask(edit_mask, (h, w), "edit_mask") if edit_mask is not None else np.ones((h, w), dtype=bool)
+    box_filtered = 0
+    if boxes is not None:
+        box_list = list(boxes)
+        if len(box_list) > 0:
+            perm_full = perm_full & _ror_boxes_mask(box_list, h, w)
+            box_filtered = 1
+    prot_full = _uot_as_mask(protect_mask, (h, w), "protect_mask") if protect_mask is not None else None
+
+    def _empty_result(fp_px=0, prot_px=0):
+        return {
+            "revision": REFINE_OVERLAY_RESIDUE_REVISION,
+            "pixels": base.copy(),
+            "measurements": {
+                "footprintPixels": int(fp_px),
+                "residuePixelsFound": 0,
+                "residuePixelsFixed": 0,
+                "changedPixels": 0,
+                "whiteBackdropCleanedPx": 0,
+                "edgeGhostsFixedPx": 0,
+                "panelResidueFixedPx": 0,
+                "panelsRefined": 0,
+                "protectedEdgePixels": int(prot_px),
+                "maxDeltaBefore": 0.0,
+                "maxDeltaAfter": 0.0,
+                "p95DeltaBefore": 0.0,
+                "p95DeltaAfter": 0.0,
+                "meanDeltaBefore": 0.0,
+                "meanDeltaAfter": 0.0,
+                "boxFiltered": int(box_filtered),
+            },
+        }
+
+    # Crop all work to the active overlay/permission bounding box + margin so peak RAM stays well under the 512 MiB cap.
+    oy, ox = np.where(ov_full & perm_full)
+    if len(oy) == 0:
+        return _empty_result()
+    pad = 56
+    cy0, cy1 = max(0, int(oy.min()) - pad), min(h, int(oy.max()) + pad + 1)
+    cx0, cx1 = max(0, int(ox.min()) - pad), min(w, int(ox.max()) + pad + 1)
+    del oy, ox
+
+    src_c = src[cy0:cy1, cx0:cx1, :3]
+    base_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32)
+    ov_c = ov_full[cy0:cy1, cx0:cx1]
+    perm_c = perm_full[cy0:cy1, cx0:cx1]
+    ch_h, ch_w, _ = base_c.shape
+
+    L_s, a_s, b_s = _uot_rgb_to_lab_u8(src_c)
+    stroke_seed, stroke_fringe = _uot_detect_strokes(L_s, a_s, b_s, ov_c, overlay_color)
+    del L_s, a_s, b_s
+    if int(stroke_fringe.sum()) < 4:
+        return _empty_result()
+
+    src_f = src_c.astype(np.float32)
+    est = _uot_estimate_overlay(src_f, stroke_seed, stroke_fringe, min(h, w)) if int(stroke_seed.sum()) >= 16 else None
+    stroke_raw = stroke_fringe.copy()
+    if est is not None:
+        overlay_o = est["overlay"]
+        d_o = overlay_o - overlay_o.mean()
+        d_o2 = np.float32(max(float((d_o * d_o).sum()), 1.0))
+        near_f = ndimage.binary_dilation(stroke_fringe, iterations=2) & (~stroke_fringe) & ov_c
+        if np.any(near_f):
+            nf_rgb = src_f[near_f]
+            nf_dc = nf_rgb - nf_rgb.mean(axis=-1, keepdims=True)
+            ac = (nf_dc * d_o).sum(axis=-1) / d_o2
+            stroke_raw[near_f] = ac > np.float32(0.08)
+            del nf_rgb, nf_dc, ac
+        del near_f
+
+    footprint = ndimage.binary_dilation(stroke_raw, iterations=aa)
+    allowed = footprint & perm_c
+    fp_px = int(allowed.sum())
+    if fp_px == 0:
+        return _empty_result()
+
+    # Reuse unmix_overlay_text's plate detector on unmixed source luma so crisp small stickers/labels stay untouched.
+    luma_base = _uot_luma(base_c)
+    if est is not None:
+        inv_s = np.float32(1.0 / max(1.0 - float(est["alpha"]), 0.12))
+        unmix_luma = luma_base.copy()
+        deep = ndimage.binary_erosion(stroke_seed, iterations=2)
+        if np.any(deep):
+            u_rgb = np.clip((src_f[deep] - np.float32(est["alpha"]) * est["overlay"]) * inv_s, np.float32(0.0), np.float32(255.0))
+            unmix_luma[deep] = _uot_luma(u_rgb)
+            del u_rgb
+        del deep
+    else:
+        unmix_luma = luma_base
+    del src_f
+    det_plates, _, _, _ = _uot_detect_plates(unmix_luma, stroke_seed, stroke_fringe, cx0, cy0)
+    del unmix_luma
+    plate_guard = ndimage.binary_dilation(det_plates, iterations=2)
+    del det_plates
+    if prot_full is not None:
+        plate_guard |= ndimage.binary_dilation(prot_full[cy0:cy1, cx0:cx1], iterations=2)
+
+    stroke_rim = allowed & (~ndimage.binary_erosion(stroke_seed, iterations=max(3, aa)))
+    work = base_c.copy()
+    edge_ghosts_found = 0
+    edge_ghosts_fixed = 0
+    white_found = 0
+    white_fixed = 0
+    deltas_before_list = []
+    deltas_after_list = []
+
+    # Stage 1: 1D edge-aligned cleanup along straight vertical/horizontal structural edges (erases diagonal tick ghosts
+    # crossing vertical cabinet borders, frame ribs, or horizontal door seams while keeping the seam itself razor sharp).
+    luma_desp = ndimage.median_filter(luma_base, size=3)
+    gx = ndimage.sobel(luma_desp, axis=1) * np.float32(0.125)
+    gy = ndimage.sobel(luma_desp, axis=0) * np.float32(0.125)
+    Jxx = ndimage.gaussian_filter(gx * gx, sigma=np.float32(4.5))
+    Jyy = ndimage.gaussian_filter(gy * gy, sigma=np.float32(4.5))
+    Jxy = ndimage.gaussian_filter(gx * gy, sigma=np.float32(4.5))
+    del luma_desp, gx, gy
+    aniso = np.sqrt(np.maximum((Jxx - Jyy) ** 2 + np.float32(4.0) * Jxy * Jxy, np.float32(0.0))) / (Jxx + Jyy + np.float32(1e-3))
+
+    vert_edge = (Jxx > np.float32(10.0)) & (Jxx > np.float32(2.4) * Jyy) & (aniso > np.float32(0.45))
+    vert_zone = ndimage.binary_dilation(vert_edge, iterations=3) & stroke_rim & (~plate_guard)
+    del vert_edge
+    if np.any(vert_zone):
+        med_v = np.stack([ndimage.median_filter(work[..., c], size=(15, 1)) for c in range(3)], axis=-1)
+        v_top = np.roll(work, 8, axis=0)
+        v_bot = np.roll(work, -8, axis=0)
+        v_consist = (np.abs(v_top - v_bot).max(axis=-1) < np.float32(30.0)) & (
+            np.abs(med_v - np.float32(0.5) * (v_top + v_bot)).max(axis=-1) < np.float32(18.0)
+        )
+        v_diff = np.abs(work - med_v).max(axis=-1)
+        fix_v = vert_zone & v_consist & (v_diff > np.float32(3.5))
+        if np.any(fix_v):
+            cnt_v = int(fix_v.sum())
+            edge_ghosts_found += cnt_v
+            edge_ghosts_fixed += cnt_v
+            deltas_before_list.append(v_diff[fix_v])
+            work[fix_v] = med_v[fix_v]
+            deltas_after_list.append(np.zeros(cnt_v, dtype=np.float32))
+        del med_v, v_top, v_bot, v_consist, v_diff, fix_v
+    del vert_zone
+
+    horiz_edge = (Jyy > np.float32(10.0)) & (Jyy > np.float32(2.4) * Jxx) & (aniso > np.float32(0.45))
+    horiz_zone = ndimage.binary_dilation(horiz_edge, iterations=3) & stroke_rim & (~plate_guard)
+    del horiz_edge, Jxx, Jyy, Jxy, aniso
+    if np.any(horiz_zone):
+        med_h = np.stack([ndimage.median_filter(work[..., c], size=(1, 13)) for c in range(3)], axis=-1)
+        h_left = np.roll(work, 7, axis=1)
+        h_right = np.roll(work, -7, axis=1)
+        h_consist = (np.abs(h_left - h_right).max(axis=-1) < np.float32(30.0)) & (
+            np.abs(med_h - np.float32(0.5) * (h_left + h_right)).max(axis=-1) < np.float32(18.0)
+        )
+        h_diff = np.abs(work - med_h).max(axis=-1)
+        fix_h = horiz_zone & h_consist & (h_diff > np.float32(3.5))
+        if np.any(fix_h):
+            cnt_h = int(fix_h.sum())
+            edge_ghosts_found += cnt_h
+            edge_ghosts_fixed += cnt_h
+            deltas_before_list.append(h_diff[fix_h])
+            work[fix_h] = med_h[fix_h]
+            deltas_after_list.append(np.zeros(cnt_h, dtype=np.float32))
+        del med_h, h_left, h_right, h_consist, h_diff, fix_h
+    del horiz_zone
+
+    # Stage 2: Studio-white exterior backdrop snap strictly inside allowed & ~plate_guard.
+    luma_w = _uot_luma(work)
+    chroma_w = np.abs(work - work.mean(axis=-1, keepdims=True)).max(axis=-1)
+    ext_white = np.zeros((ch_h, ch_w), dtype=bool)
+    if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
+        near_white = (luma_w > np.float32(236.0)) & (chroma_w < np.float32(14.0))
+        bw_lbl, _ = ndimage.label(near_white)
+        b_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
+        ext_white = np.isin(bw_lbl, list(b_ids)) if b_ids else np.zeros((ch_h, ch_w), dtype=bool)
+        del near_white, bw_lbl
+        ext_closed = ndimage.binary_closing(ext_white, iterations=3)
+        speck_in_white = ext_closed & (~ext_white) & allowed & (~plate_guard) & (luma_w > np.float32(165.0))
+        ext_white = ext_white | speck_in_white
+        del ext_closed, speck_in_white
+        snap_white = allowed & ext_white & (~plate_guard)
+        if np.any(snap_white):
+            w_err = (np.float32(255.0) - work[snap_white]).max(axis=-1)
+            w_res = w_err > np.float32(1.5)
+            white_found = int(w_res.sum())
+            if white_found > 0:
+                deltas_before_list.append(w_err[w_res])
+                work[snap_white] = np.float32(255.0)
+                deltas_after_list.append(np.zeros(white_found, dtype=np.float32))
+                white_fixed = white_found
+            del w_err, w_res
+        del snap_white
+    del chroma_w, luma_w
+
+    # Stage 3: Structural-edge guard (reusing unmix_overlay_text's >26 range guard across R/G/B and R-B chroma)
+    # kept uniform across interior and rim so 5-15 level crisp ghost outlines are cleaned while real seams/rivets stay sharp.
+    edge_range5 = np.zeros((ch_h, ch_w), dtype=np.float32)
+    for ch in range(3):
+        cm = ndimage.median_filter(work[..., ch], size=3)
+        r5 = ndimage.maximum_filter(cm, size=5) - ndimage.minimum_filter(cm, size=5)
+        np.maximum(edge_range5, r5, out=edge_range5)
+        del cm, r5
+    rb = ndimage.median_filter(work[..., 0] - work[..., 2], size=3)
+    rb_range5 = ndimage.maximum_filter(rb, size=5) - ndimage.minimum_filter(rb, size=5)
+    del rb
+
+    struct_core = (edge_range5 > np.float32(26.0)) | (rb_range5 > np.float32(26.0))
+    del edge_range5, rb_range5
+    struct_guard = ndimage.binary_dilation(struct_core, iterations=1) | plate_guard | ext_white
+    del struct_core
+    protected_edge_px = int((allowed & struct_guard & (~ext_white)).sum())
+    sur_exclude = ndimage.binary_dilation(struct_guard, iterations=1)
+
+    surface_ok = ~struct_guard
+    near_allowed = ndimage.binary_dilation(allowed, iterations=40)
+    comp_lbl, _ = ndimage.label(surface_ok & (allowed | near_allowed))
+    del surface_ok, near_allowed, struct_guard, ext_white, plate_guard
+
+    out_c = work.copy()
+    panels_refined = 0
+    panel_found = 0
+    panel_fixed = 0
+
+    for cid, sl in enumerate(ndimage.find_objects(comp_lbl), 1):
+        if sl is None:
+            continue
+        comp = comp_lbl[sl] == cid
+        inp = comp & allowed[sl]
+        sur = comp & (~footprint[sl]) & (~sur_exclude[sl])
+        if int(sur.sum()) < 24:
+            sur = comp & (~footprint[sl])
+        in_cnt = int(inp.sum())
+        sur_cnt = int(sur.sum())
+        if in_cnt < 12 or sur_cnt < 24:
+            continue
+
+        rgb_s = work[sl]
+        sh, sw = comp.shape
+        ym, xm = sh * 0.5, sw * 0.5
+        sy, sx = np.where(sur)
+        yn = (sy.astype(np.float64) - ym) / max(sh, 1)
+        xn = (sx.astype(np.float64) - xm) / max(sw, 1)
+        A = np.stack([np.ones_like(xn), xn, yn], axis=1)
+        yy, xx = np.mgrid[0:sh, 0:sw]
+        yn_g = (yy - ym) / max(sh, 1)
+        xn_g = (xx - xm) / max(sw, 1)
+
+        sur_luma = _uot_luma(rgb_s)[sur].astype(np.float64)
+        inliers = np.ones(len(sur_luma), dtype=bool)
+        for _ in range(2):
+            c_l, _, _, _ = np.linalg.lstsq(A[inliers], sur_luma[inliers], rcond=None)
+            res_l = np.abs(sur_luma - (A @ c_l))
+            mad = float(np.median(res_l))
+            keep = res_l <= max(mad * 3.0 + 1.5, 3.0)
+            if int(keep.sum()) >= max(20, len(sur_luma) // 2):
+                inliers = keep
+        sur_std = float((sur_luma[inliers] - (A[inliers] @ c_l)).std())
+        if sur_std > 14.0:
+            continue
+
+        sur_rb = (rgb_s[sur, 0] - rgb_s[sur, 2]).astype(np.float64)
+        sur_chroma_std = float(sur_rb.std())
+        sur_inlier_mask = np.zeros((sh, sw), dtype=bool)
+        sur_inlier_mask[sy[inliers], sx[inliers]] = True
+        use_global_plane = (sur_std <= 5.5) and (sur_chroma_std <= 4.0)
+
+        S = np.empty_like(rgb_s)
+        n_iter = min(65, max(20, int(math.sqrt(in_cnt))))
+        if use_global_plane:
+            sur_f = sur_inlier_mask.astype(np.float32)
+            valid_m = sur_inlier_mask | inp
+            for ch in range(3):
+                vals = rgb_s[sur, ch].astype(np.float64)
+                coef, _, _, _ = np.linalg.lstsq(A[inliers], vals[inliers], rcond=None)
+                plane = (coef[0] + coef[1] * xn_g + coef[2] * yn_g).astype(np.float32)
+                res_sur_num = ndimage.gaussian_filter((rgb_s[..., ch] - plane) * sur_f, sigma=np.float32(5.0))
+                res_sur_den = ndimage.gaussian_filter(sur_f, sigma=np.float32(5.0))
+                res_field = np.where(res_sur_den > np.float32(1e-3), res_sur_num / np.maximum(res_sur_den, np.float32(1e-3)), np.float32(0.0)).astype(np.float32)
+                res_h = _ror_harmonic_fill(res_field, sur_inlier_mask, valid_m, n_iter)
+                S[..., ch] = np.clip(plane + np.clip(res_h, np.float32(-25.0), np.float32(25.0)), np.float32(0.0), np.float32(255.0))
+        else:
+            # Multi-tone or shaded component: interpolate purely locally from clean surround with zero cross-panel plane bias.
+            sur_f = sur.astype(np.float32)
+            valid_m = sur | inp
+            for ch in range(3):
+                sm_num = ndimage.gaussian_filter(rgb_s[..., ch] * sur_f, sigma=np.float32(3.0))
+                sm_den = ndimage.gaussian_filter(sur_f, sigma=np.float32(3.0))
+                sm_field = np.where(sm_den > np.float32(1e-3), sm_num / np.maximum(sm_den, np.float32(1e-3)), rgb_s[..., ch]).astype(np.float32)
+                S[..., ch] = np.clip(_ror_harmonic_fill(sm_field, sur, valid_m, n_iter), np.float32(0.0), np.float32(255.0))
+
+        # Low-pass at sigma=1.8 averages out independent fine grain while keeping 2-5 px ghost outlines clearly visible.
+        stat_sur = sur_inlier_mask if use_global_plane else sur
+        valid_f = (stat_sur | inp).astype(np.float32)
+        den_lp = ndimage.gaussian_filter(valid_f, sigma=np.float32(1.8))
+        den_lp_safe = np.maximum(den_lp, np.float32(1e-3))
+        base_lp = np.empty_like(rgb_s)
+        for ch in range(3):
+            base_lp[..., ch] = ndimage.gaussian_filter(rgb_s[..., ch] * valid_f, sigma=np.float32(1.8)) / den_lp_safe
+        hf = rgb_s - base_lp
+        hf_luma = _uot_luma(hf)
+        sur_hf_std = float(np.std(hf_luma[stat_sur]))
+        in_hf_std = float(np.std(hf_luma[inp]))
+        sur_lp_std = float(np.std(_uot_luma(base_lp - S)[stat_sur]))
+        sur_c_off = rgb_s[stat_sur] - _uot_luma(rgb_s)[stat_sur, None]
+        sur_c_std = float(np.std(sur_c_off))
+
+        drift_before = np.abs(base_lp - S).max(axis=-1)
+        hf_excess_before = np.maximum(np.float32(0.0), np.abs(hf).max(axis=-1) - np.float32(max(2.5, 2.5 * sur_hf_std)))
+        chroma_before = np.abs((rgb_s - _uot_luma(rgb_s)[..., None]) - (S - _uot_luma(S)[..., None])).max(axis=-1)
+        chroma_excess_before = np.maximum(np.float32(0.0), chroma_before - np.float32(max(2.0, 2.5 * sur_c_std)))
+        delta_before = np.maximum(drift_before, np.maximum(hf_excess_before, chroma_excess_before))
+        res_thresh = np.float32(max(1.8, 2.4 * sur_lp_std))
+        res_mask = inp & (delta_before > res_thresh)
+        res_cnt = int(res_mask.sum())
+        if res_cnt == 0:
+            continue
+
+        rim_s = stroke_rim[sl] & inp
+        core_s = inp & (~rim_s)
+        hf_scale = min(1.0, sur_hf_std / max(in_hf_std, 1e-3)) if in_hf_std > sur_hf_std * 1.15 else 1.0
+        hf_out = hf * np.float32(hf_scale)
+
+        hf_cap = np.float32(max(1.2, 2.0 * sur_hf_std))
+        hf_clamped = np.sign(hf_out) * np.minimum(np.abs(hf_out), hf_cap)
+        hf_rim_final = hf_clamped * np.float32(0.2) if sur_hf_std < 0.8 else hf_clamped
+
+        core_cap = np.float32(max(2.5, 3.0 * sur_hf_std + 1.0))
+        hf_core_final = np.sign(hf_out) * np.minimum(np.abs(hf_out), core_cap)
+        if sur_hf_std < 0.5:
+            hf_core_final = hf_core_final * np.float32(0.25)
+        if sur_c_std < 2.0:
+            hf_core_final = _uot_luma(hf_core_final)[..., None] * np.float32(0.85) + hf_core_final * np.float32(0.15)
+            hf_rim_final = _uot_luma(hf_rim_final)[..., None] * np.float32(0.85) + hf_rim_final * np.float32(0.15)
+
+        recon = S.copy()
+        recon[core_s] = S[core_s] + hf_core_final[core_s]
+        recon[rim_s] = S[rim_s] + hf_rim_final[rim_s]
+
+        # Smooth compatibility weight prevents overwriting an unguarded distinct material while fixing 5-35 level ghosts.
+        w_compat = np.clip((np.float32(44.0) - drift_before) / np.float32(14.0), np.float32(0.0), np.float32(1.0))
+        res_grow = ndimage.binary_dilation(res_mask, iterations=3) & inp
+        w_res = np.clip(ndimage.gaussian_filter(res_grow.astype(np.float32), sigma=np.float32(1.2)) * np.float32(1.4), np.float32(0.0), np.float32(1.0))
+        w_res = np.where(res_mask, np.float32(1.0), w_res)
+        dist_in = ndimage.distance_transform_edt(allowed[sl]).astype(np.float32)
+        w_edge = np.clip(dist_in / np.float32(1.2), np.float32(0.0), np.float32(1.0))
+        w = (w_res * w_edge * w_compat)[inp, None]
+        out_s = out_c[sl]
+        out_s[inp] = np.clip(out_s[inp] * (np.float32(1.0) - w) + recon[inp] * w, np.float32(0.0), np.float32(255.0))
+        out_c[sl] = out_s
+
+        # Re-measure local surface delta on the exact same residue pixels after refinement.
+        after_lp = np.empty_like(out_s)
+        for ch in range(3):
+            after_lp[..., ch] = ndimage.gaussian_filter(out_s[..., ch] * valid_f, sigma=np.float32(1.8)) / den_lp_safe
+        hf_a = out_s - after_lp
+        drift_after = np.abs(after_lp - S).max(axis=-1)
+        hf_excess_after = np.maximum(np.float32(0.0), np.abs(hf_a).max(axis=-1) - np.float32(max(2.5, 2.5 * sur_hf_std)))
+        chroma_after = np.abs((out_s - _uot_luma(out_s)[..., None]) - (S - _uot_luma(S)[..., None])).max(axis=-1)
+        chroma_excess_after = np.maximum(np.float32(0.0), chroma_after - np.float32(max(2.0, 2.5 * sur_c_std)))
+        delta_after = np.maximum(drift_after, np.maximum(hf_excess_after, chroma_excess_after))
+
+        panel_found += res_cnt
+        panel_fixed += int(((delta_after[res_mask] <= res_thresh) | (delta_after[res_mask] <= delta_before[res_mask] * np.float32(0.7))).sum())
+        deltas_before_list.append(delta_before[res_mask])
+        deltas_after_list.append(delta_after[res_mask])
+        panels_refined += 1
+
+    del comp_lbl, sur_exclude, work, base_c
+    out_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
+    del out_c
+
+    out = base.copy()
+    out_crop = out[cy0:cy1, cx0:cx1, :3]
+    out_crop[allowed] = out_u8[allowed]
+    out[cy0:cy1, cx0:cx1, :3] = out_crop
+    out[..., 3] = base[..., 3]
+    changed_px = int(np.any(out[cy0:cy1, cx0:cx1, :3] != base[cy0:cy1, cx0:cx1, :3], axis=-1).sum())
+
+    if deltas_before_list:
+        db = np.concatenate(deltas_before_list)
+        da = np.concatenate(deltas_after_list)
+        max_b, max_a = float(db.max()), float(da.max())
+        p95_b, p95_a = float(np.percentile(db, 95)), float(np.percentile(da, 95))
+        mean_b, mean_a = float(db.mean()), float(da.mean())
+    else:
+        max_b = max_a = p95_b = p95_a = mean_b = mean_a = 0.0
+
+    return {
+        "revision": REFINE_OVERLAY_RESIDUE_REVISION,
+        "pixels": out,
+        "measurements": {
+            "footprintPixels": int(fp_px),
+            "residuePixelsFound": int(edge_ghosts_found + white_found + panel_found),
+            "residuePixelsFixed": int(edge_ghosts_fixed + white_fixed + panel_fixed),
+            "changedPixels": int(changed_px),
+            "whiteBackdropCleanedPx": int(white_fixed),
+            "edgeGhostsFixedPx": int(edge_ghosts_fixed),
+            "panelResidueFixedPx": int(panel_fixed),
+            "panelsRefined": int(panels_refined),
+            "protectedEdgePixels": int(protected_edge_px),
+            "maxDeltaBefore": round(max_b, 2),
+            "maxDeltaAfter": round(max_a, 2),
+            "p95DeltaBefore": round(p95_b, 2),
+            "p95DeltaAfter": round(p95_a, 2),
+            "meanDeltaBefore": round(mean_b, 2),
+            "meanDeltaAfter": round(mean_a, 2),
+            "boxFiltered": int(box_filtered),
+        },
+    }
