@@ -20,7 +20,7 @@ export interface ProjectMethodSampleMaskInspector {
 export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, previousSettings, maskInspector }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
-  readonly fix?: { readonly label: string; readonly retry: () => void };
+  readonly fix?: { readonly label: string; readonly retry: () => void; readonly reason?: string };
   readonly previousSettings?: boolean;
   readonly maskInspector?: ProjectMethodSampleMaskInspector;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
@@ -39,7 +39,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const checks = view?.checks ?? [];
   const issues = checks.filter(check => check.status === 'fail' || (candidate && check.status === 'unavailable'));
   const checkedAll = checks.length > 0 && checks.every(check => check.status === 'pass');
-  const reason = fix ? COPY.sampleWouldEnlarge : trial.reason ?? COPY.noSampleResult;
+  const reason = fix?.reason ?? trial.reason ?? COPY.noSampleResult;
   const passed = result?.status === 'checks-passed';
   const markNotFound = result?.status === 'needs-check' && Boolean(result.receipt?.failures?.includes('mark-not-found'));
   const markNotCheckedReason = result?.receipt?.markNotCheckedReason ?? null;

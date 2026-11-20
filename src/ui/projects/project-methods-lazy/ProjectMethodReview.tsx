@@ -98,7 +98,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
   const [activity, setActivity] = useState<
-    | { kind: 'keep' | 'undo-all'; done: number; total: number }
+    | { kind: 'keep'; done: number; total: number; stopping: boolean }
+    | { kind: 'undo-all'; done: number; total: number }
     | { kind: 'undo' }
     | { kind: 'group-resolve'; override: ProjectMethodReviewOverride; done: number; total: number }
     | { kind: 'save-look' }
@@ -117,12 +118,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const groupResolveAbort = useRef<AbortController | null>(null);
   const busy = activity !== null;
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
+  const stopKeepRef = useRef(false);
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
   const [showOnly, setShowOnly] = useState<ReadonlySet<number> | null>(null);
   // Leaving the review stops before the next photo; the photo under way finishes through its own fences.
-  useEffect(() => () => { stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
+  useEffect(() => () => { stopKeepRef.current = true; stopUndoAll.current = true; groupResolveAbort.current?.abort(); }, []);
   const [messages, setMessages] = useState<ReadonlyMap<number, ResultMessage>>(new Map());
   const [keepChecks, setKeepChecks] = useState<ReadonlyMap<number, ProjectMethodKeepEstimate>>(new Map());
   const [undoneChecks, setUndoneChecks] = useState<ReadonlyMap<number, {
@@ -295,7 +297,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
     headroomRequest.current = request;
-    void request.then(bytes => {
+    return request.then(bytes => {
       if (headroomRequest.current === request) setAvailableBytes(bytes);
     });
   }, []);
@@ -340,31 +342,35 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
 
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
     if (!actions || busy || !ordinals.length) return;
-    setActivity({ kind: 'keep', done: 0, total: ordinals.length });
+    stopKeepRef.current = false;
+    setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
     setUndoAllSummary(null);
     setShowOnly(null);
     try {
-      const outcomes: readonly ProjectMethodKeepOutcome[] = await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), async (_ordinal, _outcome, done) => {
-        setActivity({ kind: 'keep', done, total: ordinals.length });
+      const onResult = async (_ordinal: number, _outcome: ProjectMethodKeepOutcome, done: number) => {
+        setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
         await refresh();
-      }, mode);
+      };
+      const outcomes: readonly ProjectMethodKeepOutcome[] = ordinals.length > 1
+        ? await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode, () => stopKeepRef.current)
+        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode);
       setMessages(current => {
         const next = new Map(current);
-        ordinals.forEach((ordinal, i) => {
+        for (let i = 0; i < outcomes.length; i++) {
+          const ordinal = ordinals[i]!;
           const row = rows.find(candidate => candidate.ordinal === ordinal);
-          const outcome = outcomes[i] ?? 'unavailable';
+          const outcome = outcomes[i]!;
           if (!row || outcome === 'kept') next.delete(ordinal);
           else if (outcome === 'already-kept') next.set(ordinal, { text: COPY.keepOutcome[outcome], state: 'kept' });
           else next.set(ordinal, { text: COPY.keepOutcome[outcome], state: row.state, undoneOperationId: row.undoneOperationId });
-        });
+        }
         return next;
       });
     } finally {
       await refresh();
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
-      setAvailableBytes(undefined);
-      refreshHeadroom();
+      await refreshHeadroom();
       setActivity(null);
     }
   };
@@ -670,6 +676,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     </li>;
   };
 
+  const awaitingBulkCapacity = changed.some(awaitingCapacity);
+  const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
+    && (passing.length > 0 || awaitingBulkCapacity);
+  const doneIsPrimary = terminal && !showKeepAllReady;
   const preparedHeading = changed.length > 0 ? COPY.readySection(changed.length)
     : kept === prepared.length ? COPY.keptSection(kept) : COPY.preparedSection(prepared.length);
   return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'}>
@@ -786,7 +796,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
               </> : null}
               {row.state === 'undone' ? <>
                 <span className="text-[12px] text-secondary">{COPY.undone}</span>
-                {readyUndone.has(row.ordinal) && !staleLook ? <button className={BUTTON} disabled={busy || checkingLookVersion} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
+                {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button className={BUTTON} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={() => void keep([row.ordinal], 'card')} type="button">{COPY.keep}</button> : null}
               </> : null}
               {canApplyAgain
                 ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
@@ -839,15 +849,46 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
             disabled={busy} onClick={onChangeSettings} type="button">{COPY.changeSettings}</button>
           <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>
         </div> : null}
-        {activity ? <span className="text-[12px] text-secondary" data-project-method-activity={activity.kind} role="status">{activity.kind === 'undo'
-          ? COPY.undoing
-          : activity.kind === 'save-look' ? COPY.savingMarginTextForLook
-          : activity.kind === 'group-resolve'
-            ? (isMarginTextReviewOverride(activity.override)
-              ? COPY.leavingOutMarginText(activity.done, activity.total)
-              : COPY.keepingOwnSize(activity.done, activity.total))
-          : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
-            : activity.total === 1 ? COPY.keeping : COPY.keepProgress(activity.done, activity.total)}</span> : null}
+        {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
+          <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
+            ? COPY.undoing
+            : activity.kind === 'save-look' ? COPY.savingMarginTextForLook
+            : activity.kind === 'group-resolve'
+              ? (isMarginTextReviewOverride(activity.override)
+                ? COPY.leavingOutMarginText(activity.done, activity.total)
+                : COPY.keepingOwnSize(activity.done, activity.total))
+            : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
+              : activity.total === 1 ? COPY.keeping
+                : activity.stopping ? COPY.keepStopping : COPY.keepProgress(activity.done, activity.total)}</span>
+          {activity.kind === 'keep' && activity.total > 1 ? <>
+            <div
+              aria-label={COPY.keepProgress(activity.done, activity.total)}
+              aria-valuemax={activity.total}
+              aria-valuemin={0}
+              aria-valuenow={activity.done}
+              className="h-1.5 w-32 overflow-hidden rounded-full bg-inset"
+              data-project-method-keep-progress="true"
+              role="progressbar"
+            >
+              <div
+                className="h-full rounded-full bg-action transition-[width] duration-150"
+                style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
+              />
+            </div>
+            <button
+              className={BUTTON}
+              data-project-method-keep-stop="true"
+              disabled={activity.stopping}
+              onClick={() => {
+                stopKeepRef.current = true;
+                setActivity(current => current?.kind === 'keep' ? { ...current, stopping: true } : current);
+              }}
+              type="button"
+            >
+              {COPY.keepStop}
+            </button>
+          </> : null}
+        </div> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
@@ -860,9 +901,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
           ...(keptOrdinals.length ? [{ key: 'undo-all', label: COPY.undoAllKept(keptOrdinals.length), dataAttribute: 'data-project-method-undo-all-kept',
             onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
         ]} /> : null}
-        {terminal && actions && prepared.length > 0 && !staleLook ? <button className={PRIMARY} disabled={busy || checkingLookVersion || passing.length === 0 || changed.some(awaitingCapacity)}
+        {showKeepAllReady ? <button className={PRIMARY} disabled={busy || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
           onClick={() => void keep(passing, 'ready-only')} type="button">{COPY.keepPassing(passing.length)}</button> : null}
-        <button className={BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
+        <button className={doneIsPrimary ? PRIMARY : BUTTON} disabled={busy} onClick={onDone} type="button">{COPY.done}</button>
       </div>
     </div>, footerHost) : null}
     {undoAllPhase ? <ProjectMethodUndoAllDialog phase={undoAllPhase} onConfirm={() => void undoAll(keptOrdinals)}

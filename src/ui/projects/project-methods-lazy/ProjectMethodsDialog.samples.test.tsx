@@ -519,6 +519,77 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
 });
 
+it('defaults Use One Size for All to the majority size, suggests modal samples, labels Most photos here, and offers Remove Logo and Try Again on mark-overlap', async () => {
+  stubPickerChecks();
+  const documents = [
+    ...Array.from({ length: 31 }, (_, index) => ({
+      id: `m-${index}`, title: `Locker ${index}`, width: 1000, height: 1000, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `m-${index}` },
+    })),
+    ...Array.from({ length: 6 }, (_, index) => ({
+      id: `s-${index}`, title: `Thumb ${index}`, width: 320, height: 320, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAc', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `s-${index}` },
+    })),
+    ...Array.from({ length: 3 }, (_, index) => ({
+      id: `d-${index}`, title: `Diagram ${index}`, width: 525, height: 639, layerCount: 1,
+      thumbnail: 'data:image/png;base64,AAAb', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `d-${index}` },
+    })),
+  ];
+  const overlapReason = projectMethodReasonText(['mark-overlap']);
+  mocks.tryOnSamples.mockImplementation(async (_project, version, _parameters, refIds: readonly string[], _read, onProgress) => {
+    const keepingLogo = version.definition.artifact.logos?.policy !== 'remove';
+    return refIds.map((refId, index) => {
+      const failed = keepingLogo && index === 0;
+      const result: ProjectSampleTrial = {
+        refId,
+        witness: { id: refId, width: 1000, height: 1000 } as ProjectSampleTrial['witness'],
+        trial: {
+          sample: { id: refId, width: 1000, height: 1000 },
+          result: failed
+            ? { status: 'needs-check', receipt: { checks: [], failures: ['mark-overlap'] } }
+            : {
+                status: 'checks-passed',
+                receipt: { checks: [] },
+                candidate: {
+                  transform: { scale: 1, translateX: 0, translateY: 0 },
+                  source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+                  preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+                },
+              },
+        } as unknown as ProjectSampleTrial['trial'],
+        reason: failed ? overlapReason : null,
+      };
+      onProgress(index + 1, result);
+      return result;
+    });
+  });
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForAll }));
+    await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(40));
+    await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
+    for (const id of chosen()) expect(id.startsWith('m-')).toBe(true);
+    expect(screen.getByText(COPY.smallerPhotos(9, 1000, 1000))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    expect(screen.getByRole('option', { name: COPY.mostPhotosSize(1000, 1000) })).toHaveProperty('selected', true);
+    expect(screen.queryByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toBeNull();
+    expect(screen.getByRole('option', { name: COPY.squareSize(1000) })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
+    expect(screen.getByText(overlapReason)).toBeTruthy();
+    fireEvent.click(removeBtn);
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
+    expect(mocks.tryOnSamples.mock.calls[1]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: COPY.fixSampleRemoveLogo })).toBeNull());
+  } finally {
+    canvas.mockRestore();
+  }
+});
+
 it('shows the detected logo crop on Samples, reports fewer than 3 different photos, and builds logos: keep when none is found', async () => {
   stubPickerChecks();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

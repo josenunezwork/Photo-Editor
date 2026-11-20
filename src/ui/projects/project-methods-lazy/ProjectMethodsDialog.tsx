@@ -60,7 +60,7 @@ const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
   : null;
 import { ProjectMethodMixedSizesPrompt, ProjectMethodUncoveredSizeGroups } from './ProjectMethodSizeGroups';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
-import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
+import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
@@ -670,10 +670,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return () => controller.abort();
   }, [view, options, scopeIds, documentById, anchorClipped]);
 
-  const initialSuggestions = useMemo(
-    () => options ? suggestProjectSamples(options.filter(option => !option.subjectRefusal), options.length) : [],
-    [options],
-  );
+  const allOptionSizes = useMemo(() => options?.map(option => option.sample) ?? [], [options]);
+  const initialSuggestions = useMemo(() => {
+    if (!options) return [];
+    const usable = options.filter(option => !option.subjectRefusal);
+    return suggestProjectSamples(preferModalSizeProjectMethodOptions(usable, allOptionSizes), options.length);
+  }, [allOptionSizes, options]);
   const suggestSamples = useCallback((results: ReadonlyMap<string, import('./projectMethodSampleSubject').ProjectSampleSubject | null> | null) => {
     if (!options) return [];
     const usable = options.filter(option => {
@@ -683,12 +685,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const usableIds = new Set(usable.map(option => option.sample.id));
     if (initialSuggestions.every(id => usableIds.has(id))) return initialSuggestions;
     const kept = initialSuggestions.filter(id => usableIds.has(id));
-    for (const id of suggestProjectSamples(usable, options.length)) {
+    const prioritized = preferModalSizeProjectMethodOptions(usable, allOptionSizes);
+    for (const id of suggestProjectSamples(prioritized, options.length)) {
       if (kept.length >= initialSuggestions.length) break;
       if (!kept.includes(id)) kept.push(id);
     }
+    if (kept.length < initialSuggestions.length && prioritized !== usable) {
+      for (const id of suggestProjectSamples(usable, options.length)) {
+        if (kept.length >= initialSuggestions.length) break;
+        if (!kept.includes(id)) kept.push(id);
+      }
+    }
     return kept;
-  }, [options, initialSuggestions]);
+  }, [allOptionSizes, options, initialSuggestions]);
   const sourcePhotos = useMemo(() => scopeIds.flatMap(id => documentById.get(id) ?? []), [scopeIds, documentById]);
   const markScopePhotos = sourcePhotos.length ? sourcePhotos : project.documents;
   const markScopeIsSubset = markScopePhotos.length < project.documents.length;
@@ -997,6 +1006,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     void tryOnSamples({ ...proofSettings, name: settings.name, ...fix,
       size: fix.size ?? proofSettings.size, margin: fix.margin ?? proofSettings.margin },
     trials.filter(t => !refused.includes(t)));
+  };
+  const markOverlapRefused = proofSettings && (proofSettings.logos?.policy ?? 'keep') === 'keep'
+    ? trials.filter(t => !previousTrials.includes(t.refId)
+      && t.trial?.result.status === 'needs-check'
+      && Boolean(t.trial.result.receipt.failures?.includes('mark-overlap')))
+    : [];
+  const retryWithRemovedLogo = () => {
+    if (!proofSettings || trialProgress !== null || acceptingNow.current || savingNow.current) return;
+    void tryOnSamples({ ...proofSettings, name: settings.name, logos: { policy: 'remove' } });
   };
   const acceptSamples = async (targets: readonly ProjectSampleTrial[]) => {
     const active = sampleTrial.current;
@@ -1647,7 +1665,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         capabilityUpdatedAt={base?.versions.at(-1)?.capabilityUpdatedAt}
         lookVersion={base?.versions.at(-1)?.version.version}
         proofSampleCount={base?.versions.at(-1)?.proof.trials.length}
-        photoSize={photoDefaults.size} exactPhotoSize={Boolean(photoDefaults.size && sourcePhotos.some(photo => sameProjectMethodSize(photo, photoDefaults.size!)))}
+        photoSize={photoDefaults.size} exactPhotoSize={Boolean(photoDefaults.size && sourcePhotos.length > 0 && sourcePhotos.every(photo => sameProjectMethodSize(photo, photoDefaults.size!)))}
         measuredMargin={automaticSettings && !marginEdited && photoDefaults.measured && Boolean(photoDefaults.size && sameProjectMethodSize(size, photoDefaults.size))}
         measuringMargin={measuringMargin}
         markScopeLabel={markScopeLabel}
@@ -1723,15 +1741,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 };
               }
             }
-            return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean(sizingFix && trialProgress !== null)} key={trial.refId}
+            const cardFix = sizingFix && refused.includes(trial)
+              ? {
+                  label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
+                  retry: () => retryWithSizingFix(sizingFix),
+                  reason: COPY.sampleWouldEnlarge,
+                }
+              : markOverlapRefused.includes(trial)
+                ? {
+                    label: COPY.fixSampleRemoveLogo,
+                    retry: retryWithRemovedLogo,
+                  }
+                : undefined;
+            return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean((sizingFix || markOverlapRefused.length > 0) && trialProgress !== null)} key={trial.refId}
               maskInspector={maskInspector}
               onAccept={() => void acceptSamples([trial])} onReject={() => rejectSample(trial)}
               onReplace={() => replaceSample(trial.refId)}
               photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
-              fix={sizingFix && refused.includes(trial) ? {
-                label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
-                retry: () => retryWithSizingFix(sizingFix),
-              } : undefined} targetSize={methodSize(version)} trial={trial} />;
+              fix={cardFix} targetSize={methodSize(version)} trial={trial} />;
           })}
         </ul>
       </section> : null}
@@ -1764,10 +1791,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {!fixedScope && !runTarget.offlineOnly && runMethod && runEntry ? <button className={`${PRIMARY} w-fit`} onClick={() => void retryStale(runMethod, runEntry)} type="button">{COPY.retryStaleLook}</button> : null}
         </> : <>
           {runTarget && !runProgress && !scopedRunIds ? <fieldset className="grid gap-1 text-[12px] text-primary">
-            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
-            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
-            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
-            <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'project'} name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />{COPY.runProject(project.documents.length)}</label>
+            {runNewPhotoIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'new'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('new'); }} type="radio" />{COPY.runNew(runNewPhotoIds.length)}</label> : null}
+            {runMatchingGroup && runMatchingGroupIds?.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'group'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('group'); }} type="radio" />{COPY.runSizeGroup(runMatchingGroupIds.length, runMatchingGroup.displaySize.width, runMatchingGroup.displaySize.height)}</label> : null}
+            {selectedRunIds.length ? <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'selection'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('selection'); }} type="radio" />{COPY.runSelection(selectedRunIds.length)}</label> : null}
+            <label className="flex items-center gap-1.5"><input checked={effectiveRunScope === 'project'} className="focus-ring accent-accent" name="project-method-scope" onChange={() => { pendingAutoNewScope.current = false; setRunScope('project'); }} type="radio" />{COPY.runProject(project.documents.length)}</label>
           </fieldset> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId) : fixedScope ? COPY.runSelection(scopedRunIds.length) : COPY.runNew(scopedRunIds.length)

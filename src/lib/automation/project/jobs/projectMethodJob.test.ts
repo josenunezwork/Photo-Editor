@@ -48,6 +48,30 @@ describe('saved local method Jobs', () => {
     expect(await undoProjectMethodResult('method-job', 0, { database: s.database, ...s.publication })).toBe('undone');
     expect(s.project.documents[0]).toEqual(before.documents[0]);
   });
+  it('stops multi-photo Keep cleanly between photos when shouldStop becomes true', async () => {
+    const s = await setup();
+    await s.coordinator.runNext();
+    let stop = false;
+    const seen: number[] = [];
+    const outcomes = await keepProjectMethodResults(
+      'method-job',
+      [0, 1, 2],
+      { database: s.database, ...s.publication },
+      async (ordinal) => {
+        seen.push(ordinal);
+        stop = true;
+      },
+      'ready-only',
+      () => stop,
+    );
+    expect(outcomes).toEqual(['kept']);
+    expect(seen).toEqual([0]);
+    expect(s.commands()).toBe(1);
+    expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 0, 0]);
+    // Untried photos remain Ready and keepable in a follow-up call.
+    expect(await keepProjectMethodResults('method-job', [1, 2], { database: s.database, ...s.publication }, undefined, 'ready-only')).toEqual(['kept', 'kept']);
+    expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 1, 1]);
+  });
   it('refuses stale sources before Keep and immediately before publication', async () => {
     const s = await setup(); await s.coordinator.runNext();
     s.sources[0]!.rgba[0] = 12;

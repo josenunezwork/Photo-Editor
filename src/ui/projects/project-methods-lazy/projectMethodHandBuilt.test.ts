@@ -18,6 +18,7 @@ function product(): LocalMethodSource {
 }
 
 it.each([
+  ['square-1000', 1000, 1000],
   ['square-1200', 1200, 1200],
   ['square-1600', 1600, 1600],
   ['square-2000', 2000, 2000],

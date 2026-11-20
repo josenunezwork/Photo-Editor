@@ -7,7 +7,7 @@ import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMe
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useEditorStore } from '@/state/editorStore';
-import { BUTTON } from './projectMethodsStyles';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
@@ -176,7 +176,12 @@ it.each(['missing header', 'check error', 'unavailable quota'])('keeps an indivi
   const button = card.getByRole('button', { name: COPY.keep });
   await waitFor(() => expect(button).toHaveProperty('disabled', false));
   expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
-  expect(footer.getByRole('button', { name: COPY.keepPassing(reason === 'unavailable quota' ? 0 : 1) })).toBeTruthy();
+  if (reason === 'unavailable quota') {
+    expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
+    expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+  } else {
+    expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+  }
   fireEvent.click(button);
   await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([0]));
 });
@@ -301,7 +306,12 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
       fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
       expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a', 'old-keep');
     } else if (refusal === 'redone-undo-first') expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
-    expect(footer.getByRole('button', { name: COPY.keepPassing(refusal === 'keep-check-unavailable' ? 0 : 1) })).toBeTruthy();
+    if (refusal === 'keep-check-unavailable') {
+      expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
+      expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+    } else {
+      expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+    }
     expect(keep).not.toHaveBeenCalled();
   },
 );
@@ -337,10 +347,11 @@ it('keeps bulk available while an undone source check is pending and never repea
   const footer = renderReview();
   await waitFor(() => expect(ports.checkRekeepSource).toHaveBeenCalledTimes(1));
   const card = within(screen.getByText(COPY.undone).closest('li')!);
-  expect(card.queryByRole('button', { name: COPY.keep })).toBeNull();
+  // While the undone source check settles, Keep stays mounted disabled so the action row never collapses.
+  expect(card.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', true);
   expect(await footer.findByRole('button', { name: COPY.keepPassing(1) })).toHaveProperty('disabled', false);
   await act(async () => finish(null));
-  await card.findByRole('button', { name: COPY.keep });
+  await waitFor(() => expect(card.getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false));
   const reads = candidate.mock.calls.length;
   const estimates = ports.estimatePublication.mock.calls.filter(([, target]) => target.documentRefId === 'a').length;
   await act(async () => {
@@ -397,7 +408,12 @@ it.each(['first', 'repeat'])('restores a receipt-free %s Keep to its prior card 
   const card = within((await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!);
   expect(await card.findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(card.queryByText(COPY.undone) !== null).toBe(kind === 'repeat');
-  await footer.findByRole('button', { name: COPY.keepPassing(kind === 'first' ? 1 : 0) });
+  if (kind === 'first') {
+    await footer.findByRole('button', { name: COPY.keepPassing(1) });
+  } else {
+    await waitFor(() => expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull());
+    expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+  }
   expect(keep).not.toHaveBeenCalled();
 });
 
@@ -422,6 +438,52 @@ it('names the section after the kept photos once every result has been kept', as
   const kept = await screen.findByRole('region', { name: COPY.keptSection(2) });
   expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
   expect(footer.getByText(COPY.keptCount(2, 2))).toBeTruthy();
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
+  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+});
+
+it('shows a determinate progress bar and Stop button during multi-photo Keep All Ready and halts cleanly between photos', async () => {
+  await capacityJob([0, 1, 2]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  let finishFirst!: () => void;
+  keep.mockImplementationOnce(async (
+    _jobId: string,
+    ordinals: readonly number[],
+    ...options: unknown[]
+  ) => {
+    const onResult = options[1] as ((ordinal: number, outcome: string, done: number) => Promise<void>) | undefined;
+    const shouldStop = options[3] as (() => boolean) | undefined;
+    const outcomes: string[] = [];
+    for (const ordinal of ordinals) {
+      if (shouldStop?.()) break;
+      if (ordinal === 0) await new Promise<void>(resolve => { finishFirst = resolve; });
+      items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+      outcomes.push('kept');
+      await onResult?.(ordinal, 'kept', outcomes.length);
+    }
+    return outcomes;
+  });
+
+  const footer = renderReview();
+  fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(3) }));
+  await waitFor(() => expect(finishFirst).toBeTypeOf('function'));
+  expect(footer.getByText(COPY.keepProgress(0, 3))).toBeTruthy();
+  const bar = footer.getByRole('progressbar');
+  expect(bar.getAttribute('aria-valuenow')).toBe('0');
+  expect(bar.getAttribute('aria-valuemax')).toBe('3');
+  const stopBtn = footer.getByRole('button', { name: COPY.keepStop });
+  fireEvent.click(stopBtn);
+  expect(stopBtn).toHaveProperty('disabled', true);
+  expect(footer.getByText(COPY.keepStopping)).toBeTruthy();
+
+  await act(async () => { finishFirst(); });
+  expect(await footer.findByText(COPY.keptCount(1, 3))).toBeTruthy();
+  expect(footer.queryByRole('progressbar')).toBeNull();
+  expect(footer.queryByRole('button', { name: COPY.keepStop })).toBeNull();
+  // Remaining 2 photos stay Ready with no spurious error message and Keep All Ready (2) available.
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toHaveProperty('disabled', false);
+  expect(screen.queryByText(COPY.keepOutcome.unavailable)).toBeNull();
+  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(BUTTON);
 });
 
 it('offers a single Ask handoff only with a live engine in a provider build', async () => {

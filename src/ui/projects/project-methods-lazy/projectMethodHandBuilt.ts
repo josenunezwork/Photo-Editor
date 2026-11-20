@@ -28,6 +28,7 @@ export interface HandBuiltMethodSettings {
   readonly capabilities?: readonly GeneralImageMethodCapabilityBinding[];
 }
 export const HAND_BUILT_SIZES = {
+  'square-1000': { width: 1000, height: 1000 },
   'square-1200': { width: 1200, height: 1200 },
   'square-1600': { width: 1600, height: 1600 },
   'square-2000': { width: 2000, height: 2000 },
