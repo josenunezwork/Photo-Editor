@@ -1,12 +1,16 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageAsset, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { imageServiceDisplayName, isPaidApiPlanner, plannerDisplayName } from './generalImageDisplayNames';
-import { GENERAL_IMAGE_SEND_CARD_COPY as COPY } from './generalImageSendCardCopy';
+import type { GeneralImageProjectReferencePhoto } from './generalImageProjectReferences';
+import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
@@ -196,6 +200,18 @@ export function buildGeneralImageSendCardRegionData(input: Readonly<{
   return null;
 }
 
+export interface GeneralImageSendCardReference {
+  readonly id: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  /** Local-only data URL thumbnail, or omitted to render directly from `asset` on-device. */
+  readonly thumbnailUrl?: string | null;
+  readonly asset?: GeneralImageAsset;
+  /** Explicit per-request tick to send this reference photo to the paired image service. False by default. */
+  readonly sendToImageService: boolean;
+}
+
 export interface GeneralImageSendCardProps {
   readonly goal: string;
   /** The paired engine, or null while it is being checked. */
@@ -229,6 +245,20 @@ export interface GeneralImageSendCardProps {
   readonly areaFinding?: boolean;
   readonly onAdjustArea?: (mode: 'point' | 'brush') => void;
   readonly onClearArea?: () => void;
+  /** Attached reference photos for this request; each starts unticked for the image service. */
+  readonly references?: readonly GeneralImageSendCardReference[];
+  readonly onAddReferenceFile?: (event: ChangeEvent<HTMLInputElement>) => void;
+  readonly projectPhotos?: readonly GeneralImageProjectReferencePhoto[];
+  readonly projectPhotosLoading?: boolean;
+  readonly onOpenProjectPhotos?: () => void;
+  readonly onAddProjectReference?: (photoId: string) => void;
+  readonly onToggleReferenceImageService?: (referenceId: string, allowed: boolean) => void;
+  readonly onRemoveReference?: (referenceId: string) => void;
+  readonly canAddMoreReferences?: boolean;
+  /** Opt-in local memory of attached reference photos for the current project; never auto-ticks image-service send. */
+  readonly canRememberReferencesForProject?: boolean;
+  readonly rememberReferencesForProject?: boolean;
+  readonly onRememberReferencesForProjectChange?: (remember: boolean) => void;
   /** Capturing or starting after a send button: both buttons wait. */
   readonly sending: boolean;
   /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
@@ -240,13 +270,15 @@ export interface GeneralImageSendCardProps {
 /**
  * A request carried from Ask is answered by one card, not the setup form. Neither send button is
  * pre-selected; pressing one is the person's own choice about previews and their own start (ADR 0097), and it is the
- * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is stated once on the card
- * with plain names and in full under What Is Shared; the full form is one step away under More Options.
+ * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092, ADR 0164) is stated once on the
+ * card with plain names from `describeGeneralImageSendRecipients` and in full under What Is Shared; the full form is
+ * one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false);
   const limitInputRef = useRef<HTMLInputElement | null>(null);
   const selectLimitAfterFocusRef = useRef(false);
   useEffect(() => {
@@ -259,9 +291,24 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const service = worker?.imageService ?? null;
   const rawServiceName = generalImageServiceName(worker);
   const imageServiceActive = Boolean(allowImageServices && service);
+  const serviceSupportsReferences = imageServiceSupportsApprovedReferences(service);
   const plannerLabel = plannerDisplayName(worker);
   const serviceLabel = imageServiceDisplayName(service);
   const plannerPaidLimit = worker && isPaidApiPlanner(worker) ? generalImageModelMoney(maxModelCostMicros) : null;
+  const approvedReferenceNames = imageServiceActive && serviceSupportsReferences
+    ? references.filter(ref => ref.sendToImageService).map(ref => ref.name)
+    : [];
+  const unapprovedReferenceNames = references
+    .filter(ref => !(imageServiceActive && serviceSupportsReferences && ref.sendToImageService))
+    .map(ref => ref.name);
+  const recipients = describeGeneralImageSendRecipients({
+    plannerLabel,
+    plannerPaidLimit,
+    imageServiceActive,
+    serviceLabel,
+    approvedReferenceNames,
+  });
+  const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
   const effectiveRequiredHoldMicros = allowImageServices && service
     ? Math.max(minSingleImageHoldMicros, requiredImageHoldMicros ?? minSingleImageHoldMicros)
@@ -319,8 +366,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     </div> : null}
     {connected ? (
       <div data-general-image-send-recipient="true" className="grid gap-1 text-[12px] leading-5 text-primary">
-        <p>{COPY.plannerRecipient(plannerLabel, plannerPaidLimit)}</p>
-        {imageServiceActive ? <p data-general-image-send-service-recipient="true">{COPY.imageServiceRecipient(serviceLabel)}</p> : null}
+        <p>{recipients.plannerSentence}</p>
+        {recipients.imageServiceSentence ? <p data-general-image-send-service-recipient="true">{recipients.imageServiceSentence}</p> : null}
+        {recipients.approvedReferencesDetail ? <p data-general-image-send-service-references="true" className="break-words text-[11px] leading-4 text-secondary">{recipients.approvedReferencesDetail}</p> : null}
       </div>
     ) : (
       <p role="status" className="grid gap-1 text-[12px] leading-5 text-secondary">
@@ -384,6 +432,136 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         </div> : null}
       </div> : null}
     </div> : null}
+    {showReferenceSection ? <div data-general-image-send-references="true" className="grid gap-2 rounded border border-border bg-panel p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] font-medium text-primary">{COPY.referencePhotos}</p>
+        {onAddReferenceFile || onAddProjectReference ? (
+          <button
+            type="button"
+            data-general-image-send-add-reference="true"
+            aria-expanded={referencePickerOpen}
+            className={`${ASK_CONTROL_CLASS} min-h-11`}
+            disabled={sending || !canAddMoreReferences}
+            onClick={() => {
+              const next = !referencePickerOpen;
+              setReferencePickerOpen(next);
+              if (next) onOpenProjectPhotos?.();
+            }}
+          >
+            {COPY.addReferencePhoto}
+          </button>
+        ) : null}
+      </div>
+      {referencePickerOpen ? <div data-general-image-send-reference-picker="true" className="grid gap-2 rounded border border-border bg-panel-raised p-2">
+        {onAddReferenceFile ? (
+          <label className={`focus-ring-within min-h-11 w-fit ${ASK_CONTROL_CLASS}`}>
+            <span>{COPY.chooseFile}</span>
+            <input
+              data-general-image-send-reference-file="true"
+              className="sr-only"
+              type="file"
+              accept="image/*"
+              disabled={sending || !canAddMoreReferences}
+              onChange={event => {
+                setReferencePickerOpen(false);
+                onAddReferenceFile(event);
+              }}
+            />
+          </label>
+        ) : null}
+        {onAddProjectReference ? <div className="grid gap-1.5 border-t border-border pt-2">
+          <p className="text-[11px] font-medium text-secondary">{COPY.fromThisProject}</p>
+          {projectPhotosLoading ? <p role="status" className="text-[11px] leading-4 text-secondary">{COPY.loadingProjectPhotos}</p> : null}
+          {!projectPhotosLoading && projectPhotos.length === 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.noProjectPhotos}</p> : null}
+          {!projectPhotosLoading && projectPhotos.length > 0 ? <div className="grid max-h-40 gap-1.5 overflow-y-auto">
+            {projectPhotos.map(photo => (
+              <button
+                key={photo.id}
+                type="button"
+                data-general-image-send-project-photo={photo.id}
+                className="focus-ring flex min-h-11 items-center gap-2 rounded border border-border bg-panel px-2 py-1 text-left text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={sending || !canAddMoreReferences}
+                onClick={() => {
+                  setReferencePickerOpen(false);
+                  onAddProjectReference(photo.id);
+                }}
+              >
+                {photo.thumbnailUrl
+                  ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-border object-contain" />
+                  : <span aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-dashed border-border" />}
+                <span className="min-w-0 flex-1 truncate">{photo.title}</span>
+                <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
+              </button>
+            ))}
+          </div> : null}
+        </div> : null}
+      </div> : null}
+      {references.length > 0 ? <div className="grid gap-2">
+        {references.map(ref => (
+          <div key={ref.id} data-general-image-send-reference-item={ref.id} className="grid gap-1.5 border-t border-border pt-2 first:border-t-0 first:pt-0">
+            <div className="flex items-center gap-2">
+              <div className="h-12 w-16 shrink-0 overflow-hidden rounded border border-border bg-panel-raised">
+                {ref.thumbnailUrl
+                  ? <img data-general-image-send-reference-thumb={ref.id} src={ref.thumbnailUrl} alt={ref.name} className="h-full w-full object-contain" />
+                  : ref.asset
+                    ? <GeneralImagePreviewImage pixels={ref.asset} assetId={ref.asset.id} role="reference" alt={ref.name} className="h-full w-full object-contain" />
+                    : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-medium text-primary">{ref.name}</p>
+                <p className="text-[11px] tabular-nums text-secondary">{dimensionText(ref.width, ref.height)}</p>
+              </div>
+              {onRemoveReference ? (
+                <button
+                  type="button"
+                  data-general-image-send-reference-remove={ref.id}
+                  aria-label={COPY.removeReference(ref.name)}
+                  className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
+                  disabled={sending}
+                  onClick={() => onRemoveReference(ref.id)}
+                >
+                  {SETUP_COPY.remove}
+                </button>
+              ) : null}
+            </div>
+            {service ? (
+              serviceSupportsReferences ? (
+                <div className="grid gap-1">
+                  <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
+                    <input
+                      data-general-image-send-reference-toggle={ref.id}
+                      aria-label={COPY.sendReferenceToService(serviceLabel)}
+                      className="min-h-4 min-w-4"
+                      type="checkbox"
+                      checked={Boolean(allowImageServices && ref.sendToImageService)}
+                      disabled={sending || !allowImageServices}
+                      onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
+                    />
+                    <span>{COPY.sendReferenceToService(serviceLabel)}</span>
+                  </label>
+                  {!allowImageServices ? <p className="text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p> : null}
+                </div>
+              ) : (
+                <p className="text-[11px] leading-4 text-secondary">{COPY.serviceDoesNotAcceptReferences(serviceLabel)}</p>
+              )
+            ) : null}
+          </div>
+        ))}
+        {canRememberReferencesForProject && onRememberReferencesForProjectChange ? (
+          <label className="flex min-h-11 items-center gap-2 border-t border-border pt-1.5 text-[12px] text-primary">
+            <input
+              data-general-image-send-remember-references="true"
+              className="min-h-4 min-w-4"
+              type="checkbox"
+              checked={rememberReferencesForProject}
+              disabled={sending}
+              onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
+            />
+            <span>{COPY.useForThisProject}</span>
+          </label>
+        ) : null}
+      </div> : null}
+    </div> : null}
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
     <div className="grid gap-1.5">
       <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} />
@@ -405,6 +583,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
           {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
           {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))}</p> : null}
+          {approvedReferenceNames.length > 0 ? <p data-general-image-shared-approved-references="true" className="break-words">{COPY.sharedApprovedReferences(serviceLabel, approvedReferenceNames)}</p> : null}
+          {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
           <p>{SETUP_COPY.noSharing}</p>
           <p>{SETUP_COPY.modelSharing}</p>
           {routing ? <p className="break-words">{routing}</p> : null}

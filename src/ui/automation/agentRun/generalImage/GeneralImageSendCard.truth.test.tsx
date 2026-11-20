@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas, type GeneralImageSendCardReference } from './GeneralImageSendCard';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
-import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -358,4 +358,180 @@ it('always shows Mark the Area (Point and Brush) before any area exists and disp
   expect(screen.getByText(ASK_AREA_COPY.brushHint)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
   expect(onClearArea).toHaveBeenCalledTimes(1);
+});
+
+it('attaches reference photos from file or project, keeps per-reference image-service ticks unticked by default, updates the recipient sentence from the single disclosure source, and keeps the paid-hold line unchanged', () => {
+  const onAddReferenceFile = vi.fn();
+  const onOpenProjectPhotos = vi.fn();
+  const onAddProjectReference = vi.fn();
+  const onToggleReferenceImageService = vi.fn();
+  const onRemoveReference = vi.fn();
+  const onRememberReferencesForProjectChange = vi.fn();
+  const geminiWorker = codexGeminiWorker();
+  const baseHold = generalImagePaidHoldSummary(1, 1_500_000);
+
+  const untickedRef: GeneralImageSendCardReference = {
+    id: 'ref-locker',
+    name: 'lockers-see-through.png',
+    width: 1024,
+    height: 768,
+    thumbnailUrl: 'data:image/png;base64,REF1==',
+    sendToImageService: false,
+  };
+  const secondRef: GeneralImageSendCardReference = {
+    id: 'ref-detail',
+    name: 'locker-shelf-lighting.png',
+    width: 800,
+    height: 600,
+    thumbnailUrl: 'data:image/png;base64,REF2==',
+    sendToImageService: true,
+  };
+
+  const { container, rerender } = render(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={geminiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      typicalImageMicros={50_000}
+      paidHoldSummary={baseHold}
+      references={[untickedRef]}
+      projectPhotos={[
+        { id: 'proj-doc-1', title: 'real-locker-reference.png', width: 1200, height: 900, thumbnailUrl: 'data:image/png;base64,PROJ==' },
+      ]}
+      onAddReferenceFile={onAddReferenceFile}
+      onOpenProjectPhotos={onOpenProjectPhotos}
+      onAddProjectReference={onAddProjectReference}
+      onToggleReferenceImageService={onToggleReferenceImageService}
+      onRemoveReference={onRemoveReference}
+      canRememberReferencesForProject={true}
+      rememberReferencesForProject={false}
+      onRememberReferencesForProjectChange={onRememberReferencesForProjectChange}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+
+  // Add a Reference Photo opens both file chooser and project photos.
+  fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
+  expect(onOpenProjectPhotos).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.chooseFile)).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.fromThisProject)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /real-locker-reference\.png/ }));
+  expect(onAddProjectReference).toHaveBeenCalledWith('proj-doc-1');
+
+  // Unticked attached reference: thumbnail renders, checkbox is unticked, recipient sentence omits references, paid-hold line unchanged.
+  expect(container.querySelector('[data-general-image-send-reference-thumb="ref-locker"]')?.getAttribute('src')).toBe('data:image/png;base64,REF1==');
+  const refToggle = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendReferenceToService('Gemini') }) as HTMLInputElement;
+  expect(refToggle.checked).toBe(false);
+  expect(screen.getByText('The marked area goes to the image service (Gemini).')).toBeTruthy();
+  expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
+  const expectedHold = '1 image · up to $1.50 held of $2.00 · usually about $0.05';
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
+
+  fireEvent.click(refToggle);
+  expect(onToggleReferenceImageService).toHaveBeenCalledWith('ref-locker', true);
+
+  // Remember for project checkbox starts unticked and fires change.
+  const rememberBox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.useForThisProject }) as HTMLInputElement;
+  expect(rememberBox.checked).toBe(false);
+  fireEvent.click(rememberBox);
+  expect(onRememberReferencesForProjectChange).toHaveBeenCalledWith(true);
+
+  // Ticked 1 reference: recipient sentence matches single disclosure source; paid-hold line unchanged; still no extra "$".
+  const tickedOne: GeneralImageSendCardReference = { ...untickedRef, sendToImageService: true };
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={geminiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      typicalImageMicros={50_000}
+      paidHoldSummary={baseHold}
+      references={[tickedOne]}
+      onAddReferenceFile={onAddReferenceFile}
+      onToggleReferenceImageService={onToggleReferenceImageService}
+      onRemoveReference={onRemoveReference}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  const singleDisclosure = describeGeneralImageSendRecipients({
+    plannerLabel: 'GPT-6.2 Sol',
+    plannerPaidLimit: null,
+    imageServiceActive: true,
+    serviceLabel: 'Gemini',
+    approvedReferenceNames: ['lockers-see-through.png'],
+  });
+  expect(singleDisclosure.imageServiceSentence).toBe('The marked area and 1 reference photo go to the image service (Gemini).');
+  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(singleDisclosure.imageServiceSentence);
+  expect(container.querySelector('[data-general-image-send-service-references]')?.textContent).toBe('Reference photo for Gemini: lockers-see-through.png.');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
+
+  // Ticked 2 references: pluralized cleanly and both named.
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={geminiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      typicalImageMicros={50_000}
+      paidHoldSummary={baseHold}
+      references={[tickedOne, secondRef]}
+      onAddReferenceFile={onAddReferenceFile}
+      onToggleReferenceImageService={onToggleReferenceImageService}
+      onRemoveReference={onRemoveReference}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe('The marked area and 2 reference photos go to the image service (Gemini).');
+  expect(container.querySelector('[data-general-image-send-service-references]')?.textContent).toBe('Reference photos for Gemini: lockers-see-through.png, locker-shelf-lighting.png.');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
+
+  // Turning off image services disables and unchecks per-reference ticks and removes the image service recipient line.
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={geminiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={false}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      typicalImageMicros={50_000}
+      paidHoldSummary={null}
+      references={[tickedOne]}
+      onAddReferenceFile={onAddReferenceFile}
+      onToggleReferenceImageService={onToggleReferenceImageService}
+      onRemoveReference={onRemoveReference}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  const disabledToggle = container.querySelector('[data-general-image-send-reference-toggle="ref-locker"]') as HTMLInputElement;
+  expect(disabledToggle.checked).toBe(false);
+  expect(disabledToggle.disabled).toBe(true);
+  expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
+
+  // Remove button detaches the reference photo.
+  fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.removeReference('lockers-see-through.png') }));
+  expect(onRemoveReference).toHaveBeenCalledWith('ref-locker');
 });

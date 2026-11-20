@@ -63,8 +63,18 @@ import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine,
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
-import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, renderMarkedAreaThumbnailOverlayUrl } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, renderMarkedAreaThumbnailOverlayUrl, type GeneralImageSendCardReference } from './GeneralImageSendCard';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
+import {
+  generalImageProjectReferences,
+  listProjectReferencePhotos,
+  loadProjectReferencePhotoAsset,
+  type GeneralImageProjectReferencePhoto,
+} from './generalImageProjectReferences';
+import {
+  GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS,
+  imageServiceSupportsApprovedReferences,
+} from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
@@ -249,7 +259,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const launchStep = useRef<'capture' | 'start' | null>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const initialCapture = sourceSeed?.capture ?? null;
-  const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
+  const [rememberReferencesForProject, setRememberReferencesForProject] = useState(() => !sourceSeed && generalImageProjectReferences.has(initialProjectId));
+  const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => {
+    const initialReferences = !sourceSeed && initialProjectId ? generalImageProjectReferences.get(initialProjectId) : [];
+    return [...(initialCapture ? [initialCapture.asset] : []), ...initialReferences];
+  });
+  // Per-request image-service consent for attached references; always starts empty (unticked by default, ADR 0164).
+  const [approvedImageReferenceIds, setApprovedImageReferenceIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [projectPhotos, setProjectPhotos] = useState<readonly GeneralImageProjectReferencePhoto[]>([]);
+  const [projectPhotosLoading, setProjectPhotosLoading] = useState(false);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => initialCapture && !initialCapture.selectionMask ? 'ignore' : 'editable');
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
@@ -579,6 +597,69 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (request) { request.abort(); setLoadingAsset(false); }
   }
 
+  function syncRememberedProjectReferences(nextAssets: readonly GeneralImageAsset[], remember = rememberReferencesForProject) {
+    if (!projectId) return;
+    if (!remember) {
+      generalImageProjectReferences.clear(projectId);
+      return;
+    }
+    generalImageProjectReferences.set(projectId, nextAssets.filter(asset => asset.role === 'reference'));
+  }
+
+  async function openProjectReferencePhotos() {
+    if (!projectId) {
+      setProjectPhotos([]);
+      return;
+    }
+    setProjectPhotosLoading(true);
+    try {
+      const photos = await listProjectReferencePhotos(projectId);
+      if (mounted.current && currentProjectId.current === projectId) {
+        setProjectPhotos(photos);
+      }
+    } finally {
+      if (mounted.current) setProjectPhotosLoading(false);
+    }
+  }
+
+  async function addProjectReference(refId: string) {
+    if (!projectId || loadingAsset || assets.length >= MAX_ASSETS) return;
+    if (assets.filter(asset => asset.role === 'reference').length >= GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount) return;
+    setLoadingAsset(true);
+    try {
+      const asset = await loadProjectReferencePhotoAsset(projectId, refId);
+      if (!mounted.current || currentProjectId.current !== projectId) return;
+      if (!asset) { setError(COPY.decodeFailed); return; }
+      setAssets(previous => {
+        const next = [...previous, asset];
+        syncRememberedProjectReferences(next);
+        return next;
+      });
+      setError(null);
+    } catch {
+      if (mounted.current) setError(COPY.decodeFailed);
+    } finally {
+      if (mounted.current) setLoadingAsset(false);
+    }
+  }
+
+  function toggleReferenceImageService(referenceId: string, allowed: boolean) {
+    setApprovedImageReferenceIds(previous => {
+      const next = new Set(previous);
+      if (allowed && allowImageServices && imageServiceSupportsApprovedReferences(state.worker?.imageService)) {
+        next.add(referenceId);
+      } else {
+        next.delete(referenceId);
+      }
+      return next;
+    });
+  }
+
+  function changeRememberReferencesForProject(remember: boolean) {
+    setRememberReferencesForProject(remember);
+    syncRememberedProjectReferences(assets, remember);
+  }
+
   async function addFile(role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null;
     event.currentTarget.value = '';
@@ -611,7 +692,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (currentController.current !== controller || current?.taskId !== question.taskId || current.intentRevision !== question.intentRevision || current.phase !== 'needs-input') return;
         setDirection(previous => previous.trim() ? previous : RECOVERY_COPY.referenceAnswer);
         setQuestionReferences(previous => ({ taskId: question.taskId!, revision: question.intentRevision, assets: [...(previous?.taskId === question.taskId && previous.revision === question.intentRevision ? previous.assets : []), asset] }));
-      } else setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
+      } else {
+        setAssets(previous => {
+          const next = [...previous.filter(item => item.role !== role || role === 'reference'), asset];
+          if (role === 'reference') syncRememberedProjectReferences(next);
+          return next;
+        });
+      }
       if (role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
       setError(null);
     } catch {
@@ -995,7 +1082,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setRequestFromAskShown(false);
     startedWith.current = null;
     setIndividualCriteria(''); setCollectionContextActive(false);
-    setAssets([]);
+    const retainedReferences = rememberReferencesForProject && projectId ? generalImageProjectReferences.get(projectId) : [];
+    setAssets(retainedReferences);
+    setApprovedImageReferenceIds(new Set());
     setSourceCapture(null);
     setSelectionNeedsRecapture(false);
     setSharePreviews(false);
@@ -1021,7 +1110,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     else void replaceAssignment();
   }
   function startChoices(): Readonly<Record<string, unknown>> {
-    return { candidateCount, controller: state.controller, worker: state.worker, goal, individualCriteria, assets, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
+    return { candidateCount, controller: state.controller, worker: state.worker, goal, individualCriteria, assets, approvedImageReferenceIds, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
   }
   function retryMatchesStart(): boolean {
     const started = startedWith.current;
@@ -1125,7 +1214,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   function removeAsset(assetId: string) {
     const removed = assets.find(asset => asset.id === assetId);
     if (removed?.role === 'source') revokeCapture();
-    setAssets(previous => previous.filter(asset => asset.id !== assetId));
+    setAssets(previous => {
+      const next = previous.filter(asset => asset.id !== assetId);
+      if (removed?.role === 'reference') syncRememberedProjectReferences(next);
+      return next;
+    });
+    if (removed?.role === 'reference') {
+      setApprovedImageReferenceIds(previous => {
+        if (!previous.has(assetId)) return previous;
+        const next = new Set(previous);
+        next.delete(assetId);
+        return next;
+      });
+    }
     if (removed?.role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
   }
   function changeSelectionChoice(selection: 'ignore' | 'editable' | 'protected') {
@@ -1244,7 +1345,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
-    if (allowed) {
+    if (!allowed) {
+      setApprovedImageReferenceIds(new Set());
+    } else {
       const minHold = state.worker?.imageService?.maxCostMicrosPerCall ?? 0;
       if (maxCostMicros === 0 || (minHold > 0 && maxCostMicros < minHold)) {
         setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, minHold));
@@ -1259,6 +1362,19 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry ? [SETUP_COPY.sharingSummary(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
     allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, imageHoldCopy, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].filter(Boolean).join(' ') : null;
+  const attachedReferences = useMemo(() => assets.filter(asset => asset.role === 'reference'), [assets]);
+  const sendCardReferences = useMemo<readonly GeneralImageSendCardReference[]>(
+    () => attachedReferences.map(asset => ({
+      id: asset.id,
+      name: asset.name,
+      width: asset.width,
+      height: asset.height,
+      asset,
+      sendToImageService: Boolean(allowImageServices && imageServiceSupportsApprovedReferences(state.worker?.imageService) && approvedImageReferenceIds.has(asset.id)),
+    })),
+    [attachedReferences, allowImageServices, state.worker?.imageService, approvedImageReferenceIds],
+  );
+  const canAddMoreReferences = assets.length < MAX_ASSETS && attachedReferences.length < GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount;
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
     onPair: () => void pair(), pairing, worker: state.worker, assets,
@@ -1446,6 +1562,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               toggleAskAreaToolMode(mode);
             }}
             onClearArea={activeAskArea.hasArea ? () => clearAskMarkedArea(editorDocument) : undefined}
+            references={sendCardReferences}
+            onAddReferenceFile={event => void addFile('reference', event)}
+            projectPhotos={projectPhotos}
+            projectPhotosLoading={projectPhotosLoading}
+            onOpenProjectPhotos={() => void openProjectReferencePhotos()}
+            onAddProjectReference={projectId ? photoId => void addProjectReference(photoId) : undefined}
+            onToggleReferenceImageService={toggleReferenceImageService}
+            onRemoveReference={removeAsset}
+            canAddMoreReferences={canAddMoreReferences}
+            canRememberReferencesForProject={projectId !== null}
+            rememberReferencesForProject={rememberReferencesForProject}
+            onRememberReferencesForProjectChange={changeRememberReferencesForProject}
             sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
