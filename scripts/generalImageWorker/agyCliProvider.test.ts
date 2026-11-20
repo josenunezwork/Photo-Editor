@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import {
   AGY_CLI_INACTIVITY_TIMEOUT_MS,
   AGY_CLI_NOT_SIGNED_IN,
@@ -10,6 +11,7 @@ import {
   createAgyCliGeneralImageProviderBackend,
   createAgyCliRoutingPolicy,
   resolveAgyCliRoutes,
+  resolveAgySessionKey,
   type AgyCliGeneralImageProviderOptions,
   type AgyCliTurnDiagnostic,
 } from './agyCliProvider';
@@ -32,6 +34,7 @@ import {
 import { createGeneralImageMixedBackend } from './mixedBackend';
 
 const warmCloseSpy = vi.hoisted(() => vi.fn(async () => undefined));
+const warmCloseSessionSpy = vi.hoisted(() => vi.fn(async (_key: string) => undefined));
 
 vi.mock('./agyCliProtocol', async importOriginal => {
   const actual = await importOriginal<typeof import('./agyCliProtocol')>();
@@ -44,7 +47,7 @@ vi.mock('./agyCliProcess', async importOriginal => {
     ...actual,
     verifyAgyExecutable: vi.fn(),
     runAgyCliProcess: runTurn,
-    createAgyAcpWarmRunner: vi.fn(() => ({ runTurn, close: warmCloseSpy })),
+    createAgyAcpWarmRunner: vi.fn(() => ({ runTurn, closeSession: warmCloseSessionSpy, close: warmCloseSpy })),
   };
 });
 
@@ -108,9 +111,11 @@ beforeEach(() => {
   vi.mocked(runAgyCliProcess).mockResolvedValue(success());
   vi.mocked(createAgyAcpWarmRunner).mockImplementation(() => ({
     runTurn: runAgyCliProcess,
+    closeSession: warmCloseSessionSpy,
     close: warmCloseSpy,
   }));
   warmCloseSpy.mockResolvedValue(undefined);
+  warmCloseSessionSpy.mockResolvedValue(undefined);
 });
 afterEach(() => { vi.resetAllMocks(); });
 
@@ -407,5 +412,142 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('reuses one warm session across planner routine and repair turns, sends delta prompts, and closes on finish or tool-refused', async () => {
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,YWJj' };
+    const planAnswer = { proposal: { kind: 'plan', requirements: ['Recolor the chair.'], methodRequirements: [], summary: 'Plan ready.', initialAction: null } };
+    const observer = vi.fn<(value: AgyCliTurnDiagnostic) => void>();
+    const provider = backend({ onDiagnostic: observer });
+
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ ...success(stream(planAnswer, { inputTokens: 25_000, outputTokens: 80, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 25_080 })), sessionId: 'sess-p1' })
+      .mockResolvedValueOnce({ ...success(stream(finish, { inputTokens: 2_500, outputTokens: 60, cachedReadTokens: 25_100, cachedWriteTokens: 0, totalTokens: 27_660 })), sessionId: 'sess-p1', sessionReused: true });
+
+    const req1: GeneralImageModelRequest = { ...request, shareEvidence: true, previews: [sourcePreview], step: 1 };
+    const res1 = await provider.propose(req1, signal());
+    expect(res1.proposal.kind).toBe('plan');
+    expect(warmCloseSessionSpy).not.toHaveBeenCalled();
+
+    const req2: GeneralImageModelRequest = { ...req1, routing: { route: 'repair', reason: 'repair' }, planAllowed: false, step: 2, feedback: 'Clean rim.' };
+    const res2 = await provider.propose(req2, signal());
+    expect(res2.proposal.kind).toBe('finish');
+    expect(res2.receipt.usage).toMatchObject({ inputTokens: 27_600, cachedInputTokens: 25_100 });
+
+    const call1 = vi.mocked(runAgyCliProcess).mock.calls[0]![0];
+    const call2 = vi.mocked(runAgyCliProcess).mock.calls[1]![0];
+    expect(call1.sessionKey).toBeTruthy();
+    expect(call2.sessionKey).toBe(call1.sessionKey);
+    expect(call2.expectedSessionId).toBe('sess-p1');
+    expect(call2.continuationPromptBlocks).toBeDefined();
+    // Unchanged source image is omitted in continuationPromptBlocks while kept in cold fallback promptBlocks.
+    expect(call2.continuationPromptBlocks!.filter(b => b.type === 'image')).toEqual([]);
+    expect(call2.promptBlocks.filter(b => b.type === 'image')).toHaveLength(1);
+    expect(observer.mock.calls[1]![0]).toMatchObject({ sessionReused: true });
+    // Planner finish closes the warm session immediately.
+    expect(warmCloseSessionSpy).toHaveBeenCalledWith(call1.sessionKey);
+
+    // Tool-refused turns also close the warm session immediately so a poisoned session is never reused.
+    warmCloseSessionSpy.mockClear();
+    const toolStream = Buffer.from([
+      { jsonrpc: '2.0', id: AGY_ACP_ID_INITIALIZE, result: { protocolVersion: 1 } },
+      { jsonrpc: '2.0', id: AGY_ACP_ID_SESSION_NEW, result: { sessionId: 'sess-tool' } },
+      { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODEL, result: {} },
+      { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-tool', update: { sessionUpdate: 'tool_call', name: 'run_command' } } },
+      { jsonrpc: '2.0', id: AGY_ACP_ID_PROMPT, result: { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 10 } } },
+    ].map(f => JSON.stringify(f)).join('\n') + '\n');
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ ...success(toolStream), sessionId: 'sess-tool' });
+    await expect(provider.propose(req1, signal())).rejects.toMatchObject({ reason: 'provider-refused', detail: 'agy-cli:tool-refused' });
+    expect(warmCloseSessionSpy).toHaveBeenCalledWith(call1.sessionKey);
+  });
+
+  it('reuses a critic session across inspect -> critique of one candidate, closes immediately on verdict, and isolates distinct candidates', async () => {
+    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,c291cmNl' };
+    const makeCriticReq = (candId: string, candSha: string, digest: string, extraPreviews: GeneralImageModelRequest['previews'] = []): GeneralImageModelRequest => {
+      const qualityEvidence: GeneralImageQualityReviewContext = {
+        version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+        taskId: 'task-1',
+        intentEpoch: 0,
+        reviewUnitId: candId,
+        sourceSha256: 'a'.repeat(64),
+        candidateSha256: candSha,
+        sourceWidth: 200,
+        sourceHeight: 200,
+        detailAvailability: 'unavailable',
+        viewSetDigest: digest,
+        views: [
+          { viewId: 'quality-view-0', previewIndex: 0, assetId: 'source', role: 'source', kind: 'individual-full', width: 100, height: 100, sourceRect: { x: 0, y: 0, width: 200, height: 200 }, scale: 'downsampled', previewSha256: 'd'.repeat(64) },
+          { viewId: 'quality-view-1', previewIndex: 1, assetId: candId, role: 'candidate', kind: 'individual-full', width: 100, height: 100, sourceRect: { x: 0, y: 0, width: 200, height: 200 }, scale: 'downsampled', previewSha256: 'e'.repeat(64) },
+        ],
+      };
+      return {
+        ...request,
+        role: 'critic',
+        routing: { route: 'critic', reason: 'critic' },
+        planAllowed: false,
+        assets: [{ id: 'source', name: 'source', role: 'source', width: 200, height: 200 }],
+        shareEvidence: true,
+        previews: [
+          sourcePreview,
+          { assetId: candId, role: 'candidate', width: 100, height: 100, dataUrl: `data:image/png;base64,${Buffer.from(candId).toString('base64')}` },
+          ...extraPreviews,
+        ],
+        qualityEvidence,
+        remainingInspections: 2,
+        step: 3,
+      };
+    };
+
+    const inspectAnswer = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 40, height: 40 } }] } };
+    const critiqueAnswer = {
+      proposal: {
+        kind: 'critique',
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: 'Left edge still shows old colour.',
+        issues: ['Residual stripe on left edge.'],
+        metRequirementIds: [],
+        unmetRequirementIds: ['req-1'],
+        sourceComparison: {
+          revision: 'source-comparison-v2',
+          reviewScope: 'individual-item',
+          edgeEvidence: 'sufficient',
+          requirements: [{ requirementId: 'req-1', sourceObservation: 'Chair is red.', candidateObservation: 'Left edge stays red.', result: 'unmet' }],
+          preservation: { sourceLandmarks: ['Chair legs'], candidateDifferences: ['Chair body partially recoloured'], result: 'preserved' },
+          localizedEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: null, findings: [] },
+        },
+      },
+    };
+
+    const provider = backend();
+    const cand1Turn1 = makeCriticReq('cand-1', '1'.repeat(64), 'a'.repeat(64));
+    const cand1Turn2 = makeCriticReq('cand-1', '1'.repeat(64), 'b'.repeat(64));
+    const cand2Turn1 = makeCriticReq('cand-2', '2'.repeat(64), 'c'.repeat(64));
+
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 16_000, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 16_040 })), sessionId: 'sess-c1' })
+      .mockResolvedValueOnce({ ...success(stream(critiqueAnswer, { inputTokens: 1_800, outputTokens: 120, cachedReadTokens: 16_050, cachedWriteTokens: 0, totalTokens: 17_970 })), sessionId: 'sess-c1', sessionReused: true })
+      .mockResolvedValueOnce({ ...success(stream(critiqueAnswer, { inputTokens: 16_100, outputTokens: 120, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 16_220 })), sessionId: 'sess-c2' });
+
+    const r1 = await provider.propose(cand1Turn1, signal());
+    expect(r1.proposal.kind).toBe('inspect');
+    expect(warmCloseSessionSpy).not.toHaveBeenCalled();
+
+    const r2 = await provider.propose(cand1Turn2, signal());
+    expect(r2.proposal.kind).toBe('critique');
+    const cCall1 = vi.mocked(runAgyCliProcess).mock.calls[0]![0];
+    const cCall2 = vi.mocked(runAgyCliProcess).mock.calls[1]![0];
+    expect(cCall2.sessionKey).toBe(cCall1.sessionKey);
+    expect(cCall2.expectedSessionId).toBe('sess-c1');
+    expect(cCall2.continuationPromptBlocks).toBeDefined();
+    // Final critique verdict immediately closes Candidate 1's session so no later candidate can ever observe a prior verdict.
+    expect(warmCloseSessionSpy).toHaveBeenCalledWith(cCall1.sessionKey);
+
+    await provider.propose(cand2Turn1, signal());
+    const cCall3 = vi.mocked(runAgyCliProcess).mock.calls[2]![0];
+    expect(cCall3.sessionKey).not.toBe(cCall1.sessionKey);
+    expect(cCall3.expectedSessionId).toBeUndefined();
+    expect(cCall3.continuationPromptBlocks).toBeUndefined();
+    expect(resolveAgySessionKey(cand1Turn1, MODEL, 'low', 'sys')).not.toBe(resolveAgySessionKey(cand2Turn1, MODEL, 'low', 'sys'));
   });
 });
