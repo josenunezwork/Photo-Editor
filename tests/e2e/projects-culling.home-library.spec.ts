@@ -564,6 +564,7 @@ test('searches the hub across notes snippets and document titles, then jumps to 
   await gotoProjects(page);
   await openProjectDetail(page, project.id);
   await seedDocumentsByDrop(page, project.id, ['sunrise-ridge.png', 'valley-floor.png']);
+  await page.locator('[data-project-detail-back]').click();
 
   const search = page.locator('[data-hub-search]');
   const results = page.locator('[data-hub-search-results]');
@@ -735,12 +736,15 @@ test('a hub-search jump inside the open project reveals a document the active fi
     });
   });
 
+  await page.locator('[data-project-detail-back]').click();
   const search = page.locator('[data-hub-search]');
   await search.fill('hidden-cove');
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
   await search.press('Enter');
 
-  // The search reveal clears obstructing criteria within the same project detail.
+  // The search reveal clears obstructing criteria when jumping back into the project detail.
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
   await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);

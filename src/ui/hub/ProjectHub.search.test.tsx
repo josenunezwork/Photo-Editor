@@ -47,7 +47,7 @@ function sunsets(count: number): LibraryProject[] {
 }
 
 function renderHub(projects: LibraryProject[]) {
-  useLibraryStore.setState({ hydrated: true, projects, hubSection: 'projects' });
+  useLibraryStore.setState({ hydrated: true, projects, hubSection: 'projects', hubProjectId: null });
   return render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
 }
 
@@ -313,5 +313,12 @@ describe('hub search roving highlight', () => {
     const active = document.querySelectorAll('[data-active="true"]');
     expect(active).toHaveLength(1);
     expect(active[0]).toBe(screen.getAllByRole('option')[2]);
+  });
+
+  it('hides Hub-wide search while inside a project detail view', () => {
+    useLibraryStore.setState({ hydrated: true, projects: sunsets(2), hubSection: 'projects', hubProjectId: 'p0' });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+
+    expect(screen.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeNull();
   });
 });

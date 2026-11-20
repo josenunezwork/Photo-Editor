@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-import { ASK_SHOP_SET_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import {
@@ -14,7 +12,7 @@ import {
 } from './helpers';
 
 test.describe('multi-photo drop on the Start screen', () => {
-  test('creates one project, selects the dropped photos on its grid, opens set Ask with starting points, and offers Open in tabs instead', async ({ page }) => {
+  test('creates one project, lands on its full-width grid with Make These Consistent primary, and offers Open in tabs instead', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const errors = collectBrowserErrors(page);
     await openFreshEditor(page);
@@ -37,7 +35,10 @@ test.describe('multi-photo drop on the Start screen', () => {
     await expect(hub).toBeVisible();
     await expect(detail).toBeVisible();
     await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(5);
-    await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveCount(5);
+    await expect(detail.locator('[data-project-photo-target][aria-pressed="true"]')).toHaveCount(0);
+    await expect(detail.locator('[data-project-methods-open="true"]')).toHaveText(PROJECT_METHODS_LAUNCH);
+    await expect(page.locator('[data-creative-partner-host="true"]')).toHaveCount(0);
+    await expect(page.locator('[data-automation-jobs-launcher]')).toHaveCount(0);
 
     expect((await getStatus(page)).document).toBeNull();
     const documentTabCount = await page.evaluate(async () => {
@@ -46,38 +47,13 @@ test.describe('multi-photo drop on the Start screen', () => {
     });
     expect(documentTabCount).toBe(0);
 
-    const askHost = page.locator('[data-creative-partner-host="true"]');
-    await expect(askHost).toBeVisible();
-    await expect(askHost.locator('[data-ask-project-set-hint="true"]'))
-      .toHaveText(ASK_SET_REVIEW_COPY.selectionScopeHint(project!.name, 5));
-
-    const starters = askHost.locator('[data-ask-set-starters="true"]');
-    await expect(starters).toBeVisible();
-    await expect(starters.getByRole('button')).toHaveText([PROJECT_METHODS_LAUNCH, ...ASK_SHOP_SET_STARTERS.map((starter) => starter.label)]);
-    await expect(askHost.locator('[data-ask-set-strip="true"] img')).toHaveCount(5);
-
     const openInTabs = page.locator('[data-hub-drop-open-tabs="true"]');
     await expect(openInTabs).toBeVisible();
     await expect(openInTabs).toHaveText(START_SECTION_COPY.openInTabs);
     await assertNoViewportOverflow(page);
 
-    const askBox = await askHost.boundingBox();
-    const closeBox = await askHost.getByRole('button', { name: 'Close Ask', exact: true }).boundingBox();
-    expect(askBox).not.toBeNull();
-    expect(closeBox).not.toBeNull();
-    expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(1440);
-    await expect(page.locator('[data-automation-jobs-launcher]')).toHaveCount(0);
-
-    await starters.getByRole('button', { name: ASK_SHOP_SET_STARTERS[2]!.label, exact: true }).click();
-    const setReview = page.locator('[data-ask-set-review="true"]');
-    await expect(setReview).toBeVisible();
-    await expect(setReview.locator('[data-ask-set-photo-count="true"]')).toHaveText(ASK_SET_REVIEW_COPY.photoCount(5));
-    await expect(setReview.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(5), exact: true })).toBeEnabled();
-
-    await setReview.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface, exact: true }).focus();
-    await page.keyboard.press('Escape');
-    await expect(setReview).toBeHidden();
-    await expect(detail).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await assertNoViewportOverflow(page);
 
     await openInTabs.click();
     await expect(hub).toBeHidden();

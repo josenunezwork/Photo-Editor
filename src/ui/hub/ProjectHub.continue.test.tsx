@@ -6,12 +6,15 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { createBlankDocument } from '@/model/Document';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
+import { clearProjectDocumentLinks, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
 const tabs: DocumentTabSummary[] = [
   { id: 'first', title: 'Retouch', kind: 'document', dirty: false, memoryBytes: 0 },
@@ -63,6 +66,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clearProjectDocumentLinks();
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: '' });
   vi.unstubAllGlobals();
 });
 
@@ -92,21 +97,66 @@ describe('Project Hub Continue ownership', () => {
     expect(finder?.closest('header')).not.toBeNull();
   });
 
-  it('names the open action Open File, once, on the hub sections that show the header actions', () => {
-    for (const hubSection of ['projects', 'recents'] as const) {
-      useLibraryStore.setState({ hubSection, hubProjectId: hubSection === 'projects' ? 'selected-project' : null });
-      const rendered = renderHub(async () => false);
-      const open = rendered.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));
-      expect(open.map((button) => button.textContent?.trim())).toEqual(['Open File']);
-      expect(rendered.getByRole('button', { name: 'Open File' }).closest('header')).not.toBeNull();
-      rendered.unmount();
+  it('names the open action Open File, once, on Recents and hides header quick actions across Projects', () => {
+    useLibraryStore.setState({ hubSection: 'recents', hubProjectId: null });
+    const recents = renderHub(async () => false);
+    const open = recents.getAllByRole('button', { name: /open/i }).filter((button) => /file|image|pick/i.test(button.textContent ?? ''));
+    expect(open.map((button) => button.textContent?.trim())).toEqual(['Open File']);
+    expect(recents.getByRole('button', { name: 'Open File' }).closest('header')).not.toBeNull();
+    recents.unmount();
+
+    for (const hubProjectId of [null, 'selected-project'] as const) {
+      useLibraryStore.setState({ hubSection: 'projects', hubProjectId });
+      const projectsView = renderHub(async () => false);
+      expect(projectsView.queryByRole('button', { name: 'Open File' })).toBeNull();
+      expect(projectsView.queryByRole('button', { name: 'Import folder' })).toBeNull();
+      projectsView.unmount();
     }
   });
 
-  it('leaves photo entry to the project grid rather than repeating it in the header', () => {
-    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: null });
-    const rendered = renderHub(async () => false);
-    expect(rendered.queryByRole('button', { name: 'Open File' })).toBeNull();
+  it('hides Hub-wide Search while inside a project detail and scopes Continue editing to that project', () => {
+    const catalogueDoc = createBlankDocument(1000, 1000, 'Catalogue Item');
+    const mailboxDoc = createBlankDocument(1000, 1000, 'Mailbox Item');
+    rememberProjectDocumentLink(catalogueDoc.id, { projectId: 'catalogue', refId: 'cat-1' });
+    rememberProjectDocumentLink(mailboxDoc.id, { projectId: 'mailboxes', refId: 'box-1' });
+    const scopedTabs: DocumentTabSummary[] = [
+      { id: 'tab-cat', title: 'Catalogue Item', kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-box', title: 'Mailbox Item', kind: 'document', dirty: true, memoryBytes: 0 },
+      { id: 'tab-free', title: 'Standalone', kind: 'document', dirty: false, memoryBytes: 0 },
+    ];
+    useEditorStore.setState({ hubOpen: true, document: catalogueDoc });
+    useDocumentTabsStore.setState({
+      activeTabId: 'tab-cat',
+      tabs: [
+        { ...scopedTabs[0]!, session: null },
+        { ...scopedTabs[1]!, session: { document: mailboxDoc } as never },
+        { ...scopedTabs[2]!, session: { document: createBlankDocument(10, 10, 'Standalone') } as never },
+      ],
+    });
+    useLibraryStore.setState({
+      hydrated: true,
+      hubSection: 'projects',
+      hubProjectId: null,
+      projects: [
+        { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] },
+        { id: 'mailboxes', name: 'Mailbox Hardware', createdAt: 2, updatedAt: 2, documents: [] },
+      ],
+    });
+
+    const view = render(
+      <TooltipProvider>
+        <ProjectHub {...props(async () => false)} activeTabId="tab-cat" continueTabs={scopedTabs} />
+      </TooltipProvider>,
+    );
+    expect(view.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).not.toBeNull();
+    expect(view.container.querySelectorAll('[data-hub-tab-card]')).toHaveLength(3);
+
+    act(() => useLibraryStore.setState({ hubProjectId: 'catalogue' }));
+    expect(view.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeNull();
+    expect([...view.container.querySelectorAll('[data-hub-tab-card]')].map((el) => el.getAttribute('data-hub-tab-card'))).toEqual(['tab-cat']);
+
+    act(() => useLibraryStore.setState({ hubProjectId: 'mailboxes' }));
+    expect([...view.container.querySelectorAll('[data-hub-tab-card]')].map((el) => el.getAttribute('data-hub-tab-card'))).toEqual(['tab-box']);
   });
 
   it('keeps Continue available after a refused or rejected activation', async () => {

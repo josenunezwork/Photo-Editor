@@ -14,9 +14,7 @@ import {
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
-import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { openHubAskEntry } from '@/lib/shell/askEntryRouting';
 import {
   browserStoragePersisted,
   LIBRARY_STORAGE_COPY,
@@ -45,7 +43,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
-import { writeProjectGridView } from '@/ui/projects/projectGridViewState';
 import { HubPhotoEntry } from './HubPhotoEntry';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
@@ -107,7 +104,7 @@ interface CardIngestState {
   progress: CardIngestProgress | null;
 }
 
-/** The project a hub drop makes, from reading its photos to the moment Ask opens on it. */
+/** The project a hub drop makes, from reading its photos to landing on its project grid. */
 interface DropLanding {
   /** Guards the notice against a stale action, such as a toast from an earlier drop. */
   readonly id: number;
@@ -118,7 +115,7 @@ interface DropLanding {
   readonly done: number;
   readonly omitted: number;
   readonly added: number;
-  /** A saved project is `returned` until its photos can be selected and Ask can open. */
+  /** A saved project transitions from `returned` to `landed` once committed to the store. */
   readonly phase: 'adding' | 'stopping' | 'saving' | 'returned' | 'landed';
   readonly stop: () => void;
   readonly openInTabs: () => void;
@@ -536,8 +533,8 @@ export function ProjectsSection() {
    * first (linked when the browser gave file handles) into a list held here; the
    * project is then saved with those photos in one write, so nothing that fails,
    * or that the person turns into tabs instead, leaves an empty or half-filled
-   * project behind. Once saved, the photos are selected on its grid and Ask opens
-   * beside it on that selection: navigation only, nothing is captured or sent.
+   * project behind. Once saved, the person lands directly on the full-width
+   * project grid where Make These Consistent is the primary action.
    */
   const startDropProject = async (drop: DropProjectRequest) => {
     void ProjectDetailLazy.preload();
@@ -681,20 +678,13 @@ export function ProjectsSection() {
     take();
     return unsubscribe;
   }, [hydrated]);
-  // Runs after the commit that shows the imported photos, so both stored grid
-  // view state and any mounted grid hold the selection before Ask opens beside it.
+  // Transitions the drop banner to `landed` once the saved project commits to the store,
+  // leaving the full-width project grid ready without auto-selecting tiles or opening Ask.
   useEffect(() => {
     if (dropLanding?.phase !== 'returned') return;
     const project = allProjects.find((candidate) => candidate.id === dropLanding.projectId);
     if (!project) return;
     setDropLanding({ ...dropLanding, phase: 'landed' });
-    const library = useLibraryStore.getState();
-    // A person who moved elsewhere during the import keeps where they went.
-    if (!useEditorStore.getState().hubOpen || library.hubSection !== 'projects' || library.hubProjectId !== project.id) return;
-    const ids = project.documents.map((document) => document.id);
-    writeProjectGridView(project.id, { selected: ids, selectionMode: true });
-    selectProjectReviewPhotos(project.id, ids);
-    openHubAskEntry(__AGENT_RUNS__, project.id);
   }, [allProjects, dropLanding]);
   useEffect(() => {
     if (dropLanding?.phase === 'landed' && dropLanding.projectId !== null && hubProjectId !== dropLanding.projectId) setDropLanding(null);
@@ -1017,7 +1007,7 @@ export function ProjectsSection() {
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  {creation.pending ? PROJECT_CREATE_COPY.creating : 'New project'}
+                  {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
                 </button>
                 {/* Offered only when the browser has not granted persistence: on
                     `true` there is nothing to ask for, and on `null` the API is
@@ -1050,28 +1040,32 @@ export function ProjectsSection() {
 
           <div className="min-h-0 flex-1 py-2">
             {hasNothing ? (
-              <div className="grid h-full place-items-center">
+              <div className="pt-2">
                 <div
-                  className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center"
+                  className="max-w-md rounded border border-border bg-panel-raised p-5 text-left"
                   data-projects-empty="true"
                 >
-                  <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
-                  <p className="mt-3 text-[13px] font-medium text-primary">{PROJECTS_SECTION_COPY.emptyTitle}</p>
-                  <p className="mt-1 text-[12px] text-secondary">
-                    {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
-                  </p>
-                  <button
-                    aria-busy={creation.pending}
-                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                    data-project-create-first="true"
-                    disabled={creation.busy}
-                    title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                    onClick={event => creation.begin(event.currentTarget)}
-                    type="button"
-                  >
-                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                    {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
-                  </button>
+                  <div className="flex items-start gap-3">
+                    <FolderKanban aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-primary">{PROJECTS_SECTION_COPY.emptyTitle}</p>
+                      <p className="mt-1 text-[12px] text-secondary">
+                        {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
+                      </p>
+                      <button
+                        aria-busy={creation.pending}
+                        className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                        data-project-create-first="true"
+                        disabled={creation.busy}
+                        title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
+                        onClick={event => creation.begin(event.currentTarget)}
+                        type="button"
+                      >
+                        <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                        {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
