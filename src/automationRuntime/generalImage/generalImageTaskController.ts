@@ -4466,7 +4466,7 @@ export function createGeneralImageTaskController(
         if (usesRepair && (!repairParent || !context)) { feedback = REPAIR_COPY.unavailable; continue; }
         if (repairParent) selectRepairCandidate(repairParent.id);
         const repairGeneration = repairSelectionGeneration;
-        if (usesRepair && repairParent && context) repairSelection = await workingInputs.activateRepair(repairParent, context, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairCandidateId === repairParent.id && repairGeneration === repairSelectionGeneration, now).catch(() => null);
+        if (usesRepair && repairParent && context) repairSelection = await workingInputs.activateRepair(repairParent, context, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairCandidateId === repairParent.id && repairGeneration === repairSelectionGeneration, now, [...regionState.resources.values()]).catch(() => null);
         if (!live(runEpoch)) return;
         if (usesRepair && (!repairSelection || !repairSelection.isCurrent())) { feedback = REPAIR_COPY.stale; continue; }
         const findingScope = findingScopeOf(repairSelection);
