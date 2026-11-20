@@ -170,3 +170,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0161 | [Engine-Written Capabilities Run in a Sandbox, and Are Not Wired In Yet](0161-engine-written-capabilities-run-in-a-sandbox.md) |
 | 0162 | [Bundle Guards Protect Start-Up Time, First-Open Pause and Offline Storage](0162-experience-tied-bundle-guards.md) — supersedes 0153's constant aggregate budget amendments |
 | 0163 | [An Image-Model Edit Is Locked to the Area the Person Approved](0163-an-image-model-edit-is-locked-to-the-approved-area.md) |
+| 0164 | [Person-Attached Reference Photos for Engine Edits](0164-person-attached-reference-photos.md) |
