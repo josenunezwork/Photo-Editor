@@ -8,6 +8,18 @@ export const GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS = 200;
 const MAX_FINISH_REASON_CHARS = 80;
 const MAX_BLOCK_REASON_CHARS = 120;
 
+const UPSTREAM_SAFETY_OR_POLICY_TOKEN_RE = /(?:^|[^a-z0-9])(?:image_)?(?:safety|prohibited(?:_content)?|blocklist|recitation|spii|policy|content_filter|moderation|harm_category_[a-z0-9_]+|safety_violation|policy_violation)(?:$|[^a-z0-9])/i;
+const UPSTREAM_SAFETY_OR_POLICY_MESSAGE_RE = /\b(?:safety\s+(?:violation|violations|filter|filters|policy|policies|block|blocks|system|check|checks)|blocked\s+(?:due\s+to|by)\s+(?:our\s+|the\s+)?(?:safety|policy|content|moderation|watermark)|(?:content|usage|safety|watermark)\s+polic(?:y|ies)|policy\s+violation|prohibited\s+content|violates?\s+(?:our\s+)?(?:safety|content|usage)?\s*polic(?:y|ies)|content\s+moderation|rejected\s+by\s+(?:our\s+|the\s+)?(?:safety|policy|content))\b/i;
+
+/** True when a recorded upstream failure reason indicates a provider safety or content-policy block rather than a transient error. */
+export function isGeneralImageUpstreamSafetyOrPolicyBlock(failure: GeneralImageUpstreamFailureReason | undefined): boolean {
+  if (!failure) return false;
+  if (failure.blockReason && UPSTREAM_SAFETY_OR_POLICY_TOKEN_RE.test(failure.blockReason)) return true;
+  if (failure.finishReason && UPSTREAM_SAFETY_OR_POLICY_TOKEN_RE.test(failure.finishReason)) return true;
+  if (failure.message && UPSTREAM_SAFETY_OR_POLICY_MESSAGE_RE.test(failure.message)) return true;
+  return false;
+}
+
 const DATA_IMAGE_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/gi;
 const LONG_BASE64_OR_IMAGE_HEADER_RE = /(?:\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)[A-Za-z0-9+/=]{12,}|(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=_-])/g;
 const API_KEY_TOKEN_RE = /\b(?:AIza[0-9A-Za-z_-]{10,}|sk-[0-9A-Za-z_-]{10,}|ya29\.[0-9A-Za-z._-]{10,})\b/g;

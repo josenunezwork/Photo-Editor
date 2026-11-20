@@ -2641,19 +2641,19 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }
   });
 
-  it('surfaces not-billed upstream failure reasons in the receipt and planner tool feedback so the next attempt can change the prompt', async () => {
+  it('never auto-retries a safety or policy block with the same prompt, returns the reason directly to the planner, and preserves the turn paid-call limit when not billed', async () => {
     const f = makeTaskFixture({ criticVerdict: 'accept' });
     const maskBytes = new Uint8Array(sourceAsset.width * sourceAsset.height * 4);
     for (let i = 0; i < sourceAsset.width; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
     const maskAsset = { id: 'mask', name: 'Mask', role: 'mask' as const, ...encodeGeneralImagePixels(sourceAsset.width, sourceAsset.height, maskBytes)! };
-    const plannerFeedbacks: string[] = [];
+    const plannerRequests: GeneralImageModelRequest[] = [];
     vi.mocked(f.worker.propose).mockImplementation(async request => {
       if (request.role === 'planner') {
-        plannerFeedbacks.push(request.feedback);
-        if (plannerFeedbacks.length === 1) {
+        plannerRequests.push(request);
+        if (plannerRequests.length === 1) {
           return generalImageTestTurn(request, {
             kind: 'image-edit',
-            prompt: 'Erase the red CUSTOM watermark across the mailbox.',
+            prompt: 'Remove the red promotional text printed over this product photo.',
             sourceAssetId: 'source',
             maskAssetId: 'mask',
             explanation: 'Attempt image edit.',
@@ -2671,9 +2671,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     });
     const upstreamFailure = {
       httpStatus: 400,
-      finishReason: 'CUSTOM',
-      blockReason: 'IMAGE_SAFETY',
-      message: 'Edit blocked due to watermark policy.',
+      message: 'Image generation blocked due to safety violations. Please modify your input and retry.',
     };
     vi.mocked(f.worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('input', 'sent', undefined, undefined, {
       chargedMicros: 0,
@@ -2694,17 +2692,189 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
         maxModelCostMicros: 5_000_000,
       });
       const snap = f.controller.getSnapshot();
-      expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+      // Safety/policy block must NOT be retried automatically with the identical prompt.
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(false);
       expect(snap.imageCostMicros).toBe(0);
       expect(snap.imageReceipts?.at(-1)?.upstreamFailure).toEqual(upstreamFailure);
-      expect(plannerFeedbacks).toHaveLength(2);
-      expect(plannerFeedbacks[1]).toContain('HTTP 400');
-      expect(plannerFeedbacks[1]).toContain('finishReason=CUSTOM');
-      expect(plannerFeedbacks[1]).toContain('blockReason=IMAGE_SAFETY');
-      expect(plannerFeedbacks[1]).toContain('Edit blocked due to watermark policy.');
-      expect(plannerFeedbacks[1]).toContain('Adjust the edit prompt');
+      // Unbilled safety/policy block must NOT consume the turn's paid-call limit.
+      expect(snap.pendingPaidTurn?.remainingImages).toBe(1);
+      expect(plannerRequests).toHaveLength(2);
+      const feedback = plannerRequests[1]?.feedback ?? '';
+      expect(feedback).toContain('HTTP 400');
+      expect(feedback).toContain('Image generation blocked due to safety violations. Please modify your input and retry.');
+      expect(feedback).toContain('was not retried automatically with the same prompt');
+      expect(feedback).toContain('unmix_overlay_text');
+      expect(feedback).toContain('Image-service availability: available.');
+      expect(feedback).not.toContain('call-limit');
     } finally {
       f.controller.dispose();
+    }
+  });
+
+  it('never auto-retries a blockReason IMAGE_SAFETY refusal and still consumes the turn paid-call slot if a policy failure was billed', async () => {
+    // 1. Unbilled IMAGE_SAFETY refusal: no automatic retry, goes straight back with full fields, turn slot stays available.
+    {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      const plannerFeedbacks: string[] = [];
+      vi.mocked(f.worker.propose).mockImplementation(async request => {
+        if (request.role === 'planner') {
+          plannerFeedbacks.push(request.feedback);
+          if (plannerFeedbacks.length === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              prompt: 'Remove the red promotional text.',
+              sourceAssetId: 'source',
+              maskAssetId: 'mask',
+              explanation: 'Attempt image edit.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after refusal.', unmet: ['req-1'] });
+        }
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'ok', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+      });
+      const upstreamFailure = {
+        httpStatus: 400,
+        finishReason: 'CUSTOM',
+        blockReason: 'IMAGE_SAFETY',
+        message: 'Edit blocked due to safety policy.',
+      };
+      vi.mocked(f.worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('input', 'sent', undefined, undefined, {
+        chargedMicros: 0,
+        costStatus: 'reported',
+        reservedMicros: 1_500_000,
+        usageStatus: 'not-billed-provider-docs',
+        upstreamFailure,
+      }));
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset, personMask],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 4_500_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+        expect(f.controller.getSnapshot().pendingPaidTurn?.remainingImages).toBe(1);
+        expect(plannerFeedbacks[1]).toContain('finishReason=CUSTOM');
+        expect(plannerFeedbacks[1]).toContain('blockReason=IMAGE_SAFETY');
+        expect(plannerFeedbacks[1]).toContain('Edit blocked due to safety policy.');
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 2. Billed content refusal (non-zero charge, not not-billed-provider-docs): still no auto-retry, AND turn paid-call limit IS counted (fail-closed).
+    {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      const plannerRequests: GeneralImageModelRequest[] = [];
+      vi.mocked(f.worker.propose).mockImplementation(async request => {
+        if (request.role === 'planner') {
+          plannerRequests.push(request);
+          if (plannerRequests.length === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              prompt: 'Remove the red promotional text.',
+              sourceAssetId: 'source',
+              maskAssetId: 'mask',
+              explanation: 'Attempt image edit.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after billed content refusal.', unmet: ['req-1'] });
+        }
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'ok', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+      });
+      vi.mocked(f.worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('content', 'sent', undefined, undefined, {
+        chargedMicros: 33_600,
+        costStatus: 'upper-bound',
+        reservedMicros: 1_500_000,
+        usageStatus: 'estimated-failed-no-image',
+      }));
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset, personMask],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 4_500_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600);
+        expect(f.controller.getSnapshot().pendingPaidTurn?.remainingImages).toBe(0);
+        expect(plannerRequests[1]?.feedback).toContain('Image-service availability: call-limit.');
+      } finally {
+        f.controller.dispose();
+      }
+    }
+  });
+
+  it('still retries identical prompts once automatically for transient 5xx and timeout failures with upstreamFailure recorded', async () => {
+    const transientCases = [
+      {
+        label: '503 unavailable',
+        upstreamFailure: { httpStatus: 503, blockReason: 'UNAVAILABLE', message: 'The service is currently unavailable.' },
+      },
+      {
+        label: '504 timeout',
+        upstreamFailure: { httpStatus: 504, blockReason: 'DEADLINE_EXCEEDED', message: 'Request timed out.' },
+      },
+    ];
+    for (const entry of transientCases) {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      let calls = 0;
+      const prompts: string[] = [];
+      vi.mocked(f.worker.imageEdit).mockImplementation(async req => {
+        calls += 1;
+        prompts.push(req.prompt);
+        if (calls === 1) {
+          throw new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
+            chargedMicros: 0,
+            costStatus: 'reported',
+            reservedMicros: 1_500_000,
+            usageStatus: 'not-billed-provider-docs',
+            upstreamFailure: entry.upstreamFailure,
+          });
+        }
+        return {
+          pixels: editedPixels(25),
+          summary: `Recovered after ${entry.label}`,
+          measurements: {},
+          chargedMicros: 47_000,
+          costStatus: 'actual' as const,
+          reservedMicros: 1_500_000,
+        };
+      });
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset, personMask],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 1_500_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        const snap = f.controller.getSnapshot();
+        expect(snap.phase).toBe('ready');
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+        expect(prompts[0]).toBe(prompts[1]);
+        expect(snap.imageCostMicros).toBe(47_000);
+        expect(snap.journal.some(j => j.summary.includes('Retrying once automatically'))).toBe(true);
+      } finally {
+        f.controller.dispose();
+      }
     }
   });
 });

@@ -1,5 +1,5 @@
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
-import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
+import { generalImageReceiptFromResult, isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { canPreparePixelsInWorker, preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -249,6 +249,8 @@ function isRetryablePreImageUpstreamFailure(classified: GeneralImageImageService
   if (classified.receipt?.usage !== undefined) return false;
   if (classified.receipt?.costStatus === 'actual') return false;
   if (classified.receipt?.costStatus === 'reported' && classified.receipt.usageStatus !== 'not-billed-provider-docs') return false;
+  // Never resend an identical prompt after a provider safety or policy block.
+  if (classified.kind === 'content' || isGeneralImageUpstreamSafetyOrPolicyBlock(classified.receipt?.upstreamFailure)) return false;
   if (
     classified.diagnostic !== undefined
     && classified.diagnostic.reason !== 'response-envelope'
@@ -257,8 +259,8 @@ function isRetryablePreImageUpstreamFailure(classified: GeneralImageImageService
     return false;
   }
   if (classified.receipt?.usageStatus === 'not-billed-provider-docs') {
-    // Provider-documented $0 pre-image failures (HTTP 400 or 5xx, no usage, no local refusal reason) retry once
-    // unless the failure kind blocks the provider or signals a content refusal.
+    // Provider-documented $0 pre-image failures (transient 5xx, timeouts, rate, or non-policy 400, no usage, no local refusal reason)
+    // retry once unless the failure blocks the provider or signals a safety/policy refusal.
     return classified.kind === 'unknown' || classified.kind === 'invalid' || classified.kind === 'input' || classified.kind === 'rate';
   }
   if (classified.kind !== 'unknown' && classified.kind !== 'invalid') return false;
@@ -4930,12 +4932,17 @@ export function createGeneralImageTaskController(
             if (repairSelection && repairParent && classified?.dispatch !== 'notSent') { workingInputs.fence(repairParent.id); if (repairCandidateId === repairParent.id) selectRepairCandidate(null); }
             const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision && active.token === requestSequence;
             const failureReceipt = classified?.receipt;
+            const safetyOrPolicyBlock = classified?.kind === 'content' || isGeneralImageUpstreamSafetyOrPolicyBlock(failureReceipt?.upstreamFailure);
             if (released) {
               taskImageCeilings -= reserved;
               turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
             } else if (failureReceipt) {
               assignmentSettled += failureReceipt.chargedMicros;
               taskImageCeilings += failureReceipt.chargedMicros - reserved;
+              // An unbilled safety/policy block returns straight to the planner without consuming the turn's paid-call slot.
+              if (safetyOrPolicyBlock && failureReceipt.usageStatus === 'not-billed-provider-docs' && failureReceipt.chargedMicros === 0) {
+                turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
+              }
               set({ imageReceipts: [...(view.imageReceipts ?? []), failureReceipt] });
               journal('plan', generalImageSpendCopy(failureReceipt));
               if (failureReceipt.chargedMicros > reserved) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(failureReceipt) }); }
@@ -5025,7 +5032,11 @@ export function createGeneralImageTaskController(
                 fail(runEpoch, 'provider-unavailable', reason, hasDeliverable() ? 'partial' : 'failed');
                 return;
               }
-              feedback = blocked ? `${reason} Continue with local work or finish.` : `${reason} ${accounting}`;
+              feedback = blocked
+                ? `${reason} Continue with local work or finish.`
+                : safetyOrPolicyBlock
+                  ? `The image-service call was refused by the provider's safety or policy filter (${accounting}) and was not retried automatically with the same prompt. Prefer an on-device path (such as unmix_overlay_text or plate restore) over rephrasing and resending. ${generalImageServiceAvailabilityFeedback(serviceAvailability())}`
+                  : `${reason} ${accounting}`;
               continueOuter = true;
             }
           }
