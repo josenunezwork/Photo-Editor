@@ -13,6 +13,8 @@ import {
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { installedLocalMethodCatalog } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
@@ -65,6 +67,8 @@ export interface ImportedProjectLook {
   readonly sourceProjectName?: string;
   /** True when the imported look omitted `maxEnlargement` and received the 1.25x default on import. */
   readonly maxEnlargementDefaulted?: boolean;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+  readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
 }
 
 export async function prepareImportedProjectLook(
@@ -74,6 +78,8 @@ export async function prepareImportedProjectLook(
     readonly parameters?: Readonly<Record<string, GeneralImageMethodScalar>>;
     readonly sourceProjectName?: string;
     readonly model?: string;
+    readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+    readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
   } = {},
 ): Promise<ImportedProjectLook | null> {
   if (definition.schema !== 'general-image-method-v6') return null;
@@ -134,6 +140,8 @@ export async function prepareImportedProjectLook(
     next,
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(maxEnlargementDefaulted ? { maxEnlargementDefaulted: true } : {}),
+    ...(options.capabilityProofs ? { capabilityProofs: options.capabilityProofs } : {}),
+    ...(options.capabilityVerificationBundles ? { capabilityVerificationBundles: options.capabilityVerificationBundles } : {}),
   };
 }
 
@@ -148,6 +156,8 @@ export interface OtherProjectSavedLook {
   readonly settings: HandBuiltMethodSettings;
   readonly settingsSummary: string;
   readonly samplePreviewDataUrl: string | null;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+  readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
 }
 
 function otherProjectLookFromMethod(
@@ -177,6 +187,8 @@ function otherProjectLookFromMethod(
     },
     settingsSummary: projectMethodSettingsSummary(settings),
     samplePreviewDataUrl,
+    ...(latest.capabilityProofs ? { capabilityProofs: latest.capabilityProofs } : {}),
+    ...(latest.capabilityVerificationBundles ? { capabilityVerificationBundles: latest.capabilityVerificationBundles } : {}),
   };
 }
 

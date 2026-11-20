@@ -111,6 +111,7 @@ const capabilityBaseProperties = {
   sourceDigest: hash,
   proofDigest: hash,
   contentDigest: hash,
+  enabled: { type: 'boolean' },
 };
 const capabilityBaseRequired = [
   'capabilityId', 'name', 'sentence', 'runtime', 'stdRevision', 'runtimeDigest',

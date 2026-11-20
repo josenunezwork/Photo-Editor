@@ -1141,6 +1141,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Sandboxed capability compiler, stdlib, proof parser, and browser iframe/worker host: reached only via `await import()`
   // when a saved look actually binds a capability, keeping `agent-image-task` and ordinary looks free of sandbox bytes.
   ...([
+    'src/lib/automation/generalImage/capability/capabilityAuthoring.ts',
     'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts',
     'src/lib/automation/generalImage/capability/capabilityCompiler.ts',
     'src/lib/automation/generalImage/capability/capabilityProof.ts',

@@ -3,10 +3,17 @@ import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from 
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import {
+  APPLY_UPDATED_PROJECT_LOOK_LABEL,
   RETRY_STALE_PROJECT_LOOK_LABEL,
   STALE_PROJECT_LOOK_MESSAGE,
+  STALE_PROJECT_LOOK_STEPS_MESSAGE,
   STALE_PROJECT_RUN_MESSAGE,
 } from '@/lib/automation/project/jobs/projectMethodStaleResult';
+import type {
+  LocalMethodAppliedCapability,
+  LocalMethodCapabilityVerdictRecord,
+  LocalMethodFailedCapability,
+} from '@/lib/automation/generalImage/methodLocalRunner';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 
@@ -21,6 +28,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
+  staleLookSteps: STALE_PROJECT_LOOK_STEPS_MESSAGE,
+  applyUpdatedLook: APPLY_UPDATED_PROJECT_LOOK_LABEL,
   staleRun: STALE_PROJECT_RUN_MESSAGE,
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
@@ -160,6 +169,38 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   removeApprovedMarginMarkLabel: (index: number) => `Remove approved mark ${index + 1}`,
   removingApprovedMarginMark: 'Updating the look…',
   removeApprovedMarginMarkFailed: 'Couldn’t update the look right now.',
+  stepsHeading: 'Steps in this look',
+  stepKindLabel: Object.freeze({
+    verdict: 'Hold check',
+    measurement: 'Range check',
+    'exclusion-mask': 'Clean margin',
+    'subject-mask': 'Product cutout',
+  }),
+  stepUsesSetSummary: 'Uses set summary',
+  stepOffBadge: 'Off',
+  stepOn: 'On',
+  stepOff: 'Off',
+  stepSwitchLabel: (name: string) => `Use “${name}” in this look`,
+  removeStep: 'Remove',
+  removeStepLabel: (name: string) => `Remove step “${name}”`,
+  stepProvenCounts: (samples: number, heldOut: number) =>
+    `Checked on ${countNoun(samples, 'sample')} and ${countNoun(heldOut, 'held-out photo')}`,
+  stepProvenInProject: (samples: number) => `Checked on ${countNoun(samples, 'sample')} in this project`,
+  stepUpdatedRelative: (relative: string) => `Changed ${relative.toLowerCase()}`,
+  stepAddedInVersion: (version: number) => `Added in Version ${version}`,
+  lookUpdatedRelative: (relative: string) => `Updated ${relative.toLowerCase()}`,
+  updatingStep: 'Updating step…',
+  updateStepFailed: 'Couldn’t update this step right now.',
+  stepTurnedOffNotice: (step: string, look: string, version: number) =>
+    `Turned off “${step}” in “${look}” (Version ${version}).`,
+  stepTurnedOnNotice: (step: string, look: string, version: number) =>
+    `Turned on “${step}” in “${look}” (Version ${version}).`,
+  stepRemovedNotice: (step: string, look: string, version: number) =>
+    `Removed “${step}” from “${look}” (Version ${version}).`,
+  stepToggleNeedsSampleCheck: (name: string, failedCount: number) =>
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or keep the step on.`,
+  stepRemoveNeedsSampleCheck: (name: string, failedCount: number) =>
+    `Without “${name}”, ${countNoun(failedCount, 'sample')} ${failedCount === 1 ? 'needs' : 'need'} a check. Replace the sample or cancel.`,
   enlargementSummary: (cap: string) => `Products may be enlarged up to ${cap}`,
   enlargementAdjust: 'Adjust',
   enlargementSliderLabel: 'Maximum enlargement',
@@ -358,6 +399,38 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',
   checkFailed: 'A required check did not pass.',
+  cardMaskTouchedProduct: 'Mask touched the product, so nothing was erased.',
+  cardMaskNotPlainBg: 'Mask landed on a textured or shaded area, so nothing was erased.',
+  cardMeasureOutOfRange: (val: string, min: string, max: string) => `Measured ${val} (expected ${min}–${max}).`,
+  cardMeasureOutOfRangeGeneric: 'Measured values were outside this step’s allowed range.',
+  cardSubjectMaskFailed: (detail: string) => `Proposed outline didn’t pass checks (${detail}).`,
+  cardSubjectMaskGeneric: 'Proposed outline didn’t pass safety checks.',
+  cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
+  cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
+  cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
+  cardCleanedByStep: (name: string) => `Cleaned by “${name}”`,
+  cardCutOutByStep: (name: string) => `Cut out by “${name}”`,
+  cardStepPassed: (name: string) => `“${name}” passed`,
+  reviewStepActivity: (parts: readonly string[]) => `Steps in this run: ${parts.join(' · ')}.`,
+  reviewStepCleaned: (name: string, count: number) => `“${name}” cleaned ${countNoun(count, 'photo')}`,
+  reviewStepCutOut: (name: string, count: number) => `“${name}” cut out ${countNoun(count, 'photo')}`,
+  reviewStepHeld: (name: string, count: number) => `“${name}” held ${countNoun(count, 'photo')}`,
+  heldByStepHeading: (name: string, count: number) => `Held by “${name}” (${count})`,
+  heldByStepTitle: (name: string) => `Held by “${name}”`,
+  heldByStepVerdictFix: 'This step held these photos so the look wouldn’t change them.',
+  heldByStepMaskGuardFix: 'This step’s mask touched the product or a textured area, so nothing was erased.',
+  heldByStepSubjectGuardFix: 'This step proposed a product outline that didn’t pass safety checks.',
+  heldByStepMeasureFix: 'This step measured values outside its allowed range.',
+  heldByStepLimitFix: 'This step reached its safety limit on these photos.',
+  cardMaskViewOriginal: 'Original',
+  cardMaskViewStep: 'Step Mask',
+  cardMaskViewMargin: 'Margin Mask',
+  cardMaskLegend: 'Coral: step mask',
+  cardMaskOverlapLegend: 'Coral: step mask · Amber: touched product',
+  cardMaskLoading: 'Preparing step mask…',
+  cardMaskUnavailable: 'Couldn’t preview this step’s mask.',
+  turnOffStepForLook: (name: string) => `Turn Off “${name}” for This Look`,
+  turningOffStep: 'Turning off step…',
   noResult: 'No result for this photo',
   keep: 'Keep',
   kept: 'Kept',
@@ -501,6 +574,7 @@ export function formatMethodResultCardMarks(notes: {
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked' | null;
   readonly markNotFound?: boolean;
   readonly markNotCheckedReason?: 'too-few-photos' | null;
+  readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
 }): MethodResultCardMarks {
   const marks: string[] = [];
   const details: string[] = [];
@@ -518,6 +592,18 @@ export function formatMethodResultCardMarks(notes: {
     details.push(PROJECT_METHODS_COPY.logoNotCheckedDetail);
   }
   if (notes.marginTextLeftOut) marks.push(PROJECT_METHODS_COPY.marginTextLeftOut);
+  if (notes.appliedCapabilities?.length) {
+    for (const cap of notes.appliedCapabilities) {
+      if (!cap.acted) continue;
+      if (cap.outputKind === 'exclusion-mask') {
+        marks.push(PROJECT_METHODS_COPY.cardCleanedByStep(cap.name));
+      } else if (cap.outputKind === 'subject-mask') {
+        marks.push(PROJECT_METHODS_COPY.cardCutOutByStep(cap.name));
+      } else if (cap.outputKind === 'verdict' || cap.outputKind === 'measurement') {
+        details.push(PROJECT_METHODS_COPY.cardStepPassed(cap.name));
+      }
+    }
+  }
   if (notes.enlargementLabel) {
     marks.push(PROJECT_METHODS_COPY.productEnlarged(notes.enlargementLabel.replace(/x$/, '×')));
   }
@@ -590,11 +676,126 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,
+  'capability-mask-touched-product': PROJECT_METHODS_COPY.cardMaskTouchedProduct,
+  'capability-mask-not-on-plain-background': PROJECT_METHODS_COPY.cardMaskNotPlainBg,
+  'capability-measurement-out-of-range': PROJECT_METHODS_COPY.cardMeasureOutOfRangeGeneric,
+  'capability-subject-mask:no-subject': PROJECT_METHODS_COPY.cardSubjectMaskFailed('no product found'),
+  'capability-subject-mask:split-subject': PROJECT_METHODS_COPY.cardSubjectMaskFailed('split into separate pieces'),
+  'capability-subject-mask:implausible-subject-size': PROJECT_METHODS_COPY.cardSubjectMaskFailed('implausible size'),
+  'capability-subject-mask:cropped-at-source-frame': PROJECT_METHODS_COPY.cardSubjectMaskFailed('cut off at the frame edge'),
+  'capability-subject-mask:person-or-animal': PROJECT_METHODS_COPY.cardSubjectMaskFailed('person or animal detected'),
+  'capability-subject-mask:edge-disagreement': PROJECT_METHODS_COPY.cardSubjectMaskFailed('disagreed with product edges'),
+  'capability-subject-mask:invalid-excluded-masks': PROJECT_METHODS_COPY.cardSubjectMaskFailed('safety check could not finish'),
+  'capability-sandbox-unavailable': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-set-summary': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-output-invalid': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-execution-failed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-fuel-exhausted': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-memory-limit': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-deadline-exceeded': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-sandbox-blocked': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-stack-overflow': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-out-of-memory': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-vm-compile-failed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-input-buffer': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-type': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-shape': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-output-value': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-outside-declared-region': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-exceeded-changed-fraction': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-missing-entry': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-no-set-reducer': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-async-not-allowed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-worker-message': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-reply-too-large': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-stray-output': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-worker-crashed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-frame-unavailable': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-session-closed': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-invalid-definition': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
+  'capability-execution-error': PROJECT_METHODS_COPY.cardCapabilitySafetyLimit,
 });
+
+export interface ProjectMethodCapabilityReasonContext {
+  readonly failedCapability?: LocalMethodFailedCapability;
+  readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+  readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
+}
+
+function formatCapabilityNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+}
+
+/** Resolves plain per-photo copy for a capability refusal without risking collisions with built-in token heuristics. */
+export function projectMethodCapabilityReasonText(
+  capability?: ProjectMethodCapabilityReasonContext,
+): string | null {
+  const failed = capability?.failedCapability;
+  if (failed) {
+    if (failed.outputKind === 'verdict') {
+      const verdictText = failed.reasonText?.trim()
+        || capability?.capabilityVerdicts?.find(v => !v.pass && v.capabilityId === failed.capabilityId)?.reasonText?.trim();
+      return verdictText || PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(failed.name);
+    }
+    if (failed.outputKind === 'measurement' && failed.code === 'capability-measurement-out-of-range') {
+      const vals = failed.measuredValues ?? capability?.capabilityMeasurements?.[failed.capabilityId];
+      const mins = failed.expectedMin;
+      const maxs = failed.expectedMax;
+      if (vals?.length && mins?.length && maxs?.length) {
+        let index = 0;
+        for (let i = 0; i < Math.min(vals.length, mins.length, maxs.length); i++) {
+          if (vals[i]! < mins[i]! || vals[i]! > maxs[i]!) {
+            index = i;
+            break;
+          }
+        }
+        return PROJECT_METHODS_COPY.cardMeasureOutOfRange(
+          formatCapabilityNumber(vals[index]!),
+          formatCapabilityNumber(mins[index]!),
+          formatCapabilityNumber(maxs[index]!),
+        );
+      }
+      return PROJECT_METHODS_COPY.cardMeasureOutOfRangeGeneric;
+    }
+    if (Object.hasOwn(REASONS, failed.code)) return REASONS[failed.code]!;
+    if (failed.code.startsWith('capability-subject-mask:')) return PROJECT_METHODS_COPY.cardSubjectMaskGeneric;
+    return PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+  }
+  const failedVerdict = capability?.capabilityVerdicts?.find(v => !v.pass);
+  if (failedVerdict) {
+    const verdictText = failedVerdict.reasonText.trim();
+    return verdictText || PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(failedVerdict.name);
+  }
+  return null;
+}
+
 /** Plain words for a failed check; unknown reasons stay honest rather than guessed. */
-export function projectMethodReasonText(failures: readonly string[], subjectRoute?: string): string {
+export function projectMethodReasonText(
+  failures: readonly string[],
+  subjectRoute?: string,
+  capability?: ProjectMethodCapabilityReasonContext,
+): string {
+  const structuredCapabilityReason = projectMethodCapabilityReasonText(capability);
+  if (structuredCapabilityReason) return structuredCapabilityReason;
   if (failures.length === 1 && failures[0] === 'not-separated' && subjectRoute === 'busy-scene') return PROJECT_METHOD_SUBJECT_REASONS.busy;
   for (const failure of failures) {
+    // Handle all capability tokens before built-in splitting or regex heuristics so a step's
+    // human name (e.g. "Hold multiple-item kits") can never collide with built-in reason matchers.
+    if (failure.startsWith('capability-')) {
+      if (Object.hasOwn(REASONS, failure)) return REASONS[failure]!;
+      if (failure.startsWith('capability-verdict:')) {
+        const stepName = failure.slice('capability-verdict:'.length).trim();
+        const matched = capability?.capabilityVerdicts?.find(v => !v.pass && (!stepName || v.name === stepName));
+        if (matched?.reasonText.trim()) return matched.reasonText.trim();
+        return stepName
+          ? PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(stepName)
+          : PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+      }
+      if (failure.startsWith('capability-subject-mask:')) {
+        return PROJECT_METHODS_COPY.cardSubjectMaskGeneric;
+      }
+      return PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
+    }
     for (const reason of failure.split('; ').reverse()) {
       if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
     }
@@ -699,6 +900,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'peer-busy': {
     title: 'Being changed in another tab',
     fix: 'Wait a moment for the other tab to finish.',
+  },
+  'capability-held': {
+    title: 'Held by a step',
+    fix: 'This step held these photos so the look wouldn’t change them.',
   },
   'other-check': {
     title: 'Needs a closer look',

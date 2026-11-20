@@ -6,7 +6,8 @@ import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
-import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { buildLocalMethodMarkEvidence, describeMethodResultNotes, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import {
   buildCapabilitySetRasters,
@@ -15,10 +16,17 @@ import {
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { deriveLocalSubjectEvidence, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { LocalMethodCapabilitySessionHandle, LocalMethodDerivedSummary, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import type {
+  LocalMethodAppliedCapability,
+  LocalMethodCapabilitySessionHandle,
+  LocalMethodCapabilityVerdictRecord,
+  LocalMethodDerivedSummary,
+  LocalMethodFailedCapability,
+  LocalMethodSource,
+} from '@/lib/automation/generalImage/methodLocalRunner';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
-import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_TARGETS, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -146,7 +154,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
     onMarkSetLearned?.(learnedMarkSet ?? null);
   }
   const boundCapabilities = version.definition.schema === 'general-image-method-v6'
-    ? (version.definition.artifact.capabilities ?? [])
+    ? (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled)
     : [];
   let openedCapabilities: { readonly sessions: Map<string, LocalMethodCapabilitySessionHandle>; close(): Promise<void> } | null = null;
   try {
@@ -209,7 +217,23 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
           const framingSource = validated?.ok && validated.mark?.cleanedRgba ? { ...source, rgba: validated.mark.cleanedRgba } : source;
           enlargementFraming = projectMethodSubjectFraming(framingSource, deriveLocalSubjectEvidence(framingSource, admitted, anchor), anchor);
         }
-        result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: !trial ? projectMethodReasonText([]) : trial.result.status === 'needs-check' ? projectMethodReasonText(trial.result.receipt.failures, trial.result.receipt.subject?.route) : null };
+        let sampleReason: string | null = null;
+        if (!trial) {
+          sampleReason = projectMethodReasonText([]);
+        } else if (trial.result.status === 'needs-check') {
+          const r = trial.result.receipt;
+          const detail = projectMethodReasonText(r.failures, r.subject?.route, {
+            failedCapability: r.failedCapability,
+            capabilityVerdicts: r.capabilityVerdicts,
+            capabilityMeasurements: r.capabilityMeasurements,
+          });
+          const holdingStepName = r.failedCapability?.name
+            ?? r.capabilityVerdicts?.find(v => !v.pass)?.name;
+          sampleReason = holdingStepName
+            ? PROJECT_METHODS_COPY.cardCapabilityHeldByStep(holdingStepName, detail)
+            : detail;
+        }
+        result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: sampleReason };
       } catch (error) {
         if (signal?.aborted) break;
         const reason = error instanceof ProjectMethodStaleSampleError ? 'stale-sample'
@@ -246,14 +270,37 @@ export async function proveProjectMethod(version: GeneralImageMethodVersion, par
 }
 
 export type ProjectMethodSaveOutcome = 'saved' | 'stale' | 'quota' | 'failed';
+export type ProjectMethodSaveOptions = GeneralImageRecipeSaveOptions & {
+  readonly jobsDatabase?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+};
 /**
  * Save checks the proof against the context the person sees now. A change after the samples were accepted makes the proof
  * stale and nothing is written.
  */
-export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: GeneralImageRecipeSaveOptions): Promise<ProjectMethodSaveOutcome> {
+export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: ProjectMethodSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
-  const view = await methodVersionView(current, proof, existing.status === 'ready' ? existing.methods : []);
+  const existingMethods = existing.status === 'ready' ? existing.methods : [];
+  let protectedContentDigests = options?.protectedContentDigests;
+  const sameMethodExisting = existingMethods.filter(v => v.methodId === current.version.methodId);
+  if (protectedContentDigests === undefined
+    && current.version.definition.schema === 'general-image-method-v6'
+    && current.version.version > 1
+    && sameMethodExisting.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
+    const referenced = await readReferencedProjectMethodDigests(
+      projectId,
+      current.version.methodId,
+      options?.jobsDatabase ?? automationJobsDatabase,
+    );
+    // Fail closed: if the jobs ledger could not be read, protect every stored version so nothing referenced can be pruned.
+    protectedContentDigests = referenced ?? sameMethodExisting.map(v => v.contentDigest);
+  }
+  const view = await methodVersionView(
+    current,
+    proof,
+    existingMethods,
+    protectedContentDigests ? { protectedContentDigests } : undefined,
+  );
   if (view.proofStatus !== 'proven' || !proof) return 'stale';
   if (!view.canSave) return view.saved ? 'saved' : 'quota';
   const list = existing.status === 'ready' ? existing : await listProjectMethods(projectId);
@@ -264,14 +311,19 @@ export async function saveProvenProjectMethod(projectId: string, current: Method
   const provedWithLearnedMarks = options?.provedWithLearnedMarks ? true as const : undefined;
   const capabilityProofs = options?.capabilityProofs;
   const capabilityVerificationBundles = options?.capabilityVerificationBundles;
-  const saveOptions = trimmedSource || previewUrl || markLearningDocumentIds || provedWithLearnedMarks || capabilityProofs || capabilityVerificationBundles ? {
+  const savedAt = options?.savedAt ?? Date.now();
+  const capabilityUpdatedAt = options?.capabilityUpdatedAt;
+  const saveOptions: GeneralImageRecipeSaveOptions = {
     ...(trimmedSource ? { sourceProjectName: trimmedSource } : {}),
     ...(previewUrl ? { samplePreviewDataUrl: previewUrl } : {}),
     ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
     ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
     ...(capabilityProofs ? { capabilityProofs } : {}),
     ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
-  } : undefined;
+    savedAt,
+    ...(capabilityUpdatedAt ? { capabilityUpdatedAt } : {}),
+    ...(protectedContentDigests ? { protectedContentDigests } : {}),
+  };
   const saved = await saveProjectRecipeMethod(projectId, list.fence, current, proof, () => true, saveOptions);
   return saved.status === 'saved' || saved.status === 'existing' ? 'saved'
     : saved.status === 'quota' ? 'quota' : saved.status === 'invalid' || saved.status === 'stale' ? 'stale' : 'failed';
@@ -357,6 +409,91 @@ export interface ProjectMethodFailedCheck {
   readonly value: number | null;
 }
 
+const CAPABILITY_OUTPUT_KINDS = new Set(['exclusion-mask', 'subject-mask', 'measurement', 'verdict'] as const);
+type CapabilityOutputKindValue = LocalMethodAppliedCapability['outputKind'];
+const isCapabilityOutputKind = (value: unknown): value is CapabilityOutputKindValue =>
+  typeof value === 'string' && CAPABILITY_OUTPUT_KINDS.has(value as CapabilityOutputKindValue);
+const parseFiniteNumberArray = (value: unknown): readonly number[] | undefined =>
+  Array.isArray(value) && value.length > 0 && value.every(n => typeof n === 'number' && Number.isFinite(n))
+    ? [...(value as number[])]
+    : undefined;
+
+function parseAppliedCapabilities(value: unknown): readonly LocalMethodAppliedCapability[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: LocalMethodAppliedCapability[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as { capabilityId?: unknown; name?: unknown; outputKind?: unknown; acted?: unknown };
+    if (typeof item.capabilityId !== 'string' || typeof item.name !== 'string'
+      || !isCapabilityOutputKind(item.outputKind) || typeof item.acted !== 'boolean') continue;
+    out.push({ capabilityId: item.capabilityId, name: item.name, outputKind: item.outputKind, acted: item.acted });
+  }
+  return out.length ? out : undefined;
+}
+
+function parseFailedCapability(value: unknown): LocalMethodFailedCapability | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as {
+    capabilityId?: unknown;
+    name?: unknown;
+    outputKind?: unknown;
+    code?: unknown;
+    reasonCode?: unknown;
+    reasonText?: unknown;
+    measuredValues?: unknown;
+    expectedMin?: unknown;
+    expectedMax?: unknown;
+  };
+  if (typeof item.capabilityId !== 'string' || typeof item.name !== 'string'
+    || !isCapabilityOutputKind(item.outputKind) || typeof item.code !== 'string') return undefined;
+  const measuredValues = parseFiniteNumberArray(item.measuredValues);
+  const expectedMin = parseFiniteNumberArray(item.expectedMin);
+  const expectedMax = parseFiniteNumberArray(item.expectedMax);
+  return {
+    capabilityId: item.capabilityId,
+    name: item.name,
+    outputKind: item.outputKind,
+    code: item.code,
+    ...(typeof item.reasonCode === 'number' && Number.isSafeInteger(item.reasonCode) ? { reasonCode: item.reasonCode } : {}),
+    ...(typeof item.reasonText === 'string' ? { reasonText: item.reasonText } : {}),
+    ...(measuredValues ? { measuredValues } : {}),
+    ...(expectedMin ? { expectedMin } : {}),
+    ...(expectedMax ? { expectedMax } : {}),
+  };
+}
+
+function parseCapabilityVerdicts(value: unknown): readonly LocalMethodCapabilityVerdictRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: LocalMethodCapabilityVerdictRecord[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as { capabilityId?: unknown; name?: unknown; pass?: unknown; reasonCode?: unknown; reasonText?: unknown };
+    if (typeof item.capabilityId !== 'string' || typeof item.name !== 'string' || typeof item.pass !== 'boolean'
+      || typeof item.reasonCode !== 'number' || !Number.isSafeInteger(item.reasonCode) || typeof item.reasonText !== 'string') continue;
+    out.push({
+      capabilityId: item.capabilityId,
+      name: item.name,
+      pass: item.pass,
+      reasonCode: item.reasonCode,
+      reasonText: item.reasonText,
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+function parseCapabilityMeasurements(value: unknown): Readonly<Record<string, readonly number[]>> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, readonly number[]> = {};
+  let count = 0;
+  for (const [capId, rawVals] of Object.entries(value as Record<string, unknown>)) {
+    const vals = parseFiniteNumberArray(rawVals);
+    if (!vals) continue;
+    out[capId] = vals;
+    count++;
+  }
+  return count > 0 ? out : undefined;
+}
+
 export interface ProjectMethodFailureSummary {
   readonly failures: readonly string[];
   readonly subjectRoute?: string;
@@ -366,6 +503,9 @@ export interface ProjectMethodFailureSummary {
   readonly checks?: readonly ProjectMethodFailedCheck[];
   readonly hasDraft?: true;
   readonly keepSizeEligible?: boolean;
+  readonly failedCapability?: LocalMethodFailedCapability;
+  readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
+  readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
 }
 
 export interface ProjectMethodResultRow {
@@ -387,6 +527,7 @@ export interface ProjectMethodResultRow {
   readonly marginTextLeftOut?: true;
   readonly markAction?: 'kept' | 'removed' | 'replaced' | 'not-checked';
   readonly markNotCheckedReason?: 'too-few-photos';
+  readonly appliedCapabilities?: readonly LocalMethodAppliedCapability[];
 }
 export async function projectMethodResultRows(database: AutomationJobsDatabase, jobId: string, options: {
   readonly finishedTargets?: readonly (Partial<ProjectMethodTarget> & { readonly documentRefId: string })[];
@@ -450,6 +591,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     let subjectRoute: string | undefined;
     let failureMarkNotCheckedReason: 'too-few-photos' | undefined;
     let derivedSummary: LocalMethodDerivedSummary | undefined;
+    let appliedCapabilities: readonly LocalMethodAppliedCapability[] | undefined;
     let failure: ProjectMethodFailureSummary | undefined;
     try {
       const receipt: unknown = item.methodFailureJson ? JSON.parse(item.methodFailureJson) : null;
@@ -461,6 +603,10 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         source?: { width?: unknown; height?: unknown };
         subject?: { route?: unknown; confidence?: unknown; borderContact?: unknown };
         checks?: unknown;
+        failedCapability?: unknown;
+        capabilityVerdicts?: unknown;
+        capabilityMeasurements?: unknown;
+        appliedCapabilities?: unknown;
       } | null;
       const recorded = summary?.failures;
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
@@ -485,6 +631,11 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
           : undefined;
         const hasDraft = typeof summary.outputPixelDigest === 'string' && summary.outputPixelDigest.length > 0 ? true : undefined;
         const keepSizeEligible = typeof summary.keepSizeEligible === 'boolean' ? summary.keepSizeEligible : undefined;
+        const failedCapability = parseFailedCapability(summary.failedCapability);
+        const capabilityVerdicts = parseCapabilityVerdicts(summary.capabilityVerdicts);
+        const capabilityMeasurements = parseCapabilityMeasurements(summary.capabilityMeasurements);
+        const failureApplied = parseAppliedCapabilities(summary.appliedCapabilities);
+        if (failureApplied) appliedCapabilities = failureApplied;
         failure = {
           failures,
           ...(subjectRoute ? { subjectRoute } : {}),
@@ -494,13 +645,21 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
           ...(checks?.length ? { checks } : {}),
           ...(hasDraft ? { hasDraft: true } : {}),
           ...(keepSizeEligible !== undefined ? { keepSizeEligible } : {}),
+          ...(failedCapability ? { failedCapability } : {}),
+          ...(capabilityVerdicts ? { capabilityVerdicts } : {}),
+          ...(capabilityMeasurements ? { capabilityMeasurements } : {}),
         };
       }
     } catch { /* Missing failure details leave the original skip reason available. */ }
     if (item.methodResult?.executionJson) {
       try {
-        const parsed = JSON.parse(item.methodResult.executionJson) as { derived?: LocalMethodDerivedSummary } | null;
+        const parsed = JSON.parse(item.methodResult.executionJson) as {
+          derived?: LocalMethodDerivedSummary;
+          appliedCapabilities?: unknown;
+        } | null;
         if (parsed?.derived && typeof parsed.derived === 'object') derivedSummary = parsed.derived;
+        const resultApplied = parseAppliedCapabilities(parsed?.appliedCapabilities);
+        if (resultApplied) appliedCapabilities = resultApplied;
       } catch { /* Optional display notes do not alter row state. */ }
     }
     const notes = describeMethodResultNotes(derivedSummary);
@@ -513,6 +672,13 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     const isStaleHead = (rawState === 'changed' || rawState === 'needs-check') && Boolean(project)
       && !projectMethodHeadCurrent(project, projectCreatedAt, documentRefId, recordedHead);
     const state = isStaleHead ? 'stale' as const : rawState;
+    const capabilityReasonContext = failure && (failure.failedCapability || failure.capabilityVerdicts || failure.capabilityMeasurements)
+      ? {
+          failedCapability: failure.failedCapability,
+          capabilityVerdicts: failure.capabilityVerdicts,
+          capabilityMeasurements: failure.capabilityMeasurements,
+        }
+      : undefined;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true } : {}),
       ...(recordedHead ? { recordedHead } : {}),
@@ -526,10 +692,15 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       ...(notes.markNotCheckedReason ?? failureMarkNotCheckedReason
         ? { markNotCheckedReason: notes.markNotCheckedReason ?? failureMarkNotCheckedReason }
         : {}),
+      ...(appliedCapabilities ? { appliedCapabilities } : {}),
       ...(state === 'needs-check' && failure ? { failure } : {}),
       reason: state === 'stale'
         ? PROJECT_METHODS_COPY.stalePhoto
-        : state === 'needs-check' ? (failures.length ? projectMethodReasonText(failures, subjectRoute) : item.skipReason) : null });
+        : state === 'needs-check'
+          ? (failures.length || capabilityReasonContext
+              ? projectMethodReasonText(failures, subjectRoute, capabilityReasonContext)
+              : item.skipReason)
+          : null });
   }
   return rows;
 }

@@ -9,11 +9,21 @@ import {
   buildMethodCapabilityBinding,
   verifyMethodCapabilityBindingDigests,
 } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { successorProjectMethod } from './projectMethodFlow';
-import { HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltSettingsOf, newProjectMethodVersion } from './projectMethodHandBuilt';
-import type { SavedProjectMethod } from './projectMethodSavedLooks';
+import { HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltSettingsOf, newProjectMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
+import type { SavedProjectMethod, SavedProjectMethodVersion } from './projectMethodSavedLooks';
+
+export interface PreparedProjectLookReproof {
+  readonly settings: HandBuiltMethodSettings;
+  readonly next: GeneralImageMethodVersion | null;
+  readonly existing?: SavedProjectMethodVersion;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+  readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
+}
 
 async function rebindCapabilitiesForInstalledRuntime(
   capabilities: readonly GeneralImageMethodCapabilityBinding[] | undefined,
@@ -40,7 +50,10 @@ async function rebindCapabilitiesForInstalledRuntime(
   return rebound;
 }
 
-export async function prepareProjectLookReproof(method: SavedProjectMethod, entry: SavedProjectMethod['versions'][number]) {
+export async function prepareProjectLookReproof(
+  method: SavedProjectMethod,
+  entry: SavedProjectMethod['versions'][number],
+): Promise<PreparedProjectLookReproof | null> {
   const { version, proof } = entry;
   const saved = version.definition;
   if (saved.schema !== 'general-image-method-v6') return null;
@@ -62,9 +75,13 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
   const helpers = artifact.helpers.map(step => withIdentity(step, catalog.helpers.find(current => current.op === step.op)));
   const checks = artifact.checks.map(step => withIdentity(step, catalog.checks.find(current => current.metric === step.metric)));
   const capabilities = await rebindCapabilitiesForInstalledRuntime(artifact.capabilities);
+  const capabilityMeta = {
+    ...(entry.capabilityProofs ? { capabilityProofs: entry.capabilityProofs } : {}),
+    ...(entry.capabilityVerificationBundles ? { capabilityVerificationBundles: entry.capabilityVerificationBundles } : {}),
+  };
   // Browser source intake cannot supply reference evidence. Rebinding cannot recreate an unavailable operation.
   if (artifact.targetProfile.tone.mode === 'reference' || artifact.capabilityRevision !== catalog.revision
-    || helpers.some(step => !step) || checks.some(step => !step) || capabilities === null) return { settings, next: null };
+    || helpers.some(step => !step) || checks.some(step => !step) || capabilities === null) return { settings, next: null, ...capabilityMeta };
   const invocation = await resolveLocalMethodInvocation({
     ...definition,
     artifact: {
@@ -76,12 +93,12 @@ export async function prepareProjectLookReproof(method: SavedProjectMethod, entr
       ...(capabilities !== undefined ? { capabilities } : {}),
     },
   }).catch(() => null);
-  if (!invocation) return { settings, next: null };
+  if (!invocation) return { settings, next: null, ...capabilityMeta };
   const latest = method.versions.at(-1)!;
   const history = method.versions.map(item => item.version);
   const draft = await newProjectMethodVersion(invocation.method, version.provenance.model);
   const existing = method.versions.find(item => !item.stale && item.version.contentDigest === draft.contentDigest);
-  if (existing) return { settings, next: null, existing };
+  if (existing) return { settings, next: null, existing, ...capabilityMeta };
   const next: GeneralImageMethodVersion | null = await successorProjectMethod(latest.version, history, draft);
-  return { settings, next };
+  return { settings, next, ...capabilityMeta };
 }

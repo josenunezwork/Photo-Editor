@@ -6,7 +6,7 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import type { GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
@@ -45,6 +45,7 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
+import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { ProjectMethodReviewMenu, ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
@@ -64,12 +65,16 @@ interface ProjectMethodReviewProps {
   readonly onChangeSettings?: () => void;
   readonly onApplyAgain?: (documentRefId: string, undoneOperationId: string) => void;
   readonly onRetryStaleLook?: () => void;
+  readonly onApplyUpdatedLook?: () => void;
+  readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
+  readonly turningOffCapabilityId?: string | null;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly savedMethod?: SavedProjectMethod | null;
   readonly onLookSaved?: () => void;
   readonly staleLookUnavailable?: boolean;
+  readonly onTeachStep?: (input: { readonly group: ProjectMethodNeedCheckGroup; readonly readyPhotoIds: readonly string[] }) => void;
 }
 
 export function ProjectMethodReview(props: ProjectMethodReviewProps) {
@@ -87,7 +92,7 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
   return message?.state === row.state && message.undoneOperationId === row.undoneOperationId ? message.text : undefined;
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -579,7 +584,53 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   }
   const blockedByStaleRun = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleRun;
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
+  const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
+  const enabledLatestCapabilityIds = useMemo(() => {
+    const caps = latestSavedArtifact?.capabilities;
+    if (!caps?.length) return undefined;
+    return new Set(caps.filter(isMethodCapabilityBindingEnabled).map(cap => cap.capabilityId));
+  }, [latestSavedArtifact]);
+  const stepActivityParts = useMemo(() => {
+    const counts = new Map<string, { name: string; cleaned: number; cutOut: number; held: number }>();
+    const ensure = (capabilityId: string, name: string) => {
+      let entry = counts.get(capabilityId);
+      if (!entry) {
+        entry = { name, cleaned: 0, cutOut: 0, held: 0 };
+        counts.set(capabilityId, entry);
+      }
+      return entry;
+    };
+    if (lookDefinition?.schema === 'general-image-method-v6') {
+      for (const cap of lookDefinition.artifact.capabilities ?? []) {
+        ensure(cap.capabilityId, cap.name);
+      }
+    }
+    for (const row of rows) {
+      if (isPrepared(row) && row.appliedCapabilities?.length) {
+        for (const cap of row.appliedCapabilities) {
+          if (!cap.acted) continue;
+          if (cap.outputKind === 'exclusion-mask') ensure(cap.capabilityId, cap.name).cleaned += 1;
+          else if (cap.outputKind === 'subject-mask') ensure(cap.capabilityId, cap.name).cutOut += 1;
+        }
+      } else if (row.state === 'needs-check') {
+        const failed = row.failure?.failedCapability;
+        if (failed) {
+          ensure(failed.capabilityId, failed.name).held += 1;
+        } else {
+          const failedVerdict = row.failure?.capabilityVerdicts?.find(v => !v.pass);
+          if (failedVerdict) ensure(failedVerdict.capabilityId, failedVerdict.name).held += 1;
+        }
+      }
+    }
+    const parts: string[] = [];
+    for (const entry of counts.values()) {
+      if (entry.cleaned > 0) parts.push(COPY.reviewStepCleaned(entry.name, entry.cleaned));
+      if (entry.cutOut > 0) parts.push(COPY.reviewStepCutOut(entry.name, entry.cutOut));
+      if (entry.held > 0) parts.push(COPY.reviewStepHeld(entry.name, entry.held));
+    }
+    return parts;
+  }, [lookDefinition, rows]);
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook && !(blockedByStaleLook && (row.state === 'pending' || row.state === 'running')));
   const checks = terminal ? remaining : remaining.filter(row => row.state === 'needs-check' || row.state === 'uncertain' || row.state === 'stale');
   const pending = terminal ? [] : remaining.filter(row => row.state === 'pending' || row.state === 'running');
@@ -627,6 +678,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       {!terminal ? <p className="text-[12px] text-secondary" role="status">{total ? COPY.preparing(done, total) : COPY.starting}</p> : null}
     </div>
     {profile ? <p className="text-[12px] text-secondary">{COPY.resultSize(profile.width, profile.height)}</p> : null}
+    {stepActivityParts.length > 0 ? (
+      <p className="text-[12px] text-secondary" data-project-method-step-activity="true">
+        {COPY.reviewStepActivity(stepActivityParts)}
+      </p>
+    ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
     {groupResolveNotice ? (
       <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status">
@@ -655,10 +711,24 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         ) : null}
       </div>
     ) : null}
-    {staleLook ? <div className="flex flex-wrap items-center gap-2" ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined} tabIndex={-1}>
-      <p className="text-[12px] text-secondary" role="status">{blockedByStaleRun ? COPY.staleRun : COPY.staleLook}</p>
-      {onRetryStaleLook ? <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
-        : staleLookUnavailable ? <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p> : null}
+    {staleLook ? <div
+      className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-2"
+      data-project-method-stale-banner={staleBecauseStepsChanged ? 'steps-changed' : 'look-stale'}
+      ref={initialSection === 'checks' && !checks.length ? setSectionTarget : undefined}
+      tabIndex={-1}
+    >
+      <p className="text-[12px] text-secondary" role="status">
+        {blockedByStaleRun ? COPY.staleRun : staleBecauseStepsChanged ? COPY.staleLookSteps : COPY.staleLook}
+      </p>
+      {staleBecauseStepsChanged && onApplyUpdatedLook ? (
+        <button className={PRIMARY} data-project-method-apply-updated-look="true" disabled={busy} onClick={onApplyUpdatedLook} type="button">
+          {COPY.applyUpdatedLook}
+        </button>
+      ) : onRetryStaleLook ? (
+        <button className={PRIMARY} disabled={busy} onClick={onRetryStaleLook} type="button">{COPY.retryStaleLook}</button>
+      ) : staleLookUnavailable ? (
+        <p className="text-[12px] text-secondary">{COPY.retryUnavailable}</p>
+      ) : null}
     </div> : null}
     {stopped ? <p className="text-[12px] text-secondary" ref={initialSection === 'stopped' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.runStopped(done, total)}</p> : null}
     {terminal && !actions && (changed.length > 0 || kept > 0) ? <p className="text-[12px] text-secondary">{COPY.keepUnavailable}</p> : null}
@@ -734,6 +804,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
+        enabledCapabilityIds={enabledLatestCapabilityIds}
         jobId={jobId}
         lookDefinition={lookDefinition}
         onFindLargerOriginals={groupRows => {
@@ -749,12 +820,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
         onSelectInProject={onSelectInProject}
+        onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? group => onTeachStep({ group, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}
+        onTurnOffStep={onTurnOffStep}
         parameters={proofParameters}
         project={project}
         rows={checks}
         scanMarginMarks={scanReviewMarginMarks}
         terminal={terminal}
+        turningOffCapabilityId={turningOffCapabilityId}
       />
     </section> : null}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(checkCard)}</ul> : null}

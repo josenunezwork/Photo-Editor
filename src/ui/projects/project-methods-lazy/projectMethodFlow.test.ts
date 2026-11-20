@@ -19,7 +19,7 @@ import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
 import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
-import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
+import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
@@ -775,4 +775,152 @@ it('runs photo-and-set-summary capabilities in tryProjectMethodOnSamples using t
   expect(reducedCounts).toEqual([3]);
   expect(openCapabilitySandbox).toHaveBeenCalledTimes(1);
   expect(closedCount).toBe(1);
+});
+
+it('hydrates failedCapability, capabilityVerdicts, capabilityMeasurements, and appliedCapabilities in projectMethodRowsFromItems and formats sample holds with step names', async () => {
+  const rowsResult = await projectMethodRowsFromItems([
+    {
+      jobId: 'cap-job',
+      ordinal: 0,
+      attachmentId: 'a0',
+      documentRefId: 'doc-ready',
+      status: 'succeeded',
+      startedAt: 1,
+      endedAt: 2,
+      exportCount: 0,
+      skipReason: null,
+      methodResult: {
+        candidateId: 'c0',
+        payloadDigest: 'a'.repeat(64),
+        storageBytes: 64,
+        executionJson: JSON.stringify({
+          appliedCapabilities: [
+            { capabilityId: 'cap-clean-header', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+          ],
+        }),
+      },
+    },
+    {
+      jobId: 'cap-job',
+      ordinal: 1,
+      attachmentId: 'a1',
+      documentRefId: 'doc-verdict-held',
+      status: 'skipped',
+      startedAt: 2,
+      endedAt: 3,
+      exportCount: 0,
+      skipReason: 'Hold multiple-item kits',
+      needsCheck: true,
+      methodFailureJson: JSON.stringify({
+        failures: ['capability-verdict:Hold multiple-item kits'],
+        capabilityVerdicts: [{
+          capabilityId: 'cap-kits',
+          name: 'Hold multiple-item kits',
+          pass: false,
+          reasonCode: 2,
+          reasonText: 'Kit with several separate parts.',
+        }],
+        failedCapability: {
+          capabilityId: 'cap-kits',
+          name: 'Hold multiple-item kits',
+          outputKind: 'verdict',
+          code: 'capability-verdict',
+          reasonCode: 2,
+          reasonText: 'Kit with several separate parts.',
+        },
+      }),
+    },
+    {
+      jobId: 'cap-job',
+      ordinal: 2,
+      attachmentId: 'a2',
+      documentRefId: 'doc-mask-held',
+      status: 'skipped',
+      startedAt: 3,
+      endedAt: 4,
+      exportCount: 0,
+      skipReason: 'Clear top heading text',
+      needsCheck: true,
+      methodFailureJson: JSON.stringify({
+        failures: ['capability-mask-touched-product'],
+        failedCapability: {
+          capabilityId: 'cap-clean-header',
+          name: 'Clear top heading text',
+          outputKind: 'exclusion-mask',
+          code: 'capability-mask-touched-product',
+        },
+      }),
+    },
+  ]);
+
+  expect(rowsResult[0]?.appliedCapabilities).toEqual([
+    { capabilityId: 'cap-clean-header', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+  ]);
+  expect(rowsResult[1]?.reason).toBe('Kit with several separate parts.');
+  expect(rowsResult[1]?.failure?.failedCapability).toEqual({
+    capabilityId: 'cap-kits',
+    name: 'Hold multiple-item kits',
+    outputKind: 'verdict',
+    code: 'capability-verdict',
+    reasonCode: 2,
+    reasonText: 'Kit with several separate parts.',
+  });
+  expect(rowsResult[1]?.failure?.capabilityVerdicts).toHaveLength(1);
+  expect(rowsResult[2]?.reason).toBe(COPY.cardMaskTouchedProduct);
+  expect(rowsResult[2]?.failure?.failedCapability).toEqual({
+    capabilityId: 'cap-clean-header',
+    name: 'Clear top heading text',
+    outputKind: 'exclusion-mask',
+    code: 'capability-mask-touched-product',
+  });
+
+  // Sample trial held by a verdict capability prefixes the step name onto the closed-table verdict reason.
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const baseVersion = await sampleTestVersion();
+  if (baseVersion.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const holdBinding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-hold-sheets',
+    name: 'Hold number sheets',
+    sentence: 'Hold self-adhesive label sheets for review.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 },
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 0; o[1] = 3; return o; }',
+    proofDigest: '9'.repeat(64),
+  });
+  const capDef = { ...baseVersion.definition, artifact: { ...baseVersion.definition.artifact, capabilities: [holdBinding] } };
+  const capVersion = { ...baseVersion, definition: capDef, contentDigest: await digestGeneralImageMethodDefinition(capDef) };
+  const sources = await sampleTestSources(1);
+  const project: LibraryProject = { id: 'p-hold', name: 'P', createdAt: 1, updatedAt: 1, documents: [] };
+  const [sampleTrial] = await tryProjectMethodOnSamples(
+    project,
+    capVersion,
+    {},
+    [sources[0]!.identity],
+    async () => sources[0]!,
+    undefined,
+    undefined,
+    undefined,
+    null,
+    undefined,
+    undefined,
+    async () => ({
+      reduceSet: async () => { throw new Error('unused'); },
+      executePhoto: async () => ({
+        result: { kind: 'verdict' as const, pass: false, reasonCode: 3, reasonText: 'Sheet of labels or repeated items.' },
+        elapsedMs: 1,
+        usedBytes: 2,
+        fuelRemaining: 100,
+      }),
+      close: async () => {},
+    }),
+  );
+  expect(sampleTrial?.trial?.result.status).toBe('needs-check');
+  expect(sampleTrial?.reason).toBe('Held by “Hold number sheets”: Sheet of labels or repeated items.');
 });

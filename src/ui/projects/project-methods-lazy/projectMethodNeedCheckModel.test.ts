@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
-import { groupNeedCheckRows, needCheckRowDistance } from './projectMethodNeedCheckModel';
-import { PROJECT_METHOD_NEED_CHECK_GROUPS, projectMethodReasonText } from './projectMethodsCopy';
+import {
+  classifyNeedCheckRow,
+  groupNeedCheckRows,
+  needCheckCardDetail,
+  needCheckRowDistance,
+} from './projectMethodNeedCheckModel';
+import {
+  formatMethodResultCardMarks,
+  PROJECT_METHODS_COPY,
+  PROJECT_METHOD_NEED_CHECK_GROUPS,
+  projectMethodReasonText,
+} from './projectMethodsCopy';
 
 function checkRow(
   ordinal: number,
@@ -165,5 +175,185 @@ describe('projectMethodNeedCheckModel', () => {
       expect(entry.title).not.toMatch(banned);
       expect(entry.fix).not.toMatch(banned);
     }
+  });
+
+  it('never misclassifies capability step names matching multiple/several/busy/ambiguous and never falls through to generic checkFailed', () => {
+    const trickyNames = [
+      'Hold multiple-item kits',
+      'Hold several loose parts',
+      'Hold busy room scenes',
+      'Hold ambiguous framing',
+    ];
+    for (const name of trickyNames) {
+      const token = `capability-verdict:${name}`;
+      // Even without structured metadata, the step name must never match built-in heuristics or fall through to checkFailed.
+      const reasonWithoutMeta = projectMethodReasonText([token]);
+      expect(reasonWithoutMeta).toBe(PROJECT_METHODS_COPY.cardCapabilityVerdictFallback(name));
+      expect(reasonWithoutMeta).not.toBe(PROJECT_METHODS_COPY.checkFailed);
+      expect(reasonWithoutMeta).not.toContain('More than one product');
+
+      const row = checkRow(0, 'kit-photo', {
+        reason: 'Kit with several separate parts.',
+        failure: {
+          failures: [token],
+          failedCapability: {
+            capabilityId: 'cap-tricky',
+            name,
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 2,
+            reasonText: 'Kit with several separate parts.',
+          },
+        },
+      });
+      expect(classifyNeedCheckRow(row)).toBe('capability-held');
+      const [group] = groupNeedCheckRows([row]);
+      expect(group?.kind).toBe('capability-held');
+      expect(group?.groupKey).toBe('capability-held:cap-tricky');
+      expect(group?.title).toBe(PROJECT_METHODS_COPY.heldByStepTitle(name));
+      expect(group?.fix).toBe(PROJECT_METHODS_COPY.heldByStepVerdictFix);
+      expect(group?.capability).toMatchObject({ capabilityId: 'cap-tricky', name, outputKind: 'verdict' });
+      expect(needCheckCardDetail(row, group!, true)).toBe('Kit with several separate parts.');
+    }
+
+    // Separate holding capabilities create distinct groups ordered ahead of `other-check`, each with exact fix copy and unstripped card reasons.
+    const groupedCapabilities = groupNeedCheckRows([
+      checkRow(0, 'unknown-1', { failure: { failures: ['future-unrecognized-check'] } }),
+      checkRow(1, 'unknown-2', { failure: { failures: ['future-unrecognized-check'] } }),
+      checkRow(2, 'unknown-3', { failure: { failures: ['future-unrecognized-check'] } }),
+      checkRow(3, 'kit-1', {
+        reason: 'Kit with several separate parts.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 2,
+            reasonText: 'Kit with several separate parts.',
+          },
+        },
+      }),
+      checkRow(4, 'sheet-1', {
+        reason: 'Sheet of labels or repeated items.',
+        failure: {
+          failures: ['capability-verdict:Hold number sheets and hardware kits'],
+          failedCapability: {
+            capabilityId: 'hold-sheets-and-kits',
+            name: 'Hold number sheets and hardware kits',
+            outputKind: 'verdict',
+            code: 'capability-verdict',
+            reasonCode: 3,
+            reasonText: 'Sheet of labels or repeated items.',
+          },
+        },
+      }),
+      checkRow(5, 'diagram-1', {
+        reason: PROJECT_METHODS_COPY.cardMaskTouchedProduct,
+        failure: {
+          failures: ['capability-mask-touched-product'],
+          failedCapability: {
+            capabilityId: 'clear-top-heading',
+            name: 'Clear top heading text',
+            outputKind: 'exclusion-mask',
+            code: 'capability-mask-touched-product',
+          },
+        },
+      }),
+    ]);
+    expect(groupedCapabilities.map(g => ({ kind: g.kind, key: g.groupKey, title: g.title, fix: g.fix, count: g.rows.length }))).toEqual([
+      {
+        kind: 'capability-held',
+        key: 'capability-held:hold-sheets-and-kits',
+        title: PROJECT_METHODS_COPY.heldByStepTitle('Hold number sheets and hardware kits'),
+        fix: PROJECT_METHODS_COPY.heldByStepVerdictFix,
+        count: 2,
+      },
+      {
+        kind: 'capability-held',
+        key: 'capability-held:clear-top-heading',
+        title: PROJECT_METHODS_COPY.heldByStepTitle('Clear top heading text'),
+        fix: PROJECT_METHODS_COPY.heldByStepMaskGuardFix,
+        count: 1,
+      },
+      {
+        kind: 'other-check',
+        key: 'other-check',
+        title: PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].title,
+        fix: PROJECT_METHOD_NEED_CHECK_GROUPS['other-check'].fix,
+        count: 3,
+      },
+    ]);
+    expect(needCheckCardDetail(groupedCapabilities[0]!.rows[0]!, groupedCapabilities[0]!, true)).toBe('Kit with several separate parts.');
+    expect(needCheckCardDetail(groupedCapabilities[0]!.rows[1]!, groupedCapabilities[0]!, true)).toBe('Sheet of labels or repeated items.');
+    expect(needCheckCardDetail(groupedCapabilities[1]!.rows[0]!, groupedCapabilities[1]!, true)).toBe(PROJECT_METHODS_COPY.cardMaskTouchedProduct);
+
+    // Every capability-* refusal code resolves to specific plain copy, never generic checkFailed.
+    const codes = [
+      'capability-mask-touched-product',
+      'capability-mask-not-on-plain-background',
+      'capability-measurement-out-of-range',
+      'capability-subject-mask:no-subject',
+      'capability-subject-mask:split-subject',
+      'capability-subject-mask:implausible-subject-size',
+      'capability-subject-mask:cropped-at-source-frame',
+      'capability-subject-mask:person-or-animal',
+      'capability-subject-mask:edge-disagreement',
+      'capability-subject-mask:invalid-excluded-masks',
+      'capability-sandbox-unavailable',
+      'capability-invalid-set-summary',
+      'capability-output-invalid',
+      'capability-execution-failed',
+      'capability-fuel-exhausted',
+      'capability-out-of-memory',
+      'capability-deadline-exceeded',
+      'capability-future-unknown-code',
+    ];
+    for (const code of codes) {
+      const text = projectMethodReasonText([code]);
+      expect(text, code).not.toBe(PROJECT_METHODS_COPY.checkFailed);
+      expect(text.length, code).toBeGreaterThan(0);
+    }
+    expect(projectMethodReasonText(['capability-mask-touched-product'])).toBe(PROJECT_METHODS_COPY.cardMaskTouchedProduct);
+    expect(projectMethodReasonText(['capability-mask-not-on-plain-background'])).toBe(PROJECT_METHODS_COPY.cardMaskNotPlainBg);
+      expect(projectMethodReasonText(['capability-measurement-out-of-range'], undefined, {
+      failedCapability: {
+        capabilityId: 'cap-range',
+        name: 'Check framing',
+        outputKind: 'measurement',
+        code: 'capability-measurement-out-of-range',
+        measuredValues: [75],
+        expectedMin: [10],
+        expectedMax: [50],
+      },
+    })).toBe('Measured 75 (expected 10–50).');
+  });
+
+  it('surfaces applied capability notes on ready cards only when masks acted and puts passed checks behind Details', () => {
+    const quiet = formatMethodResultCardMarks({
+      appliedCapabilities: [
+        { capabilityId: 'clean-banner', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: false },
+      ],
+    });
+    expect(quiet.visible).toEqual([]);
+    expect(quiet.details).toEqual([]);
+
+    const acted = formatMethodResultCardMarks({
+      appliedCapabilities: [
+        { capabilityId: 'clean-banner', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+        { capabilityId: 'cutout-locker', name: 'Locker cutout', outputKind: 'subject-mask', acted: true },
+        { capabilityId: 'hold-kits', name: 'Hold kits', outputKind: 'verdict', acted: true },
+        { capabilityId: 'check-contrast', name: 'Check contrast', outputKind: 'measurement', acted: true },
+      ],
+    });
+    expect(acted.visible).toEqual([
+      PROJECT_METHODS_COPY.cardCleanedByStep('Clear top heading text'),
+      PROJECT_METHODS_COPY.cardCutOutByStep('Locker cutout'),
+    ]);
+    expect(acted.details).toEqual([
+      PROJECT_METHODS_COPY.cardStepPassed('Hold kits'),
+      PROJECT_METHODS_COPY.cardStepPassed('Check contrast'),
+    ]);
   });
 });

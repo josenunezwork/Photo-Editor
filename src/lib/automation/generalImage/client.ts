@@ -1,5 +1,14 @@
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
+  isProjectCapabilityAuthoringRunId,
+  parseProjectCapabilityAuthoringReceipt,
+  parseProjectCapabilityAuthoringStatus,
+  parseProjectCapabilityAuthoringTurnRequest,
+  parseProjectCapabilityAuthoringTurnResult,
+  PROJECT_CAPABILITY_AUTHORING,
+  type ProjectCapabilityAuthoringTurnRequest,
+} from './capabilityAuthoringProtocol';
+import {
   clonePacketInput,
   decodeImagePacket,
   encodeEmptyImagePacket,
@@ -49,6 +58,7 @@ export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a re
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
+const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
 function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.startsWith('spend/') || path.endsWith('/retire') || path.endsWith('/stop');
@@ -107,7 +117,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
   function throwResponseError(path: string, status: number, value: unknown): never {
-    if (path === 'delivery-gate/status' || path.startsWith(AUTHORING_RECEIPT_PATH)) {
+    if (path === 'delivery-gate/status' || path.startsWith(AUTHORING_RECEIPT_PATH) || path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)) {
       const refusal = readExactDataRecord(value, { required: ['code'] });
       const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
       throw new GeneralImageWorkerHttpError(status, code);
@@ -264,6 +274,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       }
       // Authoring confirmation is single-use, and the receipt view owns its polling schedule.
       if (path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
+        && path !== PROJECT_CAPABILITY_AUTHORING.path && !path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)
         && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
@@ -432,6 +443,45 @@ export function createProjectMethodAuthoringClient(pairingAddress: string) {
       });
       const result = parseProjectMethodAuthoringResult(value);
       if (!result || result.spend.calls !== attempts || (result.status === 'authored' && result.spend.actualMicros > admitted.capMicros)) throw new Error('The engine returned an invalid authoring receipt.');
+      return result;
+    },
+  };
+}
+
+export function createProjectCapabilityAuthoringClient(pairingAddress: string) {
+  const { request, admitted } = createTransport(pairingAddress);
+  return {
+    async status(signal: AbortSignal) {
+      return parseProjectCapabilityAuthoringStatus(
+        await request(PROJECT_CAPABILITY_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS),
+      );
+    },
+    async receipt(runId: string, signal: AbortSignal) {
+      if (!isProjectCapabilityAuthoringRunId(runId)) throw new Error('The step authoring run ID is invalid.');
+      try {
+        return admitted(
+          parseProjectCapabilityAuthoringReceipt(
+            await request(`${CAPABILITY_AUTHORING_RECEIPT_PATH}${runId}`, null, signal, SHORT_REQUEST_TIMEOUT_MS),
+          ),
+        );
+      } catch (error) {
+        if (error instanceof GeneralImageWorkerHttpError && error.status === 404 && error.code === 'not-found') return null;
+        throw error;
+      }
+    },
+    async authorTurn(input: ProjectCapabilityAuthoringTurnRequest, signal: AbortSignal) {
+      const checked = parseProjectCapabilityAuthoringTurnRequest(input);
+      if (!checked) throw new Error('The step sharing choice is incomplete or invalid.');
+      const value = await request(
+        PROJECT_CAPABILITY_AUTHORING.path,
+        checked,
+        signal,
+        PROJECT_CAPABILITY_AUTHORING.milliseconds + SHORT_REQUEST_TIMEOUT_MS,
+      );
+      const result = parseProjectCapabilityAuthoringTurnResult(value);
+      if (!result || (result.status === 'proposed' && result.spend.actualMicros > checked.capMicros)) {
+        throw new Error('The engine returned an invalid step authoring receipt.');
+      }
       return result;
     },
   };

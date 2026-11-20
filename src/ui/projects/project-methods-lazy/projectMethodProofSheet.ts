@@ -14,6 +14,7 @@
  *
  * Pointer: `src/lib/export/pdf.ts` (`encodePdfPages`) owns PDF 1.7 assembly.
  */
+import { isMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -134,12 +135,23 @@ function parseVersionJson(versionJson: string | undefined): GeneralImageMethodVe
   }
 }
 
+function proofSheetCapabilitiesSuffix(version: GeneralImageMethodVersion): string {
+  if (version.definition.schema !== 'general-image-method-v6') return '';
+  const caps = version.definition.artifact.capabilities ?? [];
+  if (caps.length === 0) return '';
+  const labels = caps.map(cap => (
+    isMethodCapabilityBindingEnabled(cap) ? cap.name : `${cap.name} (${PROJECT_METHODS_COPY.stepOffBadge.toLowerCase()})`
+  ));
+  return ` · ${PROJECT_METHODS_COPY.stepsHeading}: ${labels.join(', ')}`;
+}
+
 export function proofSheetLookSummary(
   version: GeneralImageMethodVersion | null | undefined,
   fallbackName?: string,
 ): { readonly lookName: string; readonly settingsLine: string } {
   const lookName = fallbackName?.trim() || version?.definition.name?.trim() || PROJECT_METHODS_COPY.engineNameFallback;
   if (!version) return { lookName, settingsLine: '' };
+  const stepsSuffix = proofSheetCapabilitiesSuffix(version);
   const hand = handBuiltSettingsOf(version);
   if (hand) {
     const size = hand.size ?? HAND_BUILT_DEFAULTS.size;
@@ -148,12 +160,12 @@ export function proofSheetLookSummary(
     const marginPercent = Math.round(hand.margin * 1000) / 10;
     return {
       lookName,
-      settingsLine: COPY.sheetSettings(bgName, marginPercent, hand.shadow, hand.anchorClipped === true, size.width, size.height),
+      settingsLine: `${COPY.sheetSettings(bgName, marginPercent, hand.shadow, hand.anchorClipped === true, size.width, size.height)}${stepsSuffix}`,
     };
   }
   if (version.definition.schema === 'general-image-method-v6') {
     const { width, height } = version.definition.artifact.targetProfile;
-    return { lookName, settingsLine: dimensionText(width, height) };
+    return { lookName, settingsLine: `${dimensionText(width, height)}${stepsSuffix}` };
   }
   return { lookName, settingsLine: version.definition.purpose.trim() };
 }

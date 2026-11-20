@@ -79,6 +79,10 @@ export interface GeneralImageRecipeMethodMeta {
   readonly markLearningDocumentIds?: readonly string[];
   readonly provedWithLearnedMarks?: true;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
+  /** Non-digest local save timestamp (ms since Unix epoch). */
+  readonly savedAt?: number;
+  /** Non-digest per-capability last-change timestamps (ms since Unix epoch). */
+  readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
 }
 export interface GeneralImageRecipeSaveOptions {
   readonly sourceProjectName?: string;
@@ -87,6 +91,10 @@ export interface GeneralImageRecipeSaveOptions {
   readonly provedWithLearnedMarks?: true;
   readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
+  readonly savedAt?: number;
+  readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
+  /** Operational pruning guard (not persisted): version content digests still needed by a staged job or kept photo's Undo. */
+  readonly protectedContentDigests?: readonly string[];
 }
 export type GeneralImageMethodList = Readonly<{ status: 'ready'; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; recipeMeta?: readonly GeneralImageRecipeMethodMeta[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
@@ -109,14 +117,38 @@ interface ParsedMethodRow {
   readonly sourceProjectName?: string; readonly samplePreviewDataUrl?: string;
   readonly markLearningDocumentIds?: readonly string[]; readonly provedWithLearnedMarks?: true;
   readonly capabilityVerificationBundles?: Readonly<Record<string, StoredCapabilityVerificationBundle>>;
+  readonly savedAt?: number;
+  readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
   readonly record: ExactDataRecord; readonly baseBytes: string; readonly learning: GeneralImageMethodLearningSidecar;
 }
-const OPTIONAL_METHOD_ROW_KEYS = ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl', 'markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityVerificationBundles'] as const;
+const OPTIONAL_METHOD_ROW_KEYS = ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl', 'markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityVerificationBundles', 'savedAt', 'capabilityUpdatedAt'] as const;
 const MAX_MARK_LEARNING_IDS = 256;
+const MAX_PROTECTED_CONTENT_DIGESTS = 64;
 const CAPABILITY_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const CAPABILITY_PROOF_EVIDENCE_BUDGET = { maxDepth: 12, maxNodes: 110_000, maxStringCodeUnits: 900_000, maxUtf8Bytes: 1_200_000 };
 const CAPABILITY_BUNDLE_JSON_BUDGET = { maxDepth: 10, maxNodes: 8_000, maxStringCodeUnits: 64_000, maxUtf8Bytes: 96_000 };
 const validDocumentRefId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
+const validTimestamp = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+function parseCapabilityUpdatedAt(value: unknown): Readonly<Record<string, number>> | null {
+  if (!isRecord(value) || Array.isArray(value)) return null;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  const keys = Object.getOwnPropertyNames(value);
+  if (keys.length < 1 || keys.length > MAX_METHOD_CAPABILITIES || Object.getOwnPropertySymbols(value).length > 0) return null;
+  const record = readExactDataRecord(value, { required: keys });
+  if (!record) return null;
+  const out: Record<string, number> = {};
+  for (const capId of keys) {
+    if (!CAPABILITY_ID_PATTERN.test(capId) || !validTimestamp(record[capId])) return null;
+    out[capId] = record[capId];
+  }
+  return Object.freeze(out);
+}
+function parseProtectedContentDigests(value: unknown): readonly string[] | null {
+  const arr = readDenseDataArray(value, MAX_PROTECTED_CONTENT_DIGESTS);
+  if (!arr || arr.some(entry => !digest(entry))) return null;
+  return Object.freeze([...(arr as string[])]);
+}
 function parseMarkLearningDocumentIds(value: unknown): readonly string[] | null {
   const arr = readDenseDataArray(value, MAX_MARK_LEARNING_IDS);
   if (!arr?.length || arr.some(entry => !validDocumentRefId(entry))) return null;
@@ -416,13 +448,19 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
   const capabilityVerificationBundles = row?.capabilityVerificationBundles === undefined
     ? undefined
     : parseCapabilityVerificationBundles(row.capabilityVerificationBundles);
+  const savedAt = row?.savedAt === undefined ? undefined : (validTimestamp(row.savedAt) ? row.savedAt : null);
+  const capabilityUpdatedAt = row?.capabilityUpdatedAt === undefined
+    ? undefined
+    : parseCapabilityUpdatedAt(row.capabilityUpdatedAt);
   const validRecipeMeta = row !== null
     && (row.sourceProjectName === undefined || validSourceProjectName(row.sourceProjectName))
     && (row.samplePreviewDataUrl === undefined || isBoundedLocalLibraryThumbnail(row.samplePreviewDataUrl))
     && (row.markLearningDocumentIds === undefined || markLearningDocumentIds !== null)
     && (row.provedWithLearnedMarks === undefined || row.provedWithLearnedMarks === true)
-    && (row.capabilityVerificationBundles === undefined || capabilityVerificationBundles !== null);
-  return row && validRecipeMeta && row.projectId === projectId && version && evidence && (evidence.sampleProof ? version.definition.schema === 'general-image-method-v6' && evidence.sampleProof.methodContentDigest === version.contentDigest && digest(row.evidenceDigest) : row.sourceProjectName === undefined && row.samplePreviewDataUrl === undefined && row.markLearningDocumentIds === undefined && row.provedWithLearnedMarks === undefined && row.capabilityVerificationBundles === undefined && validPreparationEvidence(version, evidence)) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
+    && (row.capabilityVerificationBundles === undefined || capabilityVerificationBundles !== null)
+    && (row.savedAt === undefined || savedAt !== null)
+    && (row.capabilityUpdatedAt === undefined || capabilityUpdatedAt !== null);
+  return row && validRecipeMeta && row.projectId === projectId && version && evidence && (evidence.sampleProof ? version.definition.schema === 'general-image-method-v6' && evidence.sampleProof.methodContentDigest === version.contentDigest && digest(row.evidenceDigest) : row.sourceProjectName === undefined && row.samplePreviewDataUrl === undefined && row.markLearningDocumentIds === undefined && row.provedWithLearnedMarks === undefined && row.capabilityVerificationBundles === undefined && row.savedAt === undefined && row.capabilityUpdatedAt === undefined && validPreparationEvidence(version, evidence)) && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
     && (!evidence.qualification || evidence.qualification.methodContentDigest === version.contentDigest
       && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null,
       ...(typeof row.sourceProjectName === 'string' ? { sourceProjectName: row.sourceProjectName } : {}),
@@ -430,6 +468,8 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
       ...(markLearningDocumentIds ? { markLearningDocumentIds } : {}),
       ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
       ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
+      ...(typeof savedAt === 'number' ? { savedAt } : {}),
+      ...(capabilityUpdatedAt ? { capabilityUpdatedAt } : {}),
       record: row, baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
@@ -514,7 +554,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
     });
     const selectedLearning = learning.flatMap(item => item.qualified && !item.warning && item.observations.length
       ? [Object.freeze({ methodId: item.methodId, contentDigest: item.contentDigest, observations: item.observations })] : []);
-    const recipeMeta = hydrated.flatMap(row => row.sourceProjectName || row.samplePreviewDataUrl || row.markLearningDocumentIds || row.provedWithLearnedMarks || row.capabilityVerificationBundles ? [Object.freeze({
+    const recipeMeta = hydrated.flatMap(row => row.sourceProjectName || row.samplePreviewDataUrl || row.markLearningDocumentIds || row.provedWithLearnedMarks || row.capabilityVerificationBundles || row.savedAt !== undefined || row.capabilityUpdatedAt ? [Object.freeze({
       methodId: row.version.methodId,
       contentDigest: row.version.contentDigest,
       ...(row.sourceProjectName ? { sourceProjectName: row.sourceProjectName } : {}),
@@ -522,6 +562,8 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
       ...(row.markLearningDocumentIds ? { markLearningDocumentIds: Object.freeze([...row.markLearningDocumentIds]) } : {}),
       ...(row.provedWithLearnedMarks ? { provedWithLearnedMarks: true as const } : {}),
       ...(row.capabilityVerificationBundles ? { capabilityVerificationBundles: row.capabilityVerificationBundles } : {}),
+      ...(row.savedAt !== undefined ? { savedAt: row.savedAt } : {}),
+      ...(row.capabilityUpdatedAt ? { capabilityUpdatedAt: row.capabilityUpdatedAt } : {}),
     })] : []);
     const list: GeneralImageMethodList = { status: 'ready', ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
       contentDigest: row.version.contentDigest, summary: row.evidence }))), ...(recipeMeta.length ? { recipeMeta: Object.freeze(recipeMeta) } : {}), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
@@ -541,22 +583,43 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
   // Parsing clones the qualification, so the original object must carry host-issued identity first.
   const originalEvidence = readExactDataRecord(valueEvidence, { required: ['basis', 'requirementCount'], optional: ['sourceDigest', 'serviceContextDigest', 'qualification', 'preparation', 'sampleProof', 'capabilityProofs'] });
   const localRecipe = value?.definition?.schema === 'general-image-method-v6';
-  const parsedOptions = recipeSaveOptions === undefined ? null : readExactDataRecord(recipeSaveOptions, { required: [], optional: ['sourceProjectName', 'samplePreviewDataUrl', 'markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityProofs', 'capabilityVerificationBundles'] });
+  const parsedOptions = recipeSaveOptions === undefined ? null : readExactDataRecord(recipeSaveOptions, {
+    required: [],
+    optional: [
+      'sourceProjectName', 'samplePreviewDataUrl', 'markLearningDocumentIds', 'provedWithLearnedMarks',
+      'capabilityProofs', 'capabilityVerificationBundles', 'savedAt', 'capabilityUpdatedAt', 'protectedContentDigests',
+    ],
+  });
   const parsedMarkLearningIds = parsedOptions?.markLearningDocumentIds === undefined ? undefined : parseMarkLearningDocumentIds(parsedOptions.markLearningDocumentIds);
   const parsedCapabilityBundles = parsedOptions?.capabilityVerificationBundles === undefined
     ? undefined
     : parseCapabilityVerificationBundles(parsedOptions.capabilityVerificationBundles);
+  const parsedSavedAt = parsedOptions?.savedAt === undefined
+    ? undefined
+    : (validTimestamp(parsedOptions.savedAt) ? parsedOptions.savedAt : null);
+  const parsedCapabilityUpdatedAt = parsedOptions?.capabilityUpdatedAt === undefined
+    ? undefined
+    : parseCapabilityUpdatedAt(parsedOptions.capabilityUpdatedAt);
+  const parsedProtectedDigests = parsedOptions?.protectedContentDigests === undefined
+    ? undefined
+    : parseProtectedContentDigests(parsedOptions.protectedContentDigests);
   if (recipeSaveOptions !== undefined && (!localRecipe || !parsedOptions
     || (parsedOptions.sourceProjectName !== undefined && !validSourceProjectName(parsedOptions.sourceProjectName))
     || (parsedOptions.samplePreviewDataUrl !== undefined && !isBoundedLocalLibraryThumbnail(parsedOptions.samplePreviewDataUrl))
     || (parsedOptions.markLearningDocumentIds !== undefined && parsedMarkLearningIds === null)
     || (parsedOptions.provedWithLearnedMarks !== undefined && parsedOptions.provedWithLearnedMarks !== true)
-    || (parsedOptions.capabilityVerificationBundles !== undefined && parsedCapabilityBundles === null))) return { status: 'invalid' };
+    || (parsedOptions.capabilityVerificationBundles !== undefined && parsedCapabilityBundles === null)
+    || (parsedOptions.savedAt !== undefined && parsedSavedAt === null)
+    || (parsedOptions.capabilityUpdatedAt !== undefined && parsedCapabilityUpdatedAt === null)
+    || (parsedOptions.protectedContentDigests !== undefined && parsedProtectedDigests === null))) return { status: 'invalid' };
   const sourceProjectName = typeof parsedOptions?.sourceProjectName === 'string' ? parsedOptions.sourceProjectName : undefined;
   const samplePreviewDataUrl = typeof parsedOptions?.samplePreviewDataUrl === 'string' ? parsedOptions.samplePreviewDataUrl : undefined;
   const markLearningDocumentIds = parsedMarkLearningIds ?? undefined;
   const provedWithLearnedMarks = parsedOptions?.provedWithLearnedMarks === true ? true as const : undefined;
   const capabilityVerificationBundles = parsedCapabilityBundles ?? undefined;
+  const savedAt = typeof parsedSavedAt === 'number' ? parsedSavedAt : undefined;
+  const capabilityUpdatedAt = parsedCapabilityUpdatedAt ?? undefined;
+  const protectedContentDigests = parsedProtectedDigests ?? undefined;
   if (!originalEvidence || (localRecipe ? !recipeContext || !isIssuedMethodSampleProof(originalEvidence.sampleProof)
     : !isIssuedGeneralImageMethodQualification(originalEvidence.qualification))) return { status: 'invalid' };
   const version = localRecipe ? parseStoredGeneralImageMethodVersion(value) : parseGeneralImageMethodVersion(value, preparedReference, supportSet);
@@ -572,6 +635,10 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     if (localRecipe && (!evidence.sampleProof || !recipeContextBytes
       || !await verifyMethodSampleProof(version, evidence.sampleProof, JSON.parse(recipeContextBytes) as MethodProofContext))) return { status: 'invalid' };
     if (localRecipe && !await verifyVersionCapabilityProofs(version, evidence.capabilityProofs, capabilityVerificationBundles)) return { status: 'invalid' };
+    if (localRecipe && capabilityUpdatedAt !== undefined) {
+      const boundIds = new Set((version.definition.schema === 'general-image-method-v6' ? version.definition.artifact.capabilities ?? [] : []).map(b => b.capabilityId));
+      if (Object.keys(capabilityUpdatedAt).some(capId => !boundIds.has(capId))) return { status: 'invalid' };
+    }
     if (await digestGeneralImageMethodDefinition(version.definition) !== version.contentDigest) return { status: 'invalid' };
     if ((await Promise.all([evidence.preparation, evidence.qualification?.preparation].map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'invalid' };
     // Check digests before the transaction and compare the exact snapshot inside it.
@@ -598,11 +665,27 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if (checked.map(row => JSON.stringify({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, summary: row.evidence })).sort().join('\n') !== snapshotEvidence) return { status: 'corrupt' };
       if (methods.map(item => JSON.stringify(item)).sort().join('\n') !== snapshotBytes) return { status: 'corrupt' };
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
+      let replacingEarlierVersion = false;
       if (existing) {
-        if (localRecipe) return { status: canonicalStableJson(existing.version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) === canonicalStableJson(version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) ? 'existing' : 'invalid' };
-        // A stored version keeps its metadata when only accepted evidence changes.
-        store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
-        return { status: 'existing' };
+        if (localRecipe) {
+          if (canonicalStableJson(existing.version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) === canonicalStableJson(version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET)) {
+            return { status: 'existing' };
+          }
+          // Reverting a step toggle (e.g. Off -> On) or setting back to an earlier version's digest
+          // produces a valid proven successor (`Version N+1`) that replaces the superseded row in place.
+          const maxVersion = Math.max(0, ...methods.filter(item => item.methodId === version.methodId).map(item => item.version));
+          const validSuccessorRevertingToDigest = version.version > existing.version.version
+            && version.parentDigest !== null
+            && existing.version.contentDigest !== version.parentDigest
+            && version.version === maxVersion + 1
+            && methods.some(item => item.methodId === version.methodId && item.contentDigest === version.parentDigest);
+          if (!validSuccessorRevertingToDigest) return { status: 'invalid' };
+          replacingEarlierVersion = true;
+        } else {
+          // A stored version keeps its metadata when only accepted evidence changes.
+          store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
+          return { status: 'existing' };
+        }
       }
       if (localRecipe && (version.version === 1 ? version.parentDigest !== null
         : !methods.some(item => item.methodId === version.methodId && item.contentDigest === version.parentDigest)
@@ -610,7 +693,26 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if ([...methods, ...retained.map(row => row.summary)].some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };
       const identities = [...methods, ...retained.map(row => row.summary)];
       const uniqueMethods = new Set(identities.map(item => item.methodId));
-      if ((!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) || identities.filter(item => item.methodId === version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'quota' };
+      if (!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) return { status: 'quota' };
+      const methodCount = identities.filter(item => item.methodId === version.methodId).length;
+      let pruneVictims: readonly ParsedMethodRow[] = [];
+      if (!replacingEarlierVersion && methodCount >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
+        if (!localRecipe || version.version <= 1) return { status: 'quota' };
+        // Prune only the oldest unreferenced stored version(s) of this look inside the same
+        // readwrite transaction; never evict `parentDigest` or any version needed by a staged job
+        // or a kept photo's Undo.
+        const protectedSet = new Set<string>(protectedContentDigests ?? []);
+        if (version.parentDigest) protectedSet.add(version.parentDigest);
+        const needed = methodCount - GENERAL_IMAGE_METHOD_LIMITS.projectVersions + 1;
+        const prunable = checked
+          .filter(row => row.version.methodId === version.methodId && !protectedSet.has(row.version.contentDigest))
+          .sort((a, b) => a.version.version - b.version.version);
+        if (prunable.length < needed) return { status: 'quota' };
+        pruneVictims = prunable.slice(0, needed);
+      }
+      for (const victim of pruneVictims) {
+        store.delete(key(projectId, victim.version.methodId, victim.version.contentDigest));
+      }
       store.put({
         id: key(projectId, version.methodId, version.contentDigest),
         projectId,
@@ -622,6 +724,8 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
         ...(markLearningDocumentIds ? { markLearningDocumentIds: [...markLearningDocumentIds] } : {}),
         ...(provedWithLearnedMarks ? { provedWithLearnedMarks } : {}),
         ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
+        ...(savedAt !== undefined ? { savedAt } : {}),
+        ...(capabilityUpdatedAt ? { capabilityUpdatedAt } : {}),
       });
       return { status: 'saved' };
     });

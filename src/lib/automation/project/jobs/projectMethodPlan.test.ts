@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { buildMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import {
+  buildMethodCapabilityBinding,
+  setMethodCapabilityBindingEnabled,
+} from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { createProjectMethodSubmission, requireCurrentProjectLook } from './projectMethodPlan';
+import {
+  createProjectMethodSubmission,
+  methodCapabilityBindingsSuperseded,
+  requireCurrentProjectLook,
+} from './projectMethodPlan';
 
 describe('projectMethodPlan capability runtime staleness', () => {
   it('accepts a look with current capability runtimeDigest and throws staleLook when runtimeDigest changes', async () => {
@@ -88,5 +95,72 @@ describe('projectMethodPlan capability runtime staleness', () => {
       proof: staleProof,
       targets: witnesses.map((source, index) => ({ documentRefId: sources[index]!.identity, source: source! })),
     })).rejects.toThrow(COPY.staleLook);
+  });
+
+  it('detects 0 -> 1, 1 -> 0, and enabled toggle transitions in methodCapabilityBindingsSuperseded while keeping 0 -> 0 false', async () => {
+    const base = await sampleTestVersion();
+    if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+    const stepOn = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-verdict-room',
+      name: 'Hold room scenes',
+      sentence: 'Hold full-room photographs before applying the look.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 },
+      source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }',
+      proofDigest: 'a'.repeat(64),
+    });
+    const stepOff = await setMethodCapabilityBindingEnabled(stepOn, false);
+
+    const v1NoCap = base;
+    const v2NoCapDef = { ...base.definition, name: 'Renamed Without Steps' };
+    const v2NoCap = {
+      ...v1NoCap,
+      version: 2,
+      parentDigest: v1NoCap.contentDigest,
+      definition: v2NoCapDef,
+      contentDigest: await digestGeneralImageMethodDefinition(v2NoCapDef),
+    };
+    const v2WithCapDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [stepOn] } };
+    const v2WithCap = {
+      ...v1NoCap,
+      version: 2,
+      parentDigest: v1NoCap.contentDigest,
+      definition: v2WithCapDef,
+      contentDigest: await digestGeneralImageMethodDefinition(v2WithCapDef),
+    };
+    const v3DisabledDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [stepOff] } };
+    const v3Disabled = {
+      ...v2WithCap,
+      version: 3,
+      parentDigest: v2WithCap.contentDigest,
+      definition: v3DisabledDef,
+      contentDigest: await digestGeneralImageMethodDefinition(v3DisabledDef),
+    };
+    const v4RemovedDef = { ...base.definition };
+    const v4Removed = {
+      ...v3Disabled,
+      version: 4,
+      parentDigest: v3Disabled.contentDigest,
+      definition: v4RemovedDef,
+      contentDigest: await digestGeneralImageMethodDefinition(v4RemovedDef),
+    };
+
+    // 0 -> 0 is NOT a capability superseding change.
+    expect(methodCapabilityBindingsSuperseded(v1NoCap, v2NoCap)).toBe(false);
+    // 0 -> 1 marks earlier unkept results stale.
+    expect(methodCapabilityBindingsSuperseded(v1NoCap, v2WithCap)).toBe(true);
+    // enabled: true -> false marks earlier unkept results stale.
+    expect(methodCapabilityBindingsSuperseded(v2WithCap, v3Disabled)).toBe(true);
+    // 1 -> 0 marks earlier unkept results stale.
+    expect(methodCapabilityBindingsSuperseded(v2WithCap, v4Removed)).toBe(true);
+    expect(methodCapabilityBindingsSuperseded(v3Disabled, v4Removed)).toBe(true);
+    // Same version never supersedes itself, and older version never supersedes newer.
+    expect(methodCapabilityBindingsSuperseded(v2WithCap, v2WithCap)).toBe(false);
+    expect(methodCapabilityBindingsSuperseded(v3Disabled, v2WithCap)).toBe(false);
   });
 });

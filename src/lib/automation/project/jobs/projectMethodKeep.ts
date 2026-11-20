@@ -108,7 +108,7 @@ async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       if (error instanceof Error && error.message === COPY.staleLook) return 'stale-look';
       return 'unavailable';
     }
-    if (version.definition.artifact.capabilities?.length) {
+    {
       let latestVersion: GeneralImageMethodVersion | null = null;
       if (ports.currentLookVersion) {
         latestVersion = await ports.currentLookVersion(projectId, version.methodId);

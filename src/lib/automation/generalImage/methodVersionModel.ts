@@ -43,11 +43,40 @@ export interface MethodVersionView {
   readonly saveLabel: string;
   readonly proofLimit: string;
 }
-export async function methodVersionView(context: MethodProofContext, proof: MethodSampleProof | null, history: readonly GeneralImageMethodVersion[]): Promise<MethodVersionView> {
+export async function methodVersionView(
+  context: MethodProofContext,
+  proof: MethodSampleProof | null,
+  history: readonly GeneralImageMethodVersion[],
+  options?: { readonly protectedContentDigests?: ReadonlySet<string> | readonly string[] },
+): Promise<MethodVersionView> {
   const d = context.version.definition;
   const proven = proof !== null && await verifyMethodSampleProof(context.version, proof, context);
-  const saved = history.some(v => v.methodId === context.version.methodId && v.contentDigest === context.version.contentDigest);
-  const full = !saved && history.filter(v => v.methodId === context.version.methodId).length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
+  const sameMethod = history.filter(v => v.methodId === context.version.methodId);
+  const latestSameMethod = sameMethod.reduce<GeneralImageMethodVersion | null>(
+    (best, candidate) => (!best || candidate.version > best.version ? candidate : best),
+    null,
+  );
+  // Treat a digest as already saved only when it matches the same version or the current latest version;
+  // reverting a step toggle or setting back to an earlier digest creates a valid proven successor (Version N+1).
+  const saved = sameMethod.some(
+    v => v.contentDigest === context.version.contentDigest
+      && (v.version === context.version.version || v.version === latestSameMethod?.version),
+  );
+  const replacingEarlierVersion = !saved && sameMethod.some(
+    v => v.contentDigest === context.version.contentDigest && context.version.version > v.version,
+  );
+  const atLimit = !saved && !replacingEarlierVersion && sameMethod.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
+  let full = atLimit;
+  if (atLimit && d.schema === 'general-image-method-v6' && context.version.version > 1) {
+    const protectedSet = options?.protectedContentDigests instanceof Set
+      ? options.protectedContentDigests
+      : new Set(options?.protectedContentDigests ?? []);
+    const needed = sameMethod.length - GENERAL_IMAGE_METHOD_LIMITS.projectVersions + 1;
+    const prunableCount = sameMethod.filter(
+      v => v.contentDigest !== context.version.parentDigest && !protectedSet.has(v.contentDigest),
+    ).length;
+    full = prunableCount < needed;
+  }
   const parameters = Object.fromEntries(d.parameters.map(p => [p.name, context.parameters[p.name] ?? p.default]));
   return { name: d.name, version: context.version.version, parameters, target: d.artifact.kind === 'recipe'
     ? JSON.parse(canonicalStableJson(d.artifact.targetProfile, { maxDepth: 8, maxNodes: 100, maxStringCodeUnits: 1000, maxUtf8Bytes: 4000 })) as GeneralImageMethodRecipeArtifact['targetProfile'] : null,

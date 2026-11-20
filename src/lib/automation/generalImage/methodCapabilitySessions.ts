@@ -4,7 +4,10 @@ import {
   buildCapabilityDefinitionFromBinding,
   type LocalMethodCapabilitySessionHandle,
 } from './methodLocalRunner';
-import type { GeneralImageMethodCapabilityBinding } from './methodRecipeTypes';
+import {
+  isMethodCapabilityBindingEnabled,
+  type GeneralImageMethodCapabilityBinding,
+} from './methodRecipeTypes';
 
 // Mirrors `CAPABILITY_HARD_CEILINGS.maxInputPixels` in `capabilityProtocol.ts` so session
 // helpers stay decoupled from the capability compiler/sandbox graph until a capability runs.
@@ -143,6 +146,7 @@ export async function openMethodCapabilitySessions(
   const sessions = new Map<string, LocalMethodCapabilitySessionHandle>();
   try {
     for (const binding of bindings) {
+      if (!isMethodCapabilityBindingEnabled(binding)) continue;
       options.assertActive?.();
       const definition = await buildCapabilityDefinitionFromBinding(binding);
       const session = await options.openSandbox(definition);

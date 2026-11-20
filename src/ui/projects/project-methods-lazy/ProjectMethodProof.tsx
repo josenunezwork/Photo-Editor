@@ -1,21 +1,37 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
+import type { CapabilityMaskPreviewResult } from './projectMethodCapabilityMaskPreview';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { isMuchSmallerProjectMethodResult } from './projectMethodSizing';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMethodComparison';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
+import { RgbaView } from './RgbaView';
 
-export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, previousSettings }: {
+export interface ProjectMethodSampleMaskInspector {
+  readonly toggleLabel: string;
+  readonly includeProductOverlap: boolean;
+  readonly loadMask: () => Promise<CapabilityMaskPreviewResult | null>;
+}
+
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, previousSettings, maskInspector }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
   readonly fix?: { readonly label: string; readonly retry: () => void };
   readonly previousSettings?: boolean;
+  readonly maskInspector?: ProjectMethodSampleMaskInspector;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
+  const [maskView, setMaskView] = useState<'original' | 'mask'>('original');
+  const [maskState, setMaskState] = useState<
+    | { readonly status: 'idle' }
+    | { readonly status: 'loading' }
+    | { readonly status: 'ready'; readonly preview: CapabilityMaskPreviewResult }
+    | { readonly status: 'unavailable' }
+  >({ status: 'idle' });
   const title = ref?.title ?? trial.refId;
   const view = trial.trial ? methodSampleTrialView(trial.trial) : null;
   const result = trial.trial?.result;
@@ -28,7 +44,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const markNotFound = result?.status === 'needs-check' && Boolean(result.receipt?.failures?.includes('mark-not-found'));
   const markNotCheckedReason = result?.receipt?.markNotCheckedReason ?? null;
   const cardMarks = passed
-    ? formatMethodResultCardMarks(describeMethodResultNotes(result.receipt.derived))
+    ? formatMethodResultCardMarks({
+        ...describeMethodResultNotes(result.receipt.derived),
+        appliedCapabilities: result.receipt.appliedCapabilities,
+      })
     : markNotFound || markNotCheckedReason
       ? formatMethodResultCardMarks({ markNotFound, markNotCheckedReason })
       : null;
@@ -39,9 +58,64 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   const smaller = original && targetSize && !larger && isMuchSmallerProjectMethodResult(original, targetSize);
+
+  const openMaskView = () => {
+    setMaskView('mask');
+    if (!maskInspector || maskState.status === 'loading' || maskState.status === 'ready') return;
+    setMaskState({ status: 'loading' });
+    void maskInspector.loadMask()
+      .then(preview => setMaskState(preview ? { status: 'ready', preview } : { status: 'unavailable' }))
+      .catch(() => setMaskState({ status: 'unavailable' }));
+  };
+
   return <li className="grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-sample={trial.refId}
     data-project-method-sample-state={previousSettings ? 'previous-settings' : accepted ? 'accepted' : rejected ? 'rejected' : passed ? 'checks-passed' : 'needs-check'}>
-    <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+    {!passed && maskInspector ? (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{title}</span>
+        <div aria-label={COPY.viewLabel(title)} className="flex shrink-0 items-center gap-1" data-project-method-mask-toggle={trial.refId} role="group">
+          <button
+            aria-pressed={maskView === 'original'}
+            className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+            onClick={() => setMaskView('original')}
+            type="button"
+          >
+            {COPY.cardMaskViewOriginal}
+          </button>
+          <button
+            aria-pressed={maskView === 'mask'}
+            className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+            onClick={openMaskView}
+            type="button"
+          >
+            {maskInspector.toggleLabel}
+          </button>
+        </div>
+      </div>
+    ) : null}
+    {!passed && maskInspector && maskView === 'mask' ? (
+      <figure className="grid min-w-0 grid-cols-1 gap-1" data-project-method-mask-frame={trial.refId}>
+        <figcaption className="text-[11px] text-secondary">{maskInspector.toggleLabel}</figcaption>
+        <div className="flex h-36 items-center justify-center overflow-hidden rounded border border-border bg-input">
+          {maskState.status === 'ready' ? (
+            <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${maskInspector.toggleLabel}`} pixels={maskState.preview.pixels} />
+          ) : (
+            <span className="px-2 text-center text-[11px] text-secondary" role="status">
+              {maskState.status === 'unavailable' ? COPY.cardMaskUnavailable : COPY.cardMaskLoading}
+            </span>
+          )}
+        </div>
+        {maskState.status === 'ready' ? (
+          <p className="text-[11px] text-muted" data-project-method-mask-legend={trial.refId}>
+            {maskInspector.includeProductOverlap || maskState.preview.hasProductOverlap
+              ? COPY.cardMaskOverlapLegend
+              : COPY.cardMaskLegend}
+          </p>
+        ) : null}
+      </figure>
+    ) : (
+      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+    )}
     {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
       {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}

@@ -8,7 +8,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -17,7 +17,12 @@ import {
   openMethodCapabilitySessions,
   resolveBrowserCapabilitySandboxFactory,
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
-import { KEEP_SIZE_MIN_FILL, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
+import {
+  isMethodCapabilityBindingEnabled,
+  KEEP_SIZE_MIN_FILL,
+  type GeneralImageMethodApprovedMarginMark,
+  type GeneralImageMethodCapabilityBinding,
+} from '@/lib/automation/generalImage/methodRecipeTypes';
 import { runLocalMethod, type LocalMethodCandidate, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -34,12 +39,19 @@ import {
   type ScannedMarginTextMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, marginMarkPreviewStyle, PRIMARY } from './projectMethodsStyles';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
+import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const FRAME = 'flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input';
 const DRAFT_PREVIEW_EDGE = 360;
+const MAX_MASK_PREVIEW_CACHE = 12;
+
+type MaskPreviewEntry =
+  | { readonly status: 'loading' }
+  | { readonly status: 'ready'; readonly pixels: RgbaPixels; readonly hasProductOverlap: boolean }
+  | { readonly status: 'unavailable' };
 
 const defaultReadSource: ProjectMethodSourceReader = (project, id) =>
   readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
@@ -88,6 +100,10 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onLeaveOutMarginText?: (ordinals: readonly number[], marks: readonly GeneralImageMethodApprovedMarginMark[]) => void;
   readonly onFindLargerOriginals?: (rows: readonly ProjectMethodResultRow[]) => void;
   readonly onKeepOwnSize?: (ordinals: readonly number[]) => void;
+  readonly onTeachStep?: (group: ProjectMethodNeedCheckGroup) => void;
+  readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
+  readonly enabledCapabilityIds?: ReadonlySet<string>;
+  readonly turningOffCapabilityId?: string | null;
 }
 
 function isRowKeepSizeEligible(
@@ -139,8 +155,20 @@ export function ProjectMethodNeedCheckGroups({
   onLeaveOutMarginText,
   onFindLargerOriginals,
   onKeepOwnSize,
+  onTeachStep,
+  onTurnOffStep,
+  enabledCapabilityIds,
+  turningOffCapabilityId = null,
 }: ProjectMethodNeedCheckGroupsProps) {
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
+  const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
+  const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
+  const maskPreviewOrderRef = useRef<string[]>([]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const [marginScan, setMarginScan] = useState<{
     readonly key: string;
     readonly result: ScannedMarginTextMarks | null;
@@ -213,12 +241,121 @@ export function ProjectMethodNeedCheckGroups({
     () => (lookDefinition?.schema === 'general-image-method-v6' ? (lookDefinition.artifact.capabilities ?? []) : []),
     [lookDefinition],
   );
-  const capabilitySessionKey = boundCapabilities.length > 0 ? `${jobId}:${project.id}:${project.updatedAt}` : '';
+  const activeCapabilities = useMemo(
+    () => boundCapabilities.filter(isMethodCapabilityBindingEnabled),
+    [boundCapabilities],
+  );
+  const preSubjectExclusionCap = useMemo(
+    () => activeCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask') ?? null,
+    [activeCapabilities],
+  );
+  const capabilitySessionKey = activeCapabilities.length > 0 ? `${jobId}:${project.id}:${project.updatedAt}` : '';
   useEffect(() => () => {
     const current = capabilitySessionsRef.current;
     capabilitySessionsRef.current = null;
     if (current) void current.promise.then(opened => opened?.close()).catch(() => undefined);
   }, [capabilitySessionKey, lookDefinition, openCapabilitySandbox, readDraftSource]);
+
+  const ensureCapabilitySessions = useCallback(async (): Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | null> => {
+    if (activeCapabilities.length === 0 || !capabilitySessionKey) return null;
+    let entry = capabilitySessionsRef.current;
+    if (!entry || entry.key !== capabilitySessionKey) {
+      const previous = entry;
+      const promise = (async () => {
+        const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
+        if (!openSandbox) return null;
+        let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
+        if (activeCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
+          setRasters = await buildCapabilitySetRasters(
+            projectMethodPhotos(project),
+            doc => readDraftSource(project, doc.id),
+          );
+        }
+        return openMethodCapabilitySessions(activeCapabilities, { openSandbox, setRasters });
+      })();
+      entry = { key: capabilitySessionKey, promise };
+      capabilitySessionsRef.current = entry;
+      if (previous) void previous.promise.then(opened => opened?.close()).catch(() => undefined);
+    }
+    const opened = await entry.promise;
+    return opened && opened.sessions.size > 0 ? opened.sessions : null;
+  }, [activeCapabilities, capabilitySessionKey, openCapabilitySandbox, project, readDraftSource]);
+
+  const inspectableMaskForRow = (
+    row: ProjectMethodResultRow,
+  ): { readonly binding: GeneralImageMethodCapabilityBinding; readonly toggleLabel: string; readonly includeProductOverlap: boolean } | null => {
+    const failed = row.failure?.failedCapability;
+    if (failed && (failed.outputKind === 'exclusion-mask' || failed.outputKind === 'subject-mask')) {
+      const binding = activeCapabilities.find(cap => cap.capabilityId === failed.capabilityId);
+      if (binding) {
+        return {
+          binding,
+          toggleLabel: COPY.cardMaskViewStep,
+          includeProductOverlap: failed.code === 'capability-mask-touched-product',
+        };
+      }
+    }
+    if (preSubjectExclusionCap && (failed || row.failure?.capabilityVerdicts?.some(v => !v.pass))) {
+      return {
+        binding: preSubjectExclusionCap,
+        toggleLabel: COPY.cardMaskViewMargin,
+        includeProductOverlap: false,
+      };
+    }
+    return null;
+  };
+
+  const requestCardMaskPreview = (
+    row: ProjectMethodResultRow,
+    binding: GeneralImageMethodCapabilityBinding,
+    includeProductOverlap: boolean,
+  ) => {
+    const cacheKey = `${row.ordinal}:${binding.capabilityId}`;
+    setCardViewMode(current => new Map(current).set(row.ordinal, 'mask'));
+    const existing = maskPreviews.get(cacheKey);
+    if (existing && (existing.status === 'ready' || existing.status === 'loading')) return;
+    setMaskPreviews(current => new Map(current).set(cacheKey, { status: 'loading' }));
+    void (async () => {
+      try {
+        const [sessions, { computeCapabilityMaskPreviewForPhoto }] = await Promise.all([
+          ensureCapabilitySessions(),
+          import('./projectMethodCapabilityMaskPreview'),
+        ]);
+        const session = sessions?.get(binding.capabilityId);
+        if (!session) {
+          if (mountedRef.current) setMaskPreviews(current => new Map(current).set(cacheKey, { status: 'unavailable' }));
+          return;
+        }
+        const source = await readDraftSource(project, row.documentRefId);
+        if (!mountedRef.current) return;
+        const result = await computeCapabilityMaskPreviewForPhoto({
+          source,
+          session,
+          includeProductOverlap,
+        });
+        if (!mountedRef.current) return;
+        if (!result) {
+          setMaskPreviews(current => new Map(current).set(cacheKey, { status: 'unavailable' }));
+          return;
+        }
+        const order = maskPreviewOrderRef.current.filter(key => key !== cacheKey);
+        order.push(cacheKey);
+        let evictedKey: string | undefined;
+        if (order.length > MAX_MASK_PREVIEW_CACHE) {
+          evictedKey = order.shift();
+        }
+        maskPreviewOrderRef.current = order;
+        setMaskPreviews(current => {
+          const next = new Map(current);
+          if (evictedKey) next.delete(evictedKey);
+          next.set(cacheKey, { status: 'ready', pixels: result.pixels, hasProductOverlap: result.hasProductOverlap });
+          return next;
+        });
+      } catch {
+        if (mountedRef.current) setMaskPreviews(current => new Map(current).set(cacheKey, { status: 'unavailable' }));
+      }
+    })();
+  };
 
   useEffect(() => {
     const next = rows.find(row => !drafts.has(row.ordinal) && (
@@ -241,30 +378,11 @@ export function ProjectMethodNeedCheckGroups({
           const source = await readDraftSource(project, next.documentRefId);
           if (!active) return;
           let capabilityRunOptions: { readonly capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> } | undefined;
-          if (boundCapabilities.length > 0 && capabilitySessionKey) {
-            let entry = capabilitySessionsRef.current;
-            if (!entry || entry.key !== capabilitySessionKey) {
-              const previous = entry;
-              const promise = (async () => {
-                const openSandbox = await resolveBrowserCapabilitySandboxFactory(openCapabilitySandbox);
-                if (!openSandbox) return null;
-                let setRasters: Awaited<ReturnType<typeof buildCapabilitySetRasters>> = null;
-                if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
-                  setRasters = await buildCapabilitySetRasters(
-                    projectMethodPhotos(project),
-                    doc => readDraftSource(project, doc.id),
-                  );
-                }
-                return openMethodCapabilitySessions(boundCapabilities, { openSandbox, setRasters });
-              })();
-              entry = { key: capabilitySessionKey, promise };
-              capabilitySessionsRef.current = entry;
-              if (previous) void previous.promise.then(opened => opened?.close()).catch(() => undefined);
-            }
-            const opened = await entry.promise;
+          if (activeCapabilities.length > 0 && capabilitySessionKey) {
+            const sessions = await ensureCapabilitySessions();
             if (!active) return;
-            if (opened && opened.sessions.size > 0) {
-              capabilityRunOptions = { capabilitySessions: opened.sessions };
+            if (sessions && sessions.size > 0) {
+              capabilityRunOptions = { capabilitySessions: sessions };
             }
           }
           const rendered = await runLocalMethod(lookDefinition, source, parameters ?? {}, undefined, capabilityRunOptions);
@@ -279,13 +397,17 @@ export function ProjectMethodNeedCheckGroups({
       }
     })();
     return () => { active = false; };
-  }, [boundCapabilities, capabilitySessionKey, drafts, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
+  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
+    const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
+    const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
+    const maskEntry = maskCacheKey ? maskPreviews.get(maskCacheKey) : undefined;
     const markNotFound = Boolean(row.failure?.failures.includes('mark-not-found'));
     const cardMarks = markNotFound || row.markNotCheckedReason
       ? formatMethodResultCardMarks({
@@ -305,14 +427,66 @@ export function ProjectMethodNeedCheckGroups({
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
-          <figcaption className="text-[11px] text-secondary">{draft ? COPY.resultDraft : COPY.original}</figcaption>
-          {draft ? (
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <figcaption className="text-[11px] text-secondary">
+              {activeView === 'mask' && inspectableMask
+                ? inspectableMask.toggleLabel
+                : draft ? COPY.resultDraft : COPY.original}
+            </figcaption>
+            {inspectableMask ? (
+              <div
+                aria-label={COPY.viewLabel(title)}
+                className="flex shrink-0 items-center gap-1"
+                data-project-method-mask-toggle={row.documentRefId}
+                role="group"
+              >
+                <button
+                  aria-pressed={activeView === 'original'}
+                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                  onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
+                  type="button"
+                >
+                  {COPY.cardMaskViewOriginal}
+                </button>
+                <button
+                  aria-pressed={activeView === 'mask'}
+                  className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                  onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
+                  type="button"
+                >
+                  {inspectableMask.toggleLabel}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          {activeView === 'mask' && inspectableMask ? (
+            <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
+              {maskEntry?.status === 'ready' ? (
+                <RgbaView
+                  className="max-h-full max-w-full object-contain"
+                  label={`${title} ${inspectableMask.toggleLabel}`}
+                  pixels={maskEntry.pixels}
+                />
+              ) : (
+                <span className="px-2 text-center text-[11px] text-secondary" role="status">
+                  {maskEntry?.status === 'unavailable' ? COPY.cardMaskUnavailable : COPY.cardMaskLoading}
+                </span>
+              )}
+            </div>
+          ) : draft ? (
             <div className={FRAME}>
               <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${COPY.resultDraft}`} pixels={draft} />
             </div>
           ) : (
             <OriginalThumbnail photo={ref} title={title} />
           )}
+          {activeView === 'mask' && inspectableMask && maskEntry?.status === 'ready' ? (
+            <p className="text-[11px] text-muted" data-project-method-mask-legend={row.documentRefId}>
+              {inspectableMask.includeProductOverlap || maskEntry.hasProductOverlap
+                ? COPY.cardMaskOverlapLegend
+                : COPY.cardMaskLegend}
+            </p>
+          ) : null}
         </figure>
         {cardNotes ? (
           <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
@@ -384,14 +558,25 @@ export function ProjectMethodNeedCheckGroups({
         const canKeepOwnSize = terminal && Boolean(onKeepOwnSize) && keepSizeEligibleOrdinals.length > 0;
         const canTrySettings = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings && groupPhotoIds.length >= 3;
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
-          && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
+          && group.kind !== 'capability-held' && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
+        const heldCapability = group.kind === 'capability-held' ? group.capability : undefined;
+        const canTurnOffStep = Boolean(
+          terminal
+          && heldCapability
+          && onTurnOffStep
+          && (enabledCapabilityIds === undefined || enabledCapabilityIds.has(heldCapability.capabilityId)),
+        );
+        const isTurningOffThisStep = Boolean(heldCapability && turningOffCapabilityId === heldCapability.capabilityId);
+        const canTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
+        const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
 
         return (
           <details
             className="group rounded border border-border bg-panel p-3"
             data-project-method-check-group={group.kind}
-            key={group.kind}
+            data-project-method-check-group-capability={heldCapability?.capabilityId}
+            key={group.groupKey}
             open
           >
             <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
@@ -519,8 +704,19 @@ export function ProjectMethodNeedCheckGroups({
                   )}
                 </div>
               ) : null}
-              {canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || showTooFewNote ? (
+              {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {canTurnOffStep && heldCapability ? (
+                    <button
+                      className={BUTTON}
+                      data-project-method-group-action="turn-off-step"
+                      disabled={busy || Boolean(turningOffCapabilityId)}
+                      onClick={() => onTurnOffStep?.(heldCapability.capabilityId, heldCapability.name)}
+                      type="button"
+                    >
+                      {isTurningOffThisStep ? COPY.turningOffStep : COPY.turnOffStepForLook(heldCapability.name)}
+                    </button>
+                  ) : null}
                   {canFindLargerOriginals ? (
                     <button
                       className={PRIMARY}
@@ -561,6 +757,21 @@ export function ProjectMethodNeedCheckGroups({
                       type="button"
                     >
                       {COPY.selectGroupInProject(groupPhotoIds.length)}
+                    </button>
+                  ) : null}
+                  {canTeachStep ? (
+                    <button
+                      aria-disabled={!teachStepHasEnoughPhotos || undefined}
+                      className={`${BUTTON}${!teachStepHasEnoughPhotos ? ' cursor-not-allowed opacity-50' : ''}`}
+                      data-project-method-group-action="teach-step"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!busy && teachStepHasEnoughPhotos) onTeachStep?.(group);
+                      }}
+                      title={teachStepHasEnoughPhotos ? undefined : TEACH_COPY.teachStepNeedsPhotosHint}
+                      type="button"
+                    >
+                      {TEACH_COPY.teachStepAction}
                     </button>
                   ) : null}
                   {showTooFewNote ? (

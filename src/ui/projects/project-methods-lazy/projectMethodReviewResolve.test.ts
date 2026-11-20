@@ -11,7 +11,13 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { passingOrdinals, projectMethodResultRows } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
-import { eligibleMarginTextOrdinals, resolveNeedCheckGroupInReview, scanMarginTextGroupMarks } from './projectMethodReviewResolve';
+import {
+  eligibleMarginTextOrdinals,
+  removeCapabilityFromLook,
+  resolveNeedCheckGroupInReview,
+  saveToggledCapabilityToLook,
+  scanMarginTextGroupMarks,
+} from './projectMethodReviewResolve';
 
 function paintRect(rgba: Uint8Array, w: number, x0: number, y0: number, rw: number, rh: number, rgb: readonly [number, number, number]) {
   for (let y = y0; y < y0 + rh; y++) {
@@ -515,5 +521,197 @@ describe('resolveNeedCheckGroupInReview', () => {
     expect(reducedCounts).toEqual([4]);
     expect(openCapabilitySandbox).toHaveBeenCalledTimes(1);
     expect(closedCount).toBe(1);
+  });
+
+  it('toggles a bound capability off/on across versions and removes it cleanly via saveToggledCapabilityToLook / removeCapabilityFromLook', async () => {
+    const { vi } = await import('vitest');
+    const { IDBFactory } = await import('fake-indexeddb');
+    const {
+      buildSavedCapability,
+      CAPABILITY_PROOF_SCHEMA,
+      CAPABILITY_RUNTIME_DIGEST,
+      computeCapabilityOutputDigest,
+      computeCapabilityTaskDigest,
+      finalizeCapabilityProof,
+    } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+    const {
+      CAPABILITY_RUNTIME_ID,
+      CAPABILITY_STD_REVISION,
+      computeCapabilitySourceDigest,
+    } = await import('@/lib/automation/generalImage/capability/capabilityProtocol');
+    const { buildMethodCapabilityBindingFromSaved } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+    const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+    const { isMethodCapabilityBindingEnabled } = await import('@/lib/automation/generalImage/methodRecipeTypes');
+    const { readSavedProjectMethods } = await import('./projectMethodSavedLooks');
+    const { saveProject } = await import('@/lib/library/libraryDb');
+    const { acceptProjectSample, proveProjectMethod, saveProvenProjectMethod, tryProjectMethodOnSamples } = await import('./projectMethodFlow');
+    const { AutomationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+
+    const prevIdb = globalThis.indexedDB;
+    globalThis.indexedDB = new IDBFactory();
+    try {
+      const s = await methodJobTestSetup();
+      await saveProject(s.project);
+      if (s.version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+      const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+      const verdictSource = 'function run(photo, std) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+      const sampleDigests = ['1'.repeat(64), '2'.repeat(64)];
+      const heldOutDigests = ['3'.repeat(64), '4'.repeat(64), '5'.repeat(64), '6'.repeat(64)];
+      const passOut = computeCapabilityOutputDigest({ kind: 'verdict', pass: true, reasonCode: 0, reasonText: '' });
+      const failOut = computeCapabilityOutputDigest({ kind: 'verdict', pass: false, reasonCode: 2, reasonText: 'Kit with several separate parts.' });
+      const taskDigest = computeCapabilityTaskDigest({
+        taskKind: 'verdict',
+        outputKind: 'verdict',
+        stage: 'pre-check',
+        thresholdPolicyName: null,
+        samples: [
+          { photoDigest: sampleDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+          { photoDigest: sampleDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [2] } },
+        ],
+        heldOut: [
+          { photoDigest: heldOutDigests[0]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+          { photoDigest: heldOutDigests[1]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+          { photoDigest: heldOutDigests[2]!, width: 16, height: 16, expected: { kind: 'verdict', pass: true } },
+          { photoDigest: heldOutDigests[3]!, width: 16, height: 16, expected: { kind: 'verdict', pass: false, allowedReasonCodes: [2] } },
+        ],
+      });
+      const capProof = finalizeCapabilityProof({
+        schema: CAPABILITY_PROOF_SCHEMA,
+        languageVersion: CAPABILITY_RUNTIME_ID,
+        stdRevision: CAPABILITY_STD_REVISION,
+        runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+        taskDigest,
+        taskKind: 'verdict',
+        outputKind: 'verdict',
+        inputKind: 'photo-rgba8',
+        stage: 'pre-check',
+        thresholdPolicyName: null,
+        limits,
+        sourceDigest: computeCapabilitySourceDigest({ runtime: CAPABILITY_RUNTIME_ID, stdRevision: CAPABILITY_STD_REVISION, source: verdictSource }),
+        setSummaryDigest: null,
+        status: 'proven',
+        attemptsUsed: 1,
+        distinctHeldOut: 4,
+        samplePhotoDigests: sampleDigests,
+        heldOutPhotoDigests: heldOutDigests,
+        samples: [
+          { photoId: 's0', photoDigest: sampleDigests[0]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: passOut },
+          { photoId: 's1', photoDigest: sampleDigests[1]!, width: 16, height: 16, passed: true, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 2, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: failOut },
+        ],
+        heldOut: [
+          { photoId: 'h0', photoDigest: heldOutDigests[0]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: passOut },
+          { photoId: 'h1', photoDigest: heldOutDigests[1]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: passOut },
+          { photoId: 'h2', photoDigest: heldOutDigests[2]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: true, expectedPass: true, reasonCode: 0, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: passOut },
+          { photoId: 'h3', photoDigest: heldOutDigests[3]!, width: 16, height: 16, passed: true, lookAlike: false, score: { kind: 'verdict', passed: true, actualPass: false, expectedPass: false, reasonCode: 2, failureReason: null }, fuelUsed: 50, usedBytes: 2, outputDigest: failOut },
+        ],
+      });
+      const savedCap = buildSavedCapability({ source: verdictSource, proof: capProof });
+      const verdictBinding = await buildMethodCapabilityBindingFromSaved(savedCap, {
+        capabilityId: 'hold-kits',
+        name: 'Hold kits',
+        sentence: 'Hold multi-part kits for review.',
+      });
+      const capDef = {
+        ...s.version.definition,
+        artifact: { ...s.version.definition.artifact, capabilities: [verdictBinding] },
+      };
+      const v1 = {
+        ...s.version,
+        definition: capDef,
+        contentDigest: await digestGeneralImageMethodDefinition(capDef),
+      };
+      const openSandbox = vi.fn(async () => ({
+        reduceSet: async () => ({ summary: new Uint8Array(0), elapsedMs: 1, usedBytes: 0, fuelRemaining: 100 }),
+        executePhoto: async () => ({
+          result: { kind: 'verdict' as const, pass: true, reasonCode: 0, reasonText: '' },
+          elapsedMs: 1,
+          usedBytes: 2,
+          fuelRemaining: 100,
+        }),
+        close: async () => {},
+      }));
+      const sampleIds = s.sources.slice(0, 3).map(src => src.identity);
+      const trials = await tryProjectMethodOnSamples(
+        s.project, v1, {}, sampleIds, s.publication.readSource,
+        undefined, undefined, undefined, null, undefined, undefined, openSandbox,
+      );
+      for (const trial of trials) expect(await acceptProjectSample(trial)).toBe(true);
+      const proved = await proveProjectMethod(v1, {}, trials);
+      expect(proved).not.toBeNull();
+      const jobsDb = new AutomationJobsDatabase({
+        indexedDb: new IDBFactory(),
+        databaseName: `cap-toggle-${crypto.randomUUID()}`,
+        readProject: async () => s.project,
+      });
+      const savedV1 = await saveProvenProjectMethod(s.project.id, proved!.context, proved!.proof, {
+        capabilityProofs: { 'hold-kits': savedCap },
+        savedAt: 1_700_000_000_000,
+        capabilityUpdatedAt: { 'hold-kits': 1_700_000_000_000 },
+        jobsDatabase: jobsDb,
+      });
+      expect(savedV1).toBe('saved');
+
+      const readLatest = async () => (await readSavedProjectMethods(s.project.id))!.methods.find(m => m.methodId === v1.methodId)!;
+
+      // Turn step OFF -> Version 2 (sandbox never opened because binding is disabled)
+      openSandbox.mockClear();
+      const offOutcome = await saveToggledCapabilityToLook({
+        project: s.project,
+        savedMethod: await readLatest(),
+        capabilityId: 'hold-kits',
+        enabled: false,
+        readSource: s.publication.readSource,
+        markSet: null,
+        openCapabilitySandbox: openSandbox,
+        jobsDatabase: jobsDb,
+        now: 1_700_000_060_000,
+      });
+      expect(offOutcome).toEqual({ status: 'saved', name: v1.definition.name, version: 2, stepName: 'Hold kits' });
+      expect(openSandbox).not.toHaveBeenCalled();
+
+      const afterOff = await readLatest();
+      const v2 = afterOff.versions.at(-1)!;
+      expect(v2.version.version).toBe(2);
+      expect(v2.capabilityUpdatedAt?.['hold-kits']).toBe(1_700_000_060_000);
+      const v2Cap = v2.version.definition.schema === 'general-image-method-v6'
+        ? v2.version.definition.artifact.capabilities?.[0]
+        : undefined;
+      expect(v2Cap && isMethodCapabilityBindingEnabled(v2Cap)).toBe(false);
+
+      // Turn step back ON -> Version 3
+      const onOutcome = await saveToggledCapabilityToLook({
+        project: s.project,
+        savedMethod: afterOff,
+        capabilityId: 'hold-kits',
+        enabled: true,
+        readSource: s.publication.readSource,
+        markSet: null,
+        openCapabilitySandbox: openSandbox,
+        jobsDatabase: jobsDb,
+        now: 1_700_000_120_000,
+      });
+      expect(onOutcome).toEqual({ status: 'saved', name: v1.definition.name, version: 3, stepName: 'Hold kits' });
+      expect(openSandbox).toHaveBeenCalledTimes(1);
+
+      // Remove step permanently -> Version 4 (also exercises version pruning across 3-version cap)
+      const removeOutcome = await removeCapabilityFromLook({
+        project: s.project,
+        savedMethod: await readLatest(),
+        capabilityId: 'hold-kits',
+        readSource: s.publication.readSource,
+        markSet: null,
+        openCapabilitySandbox: openSandbox,
+        jobsDatabase: jobsDb,
+        now: 1_700_000_180_000,
+      });
+      expect(removeOutcome).toEqual({ status: 'saved', name: v1.definition.name, version: 4, stepName: 'Hold kits' });
+      const afterRemove = await readLatest();
+      const v4 = afterRemove.versions.at(-1)!;
+      expect(v4.version.version).toBe(4);
+      expect(v4.version.definition.schema === 'general-image-method-v6' ? v4.version.definition.artifact.capabilities : undefined).toBeUndefined();
+      expect(v4.capabilityUpdatedAt).toBeUndefined();
+    } finally {
+      globalThis.indexedDB = prevIdb;
+    }
   });
 });

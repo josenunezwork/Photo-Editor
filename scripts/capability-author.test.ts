@@ -1737,3 +1737,117 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(shiftedRealAuthorCalls).toBe(0);
   }, 60_000);
 });
+
+describe('capability-author CLI --engine path (recorded worker fixture, zero paid calls)', () => {
+  it('refuses --engine without --confirm-share before any network call and proves end-to-end via local worker', async () => {
+    const { createServer } = await import('node:net');
+    const { createGeneralImageWorkerService } = await import('./generalImageWorker/service');
+    const freePort = () => new Promise<number>((resolvePort, rejectPort) => {
+      const probe = createServer();
+      probe.once('error', rejectPort);
+      probe.listen(0, '127.0.0.1', () => {
+        const addr = probe.address();
+        probe.close(() => (typeof addr === 'object' && addr ? resolvePort(addr.port) : rejectPort(new Error('No port'))));
+      });
+    });
+
+    const root = await mkdtemp(join(tmpdir(), 'cap-cli-engine-'));
+    const photosDir = join(root, 'photos');
+    const outDir = join(root, 'out');
+    const workerDir = join(root, 'worker-state');
+    await mkdir(photosDir, { recursive: true });
+    await mkdir(outDir, { recursive: true });
+    await mkdir(workerDir, { recursive: true });
+
+    try {
+      const expectedByFile: Record<string, unknown> = {};
+      for (let i = 0; i < 6; i += 1) {
+        const withBadge = i % 2 === 0;
+        const name = `photo-${i}.png`;
+        await writeFile(join(photosDir, name), makePngBuffer(32, 32, (rgba) => {
+          drawDistinctBadgePhoto(rgba, 32, 32, i, withBadge);
+        }));
+        expectedByFile[name] = withBadge ? POSITIVE_CLI_EXPECTED : { expectEmpty: true };
+      }
+      const taskPath = join(root, 'task.json');
+      await writeFile(taskPath, JSON.stringify({
+        kind: 'mask',
+        maskKind: 'exclusion-mask',
+        sentence: 'Mask the blue badge in the bottom-right corner.',
+        capabilityId: 'blue-corner-badge',
+        name: 'Blue corner badge',
+        expectedByFile,
+      }));
+
+      const seenTurns: unknown[] = [];
+      let dispatchCalls = 0;
+      const port = await freePort();
+      const token = 'd'.repeat(64);
+      const origin = 'http://127.0.0.1:5173';
+      const service = createGeneralImageWorkerService({
+        origin,
+        token,
+        port,
+        capabilityAuthoringDirectory: workerDir,
+        capabilityAuthor: {
+          recipient: 'codex-cli',
+          model: 'gpt-6.2-sol',
+          reserveMicros: 350_000,
+          async dispatch(turn, _signal, onPaidDispatch) {
+            dispatchCalls += 1;
+            seenTurns.push(turn);
+            await onPaidDispatch?.();
+            return {
+              proposal: { source: GOOD_BADGE_SOURCE, setReducerSource: null },
+              actualMicros: 0,
+              model: 'gpt-6.2-sol',
+            };
+          },
+        },
+        backend: {} as never,
+        runner: { close: async () => undefined } as never,
+      });
+      await service.listen();
+
+      try {
+        const engineUri = `http://127.0.0.1:${port}#${token}`;
+        const errs: string[] = [];
+        const logs: string[] = [];
+        // Missing --confirm-share MUST refuse before contacting the worker.
+        const unconfirmed = await runCapabilityAuthorCli(
+          ['--photos', photosDir, '--engine', engineUri, '--task', taskPath, '--out', join(outDir, 'unconfirmed.json')],
+          { stdout: (l) => logs.push(l), stderr: (l) => errs.push(l) },
+        );
+        expect(unconfirmed.exitCode).toBe(1);
+        expect(errs.join('\n')).toContain('--confirm-share');
+        expect(dispatchCalls).toBe(0);
+
+        // Confirmed run proves on samples + held-out with zero thumbnails by default and never leaks heldOut.
+        const outPath = join(outDir, 'proven.json');
+        const res = await runCapabilityAuthorCli(
+          ['--photos', photosDir, '--engine', engineUri, '--confirm-share', '--cap-micros', '700000', '--task', taskPath, '--out', outPath],
+          { stdout: (l) => logs.push(l), stderr: (l) => errs.push(l) },
+        );
+        expect(res.exitCode).toBe(0);
+        expect(res.authoring?.status).toBe('proven');
+        expect(res.spend).toEqual({ calls: 1, actualMicros: 0, unsettledMicros: 0 });
+        expect(dispatchCalls).toBe(1);
+        expect(seenTurns).toHaveLength(1);
+        const sent = seenTurns[0] as { recipient: string; shareThumbnails: boolean; sampleThumbnails?: unknown; samples: Array<{ photoId: string }> };
+        expect(sent.recipient).toBe('codex-cli');
+        expect(sent.shareThumbnails).toBe(false);
+        expect(sent.sampleThumbnails).toBeUndefined();
+        const saved = parseSavedCapabilityJson(await readFile(outPath, 'utf8'));
+        expect(saved?.proof.status).toBe('proven');
+        // Only the tuning sample photos were sent; zero held-out photos left the device.
+        const heldOutIds = new Set(saved!.proof.heldOut.map((h) => h.photoId));
+        expect(sent.samples.map((s) => s.photoId)).toEqual(saved!.proof.samples.map((s) => s.photoId));
+        expect(sent.samples.some((s) => heldOutIds.has(s.photoId))).toBe(false);
+      } finally {
+        await service.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

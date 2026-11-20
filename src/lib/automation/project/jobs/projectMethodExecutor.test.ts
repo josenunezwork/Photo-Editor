@@ -1817,3 +1817,153 @@ it('computes photo-and-set-summary rasters from the whole project photo set even
   expect(observedCounts).toEqual([3]);
   expect((await db.listItems('scoped-set-job')).items[0]?.status).toBe('succeeded');
 });
+
+it('records failedCapability and appliedCapabilities in batch job receipts and skips disabled capabilities without opening sandboxes', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AutomationJobsDatabase } = await import('./database');
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { methodSampleWitness } = await import('@/lib/automation/generalImage/methodSampleProof');
+  const { sampleTestProof, sampleTestVersion } = await import('@/lib/automation/generalImage/methodSampleTestFixtures');
+
+  const base = await sampleTestVersion();
+  if (base.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 };
+  const disabledCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-disabled-step',
+    name: 'Disabled hold',
+    sentence: 'Would hold every photo if enabled.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 0; o[1] = 2; return o; }',
+    proofDigest: '1'.repeat(64),
+    enabled: false,
+  });
+  const activeCap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-active-check',
+    name: 'Check photo quality',
+    sentence: 'Passes clean photos and holds wide ones.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }',
+    proofDigest: '2'.repeat(64),
+  });
+  const { proof: baseProof, sources } = await sampleTestProof(base);
+  const project = {
+    id: 'prov-proj',
+    name: 'Provenance',
+    createdAt: 1,
+    updatedAt: 1,
+    documents: sources.map((source, index) => ({
+      id: source.identity,
+      title: `Photo ${index}`,
+      width: source.width,
+      height: source.height,
+      layerCount: 1,
+      thumbnail: null,
+      addedAt: 1,
+      revisionAtAdd: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `head-${index}`, fidelity: 'editable' as const },
+      versions: [],
+    })),
+  };
+  const witness0 = (await methodSampleWitness(sources[0]!.identity, sources[0]!))!;
+  const witness1 = (await methodSampleWitness(sources[1]!.identity, sources[1]!))!;
+
+  // 1. All-disabled look opens zero sandboxes and passes.
+  const disabledDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [disabledCap] } };
+  const disabledVersion = { ...base, definition: disabledDef, contentDigest: await digestGeneralImageMethodDefinition(disabledDef) };
+  const disabledSub = await createProjectMethodSubmission({
+    id: 'disabled-cap-job',
+    dedupeKey: 'disabled-cap-job',
+    project,
+    version: disabledVersion,
+    proof: { ...baseProof, methodContentDigest: disabledVersion.contentDigest },
+    targets: [{ documentRefId: sources[0]!.identity, source: witness0 }],
+  });
+  const openSpyDisabled = vi.fn();
+  const dbDisabled = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `dis-${crypto.randomUUID()}`, readProject: async () => project });
+  await dbDisabled.submit(disabledSub);
+  const coordDisabled = new AutomationJobCoordinator({
+    database: dbDisabled,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: { readSource: async (_proj, id) => sources.find(s => s.identity === id)!, openCapabilitySandbox: openSpyDisabled },
+  });
+  await coordDisabled.runNext();
+  expect(openSpyDisabled).not.toHaveBeenCalled();
+  expect((await dbDisabled.listItems('disabled-cap-job')).items[0]?.status).toBe('succeeded');
+
+  // 2. Active step records `appliedCapabilities` on passing item and `failedCapability` on held item.
+  const activeDef = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [activeCap] } };
+  const activeVersion = { ...base, definition: activeDef, contentDigest: await digestGeneralImageMethodDefinition(activeDef) };
+  const activeSub = await createProjectMethodSubmission({
+    id: 'active-cap-job',
+    dedupeKey: 'active-cap-job',
+    project,
+    version: activeVersion,
+    proof: { ...baseProof, methodContentDigest: activeVersion.contentDigest },
+    targets: [
+      { documentRefId: sources[0]!.identity, source: witness0 },
+      { documentRefId: sources[1]!.identity, source: witness1 },
+    ],
+  });
+  let callIndex = 0;
+  const dbActive = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `act-${crypto.randomUUID()}`, readProject: async () => project });
+  await dbActive.submit(activeSub);
+  const coordActive = new AutomationJobCoordinator({
+    database: dbActive,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => project,
+    projectMethod: {
+      readSource: async (_proj, id) => sources.find(s => s.identity === id)!,
+      openCapabilitySandbox: async () => ({
+        reduceSet: async () => { throw new Error('unused'); },
+        executePhoto: async () => {
+          const pass = callIndex++ === 0;
+          return {
+            result: {
+              kind: 'verdict' as const,
+              pass,
+              reasonCode: pass ? 0 : 3,
+              reasonText: pass ? 'Passed check.' : 'Sheet of labels or repeated items.',
+            },
+            elapsedMs: 1,
+            usedBytes: 2,
+            fuelRemaining: 100,
+          };
+        },
+        close: async () => {},
+      }),
+    },
+  });
+  await coordActive.runNext();
+  const activeItems = (await dbActive.listItems('active-cap-job')).items;
+  const passedReceipt = JSON.parse(activeItems[0]!.methodResult!.executionJson) as { appliedCapabilities?: unknown };
+  expect(passedReceipt.appliedCapabilities).toEqual([
+    { capabilityId: 'cap-active-check', name: 'Check photo quality', outputKind: 'verdict', acted: true },
+  ]);
+  expect(activeItems[1]!.status).toBe('skipped');
+  expect(activeItems[1]!.skipReason).toBe('Check photo quality');
+  const failedReceipt = JSON.parse(activeItems[1]!.methodFailureJson!) as { failedCapability?: unknown };
+  expect(failedReceipt.failedCapability).toEqual({
+    capabilityId: 'cap-active-check',
+    name: 'Check photo quality',
+    outputKind: 'verdict',
+    code: 'capability-verdict',
+    reasonCode: 3,
+    reasonText: 'Sheet of labels or repeated items.',
+  });
+});

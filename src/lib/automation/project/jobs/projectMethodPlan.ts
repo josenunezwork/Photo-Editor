@@ -101,8 +101,9 @@ export async function requireCurrentProjectLook(
 }
 
 /**
- * Reports whether a job's look version carries saved capabilities whose proof, runtime, source,
- * or binding digest has been superseded by a newer saved version of the same look.
+ * Reports whether a job's look version has a different bound-capability set (including 0 ↔ 1 step
+ * additions/removals, enabled/disabled toggles, or changed proof/runtime/source/content digests)
+ * from a newer saved version of the same look.
  */
 export function methodCapabilityBindingsSuperseded(
   jobVersion: GeneralImageMethodVersion,
@@ -111,11 +112,11 @@ export function methodCapabilityBindingsSuperseded(
   if (!latestVersion || jobVersion.methodId !== latestVersion.methodId) return false;
   if (jobVersion.definition.schema !== 'general-image-method-v6'
     || latestVersion.definition.schema !== 'general-image-method-v6') return false;
-  const jobCaps = jobVersion.definition.artifact.capabilities;
-  if (!jobCaps?.length) return false;
+  const jobCaps = jobVersion.definition.artifact.capabilities ?? [];
+  const latestCaps = latestVersion.definition.artifact.capabilities ?? [];
+  if (jobCaps.length === 0 && latestCaps.length === 0) return false;
   if (latestVersion.version < jobVersion.version) return false;
   if (latestVersion.version === jobVersion.version && latestVersion.contentDigest === jobVersion.contentDigest) return false;
-  const latestCaps = latestVersion.definition.artifact.capabilities ?? [];
   if (latestCaps.length !== jobCaps.length) return true;
   const latestById = new Map(latestCaps.map(cap => [cap.capabilityId, cap] as const));
   return jobCaps.some(cap => {
@@ -124,7 +125,8 @@ export function methodCapabilityBindingsSuperseded(
       || current.proofDigest !== cap.proofDigest
       || current.runtimeDigest !== cap.runtimeDigest
       || current.sourceDigest !== cap.sourceDigest
-      || current.contentDigest !== cap.contentDigest;
+      || current.contentDigest !== cap.contentDigest
+      || (current.enabled === false) !== (cap.enabled === false);
   });
 }
 
