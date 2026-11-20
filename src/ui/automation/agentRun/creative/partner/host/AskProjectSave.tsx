@@ -42,9 +42,9 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
-  const activeTab = tabs.find(tab => tab.id === tabId);
+  const activeTab = tabId !== null ? tabs.find(tab => tab.id === tabId) : undefined;
   const tabDirty = activeTab ? activeTab.dirty : editorDirty;
-  const dirtyInProject = !savedProjectTabIds.has(tabId)
+  const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: tabDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
   if (!dirtyInProject && !stale && !notice) return null;
