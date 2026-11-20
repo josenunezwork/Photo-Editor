@@ -184,6 +184,39 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     expect(grown.radiusPx).toBeLessThanOrEqual(16);
     expect(grown.alpha[(450 - 11) * w + 400]).toBe(255);
   });
+
+  it('measures a soft Gaussian drop-shadow tail on a flat grey panel and includes it in the one-step mask', () => {
+    const w = 1000;
+    const h = 1000;
+    const rgba = makeRgba(w, h, [166, 166, 164, 255]);
+    // Soft Gaussian drop shadow extending down-left from the red lettering bar:
+    // strong core (~0.24 luma drop) out to 10 px, fading smoothly through 0.03-0.07 out to 19 px.
+    for (let y = 450; y < 520; y += 1) {
+      for (let x = 270; x < 640; x += 1) {
+        const dx = x < 300 ? 300 - x : x >= 620 ? x - 619 : 0;
+        const dy = y < 450 ? 450 - y : y >= 490 ? y - 489 : 0;
+        // Cast down-left: shift shadow center (-6, +6)
+        const sdx = x < 294 ? 294 - x : x >= 614 ? x - 613 : 0;
+        const sdy = y < 456 ? 456 - y : y >= 496 ? y - 495 : 0;
+        const dist = Math.hypot(sdx, sdy);
+        if (dx === 0 && dy === 0) continue;
+        if (dist <= 16) {
+          const drop = Math.round(62 * Math.exp(-(dist * dist) / (2 * 6.0 * 6.0)));
+          const off = (y * w + x) * 4;
+          rgba[off] = Math.max(0, 166 - drop);
+          rgba[off + 1] = Math.max(0, 166 - drop);
+          rgba[off + 2] = Math.max(0, 164 - drop);
+        }
+      }
+    }
+    paintRect(rgba, w, 300, 450, 320, 40, [225, 55, 48, 255]);
+    const textMask = mask(w, h, rect(300, 450, 620, 490));
+    const grown = growTextOverlayMask(textMask, rgba, w, h);
+    expect(grown.radiusPx).toBeGreaterThanOrEqual(19);
+    expect(grown.radiusPx).toBeLessThanOrEqual(24);
+    // The soft drop-shadow tail 19 px left and 19 px below the red bar is covered in one step.
+    expect(grown.alpha[(489 + 19) * w + (300 - 19)]).toBe(255);
+  });
 });
 
 describe('refineRecolorProductMask', () => {

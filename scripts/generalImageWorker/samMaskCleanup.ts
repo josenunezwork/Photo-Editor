@@ -18,8 +18,10 @@ export const SAM_MASK_SPECK_FRACTION = 0.002;
 export const SAM_MASK_MAX_CHANGED_FRACTION = 0.05;
 /** Minimum dilation radius (px) for deterministic text/overlay masks at 1000 px image scale. */
 export const TEXT_OVERLAY_MIN_DILATE_AT_1000 = 8;
-/** Maximum outward search distance (px) when measuring drop shadows or light halos around text/overlays. */
+/** Maximum outward search distance (px) when detecting strong drop-shadow or halo cores around text/overlays. */
 export const TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX = 16;
+/** Maximum outward distance (px) when tracing the soft Gaussian tail of a detected drop shadow or halo. */
+export const TEXT_OVERLAY_SHADOW_TAIL_MAX_PX = 24;
 
 export interface SamMaskCleanup {
   /** The cleaned 0/255 mask, or the input array itself when nothing changed or the 5% guard refused. */
@@ -231,7 +233,8 @@ function percentileInt(values: readonly number[], fraction: number): number {
 
 /**
  * Measures the outward dilation radius (px) needed for a deterministic text or overlay mask to cover anti-aliasing,
- * inward feather margins, and any dark drop shadow or light halo companion within 16 px.
+ * inward feather margins, and any dark drop shadow or light halo companion (core within 16 px plus its soft tail
+ * up to 24 px at >= 500 px image scale).
  * Defaults to at least 8 px at 1000 px image scale, and scales down proportionally on small images/badges.
  */
 export function measureTextOverlayDilateRadius(
@@ -253,6 +256,9 @@ export function measureTextOverlayDilateRadius(
       ? 5
       : Math.min(5, Math.max(1, Math.floor(minDim / 16)));
   const searchMax = Math.min(TEXT_OVERLAY_SHADOW_SEARCH_MAX_PX, Math.max(4, Math.floor(minDim / 4)));
+  const tailSearchMax = maxDim >= 500
+    ? Math.min(TEXT_OVERLAY_SHADOW_TAIL_MAX_PX, Math.max(searchMax, Math.floor(minDim / 4)))
+    : searchMax;
   if (!rgba || rgba.length !== count * 4 || searchMax <= defaultFloor) return defaultFloor;
   // Small corner badges on 320 px photos sit close to dark product plinths; keep them at the compact scale floor.
   if (options?.isBadge && maxDim < 500) return defaultFloor;
@@ -266,6 +272,9 @@ export function measureTextOverlayDilateRadius(
   const sampleStep = Math.max(1, Math.floor(fgIndices.length / 4000));
   const bgProbeCount = 5;
   const minDeltaLuma = 0.08;
+  // Soft Gaussian drop-shadow tails fade below 0.08 luma (~20/255) before merging into a flat panel;
+  // tracing down to 0.02 (~5/255) only after a >= 0.08 core is confirmed includes the full tail without false triggers.
+  const tailDeltaLuma = 0.02;
   const maxBgSpan = 0.15;
   const minValidRays = 10;
   let bestRadius = defaultFloor;
@@ -285,13 +294,13 @@ export function measureTextOverlayDilateRadius(
 
       const bgVals: number[] = [];
       let rayValid = true;
-      for (let d = 1; d <= searchMax + bgProbeCount; d += 1) {
+      for (let d = 1; d <= tailSearchMax + bgProbeCount; d += 1) {
         const px = x + dx * d;
         const py = y + dy * d;
         if (px < 0 || px >= width || py < 0 || py >= height) { rayValid = false; break; }
         const pIdx = py * width + px;
         if (alpha[pIdx]! >= 128) { rayValid = false; break; }
-        if (d > searchMax) bgVals.push(pixelLuma(rgba, pIdx));
+        if (d > tailSearchMax) bgVals.push(pixelLuma(rgba, pIdx));
       }
       if (!rayValid || bgVals.length < 3) continue;
       let bgMin = bgVals[0]!;
@@ -318,7 +327,15 @@ export function measureTextOverlayDilateRadius(
           if (d > 3 && darkEnd === 0) break;
         }
       }
-      if (darkEnd >= 3) darkExtents.push(darkEnd);
+      if (darkEnd >= 3) {
+        let tailEnd = darkEnd;
+        for (let d = darkEnd + 1; d <= tailSearchMax; d += 1) {
+          const val = pixelLuma(rgba, (y + dy * d) * width + (x + dx * d));
+          if (bgLuma - val >= tailDeltaLuma) tailEnd = d;
+          else break;
+        }
+        darkExtents.push(tailEnd);
+      }
 
       let lightEnd = 0;
       let lightGap = 0;
@@ -333,7 +350,15 @@ export function measureTextOverlayDilateRadius(
           if (d > 3 && lightEnd === 0) break;
         }
       }
-      if (lightEnd >= 3) lightExtents.push(lightEnd);
+      if (lightEnd >= 3) {
+        let tailEnd = lightEnd;
+        for (let d = lightEnd + 1; d <= tailSearchMax; d += 1) {
+          const val = pixelLuma(rgba, (y + dy * d) * width + (x + dx * d));
+          if (val - bgLuma >= tailDeltaLuma) tailEnd = d;
+          else break;
+        }
+        lightExtents.push(tailEnd);
+      }
     }
 
     if (validRays < minValidRays) continue;
@@ -341,7 +366,7 @@ export function measureTextOverlayDilateRadius(
     for (const extents of [darkExtents, lightExtents]) {
       if (extents.length >= minSupport) {
         const measured = Math.ceil(percentileInt(extents, 0.75)) + 2;
-        bestRadius = Math.max(bestRadius, Math.min(searchMax, measured));
+        bestRadius = Math.max(bestRadius, Math.min(tailSearchMax, measured));
       }
     }
   }
