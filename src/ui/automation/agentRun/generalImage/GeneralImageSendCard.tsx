@@ -1,5 +1,5 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
@@ -247,6 +247,13 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
+  const limitInputRef = useRef<HTMLInputElement | null>(null);
+  const selectLimitAfterFocusRef = useRef(false);
+  useEffect(() => {
+    if (editingLimit && selectLimitAfterFocusRef.current) {
+      limitInputRef.current?.select();
+    }
+  }, [editingLimit]);
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
   const service = worker?.imageService ?? null;
@@ -336,19 +343,32 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-image-cost`}>
           {COPY.imageLimit}
           <input
+            ref={limitInputRef}
             id={`${id}-image-cost`}
             aria-invalid={allowanceTooLow || undefined}
             className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] tabular-nums text-primary"
             type="text"
             inputMode="decimal"
-            value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros)}
+            value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
             disabled={sending}
-            onFocus={event => {
+            onFocus={() => {
+              selectLimitAfterFocusRef.current = true;
               setEditingLimit(true);
               setLimitDraft(formatEditableImageLimit(maxImageCostMicros));
+            }}
+            onMouseUp={event => {
+              if (!selectLimitAfterFocusRef.current) return;
+              event.preventDefault();
+              selectLimitAfterFocusRef.current = false;
               event.currentTarget.select();
             }}
-            onBlur={() => setEditingLimit(false)}
+            onKeyDown={() => {
+              selectLimitAfterFocusRef.current = false;
+            }}
+            onBlur={() => {
+              selectLimitAfterFocusRef.current = false;
+              setEditingLimit(false);
+            }}
             onChange={event => {
               const numeric = event.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
               if (editingLimit) setLimitDraft(numeric);
