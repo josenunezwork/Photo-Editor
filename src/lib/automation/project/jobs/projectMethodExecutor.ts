@@ -16,7 +16,7 @@ import {
   type LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { CapabilityDefinition } from '@/lib/automation/generalImage/capability/capabilityProtocol';
-import type { CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
@@ -40,10 +40,20 @@ function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
   learnedMarkSetCache.set(key, value);
 }
 
+export interface ProjectMethodSubjectEvidenceOptions {
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+}
+
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
-  readonly subjectEvidence?: (definition: GeneralImageMethodDefinition, source: LocalMethodSource, signal?: AbortSignal) => Promise<LocalMethodSource['evidence']>;
+  readonly subjectEvidence?: (
+    definition: GeneralImageMethodDefinition,
+    source: LocalMethodSource,
+    signal?: AbortSignal,
+    options?: ProjectMethodSubjectEvidenceOptions,
+  ) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly learnBrandMarks?: (
     project: LibraryProject,
@@ -495,7 +505,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             if (evidenceError === null) {
               guard.assertActive();
               const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-              const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
+              const evidence = await (
+                capabilityRunOptions
+                  ? subjectEvidence?.(version.definition, sourceWithMark, guard.signal, capabilityRunOptions)
+                  : subjectEvidence?.(version.definition, sourceWithMark, guard.signal)
+              )?.catch(() => undefined);
               guard.assertActive();
               result = await runLocalMethod(
                 version.definition,
