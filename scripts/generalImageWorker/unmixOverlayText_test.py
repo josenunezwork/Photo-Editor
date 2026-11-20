@@ -206,6 +206,69 @@ class UnmixOverlayTextTests(unittest.TestCase):
         plate_mae = np.abs(res["pixels"][85:125, 85:135, :3].astype(float) - clean[85:125, 85:135, :3].astype(float)).mean()
         self.assertLess(plate_mae, 8.0)
 
+    def test_plates_mode_spares_dark_warm_cabinet_surround_and_cleans_green_ringing_on_neutral_plates(self):
+        unmix = load_helper()
+        h, w = 320, 320
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        # Warm dark-bronze cabinet body (like T4) where naive d_o chroma subtraction turns unstroked metal dark green.
+        clean[40:280, 60:260, :3] = (82, 58, 44)
+        # Narrow white "1P" tag (16x22) surrounded immediately by dark bronze.
+        clean[148:170, 152:168, :3] = (242, 242, 242)
+        clean[152:166, 155:157, :3] = (24, 24, 24)
+        clean[152:166, 160:162, :3] = (24, 24, 24)
+        clean[152:154, 162:166, :3] = (24, 24, 24)
+        clean[158:160, 162:166, :3] = (24, 24, 24)
+        clean[152:160, 164:166, :3] = (24, 24, 24)
+        # Compact white "U.S. MAIL" plate (36x18) on the same bronze cabinet.
+        clean[90:108, 142:178, :3] = (244, 244, 244)
+        for gx in range(146, 174, 5):
+            clean[94:102, gx:gx + 2, :3] = (22, 22, 24)
+
+        stroke = np.zeros((h, w), dtype=bool)
+        stroke[82:182, 136:186] = True
+        stroke[140:180, 20:300] = True
+        comp = clean.astype(np.float64)
+        o = np.array([205.0, 68.0, 48.0], dtype=np.float64)
+        comp[stroke, :3] = 0.64 * o + 0.36 * comp[stroke, :3]
+        # Inject synthetic green 4:2:0 JPEG ringing spikes on a few stroked white-plate pixels.
+        comp[92:94, 148:170, 1] = np.minimum(255.0, comp[92:94, 148:170, 1] + 22.0)
+        comp_u8 = np.round(np.clip(comp, 0, 255)).astype(np.uint8)
+        comp_u8[..., 3] = 255
+
+        # Simulate an IE1 result with clean warm bronze and blurred/garbled plates.
+        ie1 = clean.copy()
+        ie1[148:170, 152:168, :3] = (195, 190, 188)
+        ie1[90:108, 142:178, :3] = (210, 160, 150)
+
+        res = unmix(comp_u8, stroke, mode="plates", base_rgba=ie1, clean_white_backdrop=True)
+        out = res["pixels"]
+        # Both plates are recovered as crisp dark ink on bright neutral white with zero green spike.
+        self.assertGreaterEqual(res["measurements"]["platesRecovered"], 2)
+        for (x0, y0, x1, y1) in res["plateRects"]:
+            # Overlapping bright + glyph detections of the same tag must merge instead of duplicating.
+            self.assertGreater(x1, x0)
+            self.assertGreater(y1, y0)
+        # No two returned plateRects overlap each other.
+        rects = res["plateRects"]
+        for i in range(len(rects)):
+            for j in range(i + 1, len(rects)):
+                ax0, ay0, ax1, ay1 = rects[i]
+                bx0, by0, bx1, by1 = rects[j]
+                overlaps = ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
+                self.assertFalse(overlaps, f"overlapping plateRects {rects[i]} and {rects[j]}")
+        # Warm dark bronze 2 px outside the 1P tag keeps its warm bronze RGB with zero dark-green ring.
+        ring = np.zeros((h, w), dtype=bool)
+        ring[144:174, 148:172] = True
+        ring[147:171, 151:169] = False
+        ring_rgb = out[ring, :3].astype(np.int16)
+        self.assertTrue(np.all(ring_rgb[..., 0] > ring_rgb[..., 1]), "dark bronze surround turned greenish")
+        self.assertLessEqual(int(np.abs(ring_rgb - ie1[ring, :3].astype(np.int16)).max()), 4)
+        # Green JPEG ringing spike inside the U.S. MAIL plate is neutralized.
+        usmail = out[90:108, 142:178, :3].astype(np.int16)
+        self.assertLessEqual(int((usmail[..., 1] - usmail[..., 0]).max()), 4)
+        self.assertLess(float(out[94:102, 146:148, :3].mean()), 60.0)
+        self.assertLess(float(out[152:166, 155:157, :3].mean()), 60.0)
+
     def test_validates_inputs(self):
         unmix = load_helper()
         _, composited, stroke = make_scene_with_translucent_red()
