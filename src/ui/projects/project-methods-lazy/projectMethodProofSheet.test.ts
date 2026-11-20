@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CAPABILITY_RUNTIME_DIGEST } from '@/lib/automation/generalImage/capability/capabilityProof';
+import { buildMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -87,6 +89,51 @@ describe('projectMethodProofSheet', () => {
       lookName: 'Shop Square',
       settingsLine: 'White background, 7.5% margin, 1000 × 1000 px',
     });
+
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+    const bindingOn = await buildMethodCapabilityBinding({
+      capabilityId: 'hold-kits',
+      name: 'Hold kits',
+      sentence: 'Hold multi-part kits.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-check',
+      inputKind: 'photo-rgba8',
+      outputKind: 'verdict',
+      limits,
+      source: 'function run() { return new Uint8Array([1, 0]); }',
+      proofDigest: '1'.repeat(64),
+    });
+    const bindingOff = await buildMethodCapabilityBinding({
+      capabilityId: 'clean-banner',
+      name: 'Clear top heading',
+      sentence: 'Erase heading banner.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'exterior-only', maxChangedFraction: 0.25 },
+      limits,
+      source: 'function run(p, std) { return std.u8(p.width * p.height); }',
+      proofDigest: '2'.repeat(64),
+      enabled: false,
+    });
+    const withSteps = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS,
+      name: 'Shop Square',
+      request: 'White square',
+      background: '#ffffff',
+      margin: 0.075,
+      shadow: 'keep',
+      size: { width: 1000, height: 1000 },
+      capabilities: [bindingOn, bindingOff],
+    });
+    expect(proofSheetLookSummary(withSteps).settingsLine).toBe(
+      'White background, 7.5% margin, 1000 × 1000 px · Steps in this look: Hold kits, Clear top heading (off)',
+    );
 
     const dataset: ProofSheetDataset = {
       projectName: 'Catalogue',

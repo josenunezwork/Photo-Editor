@@ -17,10 +17,19 @@ import {
   openMethodCapabilitySessions,
   resolveBrowserCapabilitySandboxFactory,
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
-import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { CapabilitySandboxFactory, SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
+import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import { runLocalMethod, type LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { decodeApprovedMarginMarkSpecs, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import type { GeneralImageMethodApprovedMarginMark, GeneralImageMethodMarginText } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import {
+  isMethodCapabilityBindingEnabled,
+  type GeneralImageMethodApprovedMarginMark,
+  type GeneralImageMethodCapabilityBinding,
+  type GeneralImageMethodMarginText,
+} from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createMethodCandidateRecord, deriveReviewedMethodDefinition } from '@/lib/automation/project/jobs/projectMethodCandidate';
@@ -43,6 +52,7 @@ import {
   successorProjectMethod,
   tryProjectMethodOnSamples,
   type ProjectMethodSourceReader,
+  type ProjectSampleTrial,
   type SavedProjectMethod,
 } from './projectMethodFlow';
 
@@ -504,4 +514,213 @@ export async function removeApprovedMarginMarkFromLook(input: {
     return { status: 'failed' };
   }
   return saveUpdatedMarginTextSettingToLook({ ...input, nextMarginText });
+}
+
+export type SaveCapabilityLookOutcome =
+  | { readonly status: 'saved'; readonly name: string; readonly version: number; readonly stepName: string }
+  | { readonly status: 'already-set' }
+  | {
+      readonly status: 'needs-sample-check';
+      readonly nextVersion: GeneralImageMethodVersion;
+      readonly trials: readonly ProjectSampleTrial[];
+      readonly failedCount: number;
+      readonly stepName: string;
+    }
+  | { readonly status: 'quota' }
+  | { readonly status: 'failed' };
+
+async function saveUpdatedCapabilitiesToLook(input: {
+  readonly project: LibraryProject;
+  readonly savedMethod: SavedProjectMethod;
+  readonly nextCapabilities: readonly GeneralImageMethodCapabilityBinding[];
+  readonly changedCapabilityId: string;
+  readonly stepName: string;
+  readonly removeChangedFromProofs: boolean;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markSet?: BrandMarkSet | null;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly jobsDatabase?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+  readonly now?: number;
+  readonly signal?: AbortSignal;
+}): Promise<SaveCapabilityLookOutcome> {
+  const {
+    project,
+    savedMethod,
+    nextCapabilities,
+    changedCapabilityId,
+    stepName,
+    removeChangedFromProofs,
+    readSource,
+    subjectEvidence,
+    markSet,
+    openCapabilitySandbox,
+    jobsDatabase,
+    now,
+    signal,
+  } = input;
+  const latest = savedMethod.versions.at(-1);
+  if (!latest || latest.version.definition.schema !== 'general-image-method-v6') return { status: 'failed' };
+
+  const { capabilities: _prevCapabilities, ...restArtifact } = latest.version.definition.artifact;
+  const nextDefinition = {
+    ...latest.version.definition,
+    artifact: {
+      ...restArtifact,
+      ...(nextCapabilities.length > 0 ? { capabilities: [...nextCapabilities] } : {}),
+    },
+  };
+  const updatedVersion: GeneralImageMethodVersion = {
+    ...latest.version,
+    definition: nextDefinition,
+    contentDigest: await digestGeneralImageMethodDefinition(nextDefinition),
+  };
+  const next = await successorProjectMethod(
+    latest.version,
+    savedMethod.versions.map(v => v.version),
+    updatedVersion,
+  );
+  if (!next) return { status: 'failed' };
+
+  const sampleIds = latest.proof.trials.map(t => t.sample.id);
+  const learningDocs = latest.markLearningDocumentIds?.length
+    ? project.documents.filter(doc => latest.markLearningDocumentIds!.includes(doc.id))
+    : undefined;
+  const trials = await tryProjectMethodOnSamples(
+    project,
+    next,
+    latest.proof.parameters,
+    sampleIds,
+    readSource,
+    undefined,
+    signal,
+    subjectEvidence,
+    markSet,
+    learningDocs,
+    undefined,
+    openCapabilitySandbox,
+  );
+  if (signal?.aborted) return { status: 'failed' };
+  const failedCount = trials.filter(t => t.trial?.result.status !== 'checks-passed').length;
+  if (trials.length !== sampleIds.length || failedCount > 0) {
+    return {
+      status: 'needs-sample-check',
+      nextVersion: next,
+      trials,
+      failedCount: Math.max(1, failedCount + (sampleIds.length - trials.length)),
+      stepName,
+    };
+  }
+  for (const trial of trials) {
+    const accepted = await acceptProjectSample(trial);
+    if (!accepted) return { status: 'failed' };
+  }
+  const proved = await proveProjectMethod(next, latest.proof.parameters, trials);
+  if (!proved) return { status: 'failed' };
+
+  const retainedIds = new Set(nextCapabilities.map(cap => cap.capabilityId));
+  const pickRetained = <T,>(source: Readonly<Record<string, T>> | undefined): Readonly<Record<string, T>> | undefined => {
+    if (!source || retainedIds.size === 0) return undefined;
+    const out: Record<string, T> = {};
+    let count = 0;
+    for (const [id, value] of Object.entries(source)) {
+      if (retainedIds.has(id)) {
+        out[id] = value;
+        count += 1;
+      }
+    }
+    return count > 0 ? out : undefined;
+  };
+  const capabilityProofs = pickRetained<SavedCapability>(latest.capabilityProofs);
+  const capabilityVerificationBundles = pickRetained<StoredCapabilityVerificationBundle>(latest.capabilityVerificationBundles);
+  const savedAt = now ?? Date.now();
+  const nextUpdatedAt: Record<string, number> = {};
+  for (const [id, ts] of Object.entries(latest.capabilityUpdatedAt ?? {})) {
+    if (retainedIds.has(id)) nextUpdatedAt[id] = ts;
+  }
+  if (!removeChangedFromProofs && retainedIds.has(changedCapabilityId)) {
+    nextUpdatedAt[changedCapabilityId] = savedAt;
+  }
+
+  const saveOutcome = await saveProvenProjectMethod(project.id, proved.context, proved.proof, {
+    ...(savedMethod.sourceProjectName ? { sourceProjectName: savedMethod.sourceProjectName } : {}),
+    ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
+    ...(latest.provedWithLearnedMarks ? { provedWithLearnedMarks: true as const } : {}),
+    ...(capabilityProofs ? { capabilityProofs } : {}),
+    ...(capabilityVerificationBundles ? { capabilityVerificationBundles } : {}),
+    savedAt,
+    ...(Object.keys(nextUpdatedAt).length > 0 ? { capabilityUpdatedAt: nextUpdatedAt } : {}),
+    ...(jobsDatabase ? { jobsDatabase } : {}),
+  });
+  if (saveOutcome === 'quota') return { status: 'quota' };
+  if (saveOutcome !== 'saved') return { status: 'failed' };
+  return { status: 'saved', name: next.definition.name, version: next.version, stepName };
+}
+
+/**
+ * Turns a bound capability step On or Off for this look on-device, proving `Version N+1` on the
+ * look's saved samples. If any sample fails without the step (e.g. disabling a `subject-mask`),
+ * returns `'needs-sample-check'` instead of saving an unproven look.
+ */
+export async function saveToggledCapabilityToLook(input: {
+  readonly project: LibraryProject;
+  readonly savedMethod: SavedProjectMethod;
+  readonly capabilityId: string;
+  readonly enabled: boolean;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markSet?: BrandMarkSet | null;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly jobsDatabase?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+  readonly now?: number;
+  readonly signal?: AbortSignal;
+}): Promise<SaveCapabilityLookOutcome> {
+  const { savedMethod, capabilityId, enabled } = input;
+  const latest = savedMethod.versions.at(-1);
+  if (!latest || latest.version.definition.schema !== 'general-image-method-v6') return { status: 'failed' };
+  const existing = latest.version.definition.artifact.capabilities ?? [];
+  const target = existing.find(cap => cap.capabilityId === capabilityId);
+  if (!target) return { status: 'failed' };
+  if (isMethodCapabilityBindingEnabled(target) === enabled) return { status: 'already-set' };
+  const toggled = await setMethodCapabilityBindingEnabled(target, enabled);
+  const nextCapabilities = existing.map(cap => (cap.capabilityId === capabilityId ? toggled : cap));
+  return saveUpdatedCapabilitiesToLook({
+    ...input,
+    nextCapabilities,
+    changedCapabilityId: capabilityId,
+    stepName: target.name,
+    removeChangedFromProofs: false,
+  });
+}
+
+/**
+ * Permanently detaches a bound capability step from this look in `Version N+1`, freeing its slot.
+ * Preserves proofs for any remaining step and refuses to save unproven samples.
+ */
+export async function removeCapabilityFromLook(input: {
+  readonly project: LibraryProject;
+  readonly savedMethod: SavedProjectMethod;
+  readonly capabilityId: string;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly markSet?: BrandMarkSet | null;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly jobsDatabase?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
+  readonly now?: number;
+  readonly signal?: AbortSignal;
+}): Promise<SaveCapabilityLookOutcome> {
+  const { savedMethod, capabilityId } = input;
+  const latest = savedMethod.versions.at(-1);
+  if (!latest || latest.version.definition.schema !== 'general-image-method-v6') return { status: 'failed' };
+  const existing = latest.version.definition.artifact.capabilities ?? [];
+  const target = existing.find(cap => cap.capabilityId === capabilityId);
+  if (!target) return { status: 'already-set' };
+  const nextCapabilities = existing.filter(cap => cap.capabilityId !== capabilityId);
+  return saveUpdatedCapabilitiesToLook({
+    ...input,
+    nextCapabilities,
+    changedCapabilityId: capabilityId,
+    stepName: target.name,
+    removeChangedFromProofs: true,
+  });
 }

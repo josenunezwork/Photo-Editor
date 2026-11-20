@@ -665,11 +665,27 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if (checked.map(row => JSON.stringify({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, summary: row.evidence })).sort().join('\n') !== snapshotEvidence) return { status: 'corrupt' };
       if (methods.map(item => JSON.stringify(item)).sort().join('\n') !== snapshotBytes) return { status: 'corrupt' };
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
+      let replacingEarlierVersion = false;
       if (existing) {
-        if (localRecipe) return { status: canonicalStableJson(existing.version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) === canonicalStableJson(version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) ? 'existing' : 'invalid' };
-        // A stored version keeps its metadata when only accepted evidence changes.
-        store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
-        return { status: 'existing' };
+        if (localRecipe) {
+          if (canonicalStableJson(existing.version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET) === canonicalStableJson(version, GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET)) {
+            return { status: 'existing' };
+          }
+          // Reverting a step toggle (e.g. Off -> On) or setting back to an earlier version's digest
+          // produces a valid proven successor (`Version N+1`) that replaces the superseded row in place.
+          const maxVersion = Math.max(0, ...methods.filter(item => item.methodId === version.methodId).map(item => item.version));
+          const validSuccessorRevertingToDigest = version.version > existing.version.version
+            && version.parentDigest !== null
+            && existing.version.contentDigest !== version.parentDigest
+            && version.version === maxVersion + 1
+            && methods.some(item => item.methodId === version.methodId && item.contentDigest === version.parentDigest);
+          if (!validSuccessorRevertingToDigest) return { status: 'invalid' };
+          replacingEarlierVersion = true;
+        } else {
+          // A stored version keeps its metadata when only accepted evidence changes.
+          store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
+          return { status: 'existing' };
+        }
       }
       if (localRecipe && (version.version === 1 ? version.parentDigest !== null
         : !methods.some(item => item.methodId === version.methodId && item.contentDigest === version.parentDigest)
@@ -680,7 +696,7 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
       if (!uniqueMethods.has(version.methodId) && uniqueMethods.size >= GENERAL_IMAGE_METHOD_LIMITS.projectMethods) return { status: 'quota' };
       const methodCount = identities.filter(item => item.methodId === version.methodId).length;
       let pruneVictims: readonly ParsedMethodRow[] = [];
-      if (methodCount >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
+      if (!replacingEarlierVersion && methodCount >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions) {
         if (!localRecipe || version.version <= 1) return { status: 'quota' };
         // Prune only the oldest unreferenced stored version(s) of this look inside the same
         // readwrite transaction; never evict `parentDigest` or any version needed by a staged job

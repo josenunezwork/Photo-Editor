@@ -1,20 +1,23 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   BRAND_MARK_RULES,
   buildApprovedMarginTextSetting,
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
+import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice'> {
   readonly settings: HandBuiltMethodSettings;
@@ -34,6 +37,10 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly markSet?: BrandMarkSet | null;
   readonly markScopeLabel?: string;
   readonly firstSample?: LibraryDocumentRef;
+  readonly capabilityProofs?: Readonly<Record<string, SavedCapability>>;
+  readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
+  readonly lookVersion?: number;
+  readonly proofSampleCount?: number;
 }
 
 function marginPercent(margin: number) {
@@ -79,7 +86,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -117,6 +124,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const maxEnlargement = settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT;
   const whenTooSmall = settings.whenTooSmall ?? HAND_BUILT_WHEN_TOO_SMALL_DEFAULT;
   const approvedMarginMarks = typeof settings.marginText === 'object' ? settings.marginText.marks : [];
+  const boundCapabilities = settings.capabilities ?? [];
   const removeApprovedMarginMark = (sha256: string) => {
     const remaining = approvedMarginMarks.filter(mark => mark.sha256 !== sha256);
     if (remaining.length === 0) {
@@ -126,6 +134,25 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     void buildApprovedMarginTextSetting(remaining)
       .then(next => onSettingsChange({ ...settings, marginText: next }))
       .catch(() => undefined);
+  };
+  const toggleBoundCapability = (capabilityId: string, enabled: boolean) => {
+    const target = boundCapabilities.find(cap => cap.capabilityId === capabilityId);
+    if (!target) return;
+    void setMethodCapabilityBindingEnabled(target, enabled)
+      .then(updated => {
+        onSettingsChange({
+          ...settings,
+          capabilities: boundCapabilities.map(cap => (cap.capabilityId === capabilityId ? updated : cap)),
+        });
+      })
+      .catch(() => undefined);
+  };
+  const removeBoundCapability = (capabilityId: string) => {
+    const remaining = boundCapabilities.filter(cap => cap.capabilityId !== capabilityId);
+    onSettingsChange({
+      ...settings,
+      capabilities: remaining.length > 0 ? remaining : undefined,
+    });
   };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
@@ -284,37 +311,20 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           whenTooSmall={whenTooSmall}
         />
       ) : null}
-      {approvedMarginMarks.length > 0 ? (
-        <div className="grid gap-1.5 text-[12px] text-primary" data-project-method-approved-margin-marks="true">
-          <p className="font-medium text-primary">{COPY.approvedMarginMarksSummary(approvedMarginMarks.length)}</p>
-          <ul className="flex flex-wrap gap-2">
-            {approvedMarginMarks.map((mark, index) => (
-              <li
-                className="flex items-center gap-2 rounded border border-border bg-panel-raised px-2 py-1.5"
-                data-project-method-approved-margin-mark={mark.sha256}
-                key={mark.sha256}
-              >
-                <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
-                  <img
-                    alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
-                    className="max-h-full max-w-full object-contain"
-                    src={`data:image/png;base64,${mark.pngBase64}`}
-                    style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
-                  />
-                </span>
-                <button
-                  aria-label={COPY.removeApprovedMarginMarkLabel(index)}
-                  className={BUTTON}
-                  disabled={engineBusy}
-                  onClick={() => removeApprovedMarginMark(mark.sha256)}
-                  type="button"
-                >
-                  {COPY.removeApprovedMarginMark}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (
+        <ProjectMethodCapabilitySteps
+          approvedMarginMarks={approvedMarginMarks}
+          busyKey={engineBusy ? 'all' : null}
+          capabilities={boundCapabilities}
+          capabilityProofs={capabilityProofs}
+          capabilityUpdatedAt={capabilityUpdatedAt}
+          lookVersion={lookVersion}
+          marginMarksScope="request"
+          onRemoveCapability={removeBoundCapability}
+          onRemoveMarginMark={removeApprovedMarginMark}
+          onToggleCapability={toggleBoundCapability}
+          proofSampleCount={proofSampleCount}
+        />
       ) : null}
       <div className="grid gap-1">
         <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">

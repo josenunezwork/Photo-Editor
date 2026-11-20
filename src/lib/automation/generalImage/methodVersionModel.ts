@@ -51,9 +51,21 @@ export async function methodVersionView(
 ): Promise<MethodVersionView> {
   const d = context.version.definition;
   const proven = proof !== null && await verifyMethodSampleProof(context.version, proof, context);
-  const saved = history.some(v => v.methodId === context.version.methodId && v.contentDigest === context.version.contentDigest);
   const sameMethod = history.filter(v => v.methodId === context.version.methodId);
-  const atLimit = !saved && sameMethod.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
+  const latestSameMethod = sameMethod.reduce<GeneralImageMethodVersion | null>(
+    (best, candidate) => (!best || candidate.version > best.version ? candidate : best),
+    null,
+  );
+  // Treat a digest as already saved only when it matches the same version or the current latest version;
+  // reverting a step toggle or setting back to an earlier digest creates a valid proven successor (Version N+1).
+  const saved = sameMethod.some(
+    v => v.contentDigest === context.version.contentDigest
+      && (v.version === context.version.version || v.version === latestSameMethod?.version),
+  );
+  const replacingEarlierVersion = !saved && sameMethod.some(
+    v => v.contentDigest === context.version.contentDigest && context.version.version > v.version,
+  );
+  const atLimit = !saved && !replacingEarlierVersion && sameMethod.length >= GENERAL_IMAGE_METHOD_LIMITS.projectVersions;
   let full = atLimit;
   if (atLimit && d.schema === 'general-image-method-v6' && context.version.version > 1) {
     const protectedSet = options?.protectedContentDigests instanceof Set
