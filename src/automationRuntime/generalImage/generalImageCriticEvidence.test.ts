@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, generalImageTargetCropEvidence, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, measureGeneralImageFlatPanelUniformity, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
+import { GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GeneralImageCriticEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, generalImageAutoEvidenceRects, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageRectContains, generalImageCoveringRects, generalImageTargetCropEvidence, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, measureGeneralImageFlatPanelUniformity, measureGeneralImagePaneStreakRepetition, pairGeneralImageCriticInspection } from './generalImageCriticEvidence';
 const source: GeneralImageAsset = { id: 'source', name: 'Original', role: 'source', width: 10, height: 10, rgbaBase64: '' };
 const pixels = { width: 10, height: 10, rgbaBase64: '' };
 const binding = { taskId: 'task', intentEpoch: 0, source, candidateId: 'candidate-1', pixels };
@@ -285,5 +285,117 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
     const cleanPx = encodeGeneralImagePixels(width, height, clean)!;
     const cleanPanels = measureGeneralImageFlatPanelUniformity(cleanPx, maskPx);
     expect(cleanPanels.every(p => !p.uneven)).toBe(true);
+  });
+
+  it('flags repeated diagonal milky streaks across glass panes via cross-pane autocorrelation while allowing darker recessed interiors with subtle non-repeating edge reflections', () => {
+    const width = 420, height = 220;
+    const src = solidRgba(width, height, 65, 65, 65, 255);
+    const mask = solidRgba(width, height, 0, 0, 0, 0);
+    // 2 rows x 6 cols = 12 distinct locker panes (40x64 each) containing varied items.
+    const panes: Array<{ x: number; y: number; w: number; h: number }> = [];
+    for (let row = 0; row < 2; row += 1) {
+      for (let col = 0; col < 6; col += 1) {
+        const px = 20 + col * 64;
+        const py = 20 + row * 96;
+        panes.push({ x: px, y: py, w: 40, h: 64 });
+        fillRect(mask, width, px, py, 40, 64, 255, 255, 255, 255);
+        // Dark interior + bright item inside each pane (distinct item per pane).
+        fillRect(src, width, px, py, 40, 64, 30, 32, 36, 255);
+        fillRect(src, width, px + 8 + (col % 3) * 2, py + 24, 22, 34, 150 + col * 8, 120 + row * 30, 80, 255);
+      }
+    }
+
+    // Candidate A: repetitive diagonal milky streak painted across the upper half of every pane.
+    const streaky = new Uint8Array(src);
+    for (const pane of panes) {
+      for (let dy = 0; dy < pane.h; dy += 1) {
+        for (let dx = 0; dx < pane.w; dx += 1) {
+          const u = dx / pane.w;
+          const v = dy / pane.h;
+          const band = Math.exp(-Math.pow((v - 0.18 - 0.45 * u) / 0.14, 2));
+          const lift = Math.round(52 * band);
+          const off = ((pane.y + dy) * width + (pane.x + dx)) * 4;
+          streaky[off] = Math.min(255, streaky[off]! + lift);
+          streaky[off + 1] = Math.min(255, streaky[off + 1]! + lift);
+          streaky[off + 2] = Math.min(255, streaky[off + 2]! + lift);
+        }
+      }
+    }
+
+    // Candidate B: realistic recessed darkening + shelf contact occlusion + subtle varied edge-only glints.
+    const realistic = new Uint8Array(src);
+    panes.forEach((pane, idx) => {
+      for (let dy = 0; dy < pane.h; dy += 1) {
+        for (let dx = 0; dx < pane.w; dx += 1) {
+          const u = dx / pane.w;
+          const v = dy / pane.h;
+          // Recessed interior falloff (darker top/back + shelf contact at bottom).
+          const recess = 0.68 + 0.18 * Math.sin(v * Math.PI) - 0.14 * Math.exp(-Math.pow((1 - v) / 0.14, 2));
+          // Subtle non-repeating edge-only glint on 4 panes at different edges.
+          let glint = 0;
+          if (idx === 1 && u < 0.12) glint = 10 * (1 - u / 0.12);
+          else if (idx === 4 && u > 0.88) glint = 9 * ((u - 0.88) / 0.12);
+          else if (idx === 7 && v < 0.10) glint = 8 * (1 - v / 0.10);
+          else if (idx === 10 && u > 0.86 && v > 0.65) glint = 10;
+          const off = ((pane.y + dy) * width + (pane.x + dx)) * 4;
+          realistic[off] = Math.max(0, Math.min(255, Math.round(realistic[off]! * recess + glint)));
+          realistic[off + 1] = Math.max(0, Math.min(255, Math.round(realistic[off + 1]! * recess + glint)));
+          realistic[off + 2] = Math.max(0, Math.min(255, Math.round(realistic[off + 2]! * recess + glint)));
+        }
+      }
+    });
+
+    const srcPx = encodeGeneralImagePixels(width, height, src)!;
+    const streakyPx = encodeGeneralImagePixels(width, height, streaky)!;
+    const realisticPx = encodeGeneralImagePixels(width, height, realistic)!;
+    const maskPx = encodeGeneralImagePixels(width, height, mask)!;
+
+    const flagged = measureGeneralImagePaneStreakRepetition(srcPx, streakyPx, maskPx);
+    expect(flagged).not.toBeNull();
+    expect(flagged!.paneCount).toBe(12);
+    expect(flagged!.repeated).toBe(true);
+    expect(flagged!.meanPairwiseCorrelation).toBeGreaterThan(0.7);
+    expect(flagged!.exampleBoxes.length).toBeGreaterThanOrEqual(1);
+
+    const evidence = generalImageTargetCropEvidence(srcPx, streakyPx, maskPx, 3);
+    expect(evidence?.paneStreakRepetition?.repeated).toBe(true);
+    const formatted = formatGeneralImageTargetCropEvidence(evidence!);
+    expect(formatted).toContain('Glass streak repetition:');
+    expect(formatted).toContain('status=repeated');
+
+    const clean = measureGeneralImagePaneStreakRepetition(srcPx, realisticPx, maskPx);
+    expect(clean).not.toBeNull();
+    expect(clean!.repeated).toBe(false);
+    expect(clean!.uniformHaze).toBe(false);
+    const cleanEvidence = generalImageTargetCropEvidence(srcPx, realisticPx, maskPx, 3);
+    expect(formatGeneralImageTargetCropEvidence(cleanEvidence!)).toContain('status=varied');
+
+    // Candidate C: varied bright edge-only reflections across every pane (different sides/positions) must NOT false-positive.
+    const variedEdges = new Uint8Array(src);
+    panes.forEach((pane, idx) => {
+      const mode = idx % 4;
+      for (let dy = 0; dy < pane.h; dy += 1) {
+        for (let dx = 0; dx < pane.w; dx += 1) {
+          const u = dx / pane.w;
+          const v = dy / pane.h;
+          let lift = 0;
+          if (mode === 0 && u < 0.2 && v < 0.45) lift = 28;
+          else if (mode === 1 && u > 0.8 && v > 0.55) lift = 28;
+          else if (mode === 2 && v < 0.18 && u > 0.45) lift = 28;
+          else if (mode === 3 && v > 0.82 && u < 0.55) lift = 28;
+          if (lift > 0) {
+            const off = ((pane.y + dy) * width + (pane.x + dx)) * 4;
+            variedEdges[off] = Math.min(255, variedEdges[off]! + lift);
+            variedEdges[off + 1] = Math.min(255, variedEdges[off + 1]! + lift);
+            variedEdges[off + 2] = Math.min(255, variedEdges[off + 2]! + lift);
+          }
+        }
+      }
+    });
+    const variedPx = encodeGeneralImagePixels(width, height, variedEdges)!;
+    const variedResult = measureGeneralImagePaneStreakRepetition(srcPx, variedPx, maskPx);
+    expect(variedResult).not.toBeNull();
+    expect(variedResult!.brightenedPaneCount).toBe(12);
+    expect(variedResult!.repeated).toBe(false);
   });
 });

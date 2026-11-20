@@ -1,5 +1,6 @@
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
+import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
 
 /**
@@ -176,4 +177,177 @@ export function generalImageOpenFindingBoxes(findings: readonly GeneralImageQual
       return Number.isFinite(right) && Number.isFinite(bottom) ? [Object.freeze({ x, y, width: right - x, height: bottom - y })] : [];
     })
     .slice(0, LIMITS.maxBoxes);
+}
+
+const COMPOSITE_GROUNDING_GOAL_RE = /\b(?:sit\s+in\s+the\s+room|pasted\s+onto\s+the\s+floor|touch\s+the\s+floor|on\s+the\s+floor|floor\s+(?:contact\s+)?shadows?|contact\s+shadows?|ground(?:ed|ing)?\s+(?:in|on|to)\s+the\s+(?:room|floor|scene)|badly\s+photoshopped|look\s+like\s+one\s+real\s+photo|cut[- ]?out\s+edges?)\b/i;
+const COMPOSITE_SEAM_OBSERVATION_RE = /\b(?:floor|shadow|base|seam|contact|ground(?:ed|ing)?|pasted|float(?:s|ing)?|junction|fringe|rim)\b/i;
+const COMPOSITE_SEAM_CATEGORIES: ReadonlySet<string> = new Set(['contact', 'matte-edge', 'lighting']);
+
+/** True when the active goal (or latest steering direction) requests composite room/floor grounding. */
+export function isCompositeGroundingGoal(goal: string, userDirections: readonly string[] = []): boolean {
+  for (let index = userDirections.length - 1; index >= 0; index -= 1) {
+    const direction = (userDirections[index] ?? '').trim();
+    if (direction) return COMPOSITE_GROUNDING_GOAL_RE.test(direction);
+  }
+  return COMPOSITE_GROUNDING_GOAL_RE.test(goal.trim());
+}
+
+export interface CompositeSubjectSeamBoxOptions {
+  readonly maxSlices?: number;
+  readonly padAbovePx?: number;
+  readonly padBelowPx?: number;
+  readonly padXPx?: number;
+}
+
+/**
+ * Derives 1–3 overlapping source-pixel boxes spanning the full width of a subject mask's lowest edge,
+ * hugging diagonal/sloped bases without exposing upper interior structure.
+ */
+export function deriveCompositeSubjectSeamBoxes(
+  subjectAlpha: Uint8Array,
+  width: number,
+  height: number,
+  options: CompositeSubjectSeamBoxOptions = {},
+): GeneralImageInspectionRect[] {
+  if (!int(width) || !int(height) || width < 1 || height < 1 || subjectAlpha.length !== width * height) return [];
+  const maxSlices = Math.max(1, Math.min(LIMITS.maxBoxes, options.maxSlices ?? 3));
+  const padAbove = Math.max(0, options.padAbovePx ?? Math.min(32, Math.max(4, Math.round(height * 0.035))));
+  const padBelow = Math.max(0, options.padBelowPx ?? Math.min(48, Math.max(6, Math.round(height * 0.07))));
+  const padX = Math.max(0, options.padXPx ?? Math.min(24, Math.max(2, Math.round(width * 0.018))));
+
+  const bot = new Int32Array(width).fill(-1);
+  let xMin = width;
+  let xMax = -1;
+  let inFrameMinY = height;
+  let inFrameMaxY = -1;
+  let inFrameCols = 0;
+
+  for (let x = 0; x < width; x += 1) {
+    for (let y = height - 1; y >= 0; y -= 1) {
+      if (subjectAlpha[y * width + x]! > 0) {
+        bot[x] = y;
+        if (x < xMin) xMin = x;
+        if (x > xMax) xMax = x;
+        if (y < height - 2) {
+          inFrameCols += 1;
+          if (y < inFrameMinY) inFrameMinY = y;
+          if (y > inFrameMaxY) inFrameMaxY = y;
+        }
+        break;
+      }
+    }
+  }
+  if (inFrameCols === 0 || xMax < xMin) return [];
+
+  const ySpan = inFrameMaxY - inFrameMinY;
+  const slices = Math.min(maxSlices, ySpan > 24 ? 3 : 1);
+  const totalSpan = xMax - xMin + 1;
+  const seamOverlap = Math.min(8, Math.max(2, Math.round(totalSpan * 0.015)));
+  const boxes: GeneralImageInspectionRect[] = [];
+
+  for (let i = 0; i < slices; i += 1) {
+    const sx0 = xMin + Math.floor((i * totalSpan) / slices);
+    const sx1 = xMin + Math.floor(((i + 1) * totalSpan) / slices) - 1;
+    let sliceMinY = height;
+    let sliceMaxY = -1;
+    for (let x = sx0; x <= sx1; x += 1) {
+      const by = bot[x]!;
+      if (by < 0) continue;
+      if (by < sliceMinY) sliceMinY = by;
+      if (by > sliceMaxY) sliceMaxY = by;
+    }
+    if (sliceMaxY < 0) continue;
+    const bx0 = Math.max(0, sx0 - (i === 0 ? padX : seamOverlap));
+    const bx1 = Math.min(width, sx1 + 1 + (i === slices - 1 ? padX : seamOverlap));
+    const by0 = Math.max(0, sliceMinY - padAbove);
+    const by1 = Math.min(height, sliceMaxY + 1 + padBelow);
+    if (bx1 > bx0 && by1 > by0) {
+      boxes.push(Object.freeze({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }));
+    }
+  }
+  return boxes;
+}
+
+export interface CompositeGroundingRepairScopeInput {
+  readonly goal: string;
+  readonly userDirections?: readonly string[];
+  readonly findings: readonly GeneralImageQualityFinding[] | undefined;
+  readonly citedBoxes: readonly GeneralImageInspectionRect[];
+  readonly regions?: readonly GeneralImageRegionResource[];
+  readonly width: number;
+  readonly height: number;
+}
+
+function boxesIntersect(left: GeneralImageInspectionRect, right: GeneralImageInspectionRect, pad = 0): boolean {
+  return left.x < right.x + right.width + pad
+    && left.x + left.width + pad > right.x
+    && left.y < right.y + right.height + pad
+    && left.y + left.height + pad > right.y;
+}
+
+/**
+ * On composite-grounding tasks, a critic often places its contact-shadow finding on only one 100% crop
+ * (e.g. the rightmost 35% of a locker row), which would clip a finding-scoped repair midway along the base.
+ * When a segmented subject mask's in-frame lowest edge meets a seam finding, replace partial seam boxes
+ * with full-width seam boxes derived from that lowest edge while preserving distinct non-seam findings.
+ */
+export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRepairScopeInput): readonly GeneralImageInspectionRect[] {
+  const { goal, userDirections, findings, citedBoxes, regions, width, height } = input;
+  if (!isCompositeGroundingGoal(goal, userDirections) || citedBoxes.length === 0 || !regions?.length) return citedBoxes;
+  const openFindings = (findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
+  const hasSeamFinding = openFindings.some(finding =>
+    COMPOSITE_SEAM_CATEGORIES.has(finding.category)
+    || COMPOSITE_SEAM_OBSERVATION_RE.test(finding.candidateObservation)
+    || COMPOSITE_SEAM_OBSERVATION_RE.test(finding.sourceObservation),
+  );
+  if (!hasSeamFinding) return citedBoxes;
+
+  // Match subject regions whose IN-FRAME lowest edge sits at/near a cited box (naturally excludes floor masks whose bottom is at the frame edge).
+  const matchedAlphas: Uint8Array[] = [];
+  for (const region of regions) {
+    if (region.sourceAssetId !== 'source' || region.width !== width || region.height !== height) continue;
+    if (region.coverage < 0.01 || region.coverage > 0.90) continue;
+    if (region.provenance === 'model' && region.unreliable === true) continue;
+    const alpha = decodeGeneralImageBytes(region.alpha8Base64, width * height);
+    if (!alpha) continue;
+    let inFrameCols = 0;
+    let meetingCols = 0;
+    for (let x = 0; x < width; x += 1) {
+      let by = -1;
+      for (let y = height - 1; y >= 0; y -= 1) {
+        if (alpha[y * width + x]! > 0) { by = y; break; }
+      }
+      if (by < 0 || by >= height - 2) continue;
+      inFrameCols += 1;
+      if (citedBoxes.some(box => x >= box.x - 24 && x < box.x + box.width + 24 && by >= box.y - 36 && by <= box.y + box.height + 24)) {
+        meetingCols += 1;
+      }
+    }
+    const minNeeded = Math.max(3, Math.min(10, Math.floor(inFrameCols * 0.15)));
+    if (inFrameCols > 0 && meetingCols >= minNeeded) {
+      matchedAlphas.push(alpha);
+    } else {
+      alpha.fill(0);
+    }
+  }
+  if (matchedAlphas.length === 0) return citedBoxes;
+
+  const unionAlpha = new Uint8Array(width * height);
+  try {
+    for (const alpha of matchedAlphas) {
+      for (let i = 0; i < unionAlpha.length; i += 1) if (alpha[i]! > 0) unionAlpha[i] = 255;
+    }
+    const probeSeam = deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, { maxSlices: 3 });
+    if (probeSeam.length === 0) return citedBoxes;
+    const nonSeamBoxes = citedBoxes.filter(box => !probeSeam.some(seam => boxesIntersect(box, seam, 12)));
+    const keptNonSeam = nonSeamBoxes.slice(0, Math.min(2, LIMITS.maxBoxes - 1));
+    const maxSlices = Math.max(1, LIMITS.maxBoxes - keptNonSeam.length);
+    const seamBoxes = maxSlices === 3
+      ? probeSeam
+      : deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, { maxSlices });
+    return seamBoxes.length > 0 ? [...seamBoxes, ...keptNonSeam].slice(0, LIMITS.maxBoxes) : citedBoxes;
+  } finally {
+    unionAlpha.fill(0);
+    for (const alpha of matchedAlphas) alpha.fill(0);
+  }
 }

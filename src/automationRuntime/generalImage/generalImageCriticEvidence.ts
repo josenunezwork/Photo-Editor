@@ -232,11 +232,26 @@ export interface GeneralImageFlatPanelUniformity {
   readonly uneven: boolean;
 }
 
+export interface GeneralImagePaneStreakRepetition {
+  readonly paneCount: number;
+  readonly brightenedPaneCount: number;
+  readonly hazyPaneCount: number;
+  readonly meanPairwiseCorrelation: number;
+  readonly medianBestMatchCorrelation: number;
+  readonly highCorrelationPairShare: number;
+  readonly meanPositiveBrightening: number;
+  readonly meanSignedLumaDelta: number;
+  readonly repeated: boolean;
+  readonly uniformHaze: boolean;
+  readonly exampleBoxes: readonly GeneralImageInspectionRect[];
+}
+
 export interface GeneralImageTargetCropEvidence {
   readonly rects: readonly GeneralImageInspectionRect[];
   readonly crops: readonly GeneralImageTargetCropMeasurement[];
   readonly aggregate: GeneralImageTargetChangeStats;
   readonly flatPanelUniformity: readonly GeneralImageFlatPanelUniformity[];
+  readonly paneStreakRepetition: GeneralImagePaneStreakRepetition | null;
 }
 
 function measureRectTargetChange(
@@ -669,6 +684,212 @@ export function measureGeneralImageFlatPanelUniformity(
   return measureFlatPanelUniformityBytes(candidate.width, candidate.height, candBytes, maskBytes, maxPanels);
 }
 
+const PANE_GRID_SIDE = 16;
+const PANE_GRID_LEN = PANE_GRID_SIDE * PANE_GRID_SIDE;
+
+function measurePaneStreakRepetitionBytes(
+  width: number,
+  height: number,
+  srcBytes: Uint8Array,
+  candBytes: Uint8Array,
+  maskBytes: Uint8Array | null,
+): GeneralImagePaneStreakRepetition | null {
+  if (maskBytes === null || width < 32 || height < 32) return null;
+  const stride = width * height > 262_144 ? Math.max(2, Math.ceil(Math.sqrt((width * height) / 262_144))) : 1;
+  const sw = Math.max(1, Math.ceil(width / stride));
+  const sh = Math.max(1, Math.ceil(height / stride));
+  const grid = new Uint8Array(sw * sh);
+  for (let sy = 0; sy < sh; sy += 1) {
+    const y = Math.min(height - 1, sy * stride);
+    const srcRow = y * width;
+    const gRow = sy * sw;
+    for (let sx = 0; sx < sw; sx += 1) {
+      const x = Math.min(width - 1, sx * stride);
+      if (maskBytes[(srcRow + x) * 4 + 3]! > 0) grid[gRow + sx] = 1;
+    }
+  }
+
+  const visited = new Uint8Array(sw * sh);
+  const queue = new Int32Array(sw * sh);
+  const panes: GeneralImageInspectionRect[] = [];
+  for (let i = 0; i < sw * sh; i += 1) {
+    if (!grid[i] || visited[i]) continue;
+    let head = 0;
+    let tail = 0;
+    visited[i] = 1;
+    queue[tail++] = i;
+    let minX = sw, maxX = -1, minY = sh, maxY = -1;
+    let count = 0;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const cx = cur % sw;
+      const cy = (cur - cx) / sw;
+      count += 1;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+      if (cx > 0 && grid[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+      if (cx + 1 < sw && grid[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+      if (cy > 0 && grid[cur - sw] && !visited[cur - sw]) { visited[cur - sw] = 1; queue[tail++] = cur - sw; }
+      if (cy + 1 < sh && grid[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = 1; queue[tail++] = cur + sw; }
+    }
+    const area = count * stride * stride;
+    const x0 = minX * stride;
+    const y0 = minY * stride;
+    const x1 = Math.min(width, (maxX + 1) * stride);
+    const y1 = Math.min(height, (maxY + 1) * stride);
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    if (area >= 300 && bw >= 12 && bh >= 16) {
+      panes.push(Object.freeze({ x: x0, y: y0, width: bw, height: bh }));
+    }
+  }
+  // Only meaningful on multi-pane glass banks (at least 4 separate pane components).
+  if (panes.length < 4) return null;
+
+  const active: Array<{ readonly box: GeneralImageInspectionRect; readonly vec: Float32Array; readonly posMean: number }> = [];
+  let hazyPaneCount = 0;
+  let totalPosMeanSum = 0;
+  let totalSignedMeanSum = 0;
+
+  for (const box of panes) {
+    const posGrid = new Float32Array(PANE_GRID_LEN);
+    let posSum = 0;
+    let posSqSum = 0;
+    let signedSum = 0;
+    let validCells = 0;
+    for (let gy = 0; gy < PANE_GRID_SIDE; gy += 1) {
+      const py = box.y + Math.min(box.height - 1, Math.floor((gy * (box.height - 1)) / (PANE_GRID_SIDE - 1)));
+      const row = py * width;
+      for (let gx = 0; gx < PANE_GRID_SIDE; gx += 1) {
+        const px = box.x + Math.min(box.width - 1, Math.floor((gx * (box.width - 1)) / (PANE_GRID_SIDE - 1)));
+        const off = (row + px) * 4;
+        if (maskBytes[off + 3]! === 0) continue;
+        const lSrc = 0.2126 * srcBytes[off]! + 0.7152 * srcBytes[off + 1]! + 0.0722 * srcBytes[off + 2]!;
+        const lCand = 0.2126 * candBytes[off]! + 0.7152 * candBytes[off + 1]! + 0.0722 * candBytes[off + 2]!;
+        const dl = lCand - lSrc;
+        const pos = dl > 0 ? dl : 0;
+        posGrid[gy * PANE_GRID_SIDE + gx] = pos;
+        posSum += pos;
+        posSqSum += pos * pos;
+        signedSum += dl;
+        validCells += 1;
+      }
+    }
+    if (validCells < 16) continue;
+    const posMean = posSum / PANE_GRID_LEN;
+    const signedMean = signedSum / validCells;
+    const posVar = Math.max(0, posSqSum / PANE_GRID_LEN - posMean * posMean);
+    const posStd = Math.sqrt(posVar);
+    totalPosMeanSum += posMean;
+    totalSignedMeanSum += signedMean;
+    if (posMean >= 6.0 && signedMean >= 3.0) hazyPaneCount += 1;
+    if (posMean >= 2.0 && posStd >= 2.0) {
+      const vec = new Float32Array(PANE_GRID_LEN);
+      let normSq = 0;
+      for (let k = 0; k < PANE_GRID_LEN; k += 1) {
+        const centered = posGrid[k]! - posMean;
+        vec[k] = centered;
+        normSq += centered * centered;
+      }
+      const norm = Math.sqrt(normSq);
+      if (norm > 1e-5) {
+        for (let k = 0; k < PANE_GRID_LEN; k += 1) vec[k] = vec[k]! / norm;
+        active.push({ box, vec, posMean });
+      }
+    }
+  }
+
+  const paneCount = panes.length;
+  const meanPositiveBrightening = totalPosMeanSum / paneCount;
+  const meanSignedLumaDelta = totalSignedMeanSum / paneCount;
+  const uniformHaze = hazyPaneCount >= 4 && hazyPaneCount / paneCount >= 0.5 && meanSignedLumaDelta >= 3.0;
+
+  let meanPairwiseCorrelation = 0;
+  let medianBestMatchCorrelation = 0;
+  let highCorrelationPairShare = 0;
+  const exampleBoxes: GeneralImageInspectionRect[] = [];
+
+  if (active.length >= 4) {
+    const n = active.length;
+    const best = new Float64Array(n).fill(-1);
+    const rowSum = new Float64Array(n);
+    let pairSum = 0;
+    let highPairs = 0;
+    let totalPairs = 0;
+    for (let i = 0; i < n; i += 1) {
+      const vi = active[i]!.vec;
+      for (let j = i + 1; j < n; j += 1) {
+        const vj = active[j]!.vec;
+        let dot = 0;
+        for (let k = 0; k < PANE_GRID_LEN; k += 1) dot += vi[k]! * vj[k]!;
+        pairSum += dot;
+        totalPairs += 1;
+        if (dot >= 0.5) highPairs += 1;
+        rowSum[i] = rowSum[i]! + dot;
+        rowSum[j] = rowSum[j]! + dot;
+        if (dot > best[i]!) best[i] = dot;
+        if (dot > best[j]!) best[j] = dot;
+      }
+    }
+    meanPairwiseCorrelation = totalPairs > 0 ? pairSum / totalPairs : 0;
+    highCorrelationPairShare = totalPairs > 0 ? highPairs / totalPairs : 0;
+    const sortedBest = Array.from(best).sort((a, b) => a - b);
+    const mid = Math.floor(sortedBest.length / 2);
+    medianBestMatchCorrelation = sortedBest.length % 2 === 1
+      ? sortedBest[mid]!
+      : (sortedBest[mid - 1]! + sortedBest[mid]!) / 2;
+
+    const ranked = active
+      .map((entry, idx) => ({ box: entry.box, score: rowSum[idx]! / Math.max(1, n - 1) }))
+      .sort((a, b) => b.score - a.score);
+    for (const item of ranked.slice(0, 3)) exampleBoxes.push(item.box);
+  } else if (uniformHaze) {
+    for (const box of panes.slice(0, 3)) exampleBoxes.push(box);
+  }
+
+  const repeatedStreaks = active.length >= 4
+    && active.length / paneCount >= 0.25
+    && ((meanPairwiseCorrelation >= 0.24 && medianBestMatchCorrelation >= 0.55)
+      || (meanPairwiseCorrelation >= 0.18 && highCorrelationPairShare >= 0.20));
+  const repeated = repeatedStreaks || uniformHaze;
+  const round3 = (value: number) => Math.round(value * 1000) / 1000;
+  const round2 = (value: number) => Math.round(value * 100) / 100;
+
+  return Object.freeze({
+    paneCount,
+    brightenedPaneCount: active.length,
+    hazyPaneCount,
+    meanPairwiseCorrelation: round3(meanPairwiseCorrelation),
+    medianBestMatchCorrelation: round3(medianBestMatchCorrelation),
+    highCorrelationPairShare: round3(highCorrelationPairShare),
+    meanPositiveBrightening: round2(meanPositiveBrightening),
+    meanSignedLumaDelta: round2(meanSignedLumaDelta),
+    repeated,
+    uniformHaze,
+    exampleBoxes: Object.freeze(exampleBoxes),
+  });
+}
+
+/**
+ * Measures normalized cross-correlation of positive luminance brightening residuals across multi-pane masks
+ * to flag repeated diagonal milky streaks or uniform haze for critic evidence while allowing recessed darkening
+ * and subtle non-repeating edge reflections.
+ */
+export function measureGeneralImagePaneStreakRepetition(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  mask: GeneralImagePixels | null,
+): GeneralImagePaneStreakRepetition | null {
+  if (mask === null || source.width !== candidate.width || source.height !== candidate.height || mask.width !== source.width || mask.height !== source.height) return null;
+  const srcBytes = decodeGeneralImagePixels(source);
+  const candBytes = decodeGeneralImagePixels(candidate);
+  const maskBytes = decodeGeneralImagePixels(mask);
+  if (!srcBytes || !candBytes || !maskBytes) return null;
+  return measurePaneStreakRepetitionBytes(source.width, source.height, srcBytes, candBytes, maskBytes);
+}
+
 /**
  * Selects up to `maxRects` 100% native target crop rects (primary, lowest-delta, and highest-delta components when
  * masked, or changed-extent crops when unmasked) and computes exact per-crop and aggregate target change measurements.
@@ -686,6 +907,7 @@ export function generalImageTargetCropEvidence(
   if (!srcBytes || !candBytes || (mask !== null && !maskBytes)) return null;
   const { width, height } = source;
   const flatPanelUniformity = measureFlatPanelUniformityBytes(width, height, candBytes, maskBytes, 3);
+  const paneStreakRepetition = measurePaneStreakRepetitionBytes(width, height, srcBytes, candBytes, maskBytes);
   let rects = selectTargetCropRects(width, height, srcBytes, candBytes, maskBytes, maxRects);
   const unevenPanels = flatPanelUniformity.filter(panel => panel.uneven);
   if (unevenPanels.length > 0 && rects.length < maxRects) {
@@ -696,12 +918,19 @@ export function generalImageTargetCropEvidence(
       rects = generalImageCoveringRects([...rects, ...extraBoxes], width, height, maxRects);
     }
   }
+  if (paneStreakRepetition?.repeated && paneStreakRepetition.exampleBoxes.length > 0 && rects.length < maxRects) {
+    const extraBoxes = paneStreakRepetition.exampleBoxes
+      .filter(box => !rects.some(existing => generalImageRectContains(existing, box)));
+    if (extraBoxes.length > 0) {
+      rects = generalImageCoveringRects([...rects, ...extraBoxes], width, height, maxRects);
+    }
+  }
   const crops = Object.freeze(rects.map(rect => Object.freeze({
     rect: Object.freeze({ ...rect }),
     ...measureRectTargetChange(width, srcBytes, candBytes, maskBytes, rect),
   })));
   const aggregate = measureRectTargetChange(width, srcBytes, candBytes, maskBytes, { x: 0, y: 0, width, height });
-  return Object.freeze({ rects: Object.freeze(rects), crops, aggregate, flatPanelUniformity });
+  return Object.freeze({ rects: Object.freeze(rects), crops, aggregate, flatPanelUniformity, paneStreakRepetition });
 }
 
 type CropPreviewFactory = (
@@ -746,6 +975,16 @@ export function formatGeneralImageTargetCropEvidence(evidence: GeneralImageTarge
     const b = panel.bbox;
     lines.push(
       `Flat-panel uniformity [x=${b.x},y=${b.y},w=${b.width},h=${b.height}]: insideVar=${panel.insideVariance.toFixed(2)}, surroundVar=${panel.surroundVariance.toFixed(2)} (ratio=${panel.varianceRatio.toFixed(2)}x), meanLumaShift=${fmtLuma(panel.meanLumaShift)}, status=${panel.uneven ? 'uneven' : 'uniform'}.`,
+    );
+  }
+  if (evidence.paneStreakRepetition !== null) {
+    const streak = evidence.paneStreakRepetition;
+    const status = streak.repeated
+      ? (streak.uniformHaze && streak.meanPairwiseCorrelation < 0.25 ? 'uniform-haze' : 'repeated')
+      : 'varied';
+    const boxes = streak.exampleBoxes.map(b => `[x=${b.x},y=${b.y},w=${b.width},h=${b.height}]`).join(', ');
+    lines.push(
+      `Glass streak repetition: panes=${streak.paneCount}, brightened=${streak.brightenedPaneCount}, meanCorr=${streak.meanPairwiseCorrelation.toFixed(2)}, medianBestCorr=${streak.medianBestMatchCorrelation.toFixed(2)}, highPairShare=${(streak.highCorrelationPairShare * 100).toFixed(1)}%, meanBrightening=+${streak.meanPositiveBrightening.toFixed(1)}, meanLumaDelta=${fmtLuma(streak.meanSignedLumaDelta)}, status=${status}${boxes ? ` (example panes ${boxes})` : ''}.`,
     );
   }
   return lines.join('\n');

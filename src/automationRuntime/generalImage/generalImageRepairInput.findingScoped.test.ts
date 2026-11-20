@@ -109,4 +109,66 @@ describe('finding-scoped REPAIR selection', () => {
     expect(next.findingScope?.unreachable).toEqual([]);
     expect(generalImageRepairBase(next.heldFootprint)).toBe(f.heldFootprint);
   });
+
+  it('expands a partial contact-shadow finding on a composite-grounding repair to the full subject seam while keeping client and worker recompute identical', async () => {
+    const compositeContext: GeneralImageWorkingContext = {
+      ...context,
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.',
+    };
+    // Right-half-only contact finding (x=14..20, y=23..28) on the subject inBase (x=6..19, y=4..25).
+    const rightOnlyContact = finding(
+      { x: 14 / W, y: 23 / H, width: 6 / W, height: 5 / H },
+      { category: 'contact', candidateObservation: 'Floor contact shadow stops halfway along the base' },
+    );
+    const f = await setup([rightOnlyContact], { kind: 'original-permission' });
+    const subjectAlpha = alphaOf(footprint);
+    const subjectRegion: GeneralImageRegionResource = {
+      id: 'region_lockers', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source',
+      sourceSha256: f.output.sourceSha256, maskSha256: 'e'.repeat(64), width: W, height: H, version: 1,
+      bounds: { x: 6, y: 4, width: 14, height: 22 }, coverage: subjectAlpha.filter(Boolean).length / (W * H),
+      parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: 'sam3.1-multiplex',
+      checkpointSha256: 'a'.repeat(64), score: 0.9, scoreKind: 'detector-confidence',
+      alpha8Base64: btoa(String.fromCharCode(...subjectAlpha)),
+    };
+    const scopeDigest = await digestGeneralImageWorkingScope({
+      ...compositeContext, width: W, height: H, sourceSha256: f.output.sourceSha256, protectionMaskSha256: f.output.protectionMaskSha256,
+    });
+    const compOutput = { ...f.output, scopeDigest };
+    const compReview = {
+      version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, purpose: 'reviewed-repair' as const, verdict: 'revise' as const,
+      taskId: 'task', intentEpoch: 0, outputId: compOutput.outputId, reviseReviewId: 'rev-comp', reviewSequence: 1,
+      scopeDigest, candidatePixelDigest: compOutput.candidatePixelDigest, candidatePngDigest: compOutput.candidatePngDigest,
+      effectiveMaskSha256: compOutput.effectiveMaskSha256, reviewInputDigest: 'd'.repeat(64), routingPolicyId: 'c'.repeat(64),
+      route: 'expert-critic' as const, model: 'expert', summary: 'Shadow missing on left base', issues: ['Floor shadow stops partway'],
+      metRequirementIds: [], unmetRequirementIds: ['one'],
+    };
+    const compWorker = {
+      activateRepairInput: vi.fn(async (value: GeneralImageRepairActivationRequest) => ({
+        ...value, activationId: 'activation-comp', candidatePixelDigest: compOutput.candidatePixelDigest, candidatePngDigest: compOutput.candidatePngDigest, expiresAt: 1000,
+      })),
+    } as unknown as GeneralImageWorkerPort;
+    const selected = (await activateGeneralImageRepairSelection({
+      origin: { pixels: parent, output: compOutput, footprint: f.heldFootprint },
+      review: compReview,
+      context: compositeContext,
+      selectionRevision: 2,
+      worker: compWorker,
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+      now: () => 0,
+      findings: [rightOnlyContact],
+      regions: [subjectRegion],
+    }))!;
+    expect(selected).not.toBeNull();
+    expect(selected.input.footprint.kind).toBe('finding-scoped');
+    const scoped = selected.input.footprint as Extract<typeof selected.input.footprint, { kind: 'finding-scoped' }>;
+    // Full subject width x=6..19 must be covered by the expanded seam boxes (not just x=14..19).
+    expect(Math.min(...scoped.boxes.map(b => b.x))).toBeLessThanOrEqual(6);
+    expect(Math.max(...scoped.boxes.map(b => b.x + b.width))).toBeGreaterThanOrEqual(20);
+    // Worker recompute from payload matches client footprint byte for byte.
+    const recomputed = deriveGeneralImageFindingScopedMask({
+      base: null, permission, citedBoxes: scoped.boxes, outwardPx: scoped.outwardPx, width: W, height: H,
+    })!;
+    expect(selected.footprint?.rgbaBase64).toBe(recomputed.rgbaBase64);
+  });
 });

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, deriveGeneralImageFindingScopedMask, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, resolveGeneralImageFindingScope } from './findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
+import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
 
 const alphaMask = (width: number, height: number, inside: (x: number, y: number) => number): GeneralImagePixels => {
@@ -110,5 +111,95 @@ describe('finding-scoped repair footprint', () => {
     // Final C5 finding: x 150-198, y 704-735 in the 863x864 frame.
     expect(results[0]!.box).toEqual({ x: 150, y: 704, width: 48, height: 31 });
     expect(results.map(result => [Number(result.before.toFixed(3)), Number(result.after.toFixed(3)), result.outwardPx])).toEqual([[0.281, 0.517, 12], [0.29, 0.502, 7], [0.241, 0.512, 9]]);
+  });
+
+  it('expands a partial right-only floor-contact finding on composite-grounding tasks to the full subject-to-floor seam across the subject width', () => {
+    const W = 400, H = 200;
+    const lockersAlpha = new Uint8Array(W * H);
+    const floorAlpha = new Uint8Array(W * H);
+    // Diagonal locker bank spanning x=0..240; bottom slopes from y=199 (off-frame at x=0..30) up to y=140 at x=240.
+    for (let x = 0; x <= 240; x += 1) {
+      const bot = Math.min(H - 1, Math.round(206 - 0.275 * x));
+      for (let y = 20; y <= bot; y += 1) lockersAlpha[y * W + x] = 255;
+      if (x >= 40 && bot + 5 < H) {
+        for (let y = bot + 5; y < H; y += 1) floorAlpha[y * W + x] = 255;
+      }
+    }
+    for (let x = 241; x < W; x += 1) for (let y = 140; y < H; y += 1) floorAlpha[y * W + x] = 255;
+
+    const toRegion = (id: string, alphaBytes: Uint8Array, bounds: GeneralImageInspectionRect): GeneralImageRegionResource => ({
+      id, taskId: 't2', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
+      width: W, height: H, version: 1, bounds, coverage: alphaBytes.filter(Boolean).length / (W * H),
+      parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64),
+      score: 0.9, scoreKind: 'detector-confidence', alpha8Base64: Buffer.from(alphaBytes).toString('base64'),
+    });
+    const lockersRegion = toRegion('region_2_1', lockersAlpha, { x: 0, y: 20, width: 241, height: 180 });
+    const floorRegion = toRegion('region_3_1', floorAlpha, { x: 40, y: 140, width: 360, height: 60 });
+
+    // Critic only cited the rightmost 35% of the locker base (x=156..245, y=135..170).
+    const partialBox: GeneralImageInspectionRect = { x: 156, y: 135, width: 89, height: 35 };
+    const contactFinding: GeneralImageQualityFinding = {
+      requirementId: 'req-1', viewIds: ['quality-view-0', 'quality-view-1'],
+      bbox: { x: partialBox.x / W, y: partialBox.y / H, width: partialBox.width / W, height: partialBox.height / H },
+      category: 'contact', sourceObservation: 'Base meets floor', candidateObservation: 'Pale base edge lacks floor contact shadow',
+      origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
+    };
+
+    expect(isCompositeGroundingGoal('The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.')).toBe(true);
+    expect(isCompositeGroundingGoal('Remove the red promotional text.')).toBe(false);
+
+    const directSeam = deriveCompositeSubjectSeamBoxes(lockersAlpha, W, H);
+    expect(directSeam.length).toBeGreaterThanOrEqual(2);
+    expect(directSeam.length).toBeLessThanOrEqual(3);
+
+    const expanded = expandCompositeGroundingFindingBoxes({
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor, light that matches the warehouse.',
+      findings: [contactFinding],
+      citedBoxes: [partialBox],
+      regions: [floorRegion, lockersRegion], // floor first to verify floor is NOT mistaken for subject
+      width: W,
+      height: H,
+    });
+    expect(expanded.length).toBeGreaterThanOrEqual(2);
+    expect(expanded.length).toBeLessThanOrEqual(LIMITS.maxBoxes);
+    // Expanded boxes must cover 100% of every in-frame bottom-edge column of the locker bank (x=0..240) and never include the far-right floor (x > 280).
+    for (let x = 0; x <= 240; x += 1) {
+      const bot = Math.min(H - 1, Math.round(206 - 0.275 * x));
+      if (bot >= H - 2) continue;
+      const covered = expanded.some(box => x >= box.x && x < box.x + box.width && bot >= box.y && bot < box.y + box.height);
+      expect(covered, `seam column x=${x} bot=${bot} must be covered`).toBe(true);
+    }
+    expect(Math.max(...expanded.map(box => box.x + box.width))).toBeLessThanOrEqual(275);
+    // Upper locker doors on the left (e.g., x=40, y=60) stay outside the sloped seam slices.
+    expect(expanded.some(box => 40 >= box.x && 40 < box.x + box.width && 60 >= box.y && 60 < box.y + box.height)).toBe(false);
+
+    // A non-seam finding (e.g. top cabinet outer halo) is preserved alongside the seam slices within maxBoxes=4.
+    const topHaloBox: GeneralImageInspectionRect = { x: 180, y: 16, width: 60, height: 14 };
+    const topHaloFinding: GeneralImageQualityFinding = {
+      ...contactFinding, category: 'matte-edge',
+      bbox: { x: topHaloBox.x / W, y: topHaloBox.y / H, width: topHaloBox.width / W, height: topHaloBox.height / H },
+      candidateObservation: 'Faint blurry halo along the top cabinet edge',
+    };
+    const withTopHalo = expandCompositeGroundingFindingBoxes({
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.',
+      findings: [contactFinding, topHaloFinding],
+      citedBoxes: [partialBox, topHaloBox],
+      regions: [floorRegion, lockersRegion],
+      width: W,
+      height: H,
+    });
+    expect(withTopHalo.length).toBeLessThanOrEqual(LIMITS.maxBoxes);
+    expect(withTopHalo).toContainEqual(topHaloBox);
+
+    // Non-composite goals never expand finding boxes.
+    const nonComposite = expandCompositeGroundingFindingBoxes({
+      goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      findings: [contactFinding],
+      citedBoxes: [partialBox],
+      regions: [lockersRegion],
+      width: W,
+      height: H,
+    });
+    expect(nonComposite).toEqual([partialBox]);
   });
 });
