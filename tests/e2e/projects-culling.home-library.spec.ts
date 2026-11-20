@@ -743,7 +743,6 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await search.press('Enter');
 
   // The search reveal clears obstructing criteria when jumping back into the project detail.
-  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
   await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.moreFilters }).click();
   await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
   await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
@@ -768,14 +767,16 @@ test('both folder affordances state the bound their directory walk enforces', as
   const api = libraryApi(page);
 
   const project = await api.createProject('Folder Bounds');
-  await gotoProjects(page);
-  await openProjectDetail(page, project.id);
+  await page.locator('[data-hub-nav="recents"]').click();
 
   await expectTooltip(
     page,
     page.getByRole('button', { exact: true, name: 'Import folder' }),
     importFolderTooltip(),
   );
+
+  await gotoProjects(page);
+  await openProjectDetail(page, project.id);
 
   // "Add folder…" is Chromium-only and falls back to an honest refusal sentence
   // elsewhere. Pin the precondition rather than let this pass against the
