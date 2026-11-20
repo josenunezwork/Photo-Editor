@@ -3,10 +3,15 @@ import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { PlannerExecutableProfileError, verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
+/** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so valid planner repair requests are not refused before dispatch. */
+export const CODEX_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
+/** Abort a silent Codex CLI turn after this many ms with zero output bytes on stdout; distinct from the overall turn timeout so slow streaming models are never cut short. */
+export const CODEX_CLI_INACTIVITY_TIMEOUT_MS = 120_000;
 export const CODEX_CLI_PROFILE: CodexCliExecutableProfile = Object.freeze({ version: '0.162.1', versionLine: 'codex-cli 0.162.1', bytes: 246_642_624, sha256: '74c6a6d263f40d65f99c27a815275f5b4ed0bcc2baecc396b4cf3255498bdfc0' });
 export const CODEX_CLI_DEFAULT_EXECUTABLE = '/opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex';
 export const CODEX_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
@@ -62,7 +67,7 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
 }
 export function codexCliArguments(input: { model: string; effort: CodexCliEffort; serviceTier?: CodexCliServiceTier; workspace: string; schemaPath: string; lastMessagePath: string; imagePaths: readonly string[] }): string[] {
   const serviceTier = input.serviceTier ?? CODEX_CLI_DEFAULT_SERVICE_TIER;
-  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > 16 || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
+  if (!/^gpt-[a-z0-9.-]{1,80}$/.test(input.model) || !CODEX_CLI_EFFORTS.includes(input.effort) || !CODEX_CLI_SERVICE_TIERS.includes(serviceTier) || input.imagePaths.length > CODEX_CLI_MAX_IMAGES || !isAbsolute(input.workspace) || resolve(input.workspace) !== input.workspace) throw new Error('Invalid planner process configuration.');
   for (const path of [input.schemaPath, input.lastMessagePath, ...input.imagePaths]) {
     const rel = relative(input.workspace, path);
     if (!isAbsolute(path) || resolve(path) !== path || !rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Invalid planner workspace path.');
@@ -84,11 +89,13 @@ export function codexCliArguments(input: { model: string; effort: CodexCliEffort
   }
   return [...fixed, '--output-schema', input.schemaPath, '-o', input.lastMessagePath, ...input.imagePaths.flatMap(path => ['--image', path])];
 }
-export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'cleanup-uncertain' | null }
+export interface CodexProcessReceipt { readonly pid: number | null; readonly exitCode: number | null; readonly seconds: number; readonly stdoutBytes: number; readonly stderrBytes: number; readonly lastMessageBytes: number; readonly signalFailures: number; readonly groupAbsent: boolean; readonly workspaceRemoved: boolean; readonly retainedWorkspace: string | null; readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'last-message-limit' | 'aborted' | 'deadline' | 'inactivity' | 'cleanup-uncertain' | null }
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Set when a failed run's stream said the account's usage limit was reached; the stream itself is not returned. */ readonly usageLimited?: true }
-export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
+export interface CodexProcessInput { readonly executable: VerifiedClaudeExecutable; readonly model: string; readonly effort: CodexCliEffort; readonly serviceTier?: CodexCliServiceTier; readonly prompt: string; readonly schemaText: string; readonly images: readonly { name: string; bytes: Uint8Array }[]; readonly deadline: number; /** Maximum silence on stdout before treating the CLI as hung (default CODEX_CLI_INACTIVITY_TIMEOUT_MS). */ readonly inactivityTimeoutMs?: number; readonly onStart?: (pid: number) => unknown; readonly beforeDispatch?: () => void }
 export async function runCodexCliProcess(input: CodexProcessInput, signal: AbortSignal): Promise<CodexProcessResult> {
   active(signal, input.deadline);
+  const inactivityTimeoutMs = input.inactivityTimeoutMs ?? CODEX_CLI_INACTIVITY_TIMEOUT_MS;
+  if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) throw new Error('Invalid planner process configuration.');
   const start = performance.now();
   const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-'));
   let child: ReturnType<typeof spawn> | null = null;
@@ -96,11 +103,16 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
   let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
   let failure: CodexProcessReceipt['failure'] = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
   const chunks: Buffer[] = [];
   let lastMessage = Buffer.alloc(0), lastMessageBytes = 0;
   const stop = (reason: NonNullable<CodexProcessReceipt['failure']>) => {
     failure ??= reason;
     if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+  };
+  const armInactivity = () => {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => stop('inactivity'), inactivityTimeoutMs);
   };
   const abort = () => stop('aborted');
   const workEnd = input.deadline - 4000;
@@ -123,19 +135,25 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
     child = spawn(input.executable.path, args, { cwd: workspace, env: environment(), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null; absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
-    child.once('close', code => { exitCode = code; closed = true; });
+    child.once('close', code => { exitCode = code; closed = true; if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; } });
     child.once('error', () => stop('spawn-error'));
     child.stdin!.on('error', () => stop('stdin-error'));
-    child.stdout!.on('data', (chunk: Buffer) => { stdoutBytes += chunk.length; if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk)); });
+    child.stdout!.on('data', (chunk: Buffer) => {
+      if (chunk.length > 0 && failure === null) armInactivity();
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk));
+    });
     child.stderr!.on('data', (chunk: Buffer) => { stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit'); });
     signal.addEventListener('abort', abort, { once: true });
     timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
+    armInactivity();
     if (signal.aborted) abort(); else child.stdin!.end(input.prompt);
     while (!closed && failure === null && performance.now() < workEnd) await sleep(10);
     if (!closed && failure === null) stop('deadline');
   } catch { failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error'; }
   finally {
     if (timer) clearTimeout(timer);
+    if (inactivityTimer) clearTimeout(inactivityTimer);
     signal.removeEventListener('abort', abort);
     if (child) {
       if (pid !== null && !groupAbsent(pid)) {

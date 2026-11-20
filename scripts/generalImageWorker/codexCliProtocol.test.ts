@@ -39,7 +39,8 @@ describe('Codex stream admission', () => {
     expect(result.images.map(image => [image.name, Buffer.from(image.bytes).toString()])).toEqual([['image-01.png', 'abc'], ['image-02.png', 'def']]);
     expect(result.prompt).toContain('[Attached image 01 of 02: image-01.png]'); expect(result.prompt).toContain('[Attached image 02 of 02: image-02.png]');
     expect(() => projectCodexRequest({ ...request, shareEvidence: true, previews: [{ ...previews[0], dataUrl: 'data:image/gif;base64,YWJj' }] })).toThrow();
-    expect(() => projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]) })).toThrow();
+    expect(projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]) }).imageCount).toBe(17);
+    expect(() => projectCodexRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 18 }, () => previews[0]) })).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: 'codex-cli:image-count-limit' }));
   });
   it('projects the unmodified shared schema', () => { expect(projectCodexRequest(request).schemaText).toBe(JSON.stringify(prepareGeneralImageModelContract(request).schema)); });
 });

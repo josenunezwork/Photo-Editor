@@ -32,7 +32,11 @@ _rct_BLOCK = 262_144
 _rct_BAND_BLOCK = 65_536
 # Studio-white background / hole detection: exterior pixels with L* > _rct_WHITE_L and C* < _rct_WHITE_C mark a
 # studio-white backdrop; interior holes matching that range are excluded unless the surface itself is white (L* > _rct_WHITE_SURF_L).
+# On a chromatic surface, anti-aliased rim pixels with L* < _rct_WHITE_RIM_L and C* >= _rct_WHITE_RIM_C along the surface
+# hue stay eligible for unmixing/growth instead of being locked into white_bg; studio-white-bounded outer-edge growth
+# reaches up to _rct_WHITE_OUTER_GROW px over the full object height without crossing any white gap.
 _rct_WHITE_L, _rct_WHITE_C, _rct_WHITE_SURF_L = 90.0, 8.0, 88.0
+_rct_WHITE_RIM_L, _rct_WHITE_RIM_C, _rct_WHITE_OUTER_GROW = 96.0, 4.5, 12
 # How saturated a pixel is as a fraction of the surface's own saturation (0 neutral, 1 the surface's median). Below the
 # first value a pixel is a neutral detail on the surface, above the second it is the surface. Measured on a real product
 # photo, shade and highlights spread the surface from about 0.5 to 2, while labels, numerals and locks sit under 0.3
@@ -571,7 +575,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     # Only a hard mask has a stepped edge to move; a soft mask's own ramp is kept.
     refined = refine_edges and bool(_rct_np.isin(weight, (0.0, 1.0)).all())
     given = weight > 0.5
-    white_bg = _rct_studio_white_mask(image, given, visible, kept, max(grow_px, _rct_OUTER_OUT) + _rct_OUTER_RADIUS + 4) if exclude_white_holes else None
+    white_pad = max(grow_px, _rct_WHITE_OUTER_GROW if grow_px > 0 else 0, _rct_OUTER_OUT) + _rct_OUTER_RADIUS + 4
+    white_bg = _rct_studio_white_mask(image, given, visible, kept, white_pad) if exclude_white_holes else None
     white_holes = None
     white_holes_excluded = 0
     if white_bg is not None:
@@ -623,6 +628,30 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     axis = surface_chroma - 1.0 / 3.0
     chromatic = float(_rct_np.linalg.norm(axis)) >= _rct_MIN_SURFACE
     protect = keep_details and chromatic
+    # On chromatic surfaces over studio-white, warm anti-aliased rim pixels (e.g. vent cutout rims with L* 90-95 and
+    # C* >= 4.5 along the surface hue) must not be frozen as pure white background so edge growth and unmixing cover them.
+    if white_bg is not None and chromatic:
+        wb_idx = _rct_np.flatnonzero(white_bg.ravel())
+        if wb_idx.size:
+            wb_rgb = flat_rgb[wb_idx]
+            tinted = (wb_rgb.max(axis=-1).astype(_rct_np.int16) - wb_rgb.min(axis=-1).astype(_rct_np.int16)) >= 8
+            if tinted.any():
+                t_idx = wb_idx[tinted]
+                t_rgb = wb_rgb[tinted]
+                t_lab = _rct_lab(t_rgb)
+                t_off = _rct_chromaticity(_rct_linear(t_rgb)) - 1.0 / 3.0
+                t_sat = t_off @ axis / float(axis @ axis)
+                t_off_axis = _rct_np.linalg.norm(t_off - t_sat[..., None] * axis, axis=-1)
+                rim_drop = (t_lab[:, 0] < _rct_WHITE_RIM_L) & (_rct_np.hypot(t_lab[:, 1], t_lab[:, 2]) >= _rct_WHITE_RIM_C) & (t_sat >= _rct_DETAIL_BELOW) & (t_off_axis <= _rct_GROW_HUE)
+                if rim_drop.any():
+                    dropped = t_idx[rim_drop]
+                    white_bg.ravel()[dropped] = False
+                    if white_holes is not None:
+                        white_holes.ravel()[dropped] = False
+                    del dropped
+                del t_idx, t_rgb, t_lab, t_off, t_sat, t_off_axis, rim_drop
+            del wb_rgb, tinted
+        del wb_idx
 
     def surface_share(linear):
         if not protect:
@@ -689,6 +718,73 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             weight.ravel()[joined] = 1.0
             current.ravel()[joined] = True
             grown += int((~given.ravel()[joined]).sum())
+        # On a studio-white backdrop, white_bg walls off the background and any separate object across a white gap, so a
+        # full-height connected growth pass can safely close wider missed uprights and rim gaps up to _rct_WHITE_OUTER_GROW px.
+        if white_bg is not None and grow_px >= 4 and current.any():
+            rows, cols = _rct_np.flatnonzero(current.any(axis=1)), _rct_np.flatnonzero(current.any(axis=0))
+            pad = _rct_WHITE_OUTER_GROW + 2
+            y0, y1 = max(0, int(rows[0]) - pad), min(height, int(rows[-1]) + pad + 1)
+            x0, x1 = max(0, int(cols[0]) - pad), min(width, int(cols[-1]) + pad + 1)
+            cur_c = current[y0:y1, x0:x1]
+            blk_c = blocked[y0:y1, x0:x1]
+            env_c = _rct_ndi.binary_dilation(cur_c, structure=square, iterations=_rct_WHITE_OUTER_GROW) & ~cur_c & ~blk_c
+            ey, ex = _rct_np.nonzero(env_c)
+            if ey.size:
+                e_idx = (ey + y0) * width + (ex + x0)
+                e_ok = matches_surface(e_idx)
+                if e_ok.any():
+                    walk_c = cur_c.copy()
+                    walk_c[ey[e_ok], ex[e_ok]] = True
+                    labels, _ = _rct_ndi.label(walk_c, structure=square)
+                    touch = _rct_np.unique(labels[cur_c])
+                    touch = touch[touch > 0]
+                    if touch.size:
+                        reach_c = _rct_np.isin(labels, touch) & ~cur_c
+                        ry, rx = _rct_np.nonzero(reach_c)
+                        if ry.size:
+                            r_idx = (ry + y0) * width + (rx + x0)
+                            weight.ravel()[r_idx] = 1.0
+                            current.ravel()[r_idx] = True
+                            grown += int((~given.ravel()[r_idx]).sum())
+                            del r_idx
+                        del reach_c, ry, rx
+                    del walk_c, labels, touch
+                del e_idx, e_ok
+            # Fill any narrow non-white specular seam pixels enclosed after outer-edge growth and cover 2 px surface-hue
+            # rims (L* < 92) immediately bordering excluded studio-white holes.
+            cur_c = current[y0:y1, x0:x1]
+            filled_c = _rct_ndi.binary_fill_holes(cur_c)
+            enclosed_white_c = filled_c & white_bg[y0:y1, x0:x1]
+            if enclosed_white_c.any():
+                if white_holes is None:
+                    white_holes = _rct_np.zeros((height, width), bool)
+                white_holes[y0:y1, x0:x1] |= enclosed_white_c
+            seam_c = filled_c & ~cur_c & ~blk_c
+            if chromatic and enclosed_white_c.any():
+                vent_ring_c = _rct_ndi.binary_dilation(enclosed_white_c, structure=square, iterations=2) & _rct_ndi.binary_dilation(cur_c, structure=square, iterations=2) & ~cur_c & ~blk_c
+                seam_c = seam_c | vent_ring_c
+                del vent_ring_c
+            sy, sx = _rct_np.nonzero(seam_c)
+            if sy.size:
+                s_idx = (sy + y0) * width + (sx + x0)
+                if chromatic:
+                    s_rgb = flat_rgb[s_idx]
+                    s_lab = _rct_lab(s_rgb)
+                    s_off = _rct_chromaticity(_rct_linear(s_rgb)) - 1.0 / 3.0
+                    s_sat = s_off @ axis / float(axis @ axis)
+                    s_off_ax = _rct_np.linalg.norm(s_off - s_sat[..., None] * axis, axis=-1)
+                    s_ok = (s_lab[:, 0] < 92.0) & (s_sat >= _rct_DETAIL_BELOW) & (s_off_ax <= _rct_GROW_HUE)
+                    del s_rgb, s_lab, s_off, s_sat, s_off_ax
+                else:
+                    s_ok = matches_surface(s_idx)
+                if s_ok.any():
+                    sj = s_idx[s_ok]
+                    weight.ravel()[sj] = 1.0
+                    current.ravel()[sj] = True
+                    grown += int((~given.ravel()[sj]).sum())
+                    del sj
+                del s_idx, s_ok
+            del env_c, ey, ex, filled_c, enclosed_white_c, seam_c, sy, sx
         del current, blocked
     region = (weight >= 0.5) if kept is None else (weight >= 0.5) & ~kept
     if white_bg is not None:
