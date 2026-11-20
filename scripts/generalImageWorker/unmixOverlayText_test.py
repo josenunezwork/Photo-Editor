@@ -8,6 +8,7 @@ import tracemalloc
 import unittest
 
 import numpy as np
+from scipy import ndimage
 
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unmixOverlayText.py")
 
@@ -387,6 +388,101 @@ class UnmixOverlayTextTests(unittest.TestCase):
             unmix(composited, stroke, mode="unmix", base_rgba=clean)
         with self.assertRaises(ValueError):
             unmix(composited, stroke, base_rgba=clean)
+
+    def test_auto_mode_cleans_antialiased_stroke_rim_on_white_and_textured_grey_panels_strictly_inside_mask(self):
+        unmix = load_helper()
+        h, w = 320, 320
+        yy, xx = np.mgrid[0:h, 0:w]
+
+        # Build antialiased diagonal + horizontal red strokes (4x supersampled + Gaussian AA) with subtle
+        # compression-style chroma/luma ringing along the stroke boundary (as seen on real JPEG product photos).
+        hi = np.zeros((h * 4, w * 4), dtype=np.float32)
+        yy4, xx4 = np.mgrid[0:h * 4, 0:w * 4]
+        d1 = np.abs((yy4 - 160 * 4) * 0.65 + (xx4 - 160 * 4) * 0.76)
+        hi[(d1 < 14 * 4) & (xx4 > 65 * 4) & (xx4 < 255 * 4) & (yy4 > 65 * 4) & (yy4 < 255 * 4)] = 1.0
+        hi[(yy4 >= 100 * 4) & (yy4 < 126 * 4) & (xx4 >= 90 * 4) & (xx4 < 230 * 4)] = 1.0
+        aa_cov = ndimage.gaussian_filter(hi.reshape(h, 4, w, 4).mean(axis=(1, 3)), sigma=0.75)
+        alpha_map = np.clip(aa_cov * 0.64, 0.0, 0.64)
+        o = np.array([205.0, 68.0, 48.0], dtype=np.float64)
+
+        # Synthetic 4:2:0-style edge ringing impulses concentrated 2-4 px inside the stroke boundary
+        # (which 1/(1 - alpha) amplifies into a bright/dark/green rim unless cleaned).
+        core_stroke = aa_cov >= 0.85
+        inner_ring = core_stroke & ~ndimage.binary_erosion(core_stroke, iterations=4) & ndimage.binary_erosion(core_stroke, iterations=1)
+        rng = np.random.default_rng(19)
+        ring_impulse = np.zeros((h, w, 3), dtype=np.float64)
+        impulse_spots = inner_ring & (rng.random((h, w)) < 0.35)
+        signs = np.where(rng.random((h, w)) < 0.5, 1.0, -1.0)
+        ring_impulse[impulse_spots, 0] = signs[impulse_spots] * 5.0
+        ring_impulse[impulse_spots, 1] = signs[impulse_spots] * 9.0
+        ring_impulse[impulse_spots, 2] = -signs[impulse_spots] * 4.0
+
+        grown_mask = ndimage.binary_dilation(aa_cov > 0.02, iterations=6)
+        tight_mask = ndimage.binary_dilation(aa_cov > 0.02, iterations=1)
+        rim_eval = ndimage.binary_dilation(aa_cov > 0.05, iterations=2) & ~ndimage.binary_erosion(core_stroke, iterations=5)
+
+        # Case 1: Antialiased red text over an interior white panel (non-border-connected).
+        white_clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        white_clean[..., :3] = (88, 90, 94)
+        white_clean[30:290, 30:290, :3] = (246, 246, 246)
+        white_comp = white_clean.astype(np.float64)
+        white_comp[..., :3] = alpha_map[..., None] * o + (1.0 - alpha_map[..., None]) * white_comp[..., :3] + ring_impulse
+        white_u8 = np.round(np.clip(white_comp, 0, 255)).astype(np.uint8)
+        white_u8[..., 3] = 240
+
+        res_white = unmix(white_u8, grown_mask, mode="auto", overlay_color="red")
+        out_white = res_white["pixels"]
+        self.assertTrue(np.array_equal(out_white[~grown_mask], white_u8[~grown_mask]))
+        self.assertTrue(np.array_equal(out_white[..., 3], white_u8[..., 3]))
+        white_rim_err = np.abs(out_white[rim_eval, :3].astype(float) - white_clean[rim_eval, :3].astype(float)).mean(axis=-1)
+        self.assertLess(float(white_rim_err.mean()), 2.0)
+        self.assertLess(float(np.percentile(white_rim_err, 95)), 5.0)
+        # Tight mask must also leave every pixel outside overlay_mask byte-identical.
+        res_white_tight = unmix(white_u8, tight_mask, mode="auto", overlay_color="red")
+        self.assertTrue(np.array_equal(res_white_tight["pixels"][~tight_mask], white_u8[~tight_mask]))
+
+        # Case 2: Antialiased red text over a textured brushed-grey panel with fine grain.
+        grey_clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        panel_grad = 178.0 + 0.03 * (xx - 30) - 0.02 * (yy - 30)
+        grain = rng.normal(0.0, 2.0, size=(h, w)) + rng.normal(0.0, 1.2, size=(h, 1))
+        panel = (xx >= 30) & (xx < 290) & (yy >= 30) & (yy < 290)
+        for ch in range(3):
+            grey_clean[..., ch] = np.where(panel, np.round(np.clip(panel_grad + grain, 0, 255)), 255).astype(np.uint8)
+        grey_comp = grey_clean.astype(np.float64)
+        grey_comp[..., :3] = alpha_map[..., None] * o + (1.0 - alpha_map[..., None]) * grey_comp[..., :3] + ring_impulse
+        grey_u8 = np.round(np.clip(grey_comp, 0, 255)).astype(np.uint8)
+        grey_u8[..., 3] = 225
+
+        res_grey = unmix(grey_u8, grown_mask, mode="auto", overlay_color="red")
+        out_grey = res_grey["pixels"]
+        self.assertTrue(np.array_equal(out_grey[~grown_mask], grey_u8[~grown_mask]))
+        self.assertTrue(np.array_equal(out_grey[..., 3], grey_u8[..., 3]))
+        grey_rim_err = np.abs(out_grey[rim_eval, :3].astype(float) - grey_clean[rim_eval, :3].astype(float)).mean(axis=-1)
+        self.assertLess(float(grey_rim_err.mean()), 3.0)
+        self.assertLess(float(np.percentile(grey_rim_err, 95)), 7.0)
+        # No residual green/red chroma rim on the neutral grey panel.
+        grey_rim_chroma = np.abs(out_grey[rim_eval, :3].astype(float) - out_grey[rim_eval, :3].astype(float).mean(axis=-1, keepdims=True)).max(axis=-1)
+        self.assertLess(float(np.percentile(grey_rim_chroma, 95)), 3.0)
+        # Deep interior keeps fine brushed texture (not flat-filled).
+        deep_core = ndimage.binary_erosion(core_stroke, iterations=5)
+        hf_after = float(np.diff(out_grey[deep_core, 0].astype(float)).std())
+        self.assertGreater(hf_after, 1.5)
+        # Tight mask leaves every pixel outside overlay_mask byte-identical.
+        res_grey_tight = unmix(grey_u8, tight_mask, mode="auto", overlay_color="red")
+        self.assertTrue(np.array_equal(res_grey_tight["pixels"][~tight_mask], grey_u8[~tight_mask]))
+
+        # Case 3: Warm bronze panel beside a studio-white backdrop keeps its warm brown hue in mode="auto".
+        bronze_clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        bronze_clean[40:280, 120:280, :3] = (86, 62, 48)
+        bronze_comp = bronze_clean.astype(np.float64)
+        bronze_comp[..., :3] = alpha_map[..., None] * o + (1.0 - alpha_map[..., None]) * bronze_comp[..., :3]
+        bronze_u8 = np.round(np.clip(bronze_comp, 0, 255)).astype(np.uint8)
+        bronze_u8[..., 3] = 255
+        res_bronze = unmix(bronze_u8, grown_mask, mode="auto", overlay_color="red")
+        bronze_core = deep_core & (xx >= 140) & (xx < 260) & (yy >= 60) & (yy < 260)
+        bronze_rgb = res_bronze["pixels"][bronze_core, :3].astype(float)
+        self.assertGreater(float((bronze_rgb[..., 0] - bronze_rgb[..., 1]).mean()), 15.0)
+        self.assertGreater(float((bronze_rgb[..., 1] - bronze_rgb[..., 2]).mean()), 8.0)
 
 
 if __name__ == "__main__":
