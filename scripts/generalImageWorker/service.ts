@@ -53,6 +53,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_SERVICE_FAILU
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews, getVerifiedContinuationReview, copyVerifiedContinuationReview, bindVerifiedOverlayPlateReview, type RegisteredOutputOverlayPlates } from './workingInputReview';
+import { findDisallowedPostEditUnmixCall } from '@/lib/automation/generalImage/overlayTextGuard';
 import { appendOverlayPlateSummary, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { parseGeneralImageRepairActivationRequest } from '@/lib/automation/generalImage/repairInputProtocol';
@@ -2834,6 +2835,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(!currentRegion||!authorizationCurrent()||grant.working!==inputRegistry){send(response,409,{code:'working-input-unavailable'},origin);return;}
         }
         if(!authorizationCurrent()) { send(response,409,{code:'task-unavailable'},origin); return; }
+        if (
+          !child
+          && !parsed.method
+          && (grant.imageCalls > 0 || localRepair !== null)
+          && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])])
+        ) {
+          const disallowedUnmix = findDisallowedPostEditUnmixCall(parsed.program);
+          if (disallowedUnmix) {
+            await sendPacketOrJson(request, response, 200, {
+              kind: 'refused',
+              diagnostic: { stage: 'compile', code: 'invalid-result', exceptionClass: 'ValueError', programLine: disallowedUnmix.line },
+            }, origin);
+            return;
+          }
+        }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:pythonReference?parsed.assets.map(asset=>asset===references[0]?pythonReference.asset:asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;

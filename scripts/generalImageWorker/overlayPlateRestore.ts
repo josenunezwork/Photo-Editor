@@ -7,6 +7,7 @@
  * or label area is recovered. Keeps outside-mask pixels bit-exact and records compact telemetry
  * plus recovered plate rectangles for the critic review gate.
  */
+import { isOverlayTextRemovalIntent } from '@/lib/automation/generalImage/overlayTextGuard';
 import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -23,18 +24,9 @@ export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
 const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
-const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
-const OVERLAY_TEXT_REMOVAL_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|letters?|promo(?:tional)?|watermark|overlay|caption|typography)\b/i;
-
 /** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
 export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[]): boolean {
-  for (const raw of texts) {
-    if (typeof raw !== 'string') continue;
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    if (OVERLAY_TEXT_REMOVAL_RE.test(trimmed) && !ERASE_BACKGROUND_RE.test(trimmed)) return true;
-  }
-  return false;
+  return isOverlayTextRemovalIntent(texts);
 }
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */

@@ -233,4 +233,49 @@ describe('actual host and private registry local repair integration', () => {
     expect(snap.delivery).toBeNull();
     f.controller.dispose();
   });
+
+  it('refuses unmix_overlay_text(mode="auto") repair experiments after a successful image edit on overlay-text tasks and allows mode="plates" with base_rgba', async () => {
+    const f = await fixture(false);
+    const originalPropose = vi.mocked(f.worker.propose).getMockImplementation()!;
+    let repairProposals = 0;
+    const repairFeedbacks: string[] = [];
+    vi.mocked(f.worker.propose).mockImplementation(async (request, signal) => {
+      if (request.role === 'planner' && request.localRepairInput) {
+        repairProposals += 1;
+        repairFeedbacks.push(request.feedback);
+        if (repairProposals === 1) {
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            input: 'repair-integration',
+            program: "def edit(images, context):\n    r = unmix_overlay_text(images['source'], images['mask'][..., 3] > 0, mode='auto')\n    return {'pixels': r['pixels'], 'summary': 'bad', 'measurements': {}}",
+            explanation: 'Attempt auto unmix over edited result.',
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'experiment',
+          input: 'repair-integration',
+          program: "def edit(images, context):\n    r = unmix_overlay_text(images['source'], images['mask'][..., 3] > 0, mode='plates', base_rgba=images['REPAIR'])\n    return {'pixels': r['pixels'], 'summary': 'plates ok', 'measurements': {}}",
+          explanation: 'Composite recovered plates onto edited result.',
+          requirementIds: ['req-1'],
+        });
+      }
+      return originalPropose(request, signal);
+    });
+    await f.controller.start({
+      goal: 'Remove the red promotional text. Keep the mailbox unchanged.',
+      assets: [source, mask],
+      binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 10,
+      maxModelCostMicros: 8_000_000,
+    });
+    expect(repairProposals).toBe(2);
+    expect(repairFeedbacks[1]).toContain('mode="plates"');
+    expect(f.worker.experiment).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.worker.experiment).mock.calls[0]![0].program).toContain("mode='plates'");
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+    f.controller.dispose();
+  });
 });

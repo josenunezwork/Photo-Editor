@@ -447,6 +447,8 @@ def unmix_overlay_text(
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
+    if base_rgba is not None and mode != "plates":
+        raise ValueError("unmix_overlay_text with base_rgba only allows mode='plates'; never run mode='auto' or mode='unmix' over an edited result.")
     src = np.asarray(image_rgba)
     if src.ndim != 3 or src.shape[2] != 4 or src.dtype != np.uint8:
         raise ValueError("image_rgba must be uint8 HxWx4")

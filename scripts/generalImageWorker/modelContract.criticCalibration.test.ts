@@ -352,6 +352,7 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(plannerContract.turnGuidance).toContain('unmix_overlay_text');
     expect(plannerContract.turnGuidance).toContain('Run the bounded image-edit FIRST on the grown text mask');
     expect(plannerContract.turnGuidance).toContain('mode="plates"');
+    expect(plannerContract.turnGuidance).toContain('NEVER call unmix_overlay_text with mode="auto"');
     expect(plannerContract.turnGuidance).toContain('plateRects');
     expect(plannerContract.turnGuidance).toContain('clean_white_backdrop=True');
     expect(plannerContract.turnGuidance).toContain('hasDropShadow == 0');

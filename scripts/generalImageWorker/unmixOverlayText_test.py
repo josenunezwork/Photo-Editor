@@ -378,6 +378,16 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertEqual(clean_res["measurements"]["flatPanelLeveled"], 0)
         self.assertTrue(np.array_equal(clean_res["pixels"], clean))
 
+    def test_base_rgba_rejects_non_plates_modes(self):
+        unmix = load_helper()
+        clean, composited, stroke = make_scene_with_translucent_red()
+        with self.assertRaises(ValueError):
+            unmix(composited, stroke, mode="auto", base_rgba=clean)
+        with self.assertRaises(ValueError):
+            unmix(composited, stroke, mode="unmix", base_rgba=clean)
+        with self.assertRaises(ValueError):
+            unmix(composited, stroke, base_rgba=clean)
+
 
 if __name__ == "__main__":
     unittest.main()

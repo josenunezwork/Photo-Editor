@@ -156,6 +156,11 @@ import { instantiateGeneralImageMethodComposition, renderGeneralImageMethodPromp
 import type { GeneralImageMethodExecution } from '@/lib/automation/generalImage/methodTypes';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import {
+  POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK,
+  findDisallowedPostEditUnmixCall,
+  isOverlayTextRemovalIntent,
+} from '@/lib/automation/generalImage/overlayTextGuard';
 import { measureGeneralImageRegion, verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation, type GeneralImageTaskRegionState } from './generalImageRegionState';
@@ -4435,6 +4440,14 @@ export function createGeneralImageTaskController(
           if (!regionSelection?.isCurrent() || !sameGeneralImageCurrentRegionBase(bound, regionSelection.input)) { feedback = CURRENT_REGION_COPY.stale; continue; }
           workingBase = regionSelection.input.pixels;
           continuationParent = continuationReviews.capture({ candidate: parent, outputId: regionSelection.input.outputId, scopeDigest: regionSelection.input.scopeDigest, taskId: view.taskId!, intentEpoch: requestRevision, source, mask });
+        }
+        if (
+          paidImageCandidateIds.size > 0
+          && isOverlayTextRemovalIntent([view.goal, ...userDirections])
+          && findDisallowedPostEditUnmixCall(proposal.program) !== null
+        ) {
+          feedback = POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK;
+          continue;
         }
         if (proposal.input === 'repair-integration') {
           const context = workingContext(); const parent = localRepairParent(); const repair = repairCandidate();
