@@ -17,5 +17,6 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
     'provider-auth': 'The model service did not accept the engine’s key or sign-in.',
     'provider-rate-limited': 'The model service is busy or its usage limit was reached.',
     'provider-unavailable': 'The model service could not be reached or did not answer.',
+    'turn-deadline': 'The model turn reached its time limit before returning a reply.',
   } satisfies Record<GeneralImageModelRefusalCause, string>),
 });

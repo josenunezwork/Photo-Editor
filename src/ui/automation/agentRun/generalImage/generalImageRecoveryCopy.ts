@@ -49,11 +49,13 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
       'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',
       'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
+      'turn-deadline': 'Choose Try Again in a moment; if it keeps happening, narrow the request or choose another model.',
     },
-    /** The two retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
+    /** The retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
     modelRefusalFresh: {
       'provider-rate-limited': 'Wait a few minutes, then choose New Request.',
       'provider-unavailable': 'Choose New Request in a moment; if it keeps happening, check that the engine is still running.',
+      'turn-deadline': 'Choose New Request in a moment, or narrow the request.',
     },
     incomplete: 'Look over the result and what is still open, then add a direction or choose New Request.',
     /** A failed request whose Try Again would send exactly what its Start sent. */

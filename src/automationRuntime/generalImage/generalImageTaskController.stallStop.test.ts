@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import {
@@ -620,5 +621,107 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     // 1 region call + 4 experiment calls (EX1/EX2 on region-a, EX3/EX4 on region-b).
     expect(view.experiments).toBe(5);
     expect(view.candidates).toHaveLength(4);
+  });
+
+  it('stops with stalled-no-progress and delivers the best gated candidate after two planner repair-turn deadlines in one task', async () => {
+    let plannerTurn = 0;
+    let expIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-repair-deadlines',
+        runtime: 'ready' as const,
+        provider: 'agy-cli',
+        model: 'gemini-4-carbon-low',
+        providerReady: true,
+        modelRouting: {
+          ...GENERAL_IMAGE_TEST_POLICY,
+          plannerProvider: 'agy-cli' as const,
+          plannerAdapterRevision: 'agy-cli-acp-v1' as const,
+          maxRepairCallsPerTask: 10,
+        },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          // Turn 1 (routine): produces candidate-1 (gate PASS).
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return images  # pass 1',
+              explanation: 'Initial local pass.',
+              requirementIds: ['req-1'],
+            });
+          }
+          // Turn 2 (repair #1): hits turn-deadline -> controller retries once.
+          if (plannerTurn === 2) {
+            expect(request.routing.route).toBe('repair');
+            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+          }
+          // Turn 3 (repair #2): succeeds and produces candidate-2 (gate FAIL).
+          if (plannerTurn === 3) {
+            expect(request.routing.route).toBe('repair');
+            expect(request.feedback).toContain('timed out');
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return images  # pass 2',
+              explanation: 'Second local pass.',
+              requirementIds: ['req-1'],
+            });
+          }
+          // Turn 4 (repair #3): second repair-turn deadline in the same task -> stop immediately.
+          if (plannerTurn === 4) {
+            expect(request.routing.route).toBe('repair');
+            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+          }
+          throw new Error(`unexpected planner turn ${String(plannerTurn)}`);
+        }
+        return generalImageTestTurn(request, reviewProposal(request, {
+          summary: 'Needs further revision.',
+          issues: ['Contact shading incomplete.', 'Minor rim remains.'],
+        }, 'revise', true));
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: shadowProgressPixels(++expIndex),
+        report: { summary: `Pass ${expIndex}.`, measurements: {} },
+      })),
+      imageEdit: vi.fn(async () => { throw new Error('Image service is off.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate = vi.fn(async (cand: { id: string }) => cand.id === 'candidate-1'
+      ? { pass: true, failures: [], measured: ['de_p95'] }
+      : { pass: false, failures: ['product-drift'], measured: ['de_p95'] });
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'repair-deadlines-stop',
+      deliveryPolicy: { gate },
+    });
+
+    await controller.start({
+      goal: 'Make the edited photo look realistic.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 1_500_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+    expect(plannerTurn).toBe(4);
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.delivery).toMatchObject({
+      candidateId: 'candidate-1',
+      basis: 'best-effort',
+      stopReason: 'stalled-no-progress',
+      gate: { pass: true },
+    });
   });
 });

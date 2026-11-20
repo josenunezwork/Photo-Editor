@@ -364,4 +364,48 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
     expect(vi.mocked(runAgyCliProcess).mock.calls[0]![0].inactivityTimeoutMs).toBe(60_000);
   });
+
+  it('caps agy-cli repair turns at 240s by default, respects a lower turnTimeoutMs override, and reports refusalCause turn-deadline on deadline failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const repairRequest = turn('planner', 'repair');
+      const taskDeadline = Date.now() + 3_600_000;
+
+      // Default (turnTimeoutMs=300s) and higher --planner-turn-timeout-sec=600s both cap repair turns at 240s.
+      const t0 = performance.now();
+      await backend({ turnTimeoutMs: 600_000 }).propose(repairRequest, signal(), taskDeadline);
+      const repairDeadline600 = vi.mocked(runAgyCliProcess).mock.calls[0]![0].deadline;
+      expect(repairDeadline600 - t0).toBeGreaterThanOrEqual(239_000);
+      expect(repairDeadline600 - t0).toBeLessThanOrEqual(241_000);
+
+      // Routine turns still get the full configured 600s turnTimeoutMs.
+      vi.mocked(runAgyCliProcess).mockClear();
+      const t1 = performance.now();
+      await backend({ turnTimeoutMs: 600_000 }).propose(turn('planner', 'routine'), signal(), taskDeadline);
+      const routineDeadline600 = vi.mocked(runAgyCliProcess).mock.calls[0]![0].deadline;
+      expect(routineDeadline600 - t1).toBeGreaterThanOrEqual(599_000);
+      expect(routineDeadline600 - t1).toBeLessThanOrEqual(601_000);
+
+      // A lower --planner-turn-timeout-sec (e.g. 120s) overrides the 240s repair cap downward.
+      vi.mocked(runAgyCliProcess).mockClear();
+      const t2 = performance.now();
+      await backend({ turnTimeoutMs: 120_000 }).propose(repairRequest, signal(), taskDeadline);
+      const repairDeadline120 = vi.mocked(runAgyCliProcess).mock.calls[0]![0].deadline;
+      expect(repairDeadline120 - t2).toBeGreaterThanOrEqual(119_000);
+      expect(repairDeadline120 - t2).toBeLessThanOrEqual(121_000);
+
+      // Process deadline failure surfaces refusalCause: 'turn-deadline'.
+      vi.mocked(runAgyCliProcess).mockResolvedValueOnce({
+        stdout: new Uint8Array(),
+        receipt: { ...processReceipt, exitCode: null, failure: 'deadline' },
+      });
+      await expect(backend({ turnTimeoutMs: 600_000 }).propose(repairRequest, signal(), taskDeadline)).rejects.toMatchObject({
+        reason: 'provider-refused',
+        detail: 'agy-cli:process:deadline',
+        refusalCause: 'turn-deadline',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
