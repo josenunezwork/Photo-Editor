@@ -1,9 +1,15 @@
 export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
-  size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop', groupByProduct: 'Group by product',
+  size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
+  byProduct: 'By Product', groupByProduct: 'Group by product',
+  lookStates: {
+    'needs-check': 'Needs a check',
+    ready: 'Ready',
+    kept: 'Kept',
+  },
   details: (title: string) => `Photo details: ${title}`,
   select: (title: string) => `Select photo: ${title}`,
-  rename: 'Rename Photos', name: 'Display name', pattern: 'Name pattern',
+  rename: 'Rename Photos', renameOne: 'Rename Photo', renameMenu: 'Rename Photos…', name: 'Display name', pattern: 'Name pattern',
   patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
   save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',
   renamed: (count: number) => `${count} photo${count === 1 ? '' : 's'} renamed.`,

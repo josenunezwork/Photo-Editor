@@ -12,16 +12,22 @@ const version = (id: string): LibraryDocumentVersion => ({
 });
 
 describe('projectPhotoCardMeta', () => {
-  it('formats ordinary camera photographs as compact megapixels and small assets as dimensions', () => {
+  it('formats 12 MP+ camera photographs as compact megapixels and web/catalogue assets as pixel dimensions', () => {
     expect(projectPhotoCardMetaLine({ width: 6016, height: 4016 })).toBe('24 MP');
     expect(projectPhotoCardMetaLine({ width: 5792, height: 8688 })).toBe('50 MP');
+    expect(projectPhotoCardMetaLine({ width: 4000, height: 3000 })).toBe('12 MP');
+    expect(projectPhotoCardMetaLine({ width: 1000, height: 1000 })).toBe('1000 × 1000');
+    expect(projectPhotoCardMetaLine({ width: 525, height: 639 })).toBe('525 × 639');
+    expect(projectPhotoCardMetaLine({ width: 320, height: 320 })).toBe('320 × 320');
     expect(projectPhotoCardMetaLine({ width: 320, height: 240 })).toBe('320 × 240');
     expect(projectPhotoCardMetaLine({ width: 0, height: 0 })).toBeNull();
   });
 
-  it('appends saved version counts on the single metadata line and spells full dimensions in the tooltip', () => {
+  it('appends saved version counts on the single metadata line and hides V<n> when look-kept', () => {
     const item = { title: 'watch-0', width: 6016, height: 4016, versions: [version('1')] };
     expect(projectPhotoCardMetaLine(item)).toBe('24 MP · V2');
+    expect(projectPhotoCardMetaLine(item, { hideVersion: true })).toBe('24 MP');
+    expect(projectPhotoCardMetaLine({ width: 1000, height: 1000, versions: [version('1')] }, { hideVersion: true })).toBe('1000 × 1000');
     expect(projectPhotoCardTooltip(item)).toBe('watch-0 · 6016 × 4016 px · 2 saved versions');
   });
 

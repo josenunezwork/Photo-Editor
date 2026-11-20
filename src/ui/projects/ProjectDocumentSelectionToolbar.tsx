@@ -1,4 +1,5 @@
-import * as Popover from '@radix-ui/react-popover';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useRef, useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -12,6 +13,9 @@ const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] d
 const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
 const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
 const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
+const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
+const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const MENU_SEPARATOR = 'my-1 h-px bg-border';
 
 /**
  * Selection mode toggle in the project page's filter row. The toolbar below
@@ -38,7 +42,6 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onAddToProject: (opener: HTMLButtonElement) => void;
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
-  const [rating, setRating] = useState('clear');
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const suppressCloseFocusRef = useRef(false);
@@ -50,10 +53,10 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     setActionsOpen(false);
     action();
   };
-  const runOverlayAction = (action: (opener: HTMLButtonElement) => void, fallback: HTMLButtonElement) => {
+  const runOverlayAction = (action: (opener: HTMLButtonElement) => void) => {
     suppressCloseFocusRef.current = true;
     setActionsOpen(false);
-    action(actionsTriggerRef.current ?? fallback);
+    if (actionsTriggerRef.current) action(actionsTriggerRef.current);
   };
   return <div className="sticky -top-4 z-20 -mx-1 bg-app px-1 pb-1 pt-1.5" data-project-selection-sticky="true">
     <section aria-label={COPY.select} className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-border bg-panel px-2 py-1 shadow-sm shadow-black/20" data-project-selection-bar="true">
@@ -78,32 +81,88 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         {onMakeConsistent ? <button aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
           className={BUTTON + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} data-project-selection-methods="true"
           disabled={unavailable} onClick={() => { if (!needsMorePhotos) onMakeConsistent(); }} type="button">{PROJECT_METHODS_LAUNCH}</button> : null}
-        <Popover.Root open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>
-        <Popover.Trigger asChild><button className={BUTTON} ref={actionsTriggerRef} type="button" disabled={unavailable}>{COPY.actions}</button></Popover.Trigger>
-        <Popover.Portal><Popover.Content align="end" className="z-40 flex max-w-lg flex-wrap gap-2 rounded border border-border bg-panel-raised p-3 shadow-xl"
-          onCloseAutoFocus={event => {
-            if (suppressCloseFocusRef.current) {
-              event.preventDefault();
-              suppressCloseFocusRef.current = false;
-            }
-          }}>
-        <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(() => onRename(), event.currentTarget)} type="button">{PROJECT_GRID_COPY.rename}</button>
-        <button className={BUTTON} disabled={unavailable || !canExport} onClick={event => runOverlayAction(onOpenSelected, event.currentTarget)} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.launch}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(onCreateProject, event.currentTarget)} type="button">{PROJECT_SUBSET_COPY.launch}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(onAddToProject, event.currentTarget)} type="button">{PROJECT_COLLECTION_APPEND_COPY.launch}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={event => runOverlayAction(() => onCull(), event.currentTarget)} type="button">{COPY.cull}</button>
-        <button className={BUTTON} disabled={unavailable || !canExport} onClick={() => runInlineAction(onExport)} type="button">{COPY.export}</button>
-        <select aria-label={COPY.rating} className={BUTTON} disabled={unavailable} onChange={event => setRating(event.currentTarget.value)} value={rating}>
-          <option value="clear">{COPY.unrated}</option>
-          {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{COPY.ratingValue(value)}</option>)}
-        </select>
-        <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onRating(rating === 'clear' ? null : Number(rating)))} type="button">{COPY.applyRating}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('pick'))} type="button">{COPY.pick}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag('reject'))} type="button">{COPY.reject}</button>
-        <button className={BUTTON} disabled={unavailable} onClick={() => runInlineAction(() => onFlag(null))} type="button">{COPY.clearFlag}</button>
-        {onClearProductDetails ? <button className={BUTTON} data-project-selection-clear-product="true" disabled={unavailable} onClick={() => runInlineAction(onClearProductDetails)} type="button">{COPY.clearProductDetails}</button> : null}
-        <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={event => runOverlayAction(() => onRemove(), event.currentTarget)} type="button">{COPY.remove}</button>
-        </Popover.Content></Popover.Portal></Popover.Root>
+        <button className={BUTTON} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
+        <DropdownMenu.Root modal={false} open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>
+          <DropdownMenu.Trigger asChild>
+            <button className={BUTTON + ' inline-flex items-center gap-1'} disabled={unavailable} ref={actionsTriggerRef} type="button">
+              {COPY.actions}
+              <ChevronDown aria-hidden="true" className="h-3 w-3" />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" className={MENU_CONTENT} sideOffset={4}
+              onCloseAutoFocus={event => {
+                if (suppressCloseFocusRef.current) {
+                  event.preventDefault();
+                  suppressCloseFocusRef.current = false;
+                }
+              }}>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
+                {PROJECT_SNAPSHOT_OPEN_COPY.launch}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onCull())}>
+                {COPY.cull}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onRename())}>
+                {PROJECT_GRID_COPY.renameMenu}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={MENU_SEPARATOR} />
+              <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger className={MENU_ITEM} disabled={unavailable}>
+                  <span>{COPY.flagSubmenu}</span>
+                  <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent className={MENU_CONTENT} sideOffset={4}>
+                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('pick'))}>
+                      {COPY.pick}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag('reject'))}>
+                      {COPY.reject}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onFlag(null))}>
+                      {COPY.clearFlag}
+                    </DropdownMenu.Item>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+              <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger className={MENU_ITEM} disabled={unavailable}>
+                  <span>{COPY.ratingSubmenu}</span>
+                  <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-secondary" />
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent className={MENU_CONTENT} sideOffset={4}>
+                    <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runInlineAction(() => onRating(null))}>
+                      {COPY.unrated}
+                    </DropdownMenu.Item>
+                    {[1, 2, 3, 4, 5].map(value => (
+                      <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} key={value} onSelect={() => runInlineAction(() => onRating(value))}>
+                        {COPY.ratingValue(value)}
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+              {onClearProductDetails ? (
+                <DropdownMenu.Item className={MENU_ITEM} data-project-selection-clear-product="true" disabled={unavailable} onSelect={() => runInlineAction(onClearProductDetails)}>
+                  {COPY.clearProductDetails}
+                </DropdownMenu.Item>
+              ) : null}
+              <DropdownMenu.Separator className={MENU_SEPARATOR} />
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onCreateProject)}>
+                {PROJECT_SUBSET_COPY.launch}
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(onAddToProject)}>
+                {PROJECT_COLLECTION_APPEND_COPY.launch}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className={MENU_SEPARATOR} />
+              <DropdownMenu.Item className={MENU_ITEM + ' hover:text-danger data-[highlighted]:text-danger'} disabled={unavailable} onSelect={() => runOverlayAction(() => onRemove())}>
+                {COPY.remove}
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div> : null}
       {onMakeConsistent && needsMorePhotos ? <p className="basis-full text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</p> : null}
     </section>

@@ -326,7 +326,7 @@ describe('project grid windowing with 2,000 photos', () => {
 
   it('reveals a far photo after View Versions clears a filter and reports success only once its panel mounts', async () => {
     const version = { id: 'version-1', savedAt: Date.UTC(2026, 8, 26, 12, 0, 0), tileDocumentId: 'ver-tile-1', estimatedBytes: 1024, revisionAtSave: 1, title: 'Retouched' };
-    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, versions: [version] } : ref);
+    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, lastOpenedAt: 1, versions: [version] } : ref);
     renderLargeProject(docs);
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'Product 1800' } });
@@ -351,7 +351,7 @@ describe('project grid windowing with 2,000 photos', () => {
 
   it('mounts the versions panel after Restore Version View Versions clears a filter, and fails closed if unmountable', async () => {
     const version = { id: 'version-1', savedAt: Date.UTC(2026, 8, 26, 12, 0, 0), tileDocumentId: 'ver-tile-1', estimatedBytes: 1024, revisionAtSave: 1, title: 'Retouched' };
-    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, versions: [version] } : ref);
+    const docs = photos().map(ref => ref.id === 'ref-1800' ? { ...ref, lastOpenedAt: 1, versions: [version] } : ref);
     const restore = vi.fn().mockRejectedValueOnce(new Error('Restore write failed.'));
     useLibraryStore.setState({ restoreDocumentVersion: restore });
     const user = userEvent.setup();

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
@@ -130,7 +131,7 @@ it('renders product rows and Not grouped as a read-only view, flags inconsistent
 
   expect(doorRow.getAttribute('data-product-family-framed-differently')).toBe('true');
   expect(lockerRow.getAttribute('data-product-family-framed-differently')).toBeNull();
-  expect(within(notGroupedRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
+  expect(within(notGroupedRow).getByText(shortenName('67-band-room-installation.jpg', 26))).toBeTruthy();
   expect(within(notGroupedRow).getByText('99-lone-custom-item.jpg')).toBeTruthy();
 
   // Make These Consistent… appears on the 3-photo family and is omitted on the 2-photo family.
@@ -601,4 +602,45 @@ it('passes only real non-placeholder photos to Make These Consistent and matches
   await user.click(within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') }));
   expect(onMakeFamilyConsistent).toHaveBeenCalledTimes(1);
   expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([real1, real2, real3]);
+});
+
+it('shows per-photo look state pills, compact dimensions, and middle-truncated titles on grouped tiles', () => {
+  const kept: LibraryDocumentRef = {
+    ...makePhoto('k1', '63-S-54368TN-standard-metal-locker_f2', 1000, 1000),
+    versions: [{ id: 'v1', tileDocumentId: 'old-1', savedAt: 1, estimatedBytes: 512, revisionAtSave: 1 }],
+  };
+  const ready = makePhoto('r1', '63-S-54368TN-standard-metal-locker_f3', 1000, 1000);
+  const check = makePhoto('c1', '67-band-room-installation-scene', 525, 639);
+  vi.mocked(cachedProductShape).mockReturnValue(null);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+
+  render(
+    <ProjectProductFamiliesGrid
+      lookStates={new Map([['k1', 'kept'], ['r1', 'ready'], ['c1', 'needs-check']])}
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={[kept, ready, check]}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={true}
+      tileSize={{ width: 168, height: 168 }}
+      working={false}
+    />,
+  );
+
+  expect(document.querySelector('[data-project-doc-tile="k1"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
+  expect(document.querySelector('[data-project-doc-tile="r1"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+  expect(document.querySelector('[data-project-doc-tile="c1"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
+  expect(document.querySelector('[data-project-doc-meta="k1"]')?.textContent).toBe('1000 × 1000');
+  expect(document.querySelector('[data-project-doc-meta="c1"]')?.textContent).toBe('525 × 639');
+  const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
+  expect(titleButton.textContent).toBe(shortenName(kept.title, 26));
+  expect(titleButton.textContent).toContain('_f2');
+  expect(titleButton.getAttribute('title')).toContain(kept.title);
 });

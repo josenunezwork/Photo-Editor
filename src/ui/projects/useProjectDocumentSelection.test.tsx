@@ -70,7 +70,8 @@ it('clears product details on selected photos through Selection Actions and rest
   const { loadProject, saveProject } = await import('@/lib/library/libraryDb');
   const { useLibraryStore } = await import('@/state/libraryStore');
   const { useEditorStore } = await import('@/state/editorStore');
-  const { fireEvent, render, screen } = await import('@testing-library/react');
+  const { render, screen } = await import('@testing-library/react');
+  const userEvent = (await import('@testing-library/user-event')).default;
   const { ProjectDocumentSelectionToolbar } = await import('./ProjectDocumentSelectionToolbar');
   const { PROJECT_DOCUMENT_SELECTION_COPY } = await import('./projectDetailCopy');
 
@@ -131,8 +132,9 @@ it('clears product details on selected photos through Selection Actions and rest
     />,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-  fireEvent.click(await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+  await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearProductDetails }));
 
   await vi.waitFor(() => expect(result.current.result).not.toBeNull());
   expect(result.current.result!.outcomes.map(o => o.status)).toEqual(['changed', 'no-op']);

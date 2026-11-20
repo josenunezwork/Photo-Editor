@@ -16,6 +16,11 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { shortenName } from '@/lib/shell/copyFormat';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -66,7 +71,7 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
-import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT } from './projectMethodsRequest';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
@@ -179,7 +184,7 @@ beforeEach(() => {
 describe('Project Detail view controls', () => {
   it('keeps thumbnail settings behind View and restores them on return', async () => {
     const user = userEvent.setup();
-    const shown = project();
+    const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
     const current = renderDetail(shown);
     expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: PROJECT_GRID_COPY.square })).toBeNull();
@@ -303,7 +308,7 @@ describe('Project Detail import ownership', () => {
     try {
       renderDetail(project('project-1', []));
       if (route === 'picker') {
-        await chooseProjectOption(userEvent.setup(), 'Add folder…');
+        await chooseProjectOption(userEvent.setup(), PROJECT_DETAIL_COPY.addFolder);
       } else {
         getHandle.mockResolvedValueOnce(directory);
         dropOnDetail('project-1');
@@ -389,7 +394,7 @@ describe('Project Detail import ownership', () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    await chooseProjectOption(user, 'Add files…');
+    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
     fireEvent.change(input, { target: { files: [new File(['pixels'], 'portrait.png', { type: 'image/png' })] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
 
@@ -604,7 +609,7 @@ describe('Project Detail fallback picker intent', () => {
     fireEvent.change(input, { target: { files: [file] } });
     expect(ingest).not.toHaveBeenCalled();
 
-    await chooseProjectOption(user, 'Add files…');
+    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
@@ -626,7 +631,7 @@ describe('Project Detail fallback picker intent', () => {
   it('rejects a late file selection after the shown project changes', async () => {
     const user = userEvent.setup();
     const rendered = renderDetail(project('project-1', []));
-    await chooseProjectOption(user, 'Add files…');
+    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
 
     const next = project('project-2', []);
     act(() => { useLibraryStore.setState({ projects: [next] }); });
@@ -654,12 +659,14 @@ describe('Project Detail title row and Options', () => {
     const options = screen.getByRole('button', { name: 'Project options' });
     const back = screen.getByRole('button', { name: 'Back to all projects' });
     const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });
+    const exportPhotos = container.querySelector<HTMLButtonElement>('[data-project-export-photos]');
     const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
     // Agentic builds end the row with the image engine status; it is not one of the project's own actions.
-    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, methods, options].includes(element as HTMLButtonElement));
+    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, exportPhotos, methods, options].includes(element as HTMLButtonElement));
     expect(title.parentElement!.lastElementChild === options || !row.includes(title.parentElement!.lastElementChild!)).toBe(true);
 
-    expect(row).toEqual(count ? [back, title, add, resume, methods, options] : [back, title, add, options]);
+    expect(row).toEqual(count ? [back, title, add, exportPhotos, methods, options] : [back, title, add, options]);
+    expect(resume).toBeNull();
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
     expect(row.filter(element => element.classList.contains('bg-action'))).toEqual([count ? methods : add]);
     if (count > 0 && count < 3) {
@@ -913,9 +920,12 @@ describe('photo manager grid', () => {
     });
     useLibraryStore.setState({ projects: [shown], setDocumentFlag: flag, setDocumentsMark, undoDocumentsMark });
     writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: true });
+    const user = userEvent.setup();
     renderDetail(shown);
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledWith('project-1', ['ref-1', 'ref-2'], { field: 'flag', value: 'pick' }));
     expect(setDocumentsMark).toHaveBeenCalledTimes(1);
     expect(flag).not.toHaveBeenCalled();
@@ -1277,7 +1287,9 @@ describe('photo manager grid', () => {
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => {
       expect(setDocumentsMark).toHaveBeenCalledWith(shown.id, ['d-small-1', 'd-small-2', 'l-small-1'], { field: 'flag', value: 'pick' });
     });
@@ -1343,7 +1355,9 @@ describe('photo manager grid', () => {
 
     await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
 
@@ -1412,4 +1426,172 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
   dropOnDetail('project-1');
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   expect(showToast).not.toHaveBeenCalled();
+});
+
+it('shows per-photo look state pills, compact dimensions, middle-truncated titles, auto-square, and the direct By Product toggle', async () => {
+  const docs: LibraryDocumentRef[] = [
+    {
+      ...versionedDocument(),
+      id: 'p-kept',
+      title: '63-S-54368TN-standard-metal-locker_f2',
+      width: 1000,
+      height: 1000,
+      source: { kind: 'snapshot', tileDocumentId: 'head-kept', fidelity: 'editable' },
+    },
+    {
+      ...versionedDocument(),
+      id: 'p-ready',
+      title: '63-S-54368TN-standard-metal-locker_f3',
+      width: 1000,
+      height: 1000,
+      versions: [],
+      source: { kind: 'snapshot', tileDocumentId: 'head-ready', fidelity: 'editable' },
+    },
+    {
+      ...versionedDocument(),
+      id: 'p-check',
+      title: '67-band-room-installation',
+      width: 525,
+      height: 639,
+      versions: [],
+      source: { kind: 'snapshot', tileDocumentId: 'head-check', fidelity: 'editable' },
+    },
+  ];
+  const shown = project('project-1', docs);
+  const job = {
+    id: 'look-job-1',
+    status: 'succeeded',
+    updatedAt: 200,
+    plan: {
+      kind: PROJECT_METHOD_JOB_KIND,
+      recipeId: 'look-1',
+      recipeVersion: 1,
+      target: { kind: 'project', projectId: shown.id },
+      projectMethod: {
+        projectCreatedAt: shown.createdAt,
+        targets: docs.map(doc => ({ documentRefId: doc.id })),
+      },
+    },
+  } as unknown as AutomationJobRecord;
+  const items = [
+    { ordinal: 0, documentRefId: 'p-kept', status: 'succeeded', startedAt: 150, methodKeep: { state: 'kept', publication: { headTileDocumentId: 'head-kept' } } },
+    { ordinal: 1, documentRefId: 'p-ready', status: 'succeeded', startedAt: 150, methodResult: { resultId: 'res-ready' } },
+    { ordinal: 2, documentRefId: 'p-check', status: 'skipped', startedAt: 150, error: { code: 'needs-check', message: 'Needs review' } },
+  ] as unknown as AutomationJobItem[];
+  const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+  useAutomationJobsStore.setState({ jobs: [job] });
+  useLibraryStore.setState({ projects: [shown] });
+
+  try {
+    const view = renderDetail(shown);
+    await waitFor(() => {
+      expect(document.querySelector('[data-project-doc-tile="p-kept"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
+      expect(document.querySelector('[data-project-doc-tile="p-ready"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+      expect(document.querySelector('[data-project-doc-tile="p-check"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
+    });
+
+    // Look-kept tile replaces V<n> with the Kept pill while showing compact pixel dimensions.
+    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000');
+    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639');
+    const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
+    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 26));
+    expect(keptTitle.textContent).toContain('_f2');
+
+    // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).
+    const firstTileFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
+    expect(firstTileFrame.style.aspectRatio).toBe('1 / 1');
+
+    // Direct By Product toggle sits in the filter bar beside View.
+    const byProduct = screen.getByRole('button', { name: PROJECT_GRID_COPY.byProduct });
+    expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
+    expect(byProduct.getAttribute('aria-pressed')).toBe('false');
+
+    // Explicit user preference overrides auto-square.
+    view.unmount();
+    writeProjectGridView(shown.id, { square: false });
+    renderDetail(shown);
+    const overriddenFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
+    expect(overriddenFrame.style.aspectRatio).toBe('');
+  } finally {
+    listItemsSpy.mockRestore();
+    useAutomationJobsStore.setState({ jobs: [] });
+  }
+});
+
+it('opens the unified export dialog from Export Photos and Export Shown with project scope options', async () => {
+  const user = userEvent.setup();
+  const docs: LibraryDocumentRef[] = [
+    { ...versionedDocument(), id: 'e1', title: 'locker-1', width: 1000, height: 1000 },
+    { ...versionedDocument(), id: 'e2', title: 'locker-2', width: 1000, height: 1000, versions: [] },
+  ];
+  const shown = project('export-proj', docs);
+  const actions = { showToast: vi.fn() } as unknown as CanvasActions;
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown, actions);
+
+  await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
+  const projectDialog = await screen.findByRole('dialog', { name: 'Export Photos' });
+  expect(within(projectDialog).getByRole('combobox', { name: 'Photos to include' }).textContent).toContain('All photos (2)');
+  await user.click(within(projectDialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Export Photos' })).toBeNull());
+
+  // Filtering and clicking Export Shown routes through the same batch export review dialog.
+  fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'locker-1' } });
+  await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!);
+  const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
+  expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
+});
+
+it('removes empty/unopened traps, hides storage jargon in tile details, and force-closes Make These Consistent tooltip when open', async () => {
+  const user = userEvent.setup();
+  const emptyView = renderDetail(project('empty-clean', []));
+  // Empty project hides the lonely Select Documents toggle and omits Add “No document”.
+  expect(screen.queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.select })).toBeNull();
+  expect(screen.queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos })).toBeNull();
+  expect(screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  expect(document.querySelector('[data-project-add-current]')).toBeNull();
+  expect(screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFiles })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolderName })).toBeTruthy();
+  expect(screen.getByRole('menuitem', { name: new RegExp(PROJECT_DETAIL_COPY.backupProjectName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u') })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  emptyView.unmount();
+
+  // Populated project with a previously opened photo shows Continue This Project, Check Set…, and clean tile details.
+  const openedRef: LibraryDocumentRef = {
+    ...versionedDocument(),
+    id: 'opened-1',
+    title: '61362GY-A_f1',
+    width: 1000,
+    height: 1000,
+    lastOpenedAt: 500,
+    source: { kind: 'snapshot', tileDocumentId: 'head-1', fidelity: 'editable' },
+  };
+  const shown = project('populated-clean', [openedRef, { ...versionedDocument(), id: 'p2', title: 'p2' }, { ...versionedDocument(), id: 'p3', title: 'p3' }]);
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown);
+
+  expect(screen.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeTruthy();
+  const checkButton = screen.getByRole('button', { name: PROJECT_DETAIL_COPY.check });
+  await user.hover(checkButton);
+  expect(await screen.findByRole('tooltip', { name: PROJECT_DETAIL_COPY.checkTooltip })).toBeTruthy();
+  await user.unhover(checkButton);
+
+  // Tile details popover uses singular Rename Photo, dimensionText, Open in Editor, and omits Editable / Legacy snapshot.
+  await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(openedRef.title) }));
+  const details = document.querySelector<HTMLElement>('[data-project-doc-details="opened-1"]')!;
+  expect(within(details).getByRole('button', { name: PROJECT_GRID_COPY.renameOne })).toBeTruthy();
+  expect(within(details).getByText('1000 × 1000 px · 1 layer')).toBeTruthy();
+  expect(within(details).getByText(PROJECT_OPEN_SESSION_COPY.savedSource)).toBeTruthy();
+  expect(details.textContent).not.toContain('Editable');
+  expect(details.textContent).not.toContain('Legacy snapshot');
+  expect(details.querySelector('[data-project-doc-fidelity]')).toBeNull();
+  await user.keyboard('{Escape}');
+
+  // Hovering Make These Consistent opens its tooltip, and clicking immediately closes the tooltip when the modal opens.
+  const methodsButton = screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH });
+  await user.hover(methodsButton);
+  expect(await screen.findByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeTruthy();
+  await user.click(methodsButton);
+  await waitFor(() => expect(screen.queryByRole('tooltip', { name: PROJECT_METHODS_LAUNCH_HINT })).toBeNull());
 });
