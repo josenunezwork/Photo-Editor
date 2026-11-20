@@ -3,6 +3,7 @@ import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefini
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
+  type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodLogos,
   type GeneralImageMethodMarginText,
   type GeneralImageMethodWhenTooSmall,
@@ -24,6 +25,7 @@ export interface HandBuiltMethodSettings {
   readonly whenTooSmall?: GeneralImageMethodWhenTooSmall;
   readonly keepSizeMinFill?: number;
   readonly marginText?: GeneralImageMethodMarginText;
+  readonly capabilities?: readonly GeneralImageMethodCapabilityBinding[];
 }
 export const HAND_BUILT_SIZES = {
   'square-1200': { width: 1200, height: 1200 },
@@ -108,6 +110,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
           ? { keepSizeMinFill: KEEP_SIZE_MIN_FILL }
           : {}),
       ...(settings.marginText !== undefined ? { marginText: settings.marginText } : {}),
+      ...(settings.capabilities?.length ? { capabilities: settings.capabilities } : {}),
     },
   });
   if (!definition) throw new Error('The on-device method could not be built.');
@@ -138,5 +141,6 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
     ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
     ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}),
     ...(d.artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: d.artifact.keepSizeMinFill } : {}),
-    ...(d.artifact.marginText !== undefined ? { marginText: d.artifact.marginText } : {}) };
+    ...(d.artifact.marginText !== undefined ? { marginText: d.artifact.marginText } : {}),
+    ...(d.artifact.capabilities?.length ? { capabilities: d.artifact.capabilities } : {}) };
 }

@@ -114,3 +114,37 @@ it('stores approved marginText templates in looks, leaves default looks without 
   }
   expect(handBuiltSettingsOf(approvedLook)?.marginText).toEqual(approved);
 });
+
+it('preserves bound capabilities across handBuiltSettingsOf and handBuiltMethodVersion when editing settings or renaming', async () => {
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const cap = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-hold-kits',
+    name: 'Hold kits',
+    sentence: 'Hold multi-piece hardware kits for review.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits: { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 },
+    source: 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }',
+    proofDigest: '5'.repeat(64),
+  });
+
+  const withCap = await handBuiltMethodVersion({ ...settings, capabilities: [cap] });
+  expect(withCap.definition.schema).toBe('general-image-method-v6');
+  if (withCap.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  expect(withCap.definition.artifact.capabilities).toEqual([cap]);
+
+  const readBack = handBuiltSettingsOf(withCap);
+  expect(readBack?.capabilities).toEqual([cap]);
+
+  // Editing margin / background / name from read-back settings retains the bound capability.
+  const edited = await handBuiltMethodVersion({ ...readBack!, name: 'Renamed Studio', margin: 0.12, background: '#f5f5f5' });
+  expect(edited.definition.schema).toBe('general-image-method-v6');
+  if (edited.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  expect(edited.definition.name).toBe('Renamed Studio');
+  expect(edited.definition.artifact.capabilities).toEqual([cap]);
+});
