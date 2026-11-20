@@ -9,6 +9,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PRIMARY } from './projectMethodsStyles';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn());
@@ -85,8 +86,9 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
   // Nothing is left to put back, so the menu has nothing to offer.
   expect(footer.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
-  // Keep All never includes undone results; each can be kept again only from its own card.
-  expect(footer.getByRole('button', { name: COPY.keepPassing(0) }).hasAttribute('disabled')).toBe(true);
+  // Keep All never includes undone results, so Keep All Ready (0) is hidden and Done becomes primary; each card keeps its own Keep.
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
+  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
 });

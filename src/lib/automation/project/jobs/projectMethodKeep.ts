@@ -71,11 +71,13 @@ export async function checkUndoneProjectMethodSource(project: LibraryProject | n
 /** Called only by the person's Keep action; a run or sample approval never calls this function. */
 export async function keepProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   onResult?: (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>,
-  mode: 'card' | 'ready-only' = 'card'): Promise<ProjectMethodKeepOutcome[]> {
+  mode: 'card' | 'ready-only' = 'card',
+  shouldStop?: () => boolean): Promise<ProjectMethodKeepOutcome[]> {
   const selected = [...ordinals];
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   const outcomes: ProjectMethodKeepOutcome[] = [];
   for (const ordinal of selected) {
+    if (shouldStop?.()) break;
     const outcome = await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const,
       () => keepOne(jobId, ordinal, ports, mode === 'ready-only'));
     outcomes.push(outcome);
