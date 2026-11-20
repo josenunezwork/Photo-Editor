@@ -1787,7 +1787,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           useLibraryStore.getState().selectHubProject(projectScopeId);
           useEditorStore.getState().setHubOpen(true);
         } : undefined}
-        projectSetLabel={availableSet.label}
+        projectSetLabel={askSet.view.open || projectScopeId ? null : availableSet.label}
         projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}

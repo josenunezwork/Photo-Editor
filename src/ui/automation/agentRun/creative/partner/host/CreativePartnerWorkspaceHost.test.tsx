@@ -2704,16 +2704,15 @@ it('updates Ask’s selection label live when the grid selection shrinks without
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
   expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5))).toBeTruthy();
-  await waitFor(() => expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
-    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5)));
+  await waitFor(() => expect(rendered.container.querySelector('[data-ask-set-start="true"]')).not.toBeNull());
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
 
   act(() => {
     rememberProjectPhotoSelection(project.id, ['shot-3']);
   });
 
   expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeTruthy();
-  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')?.textContent)
-    .toBe(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1));
+  expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
   expect(detectAvailableAskSetContext()).toMatchObject({
     availableCount: 1,
     scope: 'selection',
