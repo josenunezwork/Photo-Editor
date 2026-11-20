@@ -96,7 +96,7 @@ describe('projectMethodCapabilityMaskPreview', () => {
       session: {
         reduceSet: async () => ({ summary: new Uint8Array(0), elapsedMs: 1, usedBytes: 0, fuelRemaining: 100 }),
         executePhoto: async () => ({
-          result: { kind: 'exclusion-mask', mask },
+          result: { kind: 'exclusion-mask' as const, mask, nonZeroPixels: 3600, changedFraction: 3600 / (w * h) },
           elapsedMs: 1,
           usedBytes: mask.byteLength,
           fuelRemaining: 100,

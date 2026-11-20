@@ -839,7 +839,7 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const openCapabilitySandbox = vi.fn(async () => ({
       reduceSet: async () => ({ summary: new Uint8Array(0), elapsedMs: 1, usedBytes: 0, fuelRemaining: 100 }),
       executePhoto: async () => ({
-        result: { kind: 'exclusion-mask' as const, mask },
+        result: { kind: 'exclusion-mask' as const, mask, nonZeroPixels: 48, changedFraction: 48 / (w * h) },
         elapsedMs: 1,
         usedBytes: mask.byteLength,
         fuelRemaining: 100,

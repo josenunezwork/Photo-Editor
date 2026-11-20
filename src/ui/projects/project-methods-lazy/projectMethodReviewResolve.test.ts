@@ -562,7 +562,6 @@ describe('resolveNeedCheckGroupInReview', () => {
       const taskDigest = computeCapabilityTaskDigest({
         taskKind: 'verdict',
         outputKind: 'verdict',
-        inputKind: 'photo-rgba8',
         stage: 'pre-check',
         thresholdPolicyName: null,
         samples: [
