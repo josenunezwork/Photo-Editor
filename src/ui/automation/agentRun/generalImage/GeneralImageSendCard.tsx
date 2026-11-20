@@ -1,4 +1,3 @@
-import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { useId } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -6,10 +5,11 @@ import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/as
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageAsset, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { imageServiceDisplayName, isPaidApiPlanner, plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_SEND_CARD_COPY as COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
-import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
+import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 
@@ -199,8 +199,8 @@ export interface GeneralImageSendCardProps {
   readonly rememberedAllowance?: boolean;
   /** Median settled per-image charge from this device's own receipts for the paired service, or null when none exist yet. */
   readonly typicalImageMicros?: number | null;
-  readonly imageCostDisclosure?: string | null;
-  readonly imageServiceDisclosure?: string | null;
+  /** Remaining image-service allowance shown once next to Send ("of $2.00"); defaults to `maxImageCostMicros` when positive. */
+  readonly remainingImageAllowanceMicros?: number | null;
   readonly paidHoldSummary?: string | null;
   /** Structured marked-area data shown with the overlay so the person can inspect the count and adjust before sending. */
   readonly regionData?: GeneralImageSendCardRegionData | null;
@@ -225,27 +225,32 @@ export interface GeneralImageSendCardProps {
 /**
  * A request carried from Ask is answered by one card, not the setup form. Neither send button is
  * pre-selected; pressing one is the person's own choice about previews and their own start (ADR 0097), and it is the
- * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
- * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
+ * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is stated once on the card
+ * with plain names and in full under What Is Shared; the full form is one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, imageCostDisclosure = null, imageServiceDisclosure = null, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
   const service = worker?.imageService ?? null;
-  const serviceName = generalImageServiceName(worker);
-  const imageServiceActive = Boolean((allowImageServices && service) || imageServiceDisclosure);
-  const typicalAmount = typicalImageMicros !== null && Number.isSafeInteger(typicalImageMicros) && typicalImageMicros > 0
-    ? generalImageMoney(typicalImageMicros)
-    : null;
+  const rawServiceName = generalImageServiceName(worker);
+  const imageServiceActive = Boolean(allowImageServices && service);
+  const plannerLabel = plannerDisplayName(worker);
+  const serviceLabel = imageServiceDisplayName(service);
+  const plannerPaidLimit = worker && isPaidApiPlanner(worker) ? generalImageModelMoney(maxModelCostMicros) : null;
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
   const effectiveRequiredHoldMicros = allowImageServices && service
     ? Math.max(minSingleImageHoldMicros, requiredImageHoldMicros ?? minSingleImageHoldMicros)
     : 0;
   const allowanceTooLow = Boolean(allowImageServices && service && effectiveRequiredHoldMicros > 0 && maxImageCostMicros < effectiveRequiredHoldMicros);
   const disabled = !connected || sending || blockedReason !== null || allowanceTooLow;
-  const estimate = engineEstimate(worker);
   const routing = generalImageRoutingSummary(worker);
+  const effectiveRemainingMicros = remainingImageAllowanceMicros !== undefined
+    ? remainingImageAllowanceMicros
+    : maxImageCostMicros > 0
+      ? maxImageCostMicros
+      : null;
+  const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(paidHoldSummary, effectiveRemainingMicros, typicalImageMicros);
   const resolvedRegionSummary = regionData?.summary ?? regionSummary;
   const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
   const areaToolHint = areaFinding
@@ -257,8 +262,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         : null;
   const areaButtonClass = (active: boolean) => `${ASK_CONTROL_CLASS} min-h-11 ${active ? 'border-ask bg-ask-muted font-medium text-primary' : ''}`;
   return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
-    <p data-general-image-request="ask" className="break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
-    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2.5">
       <div
         data-general-image-send-photo-container="true"
         data-general-image-send-photo-marked={thumbnailMarked ? 'true' : undefined}
@@ -268,7 +272,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
         {areaOverlayUrl ? <img data-general-image-send-photo-overlay="true" src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
       </div>
-      <p className="text-[12px] leading-4 text-secondary">{COPY.photoMeaning}</p>
+      <p data-general-image-request="ask" className="min-w-0 break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
     </div>
     {resolvedRegionSummary || onAdjustArea ? <div
       data-general-image-send-mark-area="true"
@@ -289,32 +293,33 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </div> : null}
       {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
     </div> : null}
-    <p data-engine-estimate="true" className="w-fit rounded-full border border-border px-2 py-1 text-[11px] text-secondary">{connected ? ENGINE_CONNECTION_COPY.estimate(estimate.minutes, imageServiceActive ? null : estimate.costMicros) : modelMissing ? ENGINE_CONNECTION_COPY.modelMissing : ENGINE_CONNECTION_COPY.checking}</p>
-    {connected ? <p data-general-image-send-recipient="true" className="text-[12px] leading-5 text-primary">{COPY.recipient(`${worker.provider} / ${worker.model}`, generalImageModelMoney(maxModelCostMicros))}</p>
-      : <p role="status" className="text-[12px] leading-5 text-secondary">{modelMissing ? ENGINE_CONNECTION_COPY.providerSetup : COPY.connecting}</p>}
-    {service && serviceName ? <div data-general-image-send-card-image-service="true" className="grid gap-2 border-t border-border pt-2">
-      <label className="flex min-h-11 items-start gap-2 text-[12px] text-primary">
+    {connected ? (
+      <div data-general-image-send-recipient="true" className="grid gap-1 text-[12px] leading-5 text-primary">
+        <p>{COPY.plannerRecipient(plannerLabel, plannerPaidLimit)}</p>
+        {imageServiceActive ? <p data-general-image-send-service-recipient="true">{COPY.imageServiceRecipient(serviceLabel)}</p> : null}
+      </div>
+    ) : (
+      <p role="status" className="grid gap-1 text-[12px] leading-5 text-secondary">
+        {modelMissing ? <><span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span></> : COPY.connecting}
+      </p>
+    )}
+    {service ? <div data-general-image-send-card-image-service="true" className="grid gap-2 border-t border-border pt-2">
+      <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
         <input
           aria-label={SETUP_COPY.imageServiceConsent}
-          className="mt-1 min-h-4 min-w-4"
+          className="min-h-4 min-w-4"
           type="checkbox"
           checked={allowImageServices}
           disabled={sending}
           onChange={event => onAllowImageServicesChange?.(event.target.checked)}
         />
-        <span>
-          {SETUP_COPY.imageServiceConsent}
-          <span data-general-image-send-service-meaning="true" className="mt-1 block text-[11px] leading-4 text-secondary">
-            {COPY.imageServiceMeaning(serviceName, generalImageMoney(service.maxCostMicrosPerCall), typicalAmount)}
-          </span>
-        </span>
+        <span>{SETUP_COPY.imageServiceConsent}</span>
       </label>
-      {allowImageServices ? <div className="grid gap-1">
+      {allowImageServices ? <div className="grid gap-1.5">
         <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-image-cost`}>
-          {SETUP_COPY.maximumCost}
+          {COPY.imageLimit}
           <input
             id={`${id}-image-cost`}
-            aria-describedby={imageCostDisclosure ? `${id}-image-cost-disclosure` : undefined}
             aria-invalid={allowanceTooLow || undefined}
             className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
             type="number"
@@ -326,7 +331,6 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             onChange={event => onMaxImageCostMicrosChange?.(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))}
           />
         </label>
-        {imageCostDisclosure ? <span id={`${id}-image-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{imageCostDisclosure}</span> : null}
         {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
           <p>{rememberedAllowance
             ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
@@ -335,30 +339,35 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         </div> : null}
       </div> : null}
     </div> : null}
-    {imageServiceDisclosure && !service ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}
     {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
-    <div className="grid gap-1">
-      <GeneralImagePaidHoldDisclosure entry="send-card" summary={paidHoldSummary} />
-      <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-with`} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
-      <p id={`${id}-with`} className="text-[11px] leading-4 text-secondary">{COPY.sendWithPhotoMeaning(connected ? worker.provider : COPY.providerFallback)}</p>
-    </div>
-    <div className="grid gap-1">
-      <button type="button" className={`${ASK_CONTROL_CLASS} w-full`} disabled={disabled} aria-describedby={`${id}-without`} onClick={() => onSend(false)}>{COPY.sendWithoutPhoto}</button>
-      <p id={`${id}-without`} className="text-[11px] leading-4 text-secondary">{imageServiceActive ? COPY.sendWithoutPreviewsWithImageService : COPY.sendWithoutPhotoMeaning}</p>
+    <div className="grid gap-1.5">
+      <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} />
+      <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
+      <button
+        type="button"
+        data-general-image-send-without-preview="true"
+        className="focus-ring justify-self-center px-1 py-1.5 text-[12px] leading-4 text-secondary underline decoration-border underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+        disabled={disabled}
+        onClick={() => onSend(false)}
+      >
+        {COPY.sendWithoutPhoto}
+      </button>
     </div>
     <p className="text-[11px] leading-4 text-secondary">{COPY.kept}</p>
     <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
-      {/* The form's own What Is Shared sentences, once each; the image-service choice stays unticked unless explicitly chosen or remembered for this exact service. */}
+      {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside What Is Shared. */}
       <details data-general-image-shared="true" className="min-w-0 flex-1">
         <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{SETUP_COPY.whatIsShared}</summary>
         <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
           {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
+          {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))}</p> : null}
           <p>{SETUP_COPY.noSharing}</p>
           <p>{SETUP_COPY.modelSharing}</p>
           {routing ? <p className="break-words">{routing}</p> : null}
           <p>{SETUP_COPY.previewsMeaning}</p>
           <p>{imageServiceActive ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff}</p>
           {imageServiceActive ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
+          <p data-general-image-shared-model-limit="true">{SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}</p>
           <p>{SETUP_COPY.modelCostMeaning}</p>
         </div>
       </details>
