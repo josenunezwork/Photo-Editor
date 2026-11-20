@@ -2708,6 +2708,71 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
     expect(twoRes.status).toBe('needs-check');
   }, 30_000);
 
+  it('Claim 5: validates markEvidence against the original source before exclusion cleaning so mark learning does not fail', async () => {
+    const base = await whiteMethod();
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 5_000_000, maxMilliseconds: 500 };
+
+    const m1 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 44, y: 24, w: 152, h: 168 }, withMark: true });
+    const m2 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 80, y: 50, w: 80, h: 100, rgb: [130, 60, 50] }, withMark: true });
+    const m3 = studioProductWithCornerMark({ width: 240, height: 240, productBox: { x: 48, y: 70, w: 130, h: 70, rgb: [40, 110, 75] }, withMark: true });
+    const learnedSet = learnBrandMarks([m1, m2, m3]);
+    expect(learnedSet.templates.length).toBeGreaterThanOrEqual(1);
+    const evM1 = await buildLocalMethodMarkEvidence(m1, learnedSet);
+    expect(evM1?.mark).toBeTruthy();
+    const markBox = evM1!.mark!.box;
+    const cornerMaskCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-mask-same-corner-logo',
+      name: 'Mask Learned Corner Logo',
+      sentence: 'Masks the same bottom-right corner logo that brand-mark learning matched.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'corners', maxChangedFraction: 0.1 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = ${markBox.y}; y < ${markBox.y + markBox.height}; y++) {
+          for (let x = ${markBox.x}; x < ${markBox.x + markBox.width}; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: '5'.repeat(64),
+    });
+    const orderLook = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 240, height: 240 },
+        logos: { policy: 'remove' as const },
+        capabilities: [cornerMaskCap],
+      },
+    };
+    const orderRes = await runLocalMethod(orderLook, { ...m1, markEvidence: evM1 }, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(orderRes.receipt.failures).not.toContain('invalid-mark-evidence');
+    expect(orderRes.status).toBe('checks-passed');
+
+    // A repeated-overlay or overlay-text finding is NEVER excused by a pre-subject exclusion mask
+    const repeatedHeld = await runLocalMethod(
+      orderLook,
+      {
+        ...m1,
+        markEvidence: {
+          ...evM1!,
+          overlayText: { confidence: 'high', kinds: ['repeated-overlay'] },
+        },
+      },
+      {},
+      undefined,
+      { openCapabilitySandbox: openNode },
+    );
+    expect(repeatedHeld.status).toBe('needs-check');
+    expect(repeatedHeld.receipt.failures).toEqual(['overlay-text']);
+  }, 30_000);
+
   it.skipIf(!smbRoot)('real SMB photos: CORNER_LOGO_CAPABILITY clears plain corner logo on 01, RED_OVERLAY_CAPABILITY is refused over mailbox metal, and room scene 59 is refused', async () => {
     const base = await whiteMethod();
     const mk1000 = (capabilities: Parameters<typeof buildMethodCapabilityBinding>[0] extends never ? never : readonly Awaited<ReturnType<typeof buildMethodCapabilityBinding>>[]) => ({
@@ -2770,6 +2835,16 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
         expect(res01.candidate.source.rgba).toEqual(l01Original);
         expect(res01.receipt.checks.find(c => c.metric === 'source-preservation')?.status).toBe('pass');
       }
+
+      // Also verify with learned markEvidence from the same set: must validate against uncleaned source, not fail with invalid-mark-evidence.
+      const l01MarkSet = learnBrandMarks([l01, l06, l10]);
+      const ev01 = await buildLocalMethodMarkEvidence(l01, l01MarkSet);
+      expect(ev01?.mark).toBeTruthy();
+      const res01WithMark = await runLocalMethod(cornerLook, { ...l01, markEvidence: ev01 }, {}, undefined, {
+        capabilitySessions: new Map([[cornerBinding.capabilityId, { session: cornerSession, setSummary: summary }]]),
+      });
+      expect(res01WithMark.receipt.failures).not.toContain('invalid-mark-evidence');
+      expect(res01WithMark.status).toBe('checks-passed');
     } finally {
       await cornerSession.close();
     }

@@ -1537,3 +1537,60 @@ export function applyCapabilityExclusionMask(
   }
   return { ok: true, applied: true, cleanedRgba, mask: binary, grownMask: grown, maskedPixels };
 }
+
+/**
+ * Composes an already-verified `pre-subject` `exclusion-mask` cleaning onto the mark/margin-text
+ * outcome AFTER `validateLocalMethodMarkEvidence` has verified any learned mark templates against the
+ * original uncleaned `source`. Re-checks detached `margin-text` beside the product on the composed
+ * working pixels; text over the product, low-confidence overlay findings, and set-level repeated
+ * overlays are never excused.
+ */
+export function applyCapabilityExclusionToMarkOutcome(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
+  marginTextOutcome: MarginTextLeaveOutOutcome,
+  suppliedOverlay: LocalMethodMarkEvidence['overlayText'],
+  exclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }>,
+): {
+  readonly overlayText: 'high' | 'low' | null;
+  readonly overlayTextPlacement?: 'over' | 'beside';
+  readonly cleanedRgba: Uint8Array;
+} {
+  let cleanedRgba: Uint8Array;
+  if (!marginTextOutcome.cleanedRgba) {
+    cleanedRgba = exclusion.cleanedRgba;
+  } else {
+    cleanedRgba = marginTextOutcome.cleanedRgba.slice();
+    const n = source.width * source.height;
+    for (let i = 0; i < n; i++) {
+      if (!exclusion.grownMask[i]) continue;
+      const p = i * 4;
+      cleanedRgba[p] = exclusion.cleanedRgba[p]!;
+      cleanedRgba[p + 1] = exclusion.cleanedRgba[p + 1]!;
+      cleanedRgba[p + 2] = exclusion.cleanedRgba[p + 2]!;
+      cleanedRgba[p + 3] = exclusion.cleanedRgba[p + 3]!;
+    }
+  }
+  const suppliedIsMarginOnly = !suppliedOverlay
+    || (Array.isArray(suppliedOverlay.kinds)
+      && suppliedOverlay.kinds.length > 0
+      && suppliedOverlay.kinds.every(k => k === 'margin-text'));
+  if (
+    marginTextOutcome.overlayText === 'high'
+    && marginTextOutcome.overlayTextPlacement === 'beside'
+    && suppliedIsMarginOnly
+  ) {
+    const remaining = detectOverlayText({ width: source.width, height: source.height, rgba: cleanedRgba }, null);
+    if (!remaining) {
+      return { overlayText: null, overlayTextPlacement: undefined, cleanedRgba };
+    }
+    const placement = remaining.confidence === 'high'
+      ? (remaining.kinds.length > 0 && remaining.kinds.every(k => k === 'margin-text') ? 'beside' : 'over')
+      : undefined;
+    return { overlayText: remaining.confidence, overlayTextPlacement: placement, cleanedRgba };
+  }
+  return {
+    overlayText: marginTextOutcome.overlayText,
+    overlayTextPlacement: marginTextOutcome.overlayTextPlacement,
+    cleanedRgba,
+  };
+}

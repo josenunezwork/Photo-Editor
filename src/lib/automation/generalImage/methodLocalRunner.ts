@@ -30,6 +30,7 @@ import {
   admittedMatteConfidence,
   applyApprovedMarginMarks,
   applyCapabilityExclusionMask,
+  applyCapabilityExclusionToMarkOutcome,
   assessCapabilitySubjectMatte,
   CAPABILITY_MAX_PRODUCT_SET_PIECES,
   CAPABILITY_SUBJECT_ROUTE,
@@ -44,6 +45,7 @@ import {
   resampleAlphaArea,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
+  type CapabilityExclusionMaskOutcome,
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
   type LocalSubjectEvidence,
@@ -606,9 +608,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const pixelDigest = await sha256Bytes(source.rgba);
     receipt = { ...receipt, pixelDigest };
 
-    // Slot 1: optional pre-subject exclusion-mask cleans ONLY a working copy after host guards prove
-    // it sits strictly on plain background outside the product interior; `source.rgba` stays untouched.
-    let workingIntakeSource: LocalMethodSource = source;
+    // Slot 1: validate any pre-subject exclusion-mask against the untouched `source` before any pixel
+    // use, but do NOT overwrite `source` before `validateLocalMethodMarkEvidence` — mark evidence was
+    // computed against the uncleaned `source` and erasing a shared corner logo first would falsely
+    // trigger `invalid-mark-evidence` and fail mark learning for the batch.
+    let appliedExclusion: Extract<CapabilityExclusionMaskOutcome, { readonly ok: true; readonly applied: true }> | null = null;
     let capExclusionMask: Uint8Array | null = null;
     const preSubjectCap = boundCapabilities.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
     if (preSubjectCap) {
@@ -618,8 +622,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const exclusionOutcome = applyCapabilityExclusionMask(source, exec.result.mask);
       if (!exclusionOutcome.ok) return refuse(exclusionOutcome.reason);
       if (exclusionOutcome.applied) {
+        appliedExclusion = exclusionOutcome;
         capExclusionMask = exclusionOutcome.mask;
-        workingIntakeSource = { ...source, rgba: exclusionOutcome.cleanedRgba };
       }
     }
 
@@ -633,14 +637,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : null;
     const approvedMarginMarks = await decodeApprovedMarginMarkSpecs(artifact.marginText);
     if (approvedMarginMarks.status === 'invalid') return refuse('invalid-margin-marks');
-    const intakeMarkEvidence = capExclusionMask && markEvidenceSnapshot?.overlayText?.kinds?.length
-      && markEvidenceSnapshot.overlayText.kinds.every(k => k === 'margin-text')
-      ? { ...markEvidenceSnapshot, overlayText: null }
-      : markEvidenceSnapshot;
     const validatedMark = validateLocalMethodMarkEvidence(
-      workingIntakeSource,
+      source,
       pixelDigest,
-      intakeMarkEvidence,
+      markEvidenceSnapshot,
       decodedReplacementMark,
     );
     if (!validatedMark.ok) return refuse(validatedMark.reason);
@@ -648,14 +648,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       receipt = { ...receipt, markNotCheckedReason: validatedMark.markNotCheckedReason };
     }
     const marginTextOutcome = applyApprovedMarginMarks(
-      workingIntakeSource,
+      source,
       validatedMark,
       approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
     );
-    if (marginTextOutcome.overlayText === 'high') {
-      return refuse(marginTextOutcome.overlayTextPlacement === 'beside' ? 'margin-text' : 'overlay-text');
+    const exclusionComposed = appliedExclusion
+      ? applyCapabilityExclusionToMarkOutcome(source, marginTextOutcome, markEvidenceSnapshot?.overlayText, appliedExclusion)
+      : null;
+    const effectiveOverlayText = exclusionComposed ? exclusionComposed.overlayText : marginTextOutcome.overlayText;
+    const effectiveOverlayPlacement = exclusionComposed ? exclusionComposed.overlayTextPlacement : marginTextOutcome.overlayTextPlacement;
+    if (effectiveOverlayText === 'high') {
+      return refuse(effectiveOverlayPlacement === 'beside' ? 'margin-text' : 'overlay-text');
     }
-    if (marginTextOutcome.overlayText === 'low') return refuse('possible-overlay-text');
+    if (effectiveOverlayText === 'low') return refuse('possible-overlay-text');
     if (validatedMark.replacementMarkDiffers) return refuse('logo-differs');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground && !validatedMark.mark.hasUnexplainedInk) {
       return refuse('mark-not-on-plain-background');
@@ -671,7 +676,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (logosPolicy === 'keep' && verifiedPlainMark && !keptMarkBox) return refuse('mark-overlap');
 
     if (input.evidence && (input.evidence.pixelDigest !== pixelDigest || input.evidence.width !== source.width || input.evidence.height !== source.height)) return refuse('stale-subject-evidence');
-    const cleanSource = marginTextOutcome.cleanedRgba ? { ...source, rgba: marginTextOutcome.cleanedRgba } : workingIntakeSource;
+    const cleanedPixels = exclusionComposed?.cleanedRgba ?? marginTextOutcome.cleanedRgba;
+    const cleanSource = cleanedPixels ? { ...source, rgba: cleanedPixels } : source;
 
     // Pre-check measurement and verdict capabilities are strictly tighten-only: a passing verdict or
     // in-band measurement never waives any built-in refusal or post-render check.
