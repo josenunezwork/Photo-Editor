@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -153,5 +153,23 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('unmixOverlayText');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
     for (const key of ['isTranslucent', 'hasDropShadow', 'unmixFirstAllowed', 'overlayAlpha', 'platesRecovered', 'whiteBackdropCleanedPx', 'residualChromaP95']) expect(source).toContain(`"${key}":`);
+  });
+
+  it('advertises glass_recess as the first-line deterministic per-pane helper for glass-realism requests', () => {
+    const glass = catalog.glassRecess!;
+    expect(glass).toBeDefined();
+    expect(glass.revision).toBe(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION);
+    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.66, contact_strength=0.62, glass_attenuation=0.38, reflection_strength=0.50, seed=0, min_pane_px=48, edit_mask=None)');
+    expect(glass.useWhen).toContain('First-line route');
+    expect(glass.useWhen).toContain('connected pane');
+    expect(glass.useWhen).toContain('contact occlusion');
+    expect(glass.useWhen).toContain('edge-only');
+    expect(glass.useWhen).toContain('image service only if');
+    expect(glass.returns).toContain('meanSignedLumaDelta');
+    expect(glass.returns).toContain('meanPositiveBrightening');
+    expect(glass.returns).toContain('paneCount');
+    expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('glassRecess');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME);
+    for (const key of ['paneCount', 'panesEdited', 'meanAbsRgbDelta', 'meanSignedLumaDelta', 'meanPositiveBrightening', 'contactPanes']) expect(source).toContain(`"${key}":`);
   });
 });

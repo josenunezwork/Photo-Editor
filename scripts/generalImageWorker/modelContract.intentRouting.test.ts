@@ -134,8 +134,11 @@ describe('intent-split planner and critic guidance', () => {
     expect(erase.turnGuidance).toContain('Do NOT tell the image model to preserve marks, lettering, logos');
     expect(erase.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
 
-    // Glass composite realism asks for darker recessed interiors, shelf contact occlusion, and subtle edge-only non-repeating reflections while forbidding uniform haze and repeated diagonal streaks.
+    // Glass composite realism routes to deterministic glass_recess first, using the image service only if the critic says it is not enough, while retaining fallback image-edit guidance forbidding uniform haze and repeated streaks.
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
+    expect(glass.turnGuidance).toContain('glass_recess FIRST before calling the image service');
+    expect(glass.turnGuidance).toContain('light_dir=');
+    expect(glass.turnGuidance).toContain('Call the image service ONLY if the critic reviews the deterministic glass_recess candidate and says it is not enough.');
     expect(glass.turnGuidance).toContain('Do NOT tell the image model to preserve the flat pasted-cutout lighting');
     expect(glass.turnGuidance).toContain('darker recessed interiors');
     expect(glass.turnGuidance).toContain('falloff toward the back');
@@ -145,6 +148,15 @@ describe('intent-split planner and critic guidance', () => {
     expect(glass.turnGuidance).toContain('repeated diagonal streaks');
     expect(glass.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
     expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
+
+    // Without the Python toolkit, glass realism omits the glass_recess route and keeps the fallback image-edit guidance.
+    const glassNoToolkit = prepareGeneralImageModelContract({
+      ...makePlannerRequest(BENCH_PROMPTS[0]!.prompt),
+      remainingExperiments: 0,
+    });
+    expect(glassNoToolkit.turnGuidance).toContain('Intent: composite and glass realism.');
+    expect(glassNoToolkit.turnGuidance).not.toContain('glass_recess FIRST');
+    expect(glassNoToolkit.turnGuidance).toContain('forbid uniform haze');
 
     // Upscale and general retain internal landmark preservation.
     expect(upscale.turnGuidance).toContain('Intent: upscale and sharpen detail.');
