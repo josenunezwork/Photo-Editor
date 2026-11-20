@@ -1,11 +1,27 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA } from './types';
-import type { GeneralImageModelCallCapacityCapability, GeneralImageModelCallCapacity, GeneralImageModelReceipt, GeneralImageModelRoutingPolicy, GeneralImageRoutingReason, GeneralImageModelRoute } from './types';
+import type { GeneralImageModelCallCapacityCapability, GeneralImageModelCallCapacity, GeneralImageModelReceipt, GeneralImageModelRoutingPolicy, GeneralImageModelUsage, GeneralImageRoutingReason, GeneralImageModelRoute } from './types';
+
+export const GENERAL_IMAGE_METERED_MAX_INPUT_TOKENS = 64_000;
+export const GENERAL_IMAGE_METERED_MAX_OUTPUT_TOKENS = 8_192;
 
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value);
 const model = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(value);
 const integer = (value: unknown, max: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+
+export function isSubscriptionPlannerProvider(provider: GeneralImageModelRoutingPolicy['plannerProvider']): boolean {
+  return provider === 'agy-cli' || provider === 'codex-cli' || provider === 'claude-cli';
+}
+
+/** Metered API turns enforce policy token caps because token counts bound dollar spend; $0 subscription CLI turns record real counts without refusing long turns. */
+export function isModelUsageWithinPolicy(
+  usage: GeneralImageModelUsage,
+  policy: Pick<GeneralImageModelRoutingPolicy, 'plannerProvider' | 'maxInputTokens' | 'maxOutputTokens'>,
+): boolean {
+  if (isSubscriptionPlannerProvider(policy.plannerProvider) && usage.estimatedCostMicros === 0) return true;
+  return usage.inputTokens <= policy.maxInputTokens && usage.outputTokens <= policy.maxOutputTokens;
+}
 
 export function parseGeneralImageRouting(value: unknown): Readonly<{ route: GeneralImageModelRoute; reason: GeneralImageRoutingReason }> | null {
   const v = readExactDataRecord(value, { required: ['route', 'reason'] });
@@ -26,8 +42,18 @@ export function parseGeneralImageModelRoutingPolicy(value: unknown): GeneralImag
   const expertCritic = v ? readExactDataRecord(v['expert-critic'], { required: ['model', 'maxCostMicrosPerCall'], optional: ['reasoningEffort'] }) : null;
   const routes = [routine, repair, critic, expertCritic];
   if (routes.some(route => route && Object.hasOwn(route, 'reasoningEffort') && (v?.plannerProvider !== 'openai' || !['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(String(route.reasoningEffort)) || typeof route.reasoningEffort !== 'string'))) return null;
-  if (!v || !((v.plannerProvider === 'openai' && v.plannerAdapterRevision === 'openai-responses-v1') || (v.plannerProvider === 'gemini' && v.plannerAdapterRevision === 'gemini-generate-content-v1') || (v.plannerProvider === 'claude-cli' && v.plannerAdapterRevision === 'claude-cli-stream-json-v1') || (v.plannerProvider === 'codex-cli' && v.plannerAdapterRevision === 'codex-cli-exec-json-v1') || (v.plannerProvider === 'agy-cli' && v.plannerAdapterRevision === 'agy-cli-acp-v1')) || !critic || !expertCritic || !model(critic.model) || !model(expertCritic.model) || !integer(critic.maxCostMicrosPerCall, 100_000_000) || !critic.maxCostMicrosPerCall || !integer(expertCritic.maxCostMicrosPerCall, 100_000_000) || !expertCritic.maxCostMicrosPerCall || !digest(v.policyId) || !routine || !repair || !model(routine.model) || !model(repair.model) || !integer(routine.maxCostMicrosPerCall, 100_000_000) || !routine.maxCostMicrosPerCall || !integer(repair.maxCostMicrosPerCall, 100_000_000) || !repair.maxCostMicrosPerCall || !integer(v.maxRepairCallsPerTask, 24) || !v.maxRepairCallsPerTask || !integer(v.maxConcurrentModelCalls, 8) || !v.maxConcurrentModelCalls || !integer(v.maxInputTokens, 64000) || !v.maxInputTokens || !integer(v.maxOutputTokens, 8192) || !v.maxOutputTokens) return null;
-  return Object.freeze({ policyId: v.policyId, plannerProvider: v.plannerProvider, plannerAdapterRevision: v.plannerAdapterRevision, routine: Object.freeze({ model: routine.model, maxCostMicrosPerCall: routine.maxCostMicrosPerCall, ...(typeof routine.reasoningEffort === 'string' ? { reasoningEffort: routine.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), repair: Object.freeze({ model: repair.model, maxCostMicrosPerCall: repair.maxCostMicrosPerCall, ...(typeof repair.reasoningEffort === 'string' ? { reasoningEffort: repair.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), critic: Object.freeze({ model: critic.model, maxCostMicrosPerCall: critic.maxCostMicrosPerCall, ...(typeof critic.reasoningEffort === 'string' ? { reasoningEffort: critic.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), 'expert-critic': Object.freeze({ model: expertCritic.model, maxCostMicrosPerCall: expertCritic.maxCostMicrosPerCall, ...(typeof expertCritic.reasoningEffort === 'string' ? { reasoningEffort: expertCritic.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), maxRepairCallsPerTask: v.maxRepairCallsPerTask, maxConcurrentModelCalls: v.maxConcurrentModelCalls, maxInputTokens: v.maxInputTokens, maxOutputTokens: v.maxOutputTokens });
+  const validProviderPair = Boolean(v && (
+    (v.plannerProvider === 'openai' && v.plannerAdapterRevision === 'openai-responses-v1')
+    || (v.plannerProvider === 'gemini' && v.plannerAdapterRevision === 'gemini-generate-content-v1')
+    || (v.plannerProvider === 'claude-cli' && v.plannerAdapterRevision === 'claude-cli-stream-json-v1')
+    || (v.plannerProvider === 'codex-cli' && v.plannerAdapterRevision === 'codex-cli-exec-json-v1')
+    || (v.plannerProvider === 'agy-cli' && v.plannerAdapterRevision === 'agy-cli-acp-v1')
+  ));
+  const subscription = validProviderPair && isSubscriptionPlannerProvider(v!.plannerProvider as GeneralImageModelRoutingPolicy['plannerProvider']);
+  const maxInputCap = subscription ? Number.MAX_SAFE_INTEGER : GENERAL_IMAGE_METERED_MAX_INPUT_TOKENS;
+  const maxOutputCap = subscription ? Number.MAX_SAFE_INTEGER : GENERAL_IMAGE_METERED_MAX_OUTPUT_TOKENS;
+  if (!v || !validProviderPair || !critic || !expertCritic || !model(critic.model) || !model(expertCritic.model) || !integer(critic.maxCostMicrosPerCall, 100_000_000) || !critic.maxCostMicrosPerCall || !integer(expertCritic.maxCostMicrosPerCall, 100_000_000) || !expertCritic.maxCostMicrosPerCall || !digest(v.policyId) || !routine || !repair || !model(routine.model) || !model(repair.model) || !integer(routine.maxCostMicrosPerCall, 100_000_000) || !routine.maxCostMicrosPerCall || !integer(repair.maxCostMicrosPerCall, 100_000_000) || !repair.maxCostMicrosPerCall || !integer(v.maxRepairCallsPerTask, 24) || !v.maxRepairCallsPerTask || !integer(v.maxConcurrentModelCalls, 8) || !v.maxConcurrentModelCalls || !integer(v.maxInputTokens, maxInputCap) || !v.maxInputTokens || !integer(v.maxOutputTokens, maxOutputCap) || !v.maxOutputTokens) return null;
+  return Object.freeze({ policyId: v.policyId, plannerProvider: v.plannerProvider as GeneralImageModelRoutingPolicy['plannerProvider'], plannerAdapterRevision: v.plannerAdapterRevision as GeneralImageModelRoutingPolicy['plannerAdapterRevision'], routine: Object.freeze({ model: routine.model, maxCostMicrosPerCall: routine.maxCostMicrosPerCall, ...(typeof routine.reasoningEffort === 'string' ? { reasoningEffort: routine.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), repair: Object.freeze({ model: repair.model, maxCostMicrosPerCall: repair.maxCostMicrosPerCall, ...(typeof repair.reasoningEffort === 'string' ? { reasoningEffort: repair.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), critic: Object.freeze({ model: critic.model, maxCostMicrosPerCall: critic.maxCostMicrosPerCall, ...(typeof critic.reasoningEffort === 'string' ? { reasoningEffort: critic.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), 'expert-critic': Object.freeze({ model: expertCritic.model, maxCostMicrosPerCall: expertCritic.maxCostMicrosPerCall, ...(typeof expertCritic.reasoningEffort === 'string' ? { reasoningEffort: expertCritic.reasoningEffort as import('./types').GeneralImageReasoningEffort } : {}) }), maxRepairCallsPerTask: v.maxRepairCallsPerTask, maxConcurrentModelCalls: v.maxConcurrentModelCalls, maxInputTokens: v.maxInputTokens, maxOutputTokens: v.maxOutputTokens });
 }
 
 export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModelReceipt | null {
@@ -36,7 +62,11 @@ export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModel
   let usage: GeneralImageModelReceipt['usage'] = null;
   if (v.usage !== null) {
     const u = readExactDataRecord(v.usage, { required: ['inputTokens', 'outputTokens', 'cachedInputTokens', 'cacheWriteTokens', 'estimatedCostMicros'] });
-    if (!u || !integer(u.inputTokens, 64000) || !integer(u.outputTokens, 8192) || !integer(u.cachedInputTokens, 64000) || !integer(u.cacheWriteTokens, 64000) || u.cachedInputTokens + u.cacheWriteTokens > u.inputTokens || !integer(u.estimatedCostMicros, v.reservedMicros)) return null;
+    if (!u || !integer(u.estimatedCostMicros, v.reservedMicros)) return null;
+    // Metered turns bound tokens to the priced policy cap; $0 subscription turns admit real counts without truncating long turns.
+    const inputCap = u.estimatedCostMicros === 0 ? Number.MAX_SAFE_INTEGER : GENERAL_IMAGE_METERED_MAX_INPUT_TOKENS;
+    const outputCap = u.estimatedCostMicros === 0 ? Number.MAX_SAFE_INTEGER : GENERAL_IMAGE_METERED_MAX_OUTPUT_TOKENS;
+    if (!integer(u.inputTokens, inputCap) || !integer(u.outputTokens, outputCap) || !integer(u.cachedInputTokens, inputCap) || !integer(u.cacheWriteTokens, inputCap) || u.cachedInputTokens + u.cacheWriteTokens > u.inputTokens) return null;
     usage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cachedInputTokens: u.cachedInputTokens, cacheWriteTokens: u.cacheWriteTokens, estimatedCostMicros: u.estimatedCostMicros };
   }
   return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, model: v.model, reservedMicros: v.reservedMicros, usage };

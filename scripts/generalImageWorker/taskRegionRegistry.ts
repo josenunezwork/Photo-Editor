@@ -350,6 +350,10 @@ export class GeneralImageTaskRegionRegistry {
     if (this.intentEpoch === null || operation?.kind !== 'derive') throw new GeneralImageRegionAdmissionError();
     const parents = operation.regionIds.map(id => this.region(id,input));
     if (parents.some(parent => parent === undefined)) throw new GeneralImageRegionAdmissionError('unknown-region');
+    // Deterministic overlay-text masks already carry their measured halo/drop-shadow dilation; double-dilating can push past focus-crop anchor margins.
+    if (operation.operation === 'dilate' && parents[0]!.reference.alreadyGrown === true) {
+      throw new GeneralImageRegionAdmissionError('already-grown');
+    }
     const { record: capacity, victims } = this.admissionCapacity(1, reservation, new Set(operation.regionIds));
     const source = parents[0]!.alpha;
     let derived: Uint8Array<ArrayBufferLike> = source.slice();
@@ -362,7 +366,9 @@ export class GeneralImageTaskRegionRegistry {
     let version = this.sequence + 1;
     while (this.regions.has(`region_${version}`)) version += 1;
     const id = `region_${version}`;
-    const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: parents[0]!.reference.sourceAssetId, sourceSha256: parents[0]!.reference.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
+    const preserveAlreadyGrown = (operation.operation === 'union' || operation.operation === 'intersect' || operation.operation === 'subtract')
+      && parents.some(parent => parent!.reference.alreadyGrown === true);
+    const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: parents[0]!.reference.sourceAssetId, sourceSha256: parents[0]!.reference.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null, ...(preserveAlreadyGrown ? { alreadyGrown: true as const } : {}) };
     this.sequence = version;
     this.evict(victims);
     this.store(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId, input:input??null }, capacity); this.consumeCapacity(capacity, 1);
@@ -441,6 +447,13 @@ export async function executeGeneralImageRegionChain(
       const resolved = operation.kind === 'refine' ? { ...operation, regionId: resolveId(operation.regionId) }
         : operation.kind === 'derive' ? { ...operation, regionIds: operation.regionIds.map(resolveId) } : operation;
       attemptedSteps += 1;
+      if (resolved.kind === 'derive' && resolved.operation === 'dilate') {
+        const targetParentId = resolved.regionIds[0]!;
+        if (registry.reference(targetParentId)?.alreadyGrown === true) {
+          facts.push(`${step.id} was refused because ${targetParentId} is an already-grown overlay-text mask carrying its measured halo; use ${targetParentId} directly without dilating it again.`);
+          break;
+        }
+      }
       const result = await dispatch(resolved).catch(() => null);
       signal.throwIfAborted();
       for (const id of result?.evictedRegionIds ?? []) evicted.add(id);

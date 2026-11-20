@@ -134,10 +134,15 @@ describe('intent-split planner and critic guidance', () => {
     expect(erase.turnGuidance).toContain('Do NOT tell the image model to preserve marks, lettering, logos');
     expect(erase.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
 
-    // Glass composite realism authorizes 3D recessed shading & reflections instead of freezing cutouts.
+    // Glass composite realism asks for darker recessed interiors, shelf contact occlusion, and subtle edge-only non-repeating reflections while forbidding uniform haze and repeated diagonal streaks.
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');
     expect(glass.turnGuidance).toContain('Do NOT tell the image model to preserve the flat pasted-cutout lighting');
-    expect(glass.turnGuidance).toContain('Fresnel reflections');
+    expect(glass.turnGuidance).toContain('darker recessed interiors');
+    expect(glass.turnGuidance).toContain('falloff toward the back');
+    expect(glass.turnGuidance).toContain('shelf contact occlusion');
+    expect(glass.turnGuidance).toContain('subtle, non-repeating Fresnel reflections only near pane edges');
+    expect(glass.turnGuidance).toContain('forbid uniform haze');
+    expect(glass.turnGuidance).toContain('repeated diagonal streaks');
     expect(glass.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
     expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
 
@@ -159,6 +164,9 @@ describe('intent-split planner and critic guidance', () => {
     expect(grounding.turnGuidance).toContain('defringe_subject_edges');
     expect(grounding.turnGuidance).toContain('harmonize_subject_to_scene');
     expect(grounding.turnGuidance).toContain('add_contact_shadow');
+    expect(grounding.turnGuidance).toContain('bridge_gap_px=12');
+    expect(grounding.turnGuidance).toContain('full subject-to-floor seam');
+    expect(grounding.turnGuidance).toContain('feathered blend');
     expect(grounding.turnGuidance).toContain('call the image service only if the deterministic pass fails the gate');
   });
 

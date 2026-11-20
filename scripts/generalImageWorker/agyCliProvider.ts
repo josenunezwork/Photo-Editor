@@ -43,8 +43,9 @@ export const AGY_CLI_PLANNER_PROVIDER = 'agy-cli' as const;
 export const AGY_CLI_NOT_SIGNED_IN = 'The Antigravity CLI (agy) is not signed in, so every planner and critic turn is refused. Run agy once, sign in, then start the task again.';
 export const AGY_CLI_USAGE_LIMIT = 'The Antigravity CLI (agy) has reached its usage or quota limit, so every planner and critic turn is refused. Check your quota or choose another --planner-provider.';
 export const AGY_CLI_PLANNER_ADAPTER_REVISION = 'agy-cli-acp-v1' as const;
-export const AGY_CLI_PLANNER_MAX_INPUT = 64_000;
-export const AGY_CLI_PLANNER_MAX_OUTPUT = 8192;
+/** Real Gemini 4 context and output limits for subscription ACP turns; metered providers keep their own smaller caps. */
+export const AGY_CLI_PLANNER_MAX_INPUT = 1_048_576;
+export const AGY_CLI_PLANNER_MAX_OUTPUT = 65_536;
 /** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
 export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];

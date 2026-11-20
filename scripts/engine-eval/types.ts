@@ -115,6 +115,8 @@ export interface RecordedExperimentCall {
   readonly error: string | null;
 }
 
+export type RecordedImagePricingBasis = 'reported' | 'estimated' | 'not-billed' | 'not-sent' | 'fail-closed';
+
 export interface RecordedImageEditCall {
   readonly callIndex: number;
   readonly kind: 'image-edit' | 'image-variants';
@@ -131,6 +133,8 @@ export interface RecordedImageEditCall {
   readonly reservedMicros: number;
   readonly chargedMicros: number | null;
   readonly costStatus: string | null;
+  readonly usageStatus?: string | null;
+  readonly pricingBasis?: RecordedImagePricingBasis | null;
   readonly usage: unknown;
   readonly summary: string | null;
   readonly measurements: Readonly<Record<string, number>> | null;

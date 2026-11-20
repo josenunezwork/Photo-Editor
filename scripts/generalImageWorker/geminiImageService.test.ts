@@ -11,7 +11,7 @@ import { createExperimentalGeminiFullFrameImageService, createGeminiImageService
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
-import { geminiImageCostBound } from './imagePrices';
+import { geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -520,11 +520,15 @@ it('reports dispatch unknown (unconfirmed) without cancel-timeout release when t
   expect(upstreamAborted).toBe(true);
 });
 
-it('Ruling 7: settles Gemini HTTP 500 and invalid HTTP 200 image replies without usage at the request pricing bound (not the hold)', async () => {
+it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs, published 1-image price on no-image errors, full quote when an image was returned or body is unparseable)', async () => {
   const expectedBound = geminiImageCostBound(model, '1K')!;
+  const expected1KPrice = geminiImagePublishedPrice(model, '1K')!;
+  const expected2KPrice = geminiImagePublishedPrice(model, '2K')!;
   expect(expectedBound).toBeLessThan(cap);
+  expect(expected1KPrice).toBe(33_600);
+  expect(expected2KPrice).toBe(50_400);
 
-  // Case 1: HTTP 500 without usage
+  // Case 1: HTTP 500 without usage -> $0 not billed (provider documentation: https://ai.google.dev/gemini-api/docs/billing)
   const fetcher500 = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({ model, error: { code: 500, message: 'internal error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -535,13 +539,14 @@ it('Ruling 7: settles Gemini HTTP 500 and invalid HTTP 200 image replies without
     kind: 'unknown',
     dispatch: 'sent',
     receipt: {
-      chargedMicros: expectedBound,
-      costStatus: 'upper-bound',
+      chargedMicros: 0,
+      costStatus: 'reported',
       reservedMicros: cap,
+      usageStatus: 'not-billed-provider-docs',
     },
   });
 
-  // Case 2: Invalid HTTP 200 image reply without usage (bad image envelope / empty steps)
+  // Case 2: HTTP 200 error/empty envelope without usage and NO image -> published single-image price at requested size (estimated)
   const fetcherInvalid200 = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({ model, status: 'completed', steps: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -552,19 +557,59 @@ it('Ruling 7: settles Gemini HTTP 500 and invalid HTTP 200 image replies without
     kind: 'invalid',
     dispatch: 'sent',
     receipt: {
-      chargedMicros: expectedBound,
+      chargedMicros: expected1KPrice,
       costStatus: 'upper-bound',
       reservedMicros: cap,
+      usageStatus: 'estimated-failed-no-image',
     },
   });
 
-  // Case 3: Invalid JSON on HTTP 200 without usage
+  // Case 2b: 2K HTTP 200 failed status with no image and no usage -> published 2K single-image price ($0.0504, estimated)
+  const fetcherFailed2K = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({ model, status: 'failed', steps: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapterFailed2K = createGeminiImageService({ apiKey: 'local-test-key', imageSize: '2K', maxCostMicrosPerCall: cap, fetcher: fetcherFailed2K });
+  await expect(adapterFailed2K.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'invalid',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: expected2KPrice,
+      costStatus: 'upper-bound',
+      reservedMicros: cap,
+      usageStatus: 'estimated-failed-no-image',
+    },
+  });
+
+  // Case 3: Invalid JSON on HTTP 200 without usage (cannot prove no image was generated) -> keeps full upper-bound quote
   const fetcherBadJson = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response('{not valid json', { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   const adapterBadJson = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcherBadJson });
   await expect(adapterBadJson.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'invalid',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: expectedBound,
+      costStatus: 'upper-bound',
+      reservedMicros: cap,
+    },
+  });
+
+  // Case 4: HTTP 200 that returned an image (wrong JPEG/mime) with NO usage -> keeps full upper-bound quote (never under-counts!)
+  const fetcherImageNoUsage = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({
+      model,
+      status: 'completed',
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: 'AAAA' }] }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapterImageNoUsage = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcherImageNoUsage });
+  await expect(adapterImageNoUsage.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
     name: 'ImageServiceFailure',
     kind: 'invalid',
     dispatch: 'sent',

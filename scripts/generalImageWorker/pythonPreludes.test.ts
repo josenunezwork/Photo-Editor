@@ -86,8 +86,8 @@ describe('host-shipped Python helper preludes', () => {
     const all = prepareGeneralImageProgram(`${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME} ${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME}\n`)!;
     expect(all.lineOffset).toBe(3);
     expect(all.program.split('\n').slice(0, 3).map(line => shipped(line).name)).toEqual(GENERAL_IMAGE_PYTHON_HELPER_NAMES.slice(0, 3));
-    // Every helper together still leaves the caller several thousand characters.
-    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - all.program.length).toBeGreaterThan(5_000);
+    // Every composite helper together (defringe + harmonize + contactShadow) still leaves over 4k characters for the caller program.
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - all.program.length).toBeGreaterThan(4_000);
   });
 
   it('ships the new helpers only on a whole-word reference and pins their revisions to the Python sources', () => {
@@ -105,8 +105,8 @@ describe('host-shipped Python helper preludes', () => {
     const shadow = generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME);
     expect(shadow).toContain(`CONTACT_SHADOW_REVISION = "${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION}"`);
     expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,');
-    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v3');
-    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all"):');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v4');
+    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all",\n                       bridge_gap_px=0):');
     expect(shadow).toContain('measurements (<= 18 keys');
     const refine = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
     expect(refine).toContain(`REFINE_MASK_EDGES_REVISION = "${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION}"`);

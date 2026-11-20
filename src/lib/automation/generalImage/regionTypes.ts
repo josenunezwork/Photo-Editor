@@ -45,6 +45,8 @@ interface GeneralImageRegionReferenceBase {
   readonly parentIds: readonly string[];
   /** Preview bytes travel only through the existing share-gated preview list. */
   readonly overlayPreviewId: string | null;
+  /** Present only when true: deterministic overlay-text mask already grown by its measured halo/shadow radius; planner dilation is refused. */
+  readonly alreadyGrown?: true;
 }
 /**
  * A model region that is the union of several text detections. `name-cross-check`: a labelled box whose box mask disagreed
@@ -84,5 +86,5 @@ export interface GeneralImageRegionOutcome {
 /** `evictedRegionIds` names least-recently-used handles the worker retired so this result could fit its task limits. */
 export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[]; readonly outcome: GeneralImageRegionOutcome; readonly evictedRegionIds?: readonly string[] }
 /** Recoverable `region-unavailable` refusals; the planner receives them as feedback instead of a task failure. */
-export const GENERAL_IMAGE_REGION_REFUSAL_REASONS = /*#__PURE__*/ Object.freeze(['capacity', 'unknown-region', 'empty-region'] as const);
+export const GENERAL_IMAGE_REGION_REFUSAL_REASONS = /*#__PURE__*/ Object.freeze(['capacity', 'unknown-region', 'empty-region', 'already-grown'] as const);
 export type GeneralImageRegionRefusalReason = typeof GENERAL_IMAGE_REGION_REFUSAL_REASONS[number];

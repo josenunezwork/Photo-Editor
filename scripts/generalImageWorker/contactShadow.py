@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v3"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v4"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -57,6 +57,26 @@ def _shd_ellipse(contact, seed, slab_row_map, cy0, cy1, cx0, cx1, soft, strength
     return (cy0, cy1, cx0, cx1, field)
 
 
+def _shd_seam_boxes(contours, h, w):
+    # Full-width seam boxes [x, y, width, height] along grounded base contours (1 box when flat, up to 3 slices when sloped).
+    if not contours:
+        return []
+    xs, ys = _shd_np.concatenate([c[0] for c in contours]), _shd_np.concatenate([c[1] for c in contours])
+    if not xs.size:
+        return []
+    x0, x1 = int(xs.min()), int(xs.max())
+    n, span = (3 if int(ys.max() - ys.min()) > 24 else 1), x1 - x0 + 1
+    out = []
+    for i in range(n):
+        a, b = x0 + (i * span) // n, x0 + ((i + 1) * span) // n - 1
+        sy = ys[(xs >= a) & (xs <= b)]
+        if sy.size:
+            bx0, bx1 = max(0, a - (16 if i == 0 else 8)), min(w, b + 1 + (16 if i == n - 1 else 8))
+            by0, by1 = max(0, int(sy.min()) - 24), min(h, int(sy.max()) + 49)
+            out.append([bx0, by0, bx1 - bx0, by1 - by0])
+    return out
+
+
 def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False):
     rows = _shd_np.nonzero(body.any(1))[0]
     top, bottom = int(rows[0]), int(rows[-1])
@@ -76,7 +96,8 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
             cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
             cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
             pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
-        return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin
+        contour = None if off_frame else (cols, _shd_np.full(cols.size, bottom, _shd_np.int32))
+        return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin, contour
 
     # Ground staggered feet (lowest 15% band) and continuous sloped bases (even touching a bottom corner).
     fbot = _shd_np.full(w, -1, _shd_np.int32)
@@ -95,7 +116,7 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
     gcols = _shd_np.nonzero(act)[0]
     off_n = int((~in_f).sum())
     if not gcols.size:
-        return pcols, True, 0, off_n, None
+        return pcols, True, 0, off_n, None, None
     gbot = fbot[gcols]
     pwin = None
     if strength > 0:
@@ -111,7 +132,7 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         pi = _shd_np.maximum(ni - 1, 0)
         bi = _shd_np.where(_shd_np.abs(xs - gcols[pi]) < _shd_np.abs(xs - gcols[ni]), pi, ni)
         pwin = _shd_ellipse(contact, wseed, (gbot[bi] - slab_h).astype(_shd_np.float32)[None, :], cy0, cy1, cx0, cx1, soft, strength, yy)
-    return gcols, False, int(gcols.size), off_n, pwin
+    return gcols, False, int(gcols.size), off_n, pwin, (gcols, gbot)
 
 
 def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h, w):
@@ -170,9 +191,10 @@ def _shd_cast_into(cast, body, bottom, height, length, soft, light, strength, h,
 
 
 def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,
-                       cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all"):
+                       cast_length_px=None, softness_px=None, ground_mask=None, edit_mask=None, components="all",
+                       bridge_gap_px=0):
     """Darken the scene where each subject part meets the ground.
-    Returns revision, pixels, shadow, subjects, ungrounded and measurements (<= 18 keys).
+    Returns revision, pixels, shadow, subjects, ungrounded, seamBoxes and measurements (<= 18 keys).
     """
     # subject_mask: HxW bool/float [0,1] or list/tuple/dict of HxW masks. components="all" grounds every
     # eligible subject (including diagonal bases touching a frame corner and staggered feet) and reports
@@ -223,9 +245,12 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         raise ValueError("softness_px must be 1..128")
     if cast_length_px is not None and not 0.0 <= float(cast_length_px) <= 2.0 * max(h, w):
         raise ValueError("cast_length_px is out of bounds")
+    bridge_gap = int(bridge_gap_px)
+    if bridge_gap < 0 or bridge_gap > 32 or bridge_gap != bridge_gap_px:
+        raise ValueError("bridge_gap_px must be an integer 0..32")
     yy = _shd_np.arange(h, dtype=_shd_np.float32)[:, None]
     contact = _shd_np.zeros((h, w), _shd_np.float32)
-    geometry, subjects, pwins, grounded, off_frames, main = [], [], [], 0, 0, None
+    geometry, subjects, pwins, contours, grounded, off_frames, main = [], [], [], [], 0, 0, None
     for sid, body, area in parts_to_run:
         if area == 0:
             subjects.append({"id": sid, "grounded": False, "reason": "empty-mask", "shadowPixels": 0, "offFrameColumns": 0, "groundedColumns": 0, "bbox": [0, 0, 0, 0]})
@@ -236,13 +261,15 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         height = bottom - top + 1
         soft = max(4.0, _shd_SOFT * height) if softness_px is None else float(softness_px)
         length = 0.4 * height if cast_length_px is None else float(cast_length_px)
-        cols, off_frame, g_n, o_n, pwin = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy, per_column=components == "all" or multi)
+        cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy, per_column=components == "all" or multi)
         off_frames += int(off_frame)
         ok = contact_strength > 0 and not off_frame
         grounded += int(ok)
         geometry.append((body, bottom, height, soft, length))
         subjects.append({"id": sid, "grounded": ok, "reason": None if ok else ("off-frame" if off_frame else "contact-strength-zero"), "shadowPixels": 0, "offFrameColumns": o_n, "groundedColumns": g_n, "bbox": [int(xcols[0]), top, int(xcols[-1]) + 1, bottom + 1]})
         pwins.append(pwin)
+        if contour is not None:
+            contours.append(contour)
         if main is None or (multi and area == largest_area and main["_a"] < area):
             main = dict(bottom=bottom, height=height, soft=soft, length=length, cols=cols, off_frame=off_frame, _a=area)
 
@@ -266,7 +293,20 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
 
     scene = (1.0 - cover) * (cover < 0.5)
     del cover
-    scene *= _shd_field("ground_mask", ground_mask, h, w) * (img[..., 3] > 0)
+    ground = _shd_field("ground_mask", ground_mask, h, w)
+    if bridge_gap > 0 and ground_mask is not None and contours:
+        # Bridge narrow SAM gaps directly beneath grounded columns where ground_mask begins within bridge_gap rows.
+        ground = ground.copy()
+        for gcols, gbot in contours:
+            for gx, gb in zip(gcols, gbot):
+                y0 = int(gb) + 1
+                col_g = ground[y0:min(h, y0 + bridge_gap), int(gx)]
+                hits = _shd_np.nonzero(col_g > 0.01)[0]
+                if hits.size and int(hits[0]) > 0:
+                    d = int(hits[0])
+                    ground[y0:y0 + d, int(gx)] = _shd_np.maximum(ground[y0:y0 + d, int(gx)], col_g[d])
+    scene *= ground * (img[..., 3] > 0)
+    del ground
     if edit_mask is not None:
         scene *= _shd_field("edit_mask", _shd_np.asarray(edit_mask).astype(bool), h, w)
     if multi_part and contact_strength > 0 and cast_strength > 0:
@@ -318,4 +358,4 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             "softnessPx": round(main["soft"], 1), "subjectHeightPx": main["height"], "maxChannelDelta": max_delta,
             "ringSharpness": _shd_ring_sharpness(img[..., :3], result[..., :3], shadow),
             "components": eligible_n, "componentsGrounded": grounded, "componentsOffFrame": off_frames}
-    return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "subjects": subjects, "ungrounded": ungrounded, "measurements": flat}
+    return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "subjects": subjects, "ungrounded": ungrounded, "seamBoxes": _shd_seam_boxes(contours, h, w), "measurements": flat}

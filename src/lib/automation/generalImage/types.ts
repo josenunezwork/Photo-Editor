@@ -347,8 +347,9 @@ export interface GeneralImageImageUsage {
   readonly cachedImageInputTokens: number;
   readonly imageOutputTokens: number;
 }
+export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs';
 export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus'>;
-export interface GeneralImageServiceResult extends GeneralImageExperimentResult { /** The worker's deterministic check, present only when the request asked for it. */ readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticReport; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: 'unavailable'; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
+export interface GeneralImageServiceResult extends GeneralImageExperimentResult { /** The worker's deterministic check, present only when the request asked for it. */ readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticReport; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: GeneralImageUsageStatus; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
 /** Display-only progressive frame from an in-flight image edit; never a candidate, never keepable, never stored. */
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
 export type GeneralImagePartialPreviewListener = (partial: GeneralImagePartialPreview) => void;
@@ -422,7 +423,7 @@ export interface GeneralImageSpendConflictReceipt {
   readonly estimated: boolean;
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
   readonly recordedAt: number;
 }
 export interface GeneralImageSpendCallEntry {
@@ -438,7 +439,7 @@ export interface GeneralImageSpendCallEntry {
   readonly estimated?: boolean;
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
   readonly overageMicros?: number;
   readonly settledAt?: number;
   readonly clearedAt?: number;
@@ -455,7 +456,7 @@ export interface GeneralImageSpendUnmatchedReceipt {
   readonly estimated: boolean;
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
   readonly recordedAt: number;
 }
 export interface GeneralImageSpendLedgerSnapshot {

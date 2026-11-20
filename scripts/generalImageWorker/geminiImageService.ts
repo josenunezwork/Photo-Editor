@@ -1,4 +1,4 @@
-import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
@@ -430,6 +430,18 @@ export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: 
     ? `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a magnified crop of a larger photo that continues past every edge: do not invent new framing, scene edges, borders or vignettes, and do not reframe, zoom, crop or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`
     : `Edit the first image as requested while preserving its exact framing, object positions, scale and perspective. The entire first image is the edit target, with no padding to remove. It is a fixed full-frame rendering of the source, not a crop or reference. Do not reframe, zoom, crop, add borders or resize the returned image. Return exactly ${carrierWidth} by ${carrierHeight} pixels. ${prompt}`;
 }
+/** Returns true if a parsed Interactions response contains any model-output image part, so billing never under-counts a produced image. */
+function geminiPayloadContainsImage(payload: unknown): boolean {
+  if (!isRecord(payload) || !Array.isArray(payload.steps)) return false;
+  for (const step of payload.steps) {
+    if (!isRecord(step) || !Array.isArray(step.content)) continue;
+    for (const item of step.content) {
+      if (isRecord(item) && item.type === 'image') return true;
+    }
+  }
+  return false;
+}
+
 function responseFailure(reason: GeneralImageResponseFailureReason, receipt?: GeneralImageImageReceipt): ImageServiceFailure {
   return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason }, undefined, receipt);
 }
@@ -775,7 +787,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source) : null;
       const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
       const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
-      if (boundMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
+      const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
+      if (boundMicros === null || publishedImagePriceMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', boundMicros === null || publishedImagePriceMicros === null ? 'This image model has no reviewed price bound.' : `This image request needs ${String(boundMicros)} micro-dollars; the remaining allowance is ${String(reservedMicros)}.`);
       const canvas = fullPlan ? fullPlan.canvas : fullFrame ? null : canvasFor(width, height, effectiveImageSize, lite);
       if (!canvas) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
       const focus = fullPlan ? fullPlan.focus : null;
@@ -838,14 +851,31 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const errorActual = modelMatches ? geminiImageActualCost(model, errorUsage, effectiveImageSize) : null;
           const invalidErrorUsage = errorUsage !== undefined && errorActual === null;
           const baseFailure = imageFailureForStatus(response.status);
+          // Google Gemini API billing documentation (https://ai.google.dev/gemini-api/docs/billing):
+          // "If your request fails with a 400 or 500 error, you won't be charged for the tokens used.
+          // However, the request will still count against your quota."
+          // Only when no usage (and no malformed usage) is present and no image was returned do we settle
+          // at $0 (for documented 400/5xx errors) or at the published single-image price (for other non-OK errors).
+          const documentedNotBilled = !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
           const errorReceipt: GeneralImageImageReceipt = errorActual
             ? { ...errorActual, costStatus: 'actual', reservedMicros }
-            : pricingReceipt;
+            : invalidErrorUsage
+              ? pricingReceipt
+              : documentedNotBilled
+                ? Object.freeze({ chargedMicros: 0, costStatus: 'reported' as const, reservedMicros, usageStatus: 'not-billed-provider-docs' as const })
+                : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const });
           const errEvidence: AdapterSettlementEvidence = {
             quoteMicros: boundMicros,
             ...(errorActual
               ? { reportedUsage: { ...errorActual, costStatus: 'actual' as const } }
-              : { invalidUsageFlag: invalidErrorUsage }),
+              : invalidErrorUsage
+                ? { invalidUsageFlag: true }
+                : {
+                    failedWithoutImage: true,
+                    failedNoImageEstimateMicros: publishedImagePriceMicros,
+                    ...(documentedNotBilled ? { notBilledPerProviderDocs: true } : {}),
+                    invalidUsageFlag: false,
+                  }),
           };
           throw attachAdapterSettlementEvidence(
             new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt),
@@ -871,12 +901,23 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
       const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
       const invalidUsage = rawPayloadUsage !== undefined && actual === null;
-      const receipt: GeneralImageImageReceipt = actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : pricingReceipt;
+      const payloadHasImage = geminiPayloadContainsImage(payload);
+      // When HTTP 200 returned a parsed JSON error/empty envelope with NO image and NO usage, settle at the
+      // published single-image price (estimated) instead of the worst-case upper bound. Any response that
+      // returned an image (or malformed usage) keeps the full upper-bound quote so it is never under-counted.
+      const noImageFailure = !actual && !invalidUsage && !payloadHasImage;
+      const receipt: GeneralImageImageReceipt = actual
+        ? { ...actual, costStatus: 'actual' as const, reservedMicros }
+        : noImageFailure
+          ? Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const })
+          : pricingReceipt;
       const settlementEvidence: AdapterSettlementEvidence = {
         quoteMicros: boundMicros,
         ...(actual
           ? { reportedUsage: { ...actual, costStatus: 'actual' as const } }
-          : { invalidUsageFlag: invalidUsage }),
+          : noImageFailure
+            ? { failedWithoutImage: true, failedNoImageEstimateMicros: publishedImagePriceMicros, invalidUsageFlag: false }
+            : { invalidUsageFlag: invalidUsage }),
       };
       const stoppedFailure = () => attachAdapterSettlementEvidence(
         new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),

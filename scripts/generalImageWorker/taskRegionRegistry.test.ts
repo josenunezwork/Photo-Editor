@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain } from './taskRegionRegistry';
+import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason } from './taskRegionRegistry';
 
 const source = (bytes: readonly number[], id = 'source', width = 2) => ({ id, name: id, role: 'source' as const, width, height: 1, rgbaBase64: Buffer.from(bytes).toString('base64') });
 const mask = (alpha: readonly number[]) => ({ id: 'mask', name: 'mask', role: 'mask' as const, width: alpha.length, height: 1, rgbaBase64: Buffer.from(alpha.flatMap(value => [0, 0, 0, value])).toString('base64') });
@@ -234,5 +234,75 @@ describe('task-local SAM region registry', () => {
     expect(result.targetRegionId).toBe('region_1_1');
     expect(result.feedback).toContain('combined into all-instances union region_1_1');
     expect(result.feedback).not.toContain('additional masks omitted');
+  });
+
+  it('refuses planner dilation on an already-grown deterministic overlay-text mask and preserves non-dilate operations', async () => {
+    const bytes = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255];
+    const textAlpha = Uint8Array.from([255, 255, 0, 0]);
+    const otherAlpha = Uint8Array.from([0, 255, 0, 0]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes, 'source', 4)]);
+    registry.useIntentEpoch(1);
+    const base = {
+      taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(bytes)),
+      width: 4, height: 1, provenance: 'model' as const, modelId: 'sam', checkpointSha256: 'a'.repeat(64),
+      version: 1, scoreKind: 'detector-confidence' as const, parentIds: [] as readonly string[], overlayPreviewId: null,
+    };
+    const grownText = {
+      ...base, id: 'region_1_1', maskSha256: digest(textAlpha), bounds: { x: 0, y: 0, width: 2, height: 1 },
+      coverage: 0.5, score: 0.85, alreadyGrown: true as const,
+      detectionUnion: { basis: 'all-instances' as const, instances: 4, detectedCount: 4, inferredCount: 0 },
+      alpha8Base64: Buffer.from(textAlpha).toString('base64'),
+    };
+    const plainOther = {
+      ...base, id: 'region_1_2', maskSha256: digest(otherAlpha), bounds: { x: 1, y: 0, width: 1, height: 1 },
+      coverage: 0.25, score: 0.9, alpha8Base64: Buffer.from(otherAlpha).toString('base64'),
+    };
+    registry.admitNative([grownText, plainOther]);
+    expect(registry.reference('region_1_1')).toMatchObject({ alreadyGrown: true });
+
+    let caught: unknown;
+    try {
+      registry.derive({ kind: 'derive', operation: 'dilate', regionIds: ['region_1_1'], radiusPx: 8 });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(GeneralImageRegionAdmissionError);
+    expect(generalImageRegionRefusalReason(caught)).toBe('already-grown');
+
+    // Subtracting a sub-region still carries alreadyGrown so a subsequent dilate is also refused.
+    const subtracted = registry.derive({ kind: 'derive', operation: 'subtract', regionIds: ['region_1_1', 'region_1_2'] });
+    expect(subtracted.alreadyGrown).toBe(true);
+    expect(() => registry.derive({ kind: 'derive', operation: 'dilate', regionIds: [subtracted.id], radiusPx: 4 })).toThrow('already-grown');
+
+    // Inverting clears alreadyGrown (the inverted background is not a grown text halo).
+    const inverted = registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['region_1_1'] });
+    expect(inverted.alreadyGrown).toBeUndefined();
+    expect(() => registry.derive({ kind: 'derive', operation: 'dilate', regionIds: [inverted.id], radiusPx: 1 })).not.toThrow();
+
+    // A region-chain that attempts to dilate an already-grown text mask stops with an explicit note and retains the single-grown region.
+    const chainProposal = {
+      kind: 'chain' as const,
+      steps: [
+        { id: '$1' as const, operation: { kind: 'segment' as const, sourceAssetId: 'source', modelId: 'sam', prompt: { kind: 'text' as const, text: 'watermark', exemplarBox: null } }, minCoverage: 0.1, maxCoverage: 0.9, minScore: 0.5, scoreKind: 'detector-confidence' as const },
+        { id: '$2' as const, operation: { kind: 'derive' as const, operation: 'dilate' as const, regionIds: ['$1'], radiusPx: 8 }, minCoverage: 0.1, maxCoverage: 0.95, minScore: null, scoreKind: null },
+      ],
+      edit: { stepId: '$2' as const, prompt: 'LOCAL EDIT: remove the red watermark.' },
+      explanation: 'Find watermark then dilate.',
+    };
+    const chainResult = await executeGeneralImageRegionChain(
+      chainProposal,
+      registry,
+      async operation => {
+        if (operation.kind === 'segment') {
+          return { regions: [grownText], evictedRegionIds: [], outcome: { kind: 'instances', matchedCount: 4, returnedCount: 1, hasMore: true } };
+        }
+        return null;
+      },
+      new AbortController().signal,
+    );
+    expect(chainResult.targetRegionId).toBeNull();
+    expect(chainResult.regions.map(region => region.id)).toEqual(['region_1_1']);
+    expect(chainResult.feedback).toMatch(/already-grown/i);
+    expect(chainResult.feedback).toContain('region_1_1');
   });
 });

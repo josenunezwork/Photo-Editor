@@ -40,6 +40,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   startNewSpendingRecord: 'Start a new spending record',
   priorSpendUnknown: 'Earlier spending on this allowance is unknown.',
   invalidUsageNotice: 'The service returned an unusable usage figure for an image, so it was settled at the estimated price.',
+  failedNoImageEstimateNotice: 'A failed image call returned no image or usage, so it was settled at the published single-image price (estimated).',
+  notBilledFailureNotice: 'A failed image call returned an error with no image and was settled at $0 — not billed (provider documentation).',
   conflictingReceiptNotice: 'Conflicting receipts arrived for an image; the larger amount is counted.',
   unmatchedReceiptsNotice: (amount: string) => `${amount} from an unmatched service receipt is counted against this allowance.`,
   updateAllowanceLabel: 'Spending limit for this request',

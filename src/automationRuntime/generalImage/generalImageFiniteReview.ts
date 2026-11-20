@@ -8,7 +8,7 @@ import { issueGeneralImageCollectionRepairNegative, digestGeneralImageCollection
 import { deriveGeneralImageCollectionRepairNegative } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
+import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
 import type { VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
@@ -78,7 +78,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       const turnResult = await worker.propose(reviewRequest, signal, candidateDigest);
       if (!alive()) return unresolved();
       const modelReceipt = parseGeneralImageModelReceipt(turnResult.receipt);
-      if (!modelReceipt || modelReceipt.taskId !== taskId || modelReceipt.intentEpoch !== 0 || modelReceipt.policyId !== task.routingPolicy.policyId || modelReceipt.route !== route || modelReceipt.model !== task.routingPolicy[route].model || modelReceipt.reservedMicros > ceiling || (modelReceipt.usage === null && modelReceipt.reservedMicros !== ceiling) || (modelReceipt.usage && (modelReceipt.usage.inputTokens > task.routingPolicy.maxInputTokens || modelReceipt.usage.outputTokens > task.routingPolicy.maxOutputTokens))) return fail('The critic returned an invalid receipt.');
+      if (!modelReceipt || modelReceipt.taskId !== taskId || modelReceipt.intentEpoch !== 0 || modelReceipt.policyId !== task.routingPolicy.policyId || modelReceipt.route !== route || modelReceipt.model !== task.routingPolicy[route].model || modelReceipt.reservedMicros > ceiling || (modelReceipt.usage === null && modelReceipt.reservedMicros !== ceiling) || (modelReceipt.usage && !isModelUsageWithinPolicy(modelReceipt.usage, task.routingPolicy))) return fail('The critic returned an invalid receipt.');
       const proposal = turnResult.proposal;
       if (proposal.kind === 'inspect') {
         if ((expert && expertInspected) || counters.inspections >= GENERAL_IMAGE_LIMITS.maxInspections || !proposal.views.length || proposal.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) return fail('The critic could not complete its inspection.');

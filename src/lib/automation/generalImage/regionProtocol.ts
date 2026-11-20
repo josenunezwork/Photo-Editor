@@ -75,6 +75,9 @@ function byteLength(value: string): number | null {
 }
 /** Optional model-region fields: absent unless true or present, so records written before them still parse. */
 const MODEL_OPTIONAL_KEYS = ['unreliable', 'detectionUnion'] as const;
+/** Optional fields allowed on both model and derived region records: absent unless true. */
+const SHARED_OPTIONAL_KEYS = ['alreadyGrown'] as const;
+const ALL_OPTIONAL_KEYS = [...MODEL_OPTIONAL_KEYS, ...SHARED_OPTIONAL_KEYS] as const;
 function detectionUnion(value: unknown, width: number, height: number): GeneralImageRegionDetectionUnion | null {
   const raw = readExactDataRecord(value, { required: ['basis', 'instances'], optional: ['detectedCount', 'inferredCount', 'inferredRects'] });
   if (!raw || (raw.basis !== 'name-cross-check' && raw.basis !== 'all-instances') || typeof raw.instances !== 'number' || !Number.isSafeInteger(raw.instances) || raw.instances < 1 || raw.instances > GENERAL_IMAGE_REGION_MAX_UNION_INSTANCES) {
@@ -121,7 +124,7 @@ function detectionUnion(value: unknown, width: number, height: number): GeneralI
   };
 }
 function reference(value: unknown): GeneralImageRegionReference | null {
-  const raw = readExactDataRecord(value, { required: REFERENCE_KEYS, optional: MODEL_OPTIONAL_KEYS });
+  const raw = readExactDataRecord(value, { required: REFERENCE_KEYS, optional: ALL_OPTIONAL_KEYS });
   const bounds = raw ? readExactDataRecord(raw.bounds, { required: ['x', 'y', 'width', 'height'] }) : null;
   const parents = raw ? readDenseDataArray(raw.parentIds, 12) : null;
   const width = raw?.width; const height = raw?.height; const version = raw?.version; const intentEpoch = raw?.intentEpoch; const x = bounds?.x; const y = bounds?.y; const boundsWidth = bounds?.width; const boundsHeight = bounds?.height;
@@ -129,8 +132,9 @@ function reference(value: unknown): GeneralImageRegionReference | null {
   const parsedWidth = whole(width); const parsedHeight = whole(height); const parsedVersion = whole(version); const parsedEpoch = whole(intentEpoch); const parsedX = whole(x); const parsedY = whole(y); const parsedBoundsWidth = whole(boundsWidth); const parsedBoundsHeight = whole(boundsHeight);
   if (!raw || !bounds || !parents || ![raw.id, raw.taskId, raw.sourceAssetId].every(value => typeof value === 'string' && ID.test(value)) || typeof raw.sourceSha256 !== 'string' || !SHA.test(raw.sourceSha256) || typeof raw.maskSha256 !== 'string' || !SHA.test(raw.maskSha256) || parsedWidth === null || parsedHeight === null || parsedVersion === null || parsedEpoch === null || parsedX === null || parsedY === null || parsedBoundsWidth === null || parsedBoundsHeight === null) return null;
   if (parsedWidth < 1 || parsedHeight < 1 || parsedWidth * parsedHeight > 4_194_304 || parsedVersion < 1 || parsedEpoch < 0 || parsedX < 0 || parsedY < 0 || parsedBoundsWidth < 1 || parsedBoundsHeight < 1 || parsedX + parsedBoundsWidth > parsedWidth || parsedY + parsedBoundsHeight > parsedHeight || typeof raw.coverage !== 'number' || !Number.isFinite(raw.coverage) || raw.coverage < 0 || raw.coverage > 1 || parents.some(value => typeof value !== 'string' || !ID.test(value)) || !(raw.overlayPreviewId === null || typeof raw.overlayPreviewId === 'string' && ID.test(raw.overlayPreviewId))) return null;
+  if (!(raw.alreadyGrown === undefined || raw.alreadyGrown === true)) return null;
   const widthNumber = parsedWidth; const heightNumber = parsedHeight; const versionNumber = parsedVersion; const epochNumber = parsedEpoch; const xNumber = parsedX; const yNumber = parsedY; const boundsWidthNumber = parsedBoundsWidth; const boundsHeightNumber = parsedBoundsHeight;
-  const base = { id: raw.id as string, taskId: raw.taskId as string, intentEpoch: epochNumber, sourceAssetId: raw.sourceAssetId as string, sourceSha256: raw.sourceSha256 as string, maskSha256: raw.maskSha256 as string, width: widthNumber, height: heightNumber, version: versionNumber, bounds: { x: xNumber, y: yNumber, width: boundsWidthNumber, height: boundsHeightNumber }, coverage: raw.coverage as number, parentIds: parents as string[], overlayPreviewId: raw.overlayPreviewId as string | null };
+  const base = { id: raw.id as string, taskId: raw.taskId as string, intentEpoch: epochNumber, sourceAssetId: raw.sourceAssetId as string, sourceSha256: raw.sourceSha256 as string, maskSha256: raw.maskSha256 as string, width: widthNumber, height: heightNumber, version: versionNumber, bounds: { x: xNumber, y: yNumber, width: boundsWidthNumber, height: boundsHeightNumber }, coverage: raw.coverage as number, parentIds: parents as string[], overlayPreviewId: raw.overlayPreviewId as string | null, ...(raw.alreadyGrown === true ? { alreadyGrown: true as const } : {}) };
   if (raw.provenance === 'derived') return raw.modelId === 'derived' && raw.checkpointSha256 === null && raw.score === null && raw.scoreKind === null && parents.length > 0 && MODEL_OPTIONAL_KEYS.every(key => raw[key] === undefined) ? { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null } : null;
   const union = raw.detectionUnion === undefined ? undefined : detectionUnion(raw.detectionUnion, widthNumber, heightNumber);
   // A union is a set of text detections, so it carries their detector confidence.
@@ -138,7 +142,7 @@ function reference(value: unknown): GeneralImageRegionReference | null {
   return raw.provenance === 'model' && typeof raw.modelId === 'string' && MODEL_ID.test(raw.modelId) && typeof raw.checkpointSha256 === 'string' && SHA.test(raw.checkpointSha256) && typeof raw.score === 'number' && Number.isFinite(raw.score) && raw.score >= 0 && raw.score <= 1 && (raw.scoreKind === 'predicted-iou' || raw.scoreKind === 'detector-confidence') ? { ...base, provenance: 'model', modelId: raw.modelId, checkpointSha256: raw.checkpointSha256, score: raw.score, scoreKind: raw.scoreKind, ...(raw.unreliable === true ? { unreliable: true } : {}), ...(union ? { detectionUnion: union } : {}) } : null;
 }
 export function parseGeneralImageRegionResource(value: unknown): GeneralImageRegionResource | null {
-  const raw = readExactDataRecord(value, { required: [...REFERENCE_KEYS, 'alpha8Base64'], optional: MODEL_OPTIONAL_KEYS });
+  const raw = readExactDataRecord(value, { required: [...REFERENCE_KEYS, 'alpha8Base64'], optional: ALL_OPTIONAL_KEYS });
   if (!raw) return null;
   const { alpha8Base64, ...metadata } = raw;
   const parsed = reference(metadata);

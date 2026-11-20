@@ -2320,3 +2320,212 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     }
   });
 });
+
+describe('automatic single retry on pre-image upstream image-edit failure', () => {
+  const notBilled500 = () => new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, {
+    chargedMicros: 0,
+    costStatus: 'reported',
+    reservedMicros: 1_500_000,
+    usageStatus: 'not-billed-provider-docs',
+  });
+  const estimatedNoImage = () => new GeneralImageImageServiceError('invalid', 'sent', { revision: 'general-image-response-diagnostic-v1', reason: 'response-envelope' }, undefined, {
+    chargedMicros: 33_600,
+    costStatus: 'upper-bound',
+    reservedMicros: 1_500_000,
+    usageStatus: 'estimated-failed-no-image',
+  });
+
+  it('retries once automatically on HTTP 5xx / no-usage failure when allowance covers it and stays within the same paid-call cap', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    let calls = 0;
+    vi.mocked(f.worker.imageEdit).mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw notBilled500();
+      return {
+        pixels: editedPixels(25),
+        summary: 'Recovered draft',
+        measurements: {},
+        chargedMicros: 47_000,
+        costStatus: 'actual' as const,
+        reservedMicros: 1_500_000,
+      };
+    });
+    try {
+      await f.controller.start({
+        goal: 'Remove the red promotional text.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 1_500_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      const snap = f.controller.getSnapshot();
+      expect(snap.phase).toBe('ready');
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+      expect(snap.imageCostMicros).toBe(47_000);
+      expect(snap.candidates).toHaveLength(1);
+      expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(true);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('retries at most once when the automatic retry also fails upstream and tells the planner plainly', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    let plannerTurns = 0;
+    vi.mocked(f.worker.propose).mockImplementation(async request => {
+      plannerTurns += 1;
+      if (plannerTurns === 1) {
+        return generalImageTestTurn(request, {
+          kind: 'image-edit',
+          sourceAssetId: 'source',
+          maskAssetId: 'mask',
+          prompt: 'LOCAL EDIT: remove the red promotional text.',
+          explanation: 'Remove red text.',
+        });
+      }
+      return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after retry failed.', unmet: ['req-1'] });
+    });
+    vi.mocked(f.worker.imageEdit).mockRejectedValue(notBilled500());
+    try {
+      await f.controller.start({
+        goal: 'Remove the red promotional text.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 10_000_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+      const secondFeedback = vi.mocked(f.worker.propose).mock.calls[1]?.[0].feedback ?? '';
+      expect(secondFeedback).toContain('automatic retry');
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('does NOT retry when the remaining allowance no longer covers another call and tells the planner plainly', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    let plannerTurns = 0;
+    vi.mocked(f.worker.propose).mockImplementation(async request => {
+      plannerTurns += 1;
+      if (plannerTurns === 1) {
+        return generalImageTestTurn(request, {
+          kind: 'image-edit',
+          sourceAssetId: 'source',
+          maskAssetId: 'mask',
+          prompt: 'LOCAL EDIT: remove the red promotional text.',
+          explanation: 'Remove red text.',
+        });
+      }
+      return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped on allowance.', unmet: ['req-1'] });
+    });
+    vi.mocked(f.worker.imageEdit).mockRejectedValue(estimatedNoImage());
+    try {
+      // $1.50 allowance minus $0.0336 estimated failure leaves $1.4664 < $1.50 ceiling -> MUST NOT retry!
+      await f.controller.start({
+        goal: 'Remove the red promotional text.',
+        assets: [sourceAsset, personMask],
+        areaEdit: true,
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 1_500_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600);
+      const secondFeedback = vi.mocked(f.worker.propose).mock.calls[1]?.[0].feedback ?? '';
+      expect(secondFeedback).toContain('not retried automatically');
+      expect(secondFeedback).toContain('spending allowance');
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('retries once after an estimated no-image failure when allowance covers the second hold, and never retries post-image or usage-bearing failures', async () => {
+    // 1. $3.00 allowance minus $0.0336 leaves $2.9664 >= $1.50 -> retries once and succeeds.
+    {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      let calls = 0;
+      vi.mocked(f.worker.imageEdit).mockImplementation(async () => {
+        calls += 1;
+        if (calls === 1) throw estimatedNoImage();
+        return {
+          pixels: editedPixels(25),
+          summary: 'Recovered draft',
+          measurements: {},
+          chargedMicros: 47_000,
+          costStatus: 'actual' as const,
+          reservedMicros: 1_500_000,
+        };
+      });
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset, personMask],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 3_000_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+        expect(f.controller.getSnapshot().phase).toBe('ready');
+        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600 + 47_000);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+
+    // 2. Post-image misalignment failure must NEVER auto-retry even with ample allowance.
+    {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      let plannerTurns = 0;
+      vi.mocked(f.worker.propose).mockImplementation(async request => {
+        plannerTurns += 1;
+        if (plannerTurns === 1) {
+          return generalImageTestTurn(request, {
+            kind: 'image-edit',
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            prompt: 'LOCAL EDIT: remove the red promotional text.',
+            explanation: 'Remove red text.',
+          });
+        }
+        return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: ['req-1'] });
+      });
+      vi.mocked(f.worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('invalid', 'sent', undefined, 'misaligned-candidate', {
+        chargedMicros: 47_000,
+        costStatus: 'actual',
+        reservedMicros: 1_500_000,
+        usage: { textInputTokens: 100, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1_120 },
+      }));
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset, personMask],
+          areaEdit: true,
+          areaOrigin: 'person',
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 10_000_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+  });
+});

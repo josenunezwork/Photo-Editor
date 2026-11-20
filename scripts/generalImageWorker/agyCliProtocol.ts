@@ -90,8 +90,9 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
  * ACP reports uncached fresh input in `inputTokens` alongside `cachedReadTokens` and `cachedWriteTokens`
  * (`totalTokens = inputTokens + cachedReadTokens + cachedWriteTokens + outputTokens`), so the shared receipt
  * stores their sum as `inputTokens` to preserve the `cachedInputTokens + cacheWriteTokens <= inputTokens` invariant.
+ * Subscription turns are not metered money, so real token counts are recorded without collapsing long turns to null.
  */
-export function agyCliModelUsage(rawUsage: unknown, inputLimit: number, outputLimit: number): GeneralImageModelUsage | null {
+export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outputLimit?: number): GeneralImageModelUsage | null {
   if (!isRecord(rawUsage)) return null;
   const rawInput = rawUsage.inputTokens;
   const output = rawUsage.outputTokens;
@@ -109,17 +110,11 @@ export function agyCliModelUsage(rawUsage: unknown, inputLimit: number, outputLi
   const out = output as number;
   const cached = cachedRead as number;
   const written = cachedWrite as number;
-  const thought = rawThought as number;
   // Support both additive ACP accounting (observed on Gemini and Claude in agy) and inclusive inputTokens if ever reported.
   const inclusive = typeof totalTokens === 'number' && totalTokens === fresh + out && cached + written <= fresh;
   const inputTokens = inclusive ? fresh : fresh + cached + written;
-  // High-effort thinking models include internal reasoning in outputTokens; on a $0 subscription turn, admit visible output
-  // within outputLimit when internal thoughtTokens alone pushed total outputTokens above the metered receipt cap.
-  const effectiveOutput = out <= outputLimit
-    ? out
-    : (thought > 0 && thought <= out && out - thought <= outputLimit ? out - thought : out);
-  if (cached + written > inputTokens || inputTokens > inputLimit || effectiveOutput > outputLimit) return null;
-  return Object.freeze({ inputTokens, outputTokens: effectiveOutput, cachedInputTokens: cached, cacheWriteTokens: written, estimatedCostMicros: 0 });
+  if (!Number.isSafeInteger(inputTokens) || cached + written > inputTokens) return null;
+  return Object.freeze({ inputTokens, outputTokens: out, cachedInputTokens: cached, cacheWriteTokens: written, estimatedCostMicros: 0 });
 }
 
 /**
@@ -190,8 +185,8 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
 export function admitAgyStream(
   stdout: Uint8Array,
   request: GeneralImageModelRequest,
-  inputLimit = 64_000,
-  outputLimit = 8192,
+  inputLimit = 1_048_576,
+  outputLimit = 65_536,
   expectedIds: AgyAcpExpectedIds = DEFAULT_EXPECTED_IDS,
 ): AgyCliAdmission {
   let events = 0;

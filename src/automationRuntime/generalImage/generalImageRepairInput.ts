@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, 
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, deriveGeneralImageFindingScopedMask, generalImageOpenFindingBoxes, resolveGeneralImageFindingScope, type GeneralImageFindingScope } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageOpenFindingBoxes, resolveGeneralImageFindingScope, type GeneralImageFindingScope } from '@/lib/automation/generalImage/findingScopedFootprint';
 import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -61,6 +61,8 @@ interface RepairActivationOptions {
   readonly selectionRevision: number; readonly worker: GeneralImageWorkerPort; readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly now: () => number;
   /** The parent candidate's localized critic findings; open ones narrow an image-edit REPAIR footprint. */
   readonly findings?: readonly GeneralImageQualityFinding[];
+  /** Task-segmented source regions; composite-grounding repairs use them to expand partial seam findings across the full subject base. */
+  readonly regions?: readonly GeneralImageRegionResource[];
 }
 export function activateGeneralImageRepairSelection(input: RepairActivationOptions & { readonly localParent: GeneralImageLocalRepairInput['parent'] }): Promise<GeneralImageLocalRepairSelection | null>;
 export function activateGeneralImageRepairSelection(input: RepairActivationOptions): Promise<GeneralImageRepairSelection | null>;
@@ -87,8 +89,20 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
   if (origin.output.effectiveMaskSha256 !== origin.output.protectionMaskSha256 && footprint === null) return null;
   let payload: GeneralImageRepairServiceInput['footprint'] = origin.output.effectiveMaskSha256 === origin.output.protectionMaskSha256 ? Object.freeze({ kind: 'task-permission' }) : Object.freeze({ kind: 'retained-mask', pixels: Object.freeze({ width: footprint!.width, height: footprint!.height, rgbaBase64: footprint!.rgbaBase64 }) });
   let selected: Omit<GeneralImageRepairSelection, 'input'> = { footprint, heldFootprint: origin.footprint, output: origin.output, review, isCurrent: current };
-  // Local integration keeps its existing payloads; an image-edit REPAIR narrows to open localized findings.
-  const boxes = input.localParent ? [] : generalImageOpenFindingBoxes(input.findings, context.source.width, context.source.height);
+  // Local integration keeps its existing payloads; an image-edit REPAIR narrows to open localized findings,
+  // expanding partial floor-seam findings on composite-grounding tasks across the full subject base width.
+  const openBoxes = input.localParent ? [] : generalImageOpenFindingBoxes(input.findings, context.source.width, context.source.height);
+  const boxes = openBoxes.length > 0
+    ? expandCompositeGroundingFindingBoxes({
+        goal: context.goal,
+        userDirections: context.userDirections,
+        findings: input.findings,
+        citedBoxes: openBoxes,
+        regions: input.regions,
+        width: context.source.width,
+        height: context.source.height,
+      })
+    : openBoxes;
   if (boxes.length > 0) {
     const baseHeld = origin.repairBase ?? origin.footprint;
     const baseAsset = baseHeld === origin.footprint ? footprint : readGeneralImageRetainedNativeFootprint(baseHeld, context.mask);

@@ -129,6 +129,12 @@ export function openAIImageCostBound(request: Readonly<{ model: string; width: n
   return Number.isSafeInteger(bound) ? bound : null;
 }
 
+/** Published price of one generated image at the requested size (micro-dollars), without worst-case input/thought bounds. */
+export function geminiImagePublishedPrice(model: string, size: '1K' | '2K'): number | null {
+  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  return size === '1K' ? IMAGE_PRICES[model].image1K : IMAGE_PRICES[model].image2K;
+}
+
 /** Interactions can report initial input and thought tokens separately, so both are included at their maximum. */
 export function geminiImageCostBound(model: string, size: '1K' | '2K'): number | null {
   if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;

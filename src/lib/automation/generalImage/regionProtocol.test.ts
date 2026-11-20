@@ -68,4 +68,15 @@ describe('region reliability and detection unions on the wire', () => {
     expect(parseGeneralImageRegionReference({ ...derived, unreliable: true })).toBeNull();
     expect(parseGeneralImageRegionReference({ ...derived, detectionUnion: { basis: 'all-instances', instances: 2 } })).toBeNull();
   });
+
+  it('admits alreadyGrown: true on model and derived regions and rejects non-true values', () => {
+    const grownModel = { ...reference, alreadyGrown: true as const };
+    const grownDerived = { ...derived, alreadyGrown: true as const };
+    expect(parseGeneralImageRegionReference(grownModel)).toEqual(grownModel);
+    expect(parseGeneralImageRegionReference(grownDerived)).toEqual(grownDerived);
+    expect(parseGeneralImageRegionResource({ ...grownModel, alpha8Base64: Buffer.alloc(16).toString('base64') })).toEqual({ ...grownModel, alpha8Base64: Buffer.alloc(16).toString('base64') });
+    expect(parseGeneralImageRegionReference({ ...reference, alreadyGrown: false })).toBeNull();
+    expect(parseGeneralImageRegionReference({ ...reference, alreadyGrown: 'yes' })).toBeNull();
+    expect(parseGeneralImageRegionReference({ ...derived, alreadyGrown: false })).toBeNull();
+  });
 });

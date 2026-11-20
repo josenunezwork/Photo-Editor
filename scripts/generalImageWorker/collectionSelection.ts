@@ -1,5 +1,6 @@
 /** Collection sampling uses neutral provider cells while all parent and source identities stay local. */
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { isModelUsageWithinPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImageCollectionSamplePng, parseGeneralImageCollectionSampleModelResult } from '@/lib/automation/generalImage/collection/collectionSampleSelectionProtocol';
@@ -22,7 +23,7 @@ export function boundCollectionSelectionModelResult(value:unknown,manifest:Gener
   const result=parseGeneralImageCollectionSampleModelResult(value,policy.memberIds.length);
   if(!result)return null;
   const receipt=result.receipt,usage=receipt.usage;
-  return usage&&receipt.taskId===selectionId&&receipt.intentEpoch===0&&receipt.policyId===policy.routingPolicyId&&receipt.route==='routine'&&receipt.model===policy.model&&receipt.reservedMicros===policy.modelCeilingMicros&&usage.inputTokens<=manifest.routingPolicy.maxInputTokens&&usage.outputTokens<=manifest.routingPolicy.maxOutputTokens&&usage.estimatedCostMicros<=policy.modelCeilingMicros?result:null;
+  return usage&&receipt.taskId===selectionId&&receipt.intentEpoch===0&&receipt.policyId===policy.routingPolicyId&&receipt.route==='routine'&&receipt.model===policy.model&&receipt.reservedMicros===policy.modelCeilingMicros&&isModelUsageWithinPolicy(usage,manifest.routingPolicy)&&usage.estimatedCostMicros<=policy.modelCeilingMicros?result:null;
 }
 /** Known costs survive token-limit rejection and never authorize a sample choice. */
 export function observedCollectionSelectionCost(value:unknown,manifest:GeneralImageCollectionManifest,selectionId:string):number|null {

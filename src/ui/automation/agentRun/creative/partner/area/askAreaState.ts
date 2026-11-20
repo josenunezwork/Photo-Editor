@@ -52,9 +52,31 @@ let state: InternalAskAreaState = {
 const listeners = new Set<() => void>();
 const pendingCompleteListeners = new Set<(completed: AskPendingAreaRequest) => void>();
 const featheredSelectionCache = new WeakMap<Selection, Float32Array | null>();
+let engineOverlayHolders = 0;
 
 function emit(): void {
   for (const listener of [...listeners]) listener();
+}
+
+/** Keeps the shared canvas area overlay active while an engine surface (such as the Send card) uses Ask area tools. */
+export function acquireAskAreaEngineOverlay(): () => void {
+  engineOverlayHolders += 1;
+  if (engineOverlayHolders === 1) emit();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    engineOverlayHolders = Math.max(0, engineOverlayHolders - 1);
+    if (engineOverlayHolders === 0) emit();
+  };
+}
+
+export function useAskAreaEngineOverlayActive(): boolean {
+  return useSyncExternalStore(
+    subscribeAskAreaState,
+    () => engineOverlayHolders > 0,
+    () => false,
+  );
 }
 
 export function subscribeAskAreaState(listener: () => void): () => void {
@@ -219,6 +241,7 @@ export function setAskAreaFinding(finding: boolean): void {
 }
 
 export function resetAskAreaState(): void {
+  engineOverlayHolders = 0;
   state = {
     entry: null,
     ignoredSelection: null,

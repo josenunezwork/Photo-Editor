@@ -320,7 +320,7 @@ class ContactShadowTest(unittest.TestCase):
         default = shadow(img, inside)["measurements"]
         self.assertAlmostEqual(default["maxDarkening"], 0.5, delta=0.02)
         self.assertGreater(default["maxDarkening"], shadow(img, inside, contact_strength=0.45)["measurements"]["maxDarkening"])
-        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v3")
+        self.assertEqual(NS["CONTACT_SHADOW_REVISION"], "add-contact-shadow-v4")
 
     def test_q_grounds_diagonal_edge_touching_base_and_staggered_feet_and_reports_ungrounded(self):
         # Perspective locker bank whose left corner touches the bottom edge while its diagonal base sits on the floor,
@@ -384,6 +384,53 @@ class ContactShadowTest(unittest.TestCase):
         self.assertTrue(overlap.any(), "test setup must produce an overlapping contact/cast region")
         self.assertLessEqual(float(both["shadow"][overlap].max()), float(max_single[overlap].max()) + 1e-6)
         self.assertTrue((both["shadow"][scene_both] <= max_single[scene_both] + 1e-6).all(), "multi-subject shadows must combine by max, not sum")
+
+    def test_s_bridges_sam_gap_along_diagonal_seam_and_reports_full_width_seam_boxes(self):
+        # Diagonal locker bank with a 5 px SAM gap between subject_mask and floor ground_mask.
+        h, w = 260, 320
+        img = np.zeros((h, w, 4), np.uint8)
+        img[..., :3] = (175, 180, 185)
+        img[..., 3] = 255
+        lockers = np.zeros((h, w), bool)
+        floor = np.zeros((h, w), bool)
+        for x in range(0, 201):
+            by = min(h - 1, int(round(240 - 0.35 * x)))
+            lockers[40:by + 1, x] = True
+            # Floor mask starts 5 px below locker base (simulating SAM boundary gap), only where x >= 40.
+            if x >= 40 and by + 6 < h:
+                floor[by + 6:, x] = True
+        floor[175:, 201:260] = True
+        img[lockers, :3] = (55, 65, 80)
+
+        # Default bridge_gap_px=0 keeps strict ground_mask boundary (gap stays unshadowed).
+        strict = shadow(img, lockers, ground_mask=floor, contact_strength=0.5)
+        strict_dark = img[..., 0].astype(int) - strict["pixels"][..., 0].astype(int)
+        # Check immediate 1..4 px below base at x=100 (by=205): gap is y=206..210.
+        self.assertEqual(int(strict_dark[206:211, 100].max()), 0)
+
+        # bridge_gap_px=10 bridges the 5 px SAM gap cleanly along the full floor-adjacent seam.
+        bridged = shadow(img, lockers, ground_mask=floor, contact_strength=0.5, bridge_gap_px=10)
+        bridged_dark = img[..., 0].astype(int) - bridged["pixels"][..., 0].astype(int)
+        for x in (60, 100, 140, 180):
+            by = int(round(240 - 0.35 * x))
+            self.assertGreater(bridged_dark[by + 1:by + 6, x].mean(), 12.0, f"gap at x={x} should be shadowed")
+        # Columns without floor below (x=10..30) and subject pixels stay strictly untouched.
+        self.assertEqual(int(bridged_dark[230:, 10:30].max()), 0)
+        self.assertTrue((bridged["pixels"][lockers] == img[lockers]).all())
+        self.assertLess(bridged["measurements"]["ringSharpness"], 8.9)
+        self.assertLessEqual(len(bridged["measurements"]), 18)
+
+        # Full-width seamBoxes span the grounded base across x=0..200.
+        self.assertIn("seamBoxes", bridged)
+        boxes = bridged["seamBoxes"]
+        self.assertGreaterEqual(len(boxes), 1)
+        self.assertLessEqual(len(boxes), 3)
+        self.assertEqual(min(b[0] for b in boxes), 0)
+        self.assertGreaterEqual(max(b[0] + b[2] for b in boxes), 201)
+        for bx, by0, bw, bh in boxes:
+            self.assertTrue(0 <= bx < w and 0 <= by0 < h and bw > 0 and bh > 0 and bx + bw <= w and by0 + bh <= h)
+        with self.assertRaises(ValueError):
+            shadow(img, lockers, ground_mask=floor, bridge_gap_px=-1)
 
 if __name__ == "__main__":
     unittest.main()

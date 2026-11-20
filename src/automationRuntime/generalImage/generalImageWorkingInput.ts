@@ -12,6 +12,7 @@ import type { GeneralImageNativeAdjustmentBaseRequest } from '@/lib/automation/g
 import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingAcceptedReview, parseGeneralImageWorkingActivation, parseGeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputProtocol';
 import type { GeneralImageWorkingOutputProof, GeneralImageWorkingAcceptedReview, GeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputTypes';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 
 interface RecordEntry { readonly pixels: GeneralImagePixels; readonly output: GeneralImageWorkingOutputProof; readonly context: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; fenced: boolean; readonly imageDerived: boolean; accepted: GeneralImageWorkingAcceptedReview | null; repair: GeneralImageRepairReviewReceipt | null; readonly footprint?: GeneralImageRetainedNativeFootprint; readonly repairBase?: GeneralImageRetainedNativeFootprint; localParent?: GeneralImageContinuationParent }
@@ -111,11 +112,11 @@ export class GeneralImageWorkingInputs {
     const review = this.records.get(candidate!.id)!.repair!;
     return Object.freeze({ version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, sourceAssetId: GENERAL_IMAGE_REPAIR_ASSET_ID, verdict: 'revise', summary: review.summary, issues: review.issues });
   }
-  async activateRepair(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number): Promise<GeneralImageRepairSelection | null> {
+  async activateRepair(candidate: GeneralImageCandidate, context: GeneralImageWorkingContext, worker: GeneralImageWorkerPort, signal: AbortSignal, isCurrent: () => boolean, now: () => number, regions?: readonly GeneralImageRegionResource[]): Promise<GeneralImageRepairSelection | null> {
     const record = this.records.get(candidate.id); const review = record?.repair; const revision = this.repairSelectionRevision;
     const current = () => isCurrent() && revision === this.repairSelectionRevision && this.records.get(candidate.id) === record && record?.repair === review && this.repairAvailable(candidate, context);
     if (!record || !review || !current()) return null;
-    return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now, findings: candidate.qualityEvidence?.findings });
+    return activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: revision, worker, signal, isCurrent: current, now, findings: candidate.qualityEvidence?.findings, ...(regions ? { regions } : {}) });
   }
   currentRegionInput(candidate: GeneralImageCandidate | null, context: GeneralImageWorkingContext): GeneralImageCurrentRegionInput | null {
     if (!candidate || !this.available(candidate, context)) return null;

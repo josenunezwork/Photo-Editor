@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { generalImageSpendCopy, generalImageSpendMoney, generalImageStopSettlementCopy } from './imageSpend';
+import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { formatGeneralImageMoney } from './money';
 import { parseGeneralImageServiceResult } from './protocol';
 
@@ -35,6 +36,19 @@ it('labels pricing-code figures as estimated when the service did not report usa
   expect(unavailable).toContain('does not report usage');
   expect(unavailable).not.toContain('malformed');
   expect(parseGeneralImageServiceResult({ ...result, usageStatus: 'unavailable' })).toBeNull();
+
+  const failedEstimate = { chargedMicros: 33_600, costStatus: 'upper-bound' as const, reservedMicros: 1_500_000, usageStatus: 'estimated-failed-no-image' as const };
+  expect(parseGeneralImageImageReceipt(failedEstimate)).toEqual(failedEstimate);
+  expect(generalImageSpendCopy(failedEstimate)).toContain('$0.034 estimated');
+  expect(parseGeneralImageImageReceipt({ ...failedEstimate, costStatus: 'actual', usage })).toBeNull();
+
+  const notBilled = { chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: 1_500_000, usageStatus: 'not-billed-provider-docs' as const };
+  expect(parseGeneralImageImageReceipt(notBilled)).toEqual(notBilled);
+  expect(generalImageSpendCopy(notBilled)).toContain('$0.00');
+  expect(generalImageSpendCopy(notBilled)).toContain('not billed (provider documentation)');
+  // Non-zero charge with not-billed-provider-docs or attached usage must be rejected fail-closed.
+  expect(parseGeneralImageImageReceipt({ ...notBilled, chargedMicros: 1 })).toBeNull();
+  expect(parseGeneralImageImageReceipt({ ...notBilled, usage })).toBeNull();
 });
 
 it('formats stopped settlement as one sentence without repeating Stopped, including earlier spend, estimated figures, unconfirmed holds, and overages', () => {
