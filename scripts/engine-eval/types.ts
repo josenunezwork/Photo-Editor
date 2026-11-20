@@ -223,6 +223,7 @@ export interface EvalTaskRunRecord {
   readonly imageHoldMicrosPerCall: number;
   readonly plannerProvider: string | null;
   readonly plannerModel: string | null;
+  readonly modelServiceTier?: 'default' | 'fast' | null;
   readonly imageProvider: string | null;
   readonly imageModel: string | null;
   readonly finalPhase: string;

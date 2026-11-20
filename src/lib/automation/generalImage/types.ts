@@ -143,8 +143,8 @@ export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'exec
 export type GeneralImageReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
-  readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli' | 'codex-cli';
-  readonly plannerAdapterRevision: 'openai-responses-v1' | 'gemini-generate-content-v1' | 'claude-cli-stream-json-v1' | 'codex-cli-exec-json-v1';
+  readonly plannerProvider: 'openai' | 'gemini' | 'claude-cli' | 'codex-cli' | 'agy-cli';
+  readonly plannerAdapterRevision: 'openai-responses-v1' | 'gemini-generate-content-v1' | 'claude-cli-stream-json-v1' | 'codex-cli-exec-json-v1' | 'agy-cli-acp-v1';
   readonly routine: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
   readonly repair: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;
   readonly critic: Readonly<{ model: string; maxCostMicrosPerCall: number; reasoningEffort?: GeneralImageReasoningEffort }>;

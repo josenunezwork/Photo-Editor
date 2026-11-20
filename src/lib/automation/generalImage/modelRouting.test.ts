@@ -47,6 +47,12 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerAdapterRevision: 'claude-cli-stream-json-v1' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...codex, plannerProvider: 'claude-cli' })).toBeNull();
   });
+  it('admits only the matched Antigravity CLI adapter pair', () => {
+    const agy = { ...policy, plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1' };
+    expect(parseGeneralImageModelRoutingPolicy(agy)).toEqual(agy);
+    expect(parseGeneralImageModelRoutingPolicy({ ...agy, plannerAdapterRevision: 'codex-cli-exec-json-v1' })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...agy, plannerProvider: 'codex-cli' })).toBeNull();
+  });
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);
     expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, cachedInputTokens: 40 } })).toBeNull();

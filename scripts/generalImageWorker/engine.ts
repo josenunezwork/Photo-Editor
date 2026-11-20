@@ -13,6 +13,7 @@ import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 
+import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
 import { CODEX_CLI_DEFAULT_EXECUTABLE } from './codexCliProcess';
 import {
   INSTALLED_PROFILE, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile,
@@ -43,7 +44,8 @@ if (given.includes('--save-settings')) {
   process.exit(0);
 }
 let args = mergeEngineSettings(given.filter(value => value !== '--doctor'), await readEngineSettings(path));
-const checks = await engineDoctor(args, engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE));
+const doctorPorts = engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE, AGY_CLI_DEFAULT_EXECUTABLE);
+const checks = await engineDoctor(args, doctorPorts);
 process.stdout.write(engineDoctorReport(checks));
 if (given.includes('--doctor')) process.exit(checks.every(check => check.ok) ? 0 : 1);
 if (!checks.every(check => check.ok)) { process.stderr.write('The engine was not started. Fix the problems above, or run the raw worker with: npm run automation:image-worker\n'); process.exit(1); }
@@ -51,12 +53,16 @@ const profileAt = args.indexOf('--planner-executable-profile');
 if (profileAt >= 0 && args[profileAt + 1] === INSTALLED_PROFILE) {
   const provider = args[args.indexOf('--planner-provider') + 1] ?? '';
   const executableAt = args.indexOf('--planner-executable');
-  const executable = executableAt >= 0 ? args[executableAt + 1]! : CODEX_CLI_DEFAULT_EXECUTABLE;
+  const executable = executableAt >= 0
+    ? args[executableAt + 1]!
+    : provider === 'agy-cli'
+      ? AGY_CLI_DEFAULT_EXECUTABLE
+      : CODEX_CLI_DEFAULT_EXECUTABLE;
   const profile = await installedPlannerProfile(provider, executable);
   args = [...args.slice(0, profileAt + 1), profile, ...args.slice(profileAt + 2)];
   process.stdout.write(`Using the planner build that is installed, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.\n`);
 }
-const tools = await installedPythonTools(args, { ...engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE), temporaryDirectory: tmpdir() });
+const tools = await installedPythonTools(args, { ...doctorPorts, temporaryDirectory: tmpdir() });
 if (tools) {
   args = tools.args;
   // The worker reads the file once at startup; it goes when the process ends.

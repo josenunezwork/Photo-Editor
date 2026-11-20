@@ -1,0 +1,169 @@
+import { Buffer } from 'node:buffer';
+import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { prepareGeneralImageModelContract } from './modelContract';
+import {
+  AGY_ACP_ID_INITIALIZE,
+  AGY_ACP_ID_PROMPT,
+  AGY_ACP_ID_SESSION_NEW,
+  AGY_ACP_ID_SET_MODE,
+  AGY_ACP_ID_SET_MODEL,
+  admitAgyStream,
+  agyCliModelUsage,
+  extractAgyJsonText,
+  projectAgyRequest,
+} from './agyCliProtocol';
+
+const request: GeneralImageModelRequest = {
+  version: GENERAL_IMAGE_PROTOCOL,
+  taskId: 'task-1',
+  intentEpoch: 0,
+  role: 'planner',
+  routingPolicyId: 'a'.repeat(64),
+  routing: { route: 'routine', reason: 'routine' },
+  maxModelCostMicros: 210_000,
+  planAllowed: true,
+  goal: 'Recolor the chair',
+  assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }],
+  journal: [],
+  previews: [],
+  feedback: '',
+  shareEvidence: false,
+  remainingInspections: 4,
+  observations: [],
+  userDirections: [],
+  previousProgram: null,
+  remainingExperiments: 8,
+  imageServicesAllowed: false,
+  maxImageCostMicros: 0,
+  requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }],
+  step: 1,
+};
+
+const answer = JSON.stringify({
+  proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] },
+});
+
+function acpFrames(
+  chunks: readonly string[] = [answer],
+  usage: Record<string, number> | null = { inputTokens: 2000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, thoughtTokens: 12, totalTokens: 3050 },
+  extra: readonly Record<string, unknown>[] = [],
+): Record<string, unknown>[] {
+  return [
+    { jsonrpc: '2.0', id: AGY_ACP_ID_INITIALIZE, result: { protocolVersion: 1 } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SESSION_NEW, result: { sessionId: 'sess-1' } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODEL, result: {} },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODE, result: { configOptions: [] } },
+    ...extra,
+    ...chunks.map(text => ({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } },
+    })),
+    {
+      jsonrpc: '2.0',
+      id: AGY_ACP_ID_PROMPT,
+      result: { stopReason: 'end_turn', ...(usage === null ? {} : { usage }) },
+    },
+  ];
+}
+
+const admit = (frames: readonly Record<string, unknown>[]) =>
+  admitAgyStream(Buffer.from(frames.map(frame => JSON.stringify(frame)).join('\n') + '\n'), request);
+
+describe('Agy ACP protocol projection and admission', () => {
+  it('embeds the exact shared schema, no-tool rules, and ordered inline base64 image blocks', () => {
+    const previews = [
+      { assetId: 'source', role: 'source' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,YWJj' },
+      { assetId: 'cand-1', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/jpeg;base64,ZGVm' },
+    ];
+    const sharedReq = { ...request, shareEvidence: true, previews };
+    const projected = projectAgyRequest(sharedReq);
+    expect(projected.schemaText).toBe(JSON.stringify(prepareGeneralImageModelContract(sharedReq).schema));
+    expect(projected.systemAppend).toContain('Do NOT call any tool');
+    expect(projected.imageCount).toBe(2);
+    const images = projected.promptBlocks.filter(block => block.type === 'image');
+    expect(images).toEqual([
+      { type: 'image', mimeType: 'image/png', data: 'YWJj' },
+      { type: 'image', mimeType: 'image/jpeg', data: 'ZGVm' },
+    ]);
+    expect(() => projectAgyRequest({ ...request, shareEvidence: true, previews: [{ ...previews[0]!, dataUrl: 'data:image/gif;base64,YWJj' }] })).toThrow();
+    expect(() => projectAgyRequest({ ...request, shareEvidence: true, previews: Array.from({ length: 17 }, () => previews[0]!) })).toThrow();
+  });
+
+  it('refuses oversized requests before spawn with request-too-large', () => {
+    expect(() => projectAgyRequest({ ...request, feedback: 'f'.repeat(13 * 1024 * 1024) })).toThrow(
+      expect.objectContaining({ reason: 'provider-refused', refusalCause: 'request-too-large' }),
+    );
+  });
+
+  it('admits multi-chunk raw JSON and fenced JSON proposals with $0 subscription usage', () => {
+    const split = [answer.slice(0, 20), answer.slice(20)];
+    const rawResult = admit(acpFrames(split));
+    expect(rawResult).toMatchObject({
+      proposal: { kind: 'finish', outcome: 'partial' },
+      error: null,
+      diagnostic: { admission: 'accepted', messageChunks: 2, toolCalls: 0, permissionRequests: 0, thoughtTokens: 12 },
+      usage: { inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+
+    const fenced = admit(acpFrames(['```json\n', answer, '\n```']));
+    expect(fenced).toMatchObject({ proposal: { kind: 'finish' }, error: null, diagnostic: { admission: 'accepted' } });
+    expect(extractAgyJsonText('prose ```json\n{}\n```')).toBe('prose ```json\n{}\n```');
+  });
+
+  it('handles both additive and inclusive ACP token usage accounting and enforces token limits', () => {
+    // Additive: fresh 2000 + cachedRead 1000 + output 50 === total 3050 -> inputTokens 3000.
+    expect(agyCliModelUsage({ inputTokens: 2000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, totalTokens: 3050 }, 64_000, 8192)).toEqual({
+      inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0,
+    });
+    // Inclusive: inputTokens 3000 already includes cachedRead 1000 because totalTokens === 3000 + 50.
+    expect(agyCliModelUsage({ inputTokens: 3000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, totalTokens: 3050 }, 64_000, 8192)).toEqual({
+      inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0,
+    });
+    // High-effort thinking models may exceed 8192 total outputTokens due to internal thoughtTokens while visible output fits.
+    expect(agyCliModelUsage({ inputTokens: 12_000, outputTokens: 10_500, thoughtTokens: 9_900, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 22_500 }, 64_000, 8192)).toEqual({
+      inputTokens: 12_000, outputTokens: 600, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0,
+    });
+    expect(agyCliModelUsage({ inputTokens: 64_001, outputTokens: 10 }, 64_000, 8192)).toBeNull();
+    expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 8193 }, 64_000, 8192)).toBeNull();
+    expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 10_000, thoughtTokens: 1_000 }, 64_000, 8192)).toBeNull();
+  });
+
+  it('refuses any turn that attempted a tool call or triggered a permission request', () => {
+    const withTool = admit(acpFrames([answer], null, [
+      { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'tool_call', name: 'run_command' } } },
+    ]));
+    expect(withTool.diagnostic).toMatchObject({ admission: 'tool-refused', toolCalls: 1 });
+    expect(withTool.proposal).toBeNull();
+
+    const withPerm = admit(acpFrames([answer], null, [
+      { jsonrpc: '2.0', id: 'p1', method: 'session/request_permission', params: { sessionId: 'sess-1', options: [{ optionId: 'deny', kind: 'reject_once' }] } },
+    ]));
+    expect(withPerm.diagnostic).toMatchObject({ admission: 'tool-refused', permissionRequests: 1 });
+    expect(withPerm.proposal).toBeNull();
+  });
+
+  it('refuses invalid UTF-8, malformed streams, protocol errors, incomplete stops, bad JSON, missing usage, and invalid proposals', () => {
+    expect(admitAgyStream(Uint8Array.of(255), request).diagnostic.admission).toBe('invalid-utf8');
+    expect(admitAgyStream(Buffer.from('{bad'), request).diagnostic.admission).toBe('stream-invalid');
+    expect(admit(acpFrames([answer]).slice(0, -1)).diagnostic.admission).toBe('stream-invalid');
+
+    const withError = acpFrames([answer]);
+    withError[2] = { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODEL, error: { code: -32602, message: 'unknown model' } };
+    expect(admit(withError).diagnostic.admission).toBe('turn-failed');
+
+    const maxTokens = acpFrames([answer]);
+    (maxTokens.at(-1)!.result as Record<string, unknown>).stopReason = 'max_tokens';
+    expect(admit(maxTokens)).toMatchObject({ diagnostic: { admission: 'output-incomplete' }, error: { reason: 'output-incomplete' } });
+
+    expect(admit(acpFrames(['not json'])).diagnostic.admission).toBe('binding-refused');
+    expect(admit(acpFrames([answer], null)).diagnostic.admission).toBe('usage-missing');
+
+    const badProposal = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: '', unmet: [] } });
+    expect(admit(acpFrames([badProposal]))).toMatchObject({
+      diagnostic: { admission: 'proposal-refused' },
+      error: { reason: 'invalid-proposal' },
+    });
+  });
+});

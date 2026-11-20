@@ -1,0 +1,171 @@
+import { Buffer } from 'node:buffer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
+import {
+  AGY_CLI_NOT_SIGNED_IN,
+  AGY_CLI_USAGE_LIMIT,
+  createAgyCliGeneralImageProviderBackend,
+  createAgyCliRoutingPolicy,
+  resolveAgyCliRoutes,
+  type AgyCliGeneralImageProviderOptions,
+  type AgyCliTurnDiagnostic,
+} from './agyCliProvider';
+import {
+  AGY_ACP_ID_INITIALIZE,
+  AGY_ACP_ID_PROMPT,
+  AGY_ACP_ID_SESSION_NEW,
+  AGY_ACP_ID_SET_MODEL,
+  admitAgyStream,
+  projectAgyRequest,
+} from './agyCliProtocol';
+import {
+  AgyCliCleanupUncertainError,
+  runAgyCliProcess,
+  verifyAgyExecutable,
+  type AgyProcessResult,
+  type VerifiedClaudeExecutable,
+} from './agyCliProcess';
+
+vi.mock('./agyCliProtocol', async importOriginal => {
+  const actual = await importOriginal<typeof import('./agyCliProtocol')>();
+  return { ...actual, projectAgyRequest: vi.fn(actual.projectAgyRequest), admitAgyStream: vi.fn(actual.admitAgyStream) };
+});
+vi.mock('./agyCliProcess', async importOriginal => ({
+  ...await importOriginal<typeof import('./agyCliProcess')>(),
+  verifyAgyExecutable: vi.fn(),
+  runAgyCliProcess: vi.fn(),
+}));
+
+const MODEL = 'gemini-4-neon-high';
+const policy = createAgyCliRoutingPolicy();
+const identity: VerifiedClaudeExecutable = { path: '/fixture/agy', requestedPath: '/fixture/agy', identity: 'fixture' };
+const request: GeneralImageModelRequest = {
+  version: GENERAL_IMAGE_PROTOCOL,
+  taskId: 'task-1',
+  intentEpoch: 0,
+  role: 'planner',
+  routingPolicyId: policy.policyId,
+  routing: { route: 'routine', reason: 'routine' },
+  maxModelCostMicros: 210_000,
+  planAllowed: true,
+  goal: 'Recolor the chair',
+  assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }],
+  journal: [],
+  previews: [],
+  feedback: '',
+  shareEvidence: false,
+  remainingInspections: 4,
+  observations: [],
+  userDirections: [],
+  previousProgram: null,
+  remainingExperiments: 8,
+  imageServicesAllowed: false,
+  maxImageCostMicros: 0,
+  requirements: [{ id: 'req-1', text: 'Recolor the chair.', status: 'open' }],
+  step: 1,
+};
+const finish = { proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] } };
+
+function stream(
+  answer: unknown = finish,
+  usage: Record<string, number> = { inputTokens: 60, outputTokens: 10, cachedReadTokens: 300, cachedWriteTokens: 0, totalTokens: 370 },
+): Uint8Array {
+  return Buffer.from([
+    { jsonrpc: '2.0', id: AGY_ACP_ID_INITIALIZE, result: { protocolVersion: 1 } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SESSION_NEW, result: { sessionId: 'sess-1' } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_SET_MODEL, result: {} },
+    { jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(answer) } } } },
+    { jsonrpc: '2.0', id: AGY_ACP_ID_PROMPT, result: { stopReason: 'end_turn', usage } },
+  ].map(frame => JSON.stringify(frame)).join('\n') + '\n');
+}
+
+const processReceipt = {
+  pid: 7, exitCode: 0, seconds: 1, stdoutBytes: 1, stderrBytes: 0, signalFailures: 0,
+  groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, permissionDenials: 0, failure: null,
+} as const;
+const success = (stdout: Uint8Array = stream()): AgyProcessResult => ({ stdout, receipt: processReceipt });
+const backend = (options: Partial<AgyCliGeneralImageProviderOptions> = {}) =>
+  createAgyCliGeneralImageProviderBackend({ executablePath: '/fixture/agy', workerId: 'worker', ...options });
+const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: GeneralImageModelRequest = request) =>
+  ({ ...value, role, routing: { route, reason: route } }) as unknown as GeneralImageModelRequest;
+const signal = () => new AbortController().signal;
+
+beforeEach(() => {
+  vi.mocked(verifyAgyExecutable).mockResolvedValue(identity);
+  vi.mocked(runAgyCliProcess).mockResolvedValue(success());
+});
+afterEach(() => { vi.resetAllMocks(); });
+
+describe('Agy CLI routing policy', () => {
+  it('is admitted by the shared policy parser with nominal ceilings and derives effort from model suffix', () => {
+    expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
+    expect(policy).toMatchObject({ plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1', maxInputTokens: 64_000, maxOutputTokens: 8192 });
+    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+      expect(policy[route]).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
+    }
+    const routes = resolveAgyCliRoutes({
+      routine: { model: 'gemini-4-carbon-low' },
+      critic: { model: 'claude-opus-5-5-high' },
+      'expert-critic': { model: 'gemini-4-neon-high', effort: 'xhigh' },
+    });
+    expect(routes.routine).toEqual({ model: 'gemini-4-carbon-low', effort: 'low' });
+    expect(routes.critic).toEqual({ model: 'claude-opus-5-5-high', effort: 'high' });
+    expect(routes['expert-critic']).toEqual({ model: 'gemini-4-neon-high', effort: 'xhigh' });
+    expect(() => createAgyCliRoutingPolicy({ routes: { routine: { model: 'INVALID MODEL' } } })).toThrow();
+    expect(() => createAgyCliRoutingPolicy({ routes: { routine: { effort: 'turbo' as never } } })).toThrow();
+    expect(() => backend({ executablePath: 'agy' })).toThrow('absolute');
+  });
+});
+
+describe('Agy CLI planner/critic backend with injected process results', () => {
+  it('reports agy-cli provider readiness once the pinned executable verifies', async () => {
+    const status = await backend().status(signal());
+    expect(status).toMatchObject({ runtime: 'ready', provider: 'agy-cli', model: MODEL, providerReady: true, imageService: null, modelRouting: policy });
+    vi.mocked(verifyAgyExecutable).mockRejectedValueOnce(new Error('profile'));
+    expect((await backend().status(signal())).providerReady).toBe(false);
+  });
+
+  it('returns the shared-validated proposal with a $0 receipt and preserves caller request identity', async () => {
+    const observer = vi.fn<(value: AgyCliTurnDiagnostic) => void>();
+    const result = await backend({ onDiagnostic: observer }).propose(request, signal());
+    expect(result.proposal).toEqual(finish.proposal);
+    expect(result.receipt).toEqual({
+      taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: MODEL, reservedMicros: 1000,
+      usage: { inputTokens: 360, outputTokens: 10, cachedInputTokens: 300, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+    expect(parseGeneralImageModelReceipt(result.receipt)).toEqual(result.receipt);
+    expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'high', chargedMicros: 0 });
+    expect(vi.mocked(projectAgyRequest).mock.calls.at(-1)![0]).toBe(request);
+    expect(vi.mocked(admitAgyStream).mock.calls.at(-1)![1]).toBe(request);
+  });
+
+  it('reports auth and usage-limit failures once via onUnavailable and maps refusalCause', async () => {
+    const said = vi.fn();
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, notSignedIn: true })
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true });
+    const provider = backend({ onUnavailable: said });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-auth' });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-rate-limited' });
+    expect(said.mock.calls).toEqual([[AGY_CLI_NOT_SIGNED_IN], [AGY_CLI_USAGE_LIMIT]]);
+  });
+
+  it('latches uncertain cleanup and refuses later turns or readiness', async () => {
+    vi.mocked(verifyAgyExecutable).mockRejectedValueOnce(new AgyCliCleanupUncertainError());
+    const provider = backend();
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+    expect((await provider.status(signal())).providerReady).toBe(false);
+    expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses mismatched policy, wrong role/route, low budget, and imageEdit calls', async () => {
+    const provider = backend();
+    await expect(provider.propose({ ...request, routingPolicyId: 'f'.repeat(64) }, signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    await expect(provider.propose(turn('planner', 'critic'), signal())).rejects.toMatchObject({ reason: 'provider-refused' });
+    await expect(provider.propose({ ...request, maxModelCostMicros: 999 }, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'allowance-exhausted' });
+    await expect(provider.imageEdit({} as never, signal())).rejects.toThrow('unavailable');
+    expect(runAgyCliProcess).not.toHaveBeenCalled();
+  });
+});
