@@ -31,8 +31,8 @@ import {
   parseMatrixConfigSpec,
 } from './matrix';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { buildDisclosedEvalReferences, buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { buildDisclosedEvalReferences, buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, extractImageEditUpstreamFailure, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -1263,5 +1263,24 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(buildDisclosedEvalReferences([refAsset], geminiService, true)).toEqual([]);
     expect(buildDisclosedEvalReferences([refAsset], openaiService, false)).toEqual([]);
     expect(buildDisclosedEvalReferences([refAsset], null, false)).toEqual([]);
+  });
+
+  it('extracts sanitized upstreamFailure from not-billed GeneralImageImageServiceError receipts', () => {
+    const upstreamFailure = Object.freeze({
+      httpStatus: 200,
+      finishReason: 'IMAGE_OTHER',
+      blockReason: 'IMAGE_SAFETY',
+      message: 'Blocked by policy.',
+    });
+    const err = new GeneralImageImageServiceError('content', 'sent', undefined, undefined, {
+      chargedMicros: 0,
+      costStatus: 'reported',
+      reservedMicros: 1_500_000,
+      usageStatus: 'not-billed-provider-docs',
+      upstreamFailure,
+    });
+    expect(extractImageEditUpstreamFailure(err)).toEqual(upstreamFailure);
+    expect(extractImageEditUpstreamFailure(new GeneralImageImageServiceError('unknown', 'sent'))).toBeNull();
+    expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
   });
 });

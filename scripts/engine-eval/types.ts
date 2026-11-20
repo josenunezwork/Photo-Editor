@@ -1,3 +1,5 @@
+import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
+
 export interface EvalBox {
   readonly x: number;
   readonly y: number;
@@ -157,6 +159,7 @@ export interface RecordedImageEditCall {
   readonly measurements: Readonly<Record<string, number>> | null;
   readonly localCritic: unknown;
   readonly blockedByBench: string | null;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason | null;
   readonly error: string | null;
 }
 

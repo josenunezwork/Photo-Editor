@@ -21,6 +21,7 @@ import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
+  type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
@@ -118,6 +119,12 @@ export function buildDisclosedEvalReferences(
         disclosed: true as const,
       })),
   );
+}
+
+/** Extracts the sanitized upstream failure reason attached to a not-billed image service receipt, if present. */
+export function extractImageEditUpstreamFailure(error: unknown): GeneralImageUpstreamFailureReason | null {
+  if (!(error instanceof GeneralImageImageServiceError)) return null;
+  return error.receipt?.upstreamFailure ?? null;
 }
 
 /** Classifies how an image service call was priced from its receipt and dispatch state. */
@@ -1006,6 +1013,7 @@ async function runSingleTask(input: {
             return res;
           } catch (error) {
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            const upstreamFailure = extractImageEditUpstreamFailure(error);
             const pricingBasis = classifyImagePricingBasis(classified?.receipt, classified?.dispatch);
             if (classified?.dispatch === 'notSent') {
               budget.releaseUnsent(budgetCallId, `${task.id} call #${callIndex} notSent`);
@@ -1047,6 +1055,7 @@ async function runSingleTask(input: {
               measurements: null,
               localCritic: null,
               blockedByBench: null,
+              ...(upstreamFailure ? { upstreamFailure } : {}),
               error: formatModelTurnError(error),
             });
             throw error;
