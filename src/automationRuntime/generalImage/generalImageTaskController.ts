@@ -1717,7 +1717,10 @@ export function createGeneralImageTaskController(
     return [...plateau, ...lines].join('\n').slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackCharacters);
   };
 
-  const diagnosticText = (diagnostic: GeneralImageExperimentDiagnostic): string => `The local program was refused during ${diagnostic.stage}: ${diagnostic.code}.`;
+  const diagnosticText = (diagnostic: GeneralImageExperimentDiagnostic): string =>
+    diagnostic.code === 'post-edit-unmix-requires-plates'
+      ? `The local program was refused (${diagnostic.code}): ${POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK}`
+      : `The local program was refused during ${diagnostic.stage}: ${diagnostic.code}.`;
 
   const endDeadline = () => { if (deadlineTimer !== null) { clearTimeout(deadlineTimer); deadlineTimer = null; } };
 

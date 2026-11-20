@@ -127,7 +127,7 @@ export interface GeneralImageRequirement extends GeneralImageRequirementInfo { r
 export type GeneralImagePublicationForm = 'overlay' | 'replacement';
 export interface GeneralImageExperimentDiagnostic {
   readonly stage: 'compile' | 'execute' | 'result' | 'runtime';
-  readonly code: 'syntax-error' | 'import-unavailable' | 'program-error' | 'invalid-result' | 'deadline' | 'resource-limit' | 'runtime-unavailable';
+  readonly code: 'syntax-error' | 'import-unavailable' | 'program-error' | 'invalid-result' | 'deadline' | 'resource-limit' | 'runtime-unavailable' | 'post-edit-unmix-requires-plates';
   readonly exceptionClass: 'SyntaxError' | 'ImportError' | 'ModuleNotFoundError' | 'NameError' | 'TypeError' | 'ValueError' | 'IndexError' | 'KeyError' | 'MemoryError' | 'OverflowError' | 'other' | null;
   readonly programLine: number | null;
 }
