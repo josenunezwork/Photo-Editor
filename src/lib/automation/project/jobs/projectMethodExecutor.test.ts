@@ -1625,11 +1625,11 @@ it('wires batch capabilitySessions into production subjectEvidence ports for pre
   const capProof = { ...baseProof, methodContentDigest: capVersion.contentDigest };
 
   // Build a photo with a dark product in the center and a small dark mark touching the top-left border
-  // (0..11, 0..7) so without pre-subject exclusion in resolveMethodSubject, classical separation refuses
-  // with 'cropped-at-source-frame'.
+  // (0..9, 0..3 — 40 px, below the 64-px second-product floor, yet 12.5% top-edge contact) so without
+  // pre-subject exclusion in resolveMethodSubject, classical separation refuses with 'cropped-at-source-frame'.
   const photo0 = { ...sources[0]!, rgba: sources[0]!.rgba.slice() };
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 12; x++) {
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 10; x++) {
       const p = (y * photo0.width + x) * 4;
       photo0.rgba[p] = 20;
       photo0.rgba[p + 1] = 20;
@@ -1674,11 +1674,11 @@ it('wires batch capabilitySessions into production subjectEvidence ports for pre
       if (def.capabilityId === preCap.capabilityId) {
         preExecCalls.push(def.capabilityId);
         const mask = new Uint8Array(photo.width * photo.height);
-        for (let y = 0; y < 8; y++) {
-          for (let x = 0; x < 12; x++) mask[y * photo.width + x] = 255;
+        for (let y = 0; y < 4; y++) {
+          for (let x = 0; x < 10; x++) mask[y * photo.width + x] = 255;
         }
         return {
-          result: { kind: 'exclusion-mask' as const, mask, nonZeroPixels: 96, changedFraction: 96 / mask.length },
+          result: { kind: 'exclusion-mask' as const, mask, nonZeroPixels: 40, changedFraction: 40 / mask.length },
           elapsedMs: 1,
           usedBytes: mask.byteLength,
           fuelRemaining: 100,
