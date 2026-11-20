@@ -148,3 +148,41 @@ it('admits a chain carried inside plan.initialAction and dispatches its measured
   expect(backend.propose).toHaveBeenCalledTimes(1);
   expect(backend.imageEdit).toHaveBeenCalledTimes(1);
 });
+
+it('refuses a region-chain dilate step on an already-grown deterministic overlay-text mask and keeps the single-grown region', async () => {
+  const redTextPhoto = Uint8Array.from({ length: 8 * 8 * 4 }, (_, index) => {
+    const px = index >> 2;
+    const x = px % 8;
+    const y = (px - x) / 8;
+    const isRed = x >= 2 && x <= 5 && y >= 3 && y <= 4;
+    if (index % 4 === 3) return 255;
+    if (index % 4 === 0) return isRed ? 220 : 240;
+    return isRed ? 20 : 240;
+  });
+  const textSource = { id: 'source', name: 'TextPhoto', role: 'source' as const, ...encodeGeneralImagePixels(8, 8, redTextPhoto)! };
+  const textContext: GeneralImageModelRequest = {
+    ...context,
+    taskId: 'red-text-chain',
+    goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+    assets: [textSource].map(({ rgbaBase64: _rgbaBase64, ...asset }) => asset),
+  };
+  const dilateChain: GeneralImageRegionChainProposal = {
+    kind: 'chain',
+    steps: [
+      { id: '$1', operation: { kind: 'segment', sourceAssetId: textSource.id, modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'red promotional text', exemplarBox: null } }, minCoverage: 0.05, maxCoverage: 1, minScore: 0.5, scoreKind: 'detector-confidence' },
+      { id: '$2', operation: { kind: 'derive', operation: 'dilate', regionIds: ['$1'], radiusPx: 8 }, minCoverage: 0.05, maxCoverage: 1, minScore: null, scoreKind: null },
+    ],
+    edit: { stepId: '$2', prompt: 'LOCAL EDIT: remove the red promotional text.' },
+    explanation: 'Find red text then dilate.',
+  };
+  const { call, turn } = await setup(dilateChain);
+  expect((await turn(textContext)).status).toBe(200);
+  const response = await call('region-chain', { version: GENERAL_IMAGE_PROTOCOL, taskId: textContext.taskId, intentEpoch: 0, assets: [textSource] });
+  expect(response.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await response.json());
+  expect(local?.targetRegionId).toBeNull();
+  expect(local?.regions).toHaveLength(1);
+  expect(local?.regions[0]?.alreadyGrown).toBe(true);
+  expect(local?.feedback).toContain('already-grown overlay-text mask');
+  expect(local?.feedback).toContain(local!.regions[0]!.id);
+});

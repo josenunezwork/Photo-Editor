@@ -581,6 +581,18 @@ describe('/v1/region text/badge chroma union and logo fallback', () => {
       expect(redTotal).toBeGreaterThan(10_000);
       expect(redCovered / redTotal).toBeGreaterThanOrEqual(0.98);
       expect(neutralTextAndLogoMasked).toBe(0);
+      expect(parsed!.regions[0]!.alreadyGrown).toBe(true);
+
+      // Attempting to double-dilate the already-grown deterministic overlay-text mask is refused with reason 'already-grown'.
+      const dilateRes = await call('region', {
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId,
+        intentEpoch: 1,
+        assets: [source],
+        operation: { kind: 'derive', operation: 'dilate', regionIds: [parsed!.regions[0]!.id], radiusPx: 8 },
+      });
+      expect(dilateRes.status).toBe(409);
+      expect(await dilateRes.json()).toEqual({ code: 'region-unavailable', reason: 'already-grown' });
     }
   });
 

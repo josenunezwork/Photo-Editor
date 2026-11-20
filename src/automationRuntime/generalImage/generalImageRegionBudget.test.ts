@@ -118,4 +118,34 @@ describe('task-owned region dispatch budget', () => {
     expect(journalText).not.toContain('additional matches were not retained');
     controller.dispose();
   });
+
+  it('notes alreadyGrown overlay-text masks in regionOutcomeSummary and feeds already-grown dilation refusals back to the planner', async () => {
+    const grownRegion = {
+      ...region,
+      id: 'region-text',
+      scoreKind: 'detector-confidence' as const,
+      alreadyGrown: true as const,
+      detectionUnion: { basis: 'all-instances' as const, instances: 12, detectedCount: 12, inferredCount: 0 },
+    };
+    expect(regionOutcomeSummary(
+      { kind: 'instances', matchedCount: 12, returnedCount: 1, hasMore: true },
+      [grownRegion],
+    )).toContain('already grown with its measured halo');
+
+    const dilate: GeneralImageProposal = { kind: 'region', operation: { kind: 'derive', operation: 'dilate', regionIds: ['region-text'], radiusPx: 8 }, explanation: 'Dilate text mask.' };
+    const plan = [segment, dilate, finish];
+    let count = 0;
+    const { controller, worker } = fixture(() => plan[Math.min(count++, plan.length - 1)]!);
+    vi.mocked(worker.region!)
+      .mockResolvedValueOnce({ regions: [grownRegion], outcome: { kind: 'instances', matchedCount: 12, returnedCount: 1, hasMore: true } })
+      .mockRejectedValueOnce(new GeneralImageRegionRefusedError(409, 'already-grown'));
+    await controller.start(input);
+    const feedback = vi.mocked(worker.propose).mock.calls.map(([request]) => request.feedback ?? '');
+    expect(feedback[1]).toContain('already grown with its measured halo');
+    expect(feedback[2]).toContain('refused to dilate');
+    expect(feedback[2]).toContain('without dilating it again');
+    // Region stays retained so the planner can target it directly without re-segmenting.
+    expect(controller.getSnapshot().regions?.map(item => item.id)).toEqual(['region-text']);
+    controller.dispose();
+  });
 });

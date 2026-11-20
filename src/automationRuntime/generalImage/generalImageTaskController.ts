@@ -213,6 +213,7 @@ const REGION_REFUSAL_FEEDBACK: Readonly<Record<GeneralImageRegionRefusalReason |
   capacity: 'The worker refused the region request: every retained region is pinned by this request or in-flight work, so no room could be freed. Use an existing region, an admitted local method, ask a question, or finish.',
   'unknown-region': 'The worker refused the region request because a named region is no longer held; it was removed from the region list. Use a listed region or segment again.',
   'empty-region': 'The worker refused the region request because the result would be empty. Choose different regions or an operation that leaves pixels selected.',
+  'already-grown': 'The worker refused to dilate this region because it is a deterministic overlay-text mask that is already grown with its measured halo and drop-shadow margin. Use the existing region directly without dilating it again.',
   unspecified: 'The worker refused the region request. Use a different region or operation, an admitted local method, ask a question, or finish.',
 });
 const MAX_MODEL_FEEDBACK_CHARACTERS = 16_000;
@@ -346,15 +347,18 @@ export function regionOutcomeSummary(
     (region): region is Extract<GeneralImageRegionReference, { provenance: 'model' }> =>
       region.provenance === 'model' && region.detectionUnion?.basis === 'all-instances',
   );
+  const grownNote = regions.some(region => region.alreadyGrown === true)
+    ? ' This overlay-text mask is already grown with its measured halo; use it directly without dilating it again.'
+    : '';
   if (allInstancesUnion && (outcome.hasMore || allInstancesUnion.detectionUnion!.instances > 1)) {
     const combined = countNoun(allInstancesUnion.detectionUnion!.instances, 'match', 'matches');
-    return outcome.hasMore
+    return (outcome.hasMore
       ? `Object segmentation retained ${returned} from ${countNoun(outcome.matchedCount, 'match', 'matches')}; combined all ${combined} into one area.`
-      : `Object segmentation retained ${returned}; combined all ${combined} into one area.`;
+      : `Object segmentation retained ${returned}; combined all ${combined} into one area.`) + grownNote;
   }
-  return outcome.hasMore
+  return (outcome.hasMore
     ? `Object segmentation retained ${returned} from ${countNoun(outcome.matchedCount, 'match', 'matches')}; additional matches were not retained.`
-    : `Object segmentation retained ${returned}.`;
+    : `Object segmentation retained ${returned}.`) + grownNote;
 }
 
 function proposalError(proposal: GeneralImageProposal, assets: readonly GeneralImageAsset[], imageServicesAllowed: boolean): string | null {
@@ -4045,7 +4049,7 @@ export function createGeneralImageTaskController(
             // A recoverable refusal is planner feedback, never a task failure; maxRegionOperations still bounds retries.
             refusedRegionRequests.add(refusalKey);
             if (error.reason === 'unknown-region') retireRegions(ids);
-            if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress'; }
+            if (error.reason !== 'already-grown' && requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2 && routingReason === 'routine') routingReason = 'localization-no-progress'; }
             set({ activeRequirementIds: [] });
             feedback = REGION_REFUSAL_FEEDBACK[error.reason ?? 'unspecified'];
             continue;

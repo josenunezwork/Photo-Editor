@@ -1242,7 +1242,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
         const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
         // Every returned mask is cleaned already; reliability, unions and digests are measured on those bytes.
-        type Answer = Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion }>;
+        type Answer = Readonly<{ alpha: Uint8Array; score: number; scoreKind: 'predicted-iou' | 'detector-confidence'; detectionUnion?: GeneralImageRegionDetectionUnion; alreadyGrown?: true }>;
         const decoded: Answer[] = response.masks.map(mask => ({ alpha: new Uint8Array(Buffer.from(mask.alpha8Base64, 'base64')), score: mask.score, scoreKind: mask.scoreKind }));
         let answers: readonly Answer[] = decoded; let matchedCount = discovered.detectedCount ?? decoded.length;
         let geometricBadgeApplied = false;
@@ -1349,15 +1349,16 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           }
 
           if (hasMask) {
-            const { alpha: dilated } = textBadgeIntent.isBadge
+            const grown = textBadgeIntent.isBadge
               ? growBadgeOverlayMask(combined, sourceRgba, source.width, source.height)
               : growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: false });
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
-              alpha: dilated,
+              alpha: grown.alpha,
               score: Math.max(0, Math.min(1, combinedScore || 0.85)),
               scoreKind: 'detector-confidence',
               detectionUnion: { basis: 'all-instances', instances, detectedCount: instances, inferredCount: 0 },
+              ...(!textBadgeIntent.isBadge && grown.radiusPx > 0 ? { alreadyGrown: true as const } : {}),
             }];
             matchedCount = instances;
           } else {
@@ -1481,7 +1482,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             }
           }
         }
-        resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height, answer.detectionUnion?.basis === 'all-instances' ? answer.detectionUnion.instances : 1) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
+        resources = answers.map((answer, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(answer.alpha).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: answer.score, scoreKind: answer.scoreKind, ...(isUnreliableSamMask(answer.alpha, source.width, source.height, answer.detectionUnion?.basis === 'all-instances' ? answer.detectionUnion.instances : 1) ? { unreliable: true as const } : {}), ...(answer.detectionUnion ? { detectionUnion: answer.detectionUnion } : {}), ...(answer.alreadyGrown === true ? { alreadyGrown: true as const } : {}), parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: Buffer.from(answer.alpha).toString('base64') }));
         outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount, returnedCount: resources.length, hasMore: fromDecoded ? discovered.hasMore ?? false : matchedCount > resources.length };
       } else return null;
       if(witness&&!getWorkingInputAcceptedRasterIdentity(witness))return null;
