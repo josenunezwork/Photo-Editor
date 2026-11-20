@@ -114,7 +114,7 @@ import {
   isGeneralImageModelCallCap,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
-import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
+import { GENERAL_IMAGE_BEST_EFFORT_COPY, GENERAL_IMAGE_DELIVERY_NO_GATE, generalImageBestEffortPick, generalImageCitedAreaChange, generalImageDeliveryGateError, generalImageDeliveryRank, generalImageDeliveryStaticIneligibility, generalImageMaskBounds, generalImageRelaxedAccept, hasOnlyLocalEdgeOrRimFindings, type GeneralImageBestEffortCause } from './generalImageBestEffortDelivery';
 import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionReference, type GeneralImageRegionRefusalReason, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   copyGeneralImagePreviewMemo,
@@ -2803,22 +2803,30 @@ export function createGeneralImageTaskController(
   };
   /** Returns the best earlier deliverable on-device candidate in `revision` that is clean of repeated glass streaks/haze. */
   const cleanerOnDeviceIncumbentFor = (candidate: GeneralImageCandidate, revision: number): GeneralImageCandidate | null => {
-    const eligible = view.candidates.filter(entry =>
-      entry.id !== candidate.id
-      && entry.reviewRevision === revision
-      && !paidImageCandidateIds.has(entry.id)
-      && !workingInputs.generativeDerived(entry)
-      && generalImageDeliveryStaticIneligibility(entry) === null
-      && !(entry.qualityEvidence?.findings.some(finding =>
-        finding.disposition !== 'nonissue'
-        && (finding.severity === 'critical' || finding.severity === 'major')) ?? false)
-      && !isCandidateStreakFlagged(entry)
-      && deliveryGateDisposition(entry, settledGate(entry)) !== 'fail');
+    const eligible = view.candidates.filter(entry => {
+      if (
+        entry.id === candidate.id
+        || entry.reviewRevision !== revision
+        || paidImageCandidateIds.has(entry.id)
+        || workingInputs.generativeDerived(entry)
+        || isCandidateStreakFlagged(entry)
+        || deliveryGateDisposition(entry, settledGate(entry)) === 'fail'
+      ) return false;
+      const ineligibility = generalImageDeliveryStaticIneligibility(entry);
+      if (ineligibility === null) {
+        const hasSevere = entry.qualityEvidence?.findings.some(finding =>
+          finding.disposition !== 'nonissue'
+          && (finding.severity === 'critical' || finding.severity === 'major')) ?? false;
+        return !hasSevere || hasOnlyLocalEdgeOrRimFindings(entry);
+      }
+      return ineligibility === 'introduced-artifact' && hasOnlyLocalEdgeOrRimFindings(entry);
+    });
     if (eligible.length === 0) return null;
-    return generalImageBestEffortPick(eligible, revision, {
+    const picked = generalImageBestEffortPick([...eligible, candidate], revision, {
       gate: deliveryGate ? entry => settledGate(entry) : null,
-      streakFlagged: isCandidateStreakFlagged,
+      streakFlagged: entry => entry.id === candidate.id || isCandidateStreakFlagged(entry),
     })?.candidate ?? null;
+    return picked && picked.id !== candidate.id ? picked : null;
   };
   /** The best-effort pick now, with the gate promises still unsettled; null when best effort is off or a best-of batch owns the outcome. */
   const bestEffortNow = () => {
@@ -3113,7 +3121,10 @@ export function createGeneralImageTaskController(
           question: null,
           delivery: deliveryOf(chosen, 'best-effort', null, {
             gate: settled,
-            rank: generalImageDeliveryRank(chosen, view.intentRevision, settled, { streakFlagged: isCandidateStreakFlagged(chosen) }) ?? [],
+            rank: generalImageDeliveryRank(chosen, view.intentRevision, settled, {
+              streakFlagged: isCandidateStreakFlagged(chosen),
+              allowLocalEdgeOrRimIntroduced: cleanerIncumbent !== null,
+            }) ?? [],
           }),
         });
         recordTask('partial');

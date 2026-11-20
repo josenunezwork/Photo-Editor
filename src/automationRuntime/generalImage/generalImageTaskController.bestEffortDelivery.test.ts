@@ -439,4 +439,142 @@ describe('opt-in relaxed accept', () => {
     expect(snap.delivery?.candidateId).toBe('candidate-1');
     controller.dispose();
   });
+
+  it('delivers a gated on-device glass_recess candidate with only a local border-rim finding over a streak-flagged image-service candidate', async () => {
+    const W = 80;
+    const H = 80;
+    const srcBytes = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) srcBytes.set([70, 75, 80, 255], i * 4);
+    const maskBytes = new Uint8Array(W * H * 4);
+    const panes = [
+      { x: 4, y: 4, w: 32, h: 32 },
+      { x: 44, y: 4, w: 32, h: 32 },
+      { x: 4, y: 44, w: 32, h: 32 },
+      { x: 44, y: 44, w: 32, h: 32 },
+    ];
+    for (const p of panes) {
+      for (let y = p.y; y < p.y + p.h; y += 1) {
+        for (let x = p.x; x < p.x + p.w; x += 1) {
+          const off = (y * W + x) * 4;
+          srcBytes.set([140, 144, 150, 255], off);
+          maskBytes.set([255, 255, 255, 255], off);
+        }
+      }
+    }
+    const cleanBytes = new Uint8Array(srcBytes);
+    const streakyBytes = new Uint8Array(srcBytes);
+    for (const p of panes) {
+      for (let y = p.y; y < p.y + p.h; y += 1) {
+        for (let x = p.x; x < p.x + p.w; x += 1) {
+          const off = (y * W + x) * 4;
+          cleanBytes.set([112, 116, 122, 255], off);
+          const u = (x - p.x) / p.w;
+          const v = (y - p.y) / p.h;
+          const onDiag = Math.abs(u - v) < 0.22;
+          streakyBytes.set(onDiag ? [225, 228, 232, 255] : [140, 144, 150, 255], off);
+        }
+      }
+    }
+    const glassSource: GeneralImageAsset = { id: 'source', name: 'lockers.png', role: 'source', ...encodeGeneralImagePixels(W, H, srcBytes)! };
+    const glassMask: GeneralImageAsset = { id: 'mask', name: 'Panes', role: 'mask', ...encodeGeneralImagePixels(W, H, maskBytes)! };
+    const cleanPixels = encodeGeneralImagePixels(W, H, cleanBytes)!;
+    const streakyPixels = encodeGeneralImagePixels(W, H, streakyBytes)!;
+
+    let plannerTurn = 0;
+    let criticTurn = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'w-glass-rim',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 10, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context): return {"pixels": images["source"], "summary": "glass_recess", "measurements": {}}',
+              explanation: 'Run deterministic glass_recess first.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'image-edit',
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            prompt: 'LOCAL EDIT: Make locker glass look realistic.',
+            explanation: 'Try image service after border-rim revise.',
+            requirementIds: ['req-1'],
+          });
+        }
+        criticTurn += 1;
+        const views = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId);
+        if (criticTurn === 1) {
+          // Candidate 1 (glass_recess): critic cites an introduced major border-rim finding only.
+          return generalImageTestTurn(request, {
+            kind: 'critique',
+            verdict: 'revise',
+            summary: 'Inset grey border rims along the pane edges.',
+            issues: ['Inset grey border rims along the pane edges.'],
+            qualityEvidence: {
+              version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+              viewSetDigest: request.qualityEvidence!.viewSetDigest,
+              findings: [{
+                requirementId: 'req-1',
+                viewIds: views.slice(0, 2),
+                bbox: { x: 0.05, y: 0.05, width: 0.4, height: 0.4 },
+                category: 'matte-edge',
+                sourceObservation: 'Clean painted door frame.',
+                candidateObservation: 'Inset grey border rim along the pane edge.',
+                origin: 'introduced',
+                disposition: 'defect',
+                severity: 'major',
+                confidence: 'high',
+                suggestedIntervention: 'local-compositing',
+              }],
+            },
+          });
+        }
+        // Candidate 2 (image-edit): streak-flagged with a minor finding.
+        return generalImageTestTurn(request, review(request, 'revise', ['minor']));
+      }),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: cleanPixels, report: { summary: 'Recessed panes on device.', measurements: {} } })),
+      imageEdit: vi.fn(async () => ({ pixels: streakyPixels, summary: 'Image edit with repeated diagonal streaks.', measurements: {}, chargedMicros: 10, costStatus: 'actual' as const })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      now: () => 0,
+      createTaskId: () => 'task-glass-rim-vs-streak',
+      deliveryPolicy: { gate: () => PASS, relaxedAccept: true },
+    });
+    await controller.start({
+      goal: 'Make what you see through the locker glass look real.',
+      assets: [glassSource, glassMask],
+      areaEdit: true,
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-glass-rim', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 100,
+      maxModelCostMicros: 10_000_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('partial');
+    expect(snap.selectedCandidateId).toBe('candidate-1');
+    expect(snap.delivery).toMatchObject({
+      candidateId: 'candidate-1',
+      basis: 'best-effort',
+      gate: { pass: true },
+    });
+    expect(snap.delivery?.rank.length).toBeGreaterThan(0);
+    controller.dispose();
+  });
 });
