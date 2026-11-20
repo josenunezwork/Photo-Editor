@@ -443,7 +443,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   fireEvent.click(rememberBox);
   expect(onRememberReferencesForProjectChange).toHaveBeenCalledWith(true);
 
-  // Ticked 1 reference: recipient sentence matches single disclosure source; paid-hold line unchanged; still no extra "$".
+  // Ticked 1 reference: recipient sentence says "1 reference photo" without repeating the filename; filename stays in the list and Details.
   const tickedOne: GeneralImageSendCardReference = { ...untickedRef, sendToImageService: true };
   rerender(
     <GeneralImageSendCard
@@ -475,10 +475,15 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   });
   expect(singleDisclosure.imageServiceSentence).toBe('The marked area and 1 reference photo go to the image service (Gemini).');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(singleDisclosure.imageServiceSentence);
-  expect(container.querySelector('[data-general-image-send-service-references]')?.textContent).toBe('Reference photo for Gemini: lockers-see-through.png.');
+  expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
+  const recipientBlock = container.querySelector('[data-general-image-send-recipient]')!;
+  expect(recipientBlock.textContent).not.toContain('lockers-see-through.png');
+  expect(cardFaceText(container).match(/lockers-see-through\.png/g)).toHaveLength(1);
+  const sharedSingle = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(sharedSingle).getByText(/lockers-see-through\.png/)).toBeTruthy();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
 
-  // Ticked 2 references: pluralized cleanly and both named.
+  // Ticked 2 references: pluralized cleanly and filenames appear only once each (in the Reference Photos list).
   rerender(
     <GeneralImageSendCard
       goal="Make the glass look real"
@@ -501,7 +506,11 @@ it('attaches reference photos from file or project, keeps per-reference image-se
     />,
   );
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe('The marked area and 2 reference photos go to the image service (Gemini).');
-  expect(container.querySelector('[data-general-image-send-service-references]')?.textContent).toBe('Reference photos for Gemini: lockers-see-through.png, locker-shelf-lighting.png.');
+  expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
+  expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('lockers-see-through.png');
+  expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('locker-shelf-lighting.png');
+  expect(cardFaceText(container).match(/lockers-see-through\.png/g)).toHaveLength(1);
+  expect(cardFaceText(container).match(/locker-shelf-lighting\.png/g)).toHaveLength(1);
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
 
   // Turning off image services disables and unchecks per-reference ticks and removes the image service recipient line.
@@ -529,9 +538,72 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   const disabledToggle = container.querySelector('[data-general-image-send-reference-toggle="ref-locker"]') as HTMLInputElement;
   expect(disabledToggle.checked).toBe(false);
   expect(disabledToggle.disabled).toBe(true);
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.turnOnImageServiceForReference)).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
 
   // Remove button detaches the reference photo.
   fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.removeReference('lockers-see-through.png') }));
   expect(onRemoveReference).toHaveBeenCalledWith('ref-locker');
+});
+
+it('orders request, Mark the Area, Reference Photos, and image-service controls above a pinned footer with recipients, money line, and Send', () => {
+  const { container } = render(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={codexGeminiWorker()}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)}
+      onAdjustArea={vi.fn()}
+      references={[{
+        id: 'ref-1',
+        name: 'locker-real.png',
+        width: 1000,
+        height: 1000,
+        thumbnailUrl: 'data:image/png;base64,REF==',
+        sendToImageService: true,
+      }]}
+      onAddReferenceFile={vi.fn()}
+      onToggleReferenceImageService={vi.fn()}
+      onRemoveReference={vi.fn()}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+
+  const body = container.querySelector('[data-general-image-send-body="true"]')!;
+  const footer = container.querySelector('[data-general-image-send-footer="true"]')!;
+  const photo = container.querySelector('[data-general-image-send-photo-container="true"]')!;
+  const markArea = container.querySelector('[data-general-image-send-mark-area="true"]')!;
+  const references = container.querySelector('[data-general-image-send-references="true"]')!;
+  const imageService = container.querySelector('[data-general-image-send-card-image-service="true"]')!;
+  const recipient = container.querySelector('[data-general-image-send-recipient="true"]')!;
+  const paidHold = container.querySelector('[data-general-image-paid-hold="send-card"]')!;
+  const sendButton = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto });
+  const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
+
+  const isBefore = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(body.contains(photo)).toBe(true);
+  expect(body.contains(markArea)).toBe(true);
+  expect(body.contains(references)).toBe(true);
+  expect(body.contains(imageService)).toBe(true);
+  expect(footer.contains(recipient)).toBe(true);
+  expect(footer.contains(paidHold)).toBe(true);
+  expect(footer.contains(sendButton)).toBe(true);
+  expect(footer.contains(sendWithout)).toBe(true);
+
+  expect(isBefore(photo, markArea)).toBe(true);
+  expect(isBefore(markArea, references)).toBe(true);
+  expect(isBefore(references, imageService)).toBe(true);
+  expect(isBefore(imageService, footer)).toBe(true);
+  expect(isBefore(recipient, paidHold)).toBe(true);
+  expect(isBefore(paidHold, sendButton)).toBe(true);
+  expect(isBefore(sendButton, sendWithout)).toBe(true);
+  expect(footer.className).toContain('sticky');
+  expect(footer.className).toContain('-bottom-3');
 });

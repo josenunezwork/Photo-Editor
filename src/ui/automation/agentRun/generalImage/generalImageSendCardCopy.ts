@@ -31,12 +31,6 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     }
     return `The marked area goes to ${target}.`;
   },
-  /** Names the exact person-ticked reference photos going to the image service. */
-  approvedReferencesList: (name: string | null, referenceNames: readonly string[]) => {
-    const target = name ?? 'the image service';
-    const label = referenceNames.length === 1 ? 'Reference photo' : 'Reference photos';
-    return `${label} for ${target}: ${referenceNames.join(', ')}.`;
-  },
   /** Raw image-service identifier and hold terms kept inside What Is Shared (Details), never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
     `Image service: ${rawServiceName} (up to ${holdAmount} held per image; you pay what the service reports).`,
@@ -50,7 +44,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     name
       ? `Send this reference to the image service (${name})`
       : 'Send this reference to the image service',
-  turnOnImageServiceForReference: 'Turn on the image service above to send this reference to it.',
+  turnOnImageServiceForReference: 'Turn on the image service below to send this reference to it.',
   serviceDoesNotAcceptReferences: (name: string | null) =>
     name
       ? `The image service (${name}) does not accept reference photos.`
@@ -78,7 +72,6 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
 export interface GeneralImageSendRecipientsDisclosure {
   readonly plannerSentence: string;
   readonly imageServiceSentence: string | null;
-  readonly approvedReferencesDetail: string | null;
   readonly approvedReferenceNames: readonly string[];
   readonly approvedReferenceCount: number;
 }
@@ -102,9 +95,6 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
     plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerLabel, input.plannerPaidLimit),
     imageServiceSentence: input.imageServiceActive
       ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(input.serviceLabel, count)
-      : null,
-    approvedReferencesDetail: input.imageServiceActive && count > 0
-      ? GENERAL_IMAGE_SEND_CARD_COPY.approvedReferencesList(input.serviceLabel, approvedNames)
       : null,
     approvedReferenceNames: approvedNames,
     approvedReferenceCount: count,

@@ -332,270 +332,278 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const areaButtonClass = (active: boolean) => `${ASK_CONTROL_CLASS} min-h-11 ${active ? 'border-ask bg-ask-muted font-medium text-primary' : ''}`;
-  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 gap-3 rounded border border-border bg-panel-raised p-3 animate-pop-in">
-    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2.5">
-      <div
-        data-general-image-send-photo-container="true"
-        data-general-image-send-photo-marked={thumbnailMarked ? 'true' : undefined}
-        className={`relative h-14 w-20 overflow-hidden rounded border ${thumbnailMarked ? 'border-ask' : 'border-border'}`}
+  // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
+  // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath).
+  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded border border-border bg-panel-raised animate-pop-in">
+    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 gap-2.5 p-2.5">
+      <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2.5">
+        <div
+          data-general-image-send-photo-container="true"
+          data-general-image-send-photo-marked={thumbnailMarked ? 'true' : undefined}
+          className={`relative h-14 w-20 overflow-hidden rounded border ${thumbnailMarked ? 'border-ask' : 'border-border'}`}
+        >
+          {photoUrl ? <img data-general-image-send-photo="true" src={photoUrl} alt={COPY.photoAlt} className="h-full w-full object-contain" />
+            : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
+          {areaOverlayUrl ? <img data-general-image-send-photo-overlay="true" src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
+        </div>
+        <p data-general-image-request="ask" className="min-w-0 break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
+      </div>
+      {resolvedRegionSummary || onAdjustArea ? <div
+        data-general-image-send-mark-area="true"
+        data-general-image-send-region={resolvedRegionSummary ? 'true' : undefined}
+        data-general-image-send-region-count={regionData ? String(regionData.areaCount) : undefined}
+        className="grid gap-2 rounded border border-border bg-panel p-2"
       >
-        {photoUrl ? <img data-general-image-send-photo="true" src={photoUrl} alt={COPY.photoAlt} className="h-full w-full object-contain" />
-          : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
-        {areaOverlayUrl ? <img data-general-image-send-photo-overlay="true" src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
-      </div>
-      <p data-general-image-request="ask" className="min-w-0 break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
-    </div>
-    {resolvedRegionSummary || onAdjustArea ? <div
-      data-general-image-send-mark-area="true"
-      data-general-image-send-region={resolvedRegionSummary ? 'true' : undefined}
-      data-general-image-send-region-count={regionData ? String(regionData.areaCount) : undefined}
-      className="grid gap-2 rounded border border-border bg-panel p-2"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] font-medium text-primary">{COPY.markArea}</p>
-        {resolvedRegionSummary ? <p data-general-image-send-region-summary="true" className="text-[11px] font-medium text-primary">{resolvedRegionSummary}</p> : null}
-      </div>
-      {!resolvedRegionSummary ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
-      {regionOverlayUrl ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-32 w-full rounded border border-border object-contain" /> : null}
-      {onAdjustArea ? <div className="flex flex-wrap gap-2">
-        <button type="button" data-general-image-send-area-tool="point" aria-pressed={areaToolMode === 'point'} className={areaButtonClass(areaToolMode === 'point')} disabled={sending || areaFinding} onClick={() => onAdjustArea('point')}>{ASK_AREA_COPY.pointToolShort}</button>
-        <button type="button" data-general-image-send-area-tool="brush" aria-pressed={areaToolMode === 'brush'} className={areaButtonClass(areaToolMode === 'brush')} disabled={sending || areaFinding} onClick={() => onAdjustArea('brush')}>{ASK_AREA_COPY.brushToolShort}</button>
-        {hasMarkedArea && onClearArea ? <button type="button" data-general-image-send-area-clear="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onClearArea}>{ASK_AREA_COPY.removeArea}</button> : null}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[12px] font-medium text-primary">{COPY.markArea}</p>
+          {resolvedRegionSummary ? <p data-general-image-send-region-summary="true" className="text-[11px] font-medium text-primary">{resolvedRegionSummary}</p> : null}
+        </div>
+        {!resolvedRegionSummary ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
+        {regionOverlayUrl ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-32 w-full rounded border border-border object-contain" /> : null}
+        {onAdjustArea ? <div className="flex flex-wrap gap-2">
+          <button type="button" data-general-image-send-area-tool="point" aria-pressed={areaToolMode === 'point'} className={areaButtonClass(areaToolMode === 'point')} disabled={sending || areaFinding} onClick={() => onAdjustArea('point')}>{ASK_AREA_COPY.pointToolShort}</button>
+          <button type="button" data-general-image-send-area-tool="brush" aria-pressed={areaToolMode === 'brush'} className={areaButtonClass(areaToolMode === 'brush')} disabled={sending || areaFinding} onClick={() => onAdjustArea('brush')}>{ASK_AREA_COPY.brushToolShort}</button>
+          {hasMarkedArea && onClearArea ? <button type="button" data-general-image-send-area-clear="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onClearArea}>{ASK_AREA_COPY.removeArea}</button> : null}
+        </div> : null}
+        {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
       </div> : null}
-      {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
-    </div> : null}
-    {connected ? (
-      <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-1 text-[12px] leading-5 text-primary">
-        <p className="break-words">{recipients.plannerSentence}</p>
-        {recipients.imageServiceSentence ? <p data-general-image-send-service-recipient="true" className="break-words">{recipients.imageServiceSentence}</p> : null}
-        {recipients.approvedReferencesDetail ? <p data-general-image-send-service-references="true" className="break-words [overflow-wrap:anywhere] text-[11px] leading-4 text-secondary">{recipients.approvedReferencesDetail}</p> : null}
-      </div>
-    ) : (
-      <p role="status" className="grid gap-1 text-[12px] leading-5 text-secondary">
-        {modelMissing ? <><span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span></> : COPY.connecting}
-      </p>
-    )}
-    {service ? <div data-general-image-send-card-image-service="true" className="grid gap-2 border-t border-border pt-2">
-      <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
-        <input
-          aria-label={SETUP_COPY.imageServiceConsent}
-          className="min-h-4 min-w-4"
-          type="checkbox"
-          checked={allowImageServices}
-          disabled={sending}
-          onChange={event => onAllowImageServicesChange?.(event.target.checked)}
-        />
-        <span>{SETUP_COPY.imageServiceConsent}</span>
-      </label>
-      {allowImageServices ? <div className="grid gap-1.5">
-        <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-image-cost`}>
-          {COPY.imageLimit}
-          <input
-            ref={limitInputRef}
-            id={`${id}-image-cost`}
-            aria-invalid={allowanceTooLow || undefined}
-            className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] tabular-nums text-primary"
-            type="text"
-            inputMode="decimal"
-            value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
-            disabled={sending}
-            onFocus={() => {
-              selectLimitAfterFocusRef.current = true;
-              setEditingLimit(true);
-              setLimitDraft(formatEditableImageLimit(maxImageCostMicros));
-            }}
-            onMouseUp={event => {
-              if (!selectLimitAfterFocusRef.current) return;
-              event.preventDefault();
-              selectLimitAfterFocusRef.current = false;
-              event.currentTarget.select();
-            }}
-            onKeyDown={() => {
-              selectLimitAfterFocusRef.current = false;
-            }}
-            onBlur={() => {
-              selectLimitAfterFocusRef.current = false;
-              setEditingLimit(false);
-            }}
-            onChange={event => {
-              const numeric = event.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
-              if (editingLimit) setLimitDraft(numeric);
-              onMaxImageCostMicrosChange?.(parseImageLimitMicros(numeric));
-            }}
-          />
-        </label>
-        {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
-          <p>{rememberedAllowance
-            ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
-            : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
-          {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{SETUP_COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
+      {showReferenceSection ? <div data-general-image-send-references="true" className="grid min-w-0 grid-cols-1 gap-2 rounded border border-border bg-panel p-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p className="text-[12px] font-medium text-primary">{COPY.referencePhotos}</p>
+          {onAddReferenceFile || onAddProjectReference ? (
+            <button
+              type="button"
+              data-general-image-send-add-reference="true"
+              aria-expanded={referencePickerOpen}
+              className={`${ASK_CONTROL_CLASS} min-h-11`}
+              disabled={sending || !canAddMoreReferences}
+              onClick={() => {
+                const next = !referencePickerOpen;
+                setReferencePickerOpen(next);
+                if (next) onOpenProjectPhotos?.();
+              }}
+            >
+              {COPY.addReferencePhoto}
+            </button>
+          ) : null}
+        </div>
+        {referencePickerOpen ? <div data-general-image-send-reference-picker="true" className="grid min-w-0 grid-cols-1 gap-2 rounded border border-border bg-panel-raised p-2">
+          {onAddReferenceFile ? (
+            <label className={`focus-ring-within min-h-11 w-fit ${ASK_CONTROL_CLASS}`}>
+              <span>{COPY.chooseFile}</span>
+              <input
+                data-general-image-send-reference-file="true"
+                className="sr-only"
+                type="file"
+                accept="image/*"
+                disabled={sending || !canAddMoreReferences}
+                onChange={event => {
+                  setReferencePickerOpen(false);
+                  onAddReferenceFile(event);
+                }}
+              />
+            </label>
+          ) : null}
+          {onAddProjectReference ? <div className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-2">
+            <p className="text-[11px] font-medium text-secondary">{COPY.fromThisProject}</p>
+            {projectPhotosLoading ? <p role="status" className="text-[11px] leading-4 text-secondary">{COPY.loadingProjectPhotos}</p> : null}
+            {!projectPhotosLoading && projectPhotos.length === 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.noProjectPhotos}</p> : null}
+            {!projectPhotosLoading && projectPhotos.length > 0 ? <div className="grid max-h-40 min-w-0 grid-cols-1 gap-1.5 overflow-y-auto">
+              {projectPhotos.map(photo => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  data-general-image-send-project-photo={photo.id}
+                  className="focus-ring flex min-h-11 min-w-0 items-center gap-2 rounded border border-border bg-panel px-2 py-1 text-left text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={sending || !canAddMoreReferences}
+                  onClick={() => {
+                    setReferencePickerOpen(false);
+                    onAddProjectReference(photo.id);
+                  }}
+                >
+                  {photo.thumbnailUrl
+                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-border object-contain" />
+                    : <span aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-dashed border-border" />}
+                  <span className="min-w-0 flex-1 truncate">{photo.title}</span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
+                </button>
+              ))}
+            </div> : null}
+          </div> : null}
+        </div> : null}
+        {references.length > 0 ? <div className="grid min-w-0 grid-cols-1 gap-2">
+          {references.map(ref => (
+            <div key={ref.id} data-general-image-send-reference-item={ref.id} className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-2 first:border-t-0 first:pt-0">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="h-12 w-16 shrink-0 overflow-hidden rounded border border-border bg-panel-raised">
+                  {ref.thumbnailUrl
+                    ? <img data-general-image-send-reference-thumb={ref.id} src={ref.thumbnailUrl} alt={ref.name} className="h-full w-full object-contain" />
+                    : ref.asset
+                      ? <GeneralImagePreviewImage pixels={ref.asset} assetId={ref.asset.id} role="reference" alt={ref.name} className="h-full w-full object-contain" />
+                      : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p title={ref.name} className="truncate text-[12px] font-medium text-primary">{ref.name}</p>
+                  <p className="text-[11px] tabular-nums text-secondary">{dimensionText(ref.width, ref.height)}</p>
+                </div>
+                {onRemoveReference ? (
+                  <button
+                    type="button"
+                    data-general-image-send-reference-remove={ref.id}
+                    aria-label={COPY.removeReference(ref.name)}
+                    className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
+                    disabled={sending}
+                    onClick={() => onRemoveReference(ref.id)}
+                  >
+                    {SETUP_COPY.remove}
+                  </button>
+                ) : null}
+              </div>
+              {service ? (
+                serviceSupportsReferences ? (
+                  <div className="grid min-w-0 grid-cols-1 gap-1">
+                    <label className="flex min-h-11 min-w-0 items-center gap-2 text-[12px] text-primary">
+                      <input
+                        data-general-image-send-reference-toggle={ref.id}
+                        aria-label={COPY.sendReferenceToService(serviceLabel)}
+                        className="min-h-4 min-w-4 shrink-0"
+                        type="checkbox"
+                        checked={Boolean(allowImageServices && ref.sendToImageService)}
+                        disabled={sending || !allowImageServices}
+                        onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
+                      />
+                      <span className="min-w-0 break-words">{COPY.sendReferenceToService(serviceLabel)}</span>
+                    </label>
+                    {!allowImageServices ? <p className="text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p> : null}
+                  </div>
+                ) : (
+                  <p className="text-[11px] leading-4 text-secondary">{COPY.serviceDoesNotAcceptReferences(serviceLabel)}</p>
+                )
+              ) : null}
+            </div>
+          ))}
+          {canRememberReferencesForProject && onRememberReferencesForProjectChange ? (
+            <label className="flex min-h-11 items-center gap-2 border-t border-border pt-1.5 text-[12px] text-primary">
+              <input
+                data-general-image-send-remember-references="true"
+                className="min-h-4 min-w-4"
+                type="checkbox"
+                checked={rememberReferencesForProject}
+                disabled={sending}
+                onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
+              />
+              <span>{COPY.useForThisProject}</span>
+            </label>
+          ) : null}
         </div> : null}
       </div> : null}
-    </div> : null}
-    {showReferenceSection ? <div data-general-image-send-references="true" className="grid min-w-0 grid-cols-1 gap-2 rounded border border-border bg-panel p-2">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] font-medium text-primary">{COPY.referencePhotos}</p>
-        {onAddReferenceFile || onAddProjectReference ? (
-          <button
-            type="button"
-            data-general-image-send-add-reference="true"
-            aria-expanded={referencePickerOpen}
-            className={`${ASK_CONTROL_CLASS} min-h-11`}
-            disabled={sending || !canAddMoreReferences}
-            onClick={() => {
-              const next = !referencePickerOpen;
-              setReferencePickerOpen(next);
-              if (next) onOpenProjectPhotos?.();
-            }}
-          >
-            {COPY.addReferencePhoto}
-          </button>
-        ) : null}
-      </div>
-      {referencePickerOpen ? <div data-general-image-send-reference-picker="true" className="grid min-w-0 grid-cols-1 gap-2 rounded border border-border bg-panel-raised p-2">
-        {onAddReferenceFile ? (
-          <label className={`focus-ring-within min-h-11 w-fit ${ASK_CONTROL_CLASS}`}>
-            <span>{COPY.chooseFile}</span>
+      {service ? <div data-general-image-send-card-image-service="true" className="grid min-w-0 grid-cols-1 gap-2 border-t border-border pt-2">
+        <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
+          <input
+            aria-label={SETUP_COPY.imageServiceConsent}
+            className="min-h-4 min-w-4 shrink-0"
+            type="checkbox"
+            checked={allowImageServices}
+            disabled={sending}
+            onChange={event => onAllowImageServicesChange?.(event.target.checked)}
+          />
+          <span className="min-w-0 break-words">{SETUP_COPY.imageServiceConsent}</span>
+        </label>
+        {allowImageServices ? <div className="grid gap-1.5">
+          <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-image-cost`}>
+            {COPY.imageLimit}
             <input
-              data-general-image-send-reference-file="true"
-              className="sr-only"
-              type="file"
-              accept="image/*"
-              disabled={sending || !canAddMoreReferences}
+              ref={limitInputRef}
+              id={`${id}-image-cost`}
+              aria-invalid={allowanceTooLow || undefined}
+              className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] tabular-nums text-primary"
+              type="text"
+              inputMode="decimal"
+              value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
+              disabled={sending}
+              onFocus={() => {
+                selectLimitAfterFocusRef.current = true;
+                setEditingLimit(true);
+                setLimitDraft(formatEditableImageLimit(maxImageCostMicros));
+              }}
+              onMouseUp={event => {
+                if (!selectLimitAfterFocusRef.current) return;
+                event.preventDefault();
+                selectLimitAfterFocusRef.current = false;
+                event.currentTarget.select();
+              }}
+              onKeyDown={() => {
+                selectLimitAfterFocusRef.current = false;
+              }}
+              onBlur={() => {
+                selectLimitAfterFocusRef.current = false;
+                setEditingLimit(false);
+              }}
               onChange={event => {
-                setReferencePickerOpen(false);
-                onAddReferenceFile(event);
+                const numeric = event.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+                if (editingLimit) setLimitDraft(numeric);
+                onMaxImageCostMicrosChange?.(parseImageLimitMicros(numeric));
               }}
             />
           </label>
-        ) : null}
-        {onAddProjectReference ? <div className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-2">
-          <p className="text-[11px] font-medium text-secondary">{COPY.fromThisProject}</p>
-          {projectPhotosLoading ? <p role="status" className="text-[11px] leading-4 text-secondary">{COPY.loadingProjectPhotos}</p> : null}
-          {!projectPhotosLoading && projectPhotos.length === 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.noProjectPhotos}</p> : null}
-          {!projectPhotosLoading && projectPhotos.length > 0 ? <div className="grid max-h-40 min-w-0 grid-cols-1 gap-1.5 overflow-y-auto">
-            {projectPhotos.map(photo => (
-              <button
-                key={photo.id}
-                type="button"
-                data-general-image-send-project-photo={photo.id}
-                className="focus-ring flex min-h-11 min-w-0 items-center gap-2 rounded border border-border bg-panel px-2 py-1 text-left text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={sending || !canAddMoreReferences}
-                onClick={() => {
-                  setReferencePickerOpen(false);
-                  onAddProjectReference(photo.id);
-                }}
-              >
-                {photo.thumbnailUrl
-                  ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-border object-contain" />
-                  : <span aria-hidden="true" className="h-9 w-12 shrink-0 rounded border border-dashed border-border" />}
-                <span className="min-w-0 flex-1 truncate">{photo.title}</span>
-                <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
-              </button>
-            ))}
+          {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+            <p>{rememberedAllowance
+              ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
+              : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
+            {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{SETUP_COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
           </div> : null}
         </div> : null}
       </div> : null}
-      {references.length > 0 ? <div className="grid min-w-0 grid-cols-1 gap-2">
-        {references.map(ref => (
-          <div key={ref.id} data-general-image-send-reference-item={ref.id} className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-border pt-2 first:border-t-0 first:pt-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="h-12 w-16 shrink-0 overflow-hidden rounded border border-border bg-panel-raised">
-                {ref.thumbnailUrl
-                  ? <img data-general-image-send-reference-thumb={ref.id} src={ref.thumbnailUrl} alt={ref.name} className="h-full w-full object-contain" />
-                  : ref.asset
-                    ? <GeneralImagePreviewImage pixels={ref.asset} assetId={ref.asset.id} role="reference" alt={ref.name} className="h-full w-full object-contain" />
-                    : <div aria-hidden="true" className="h-full w-full border border-dashed border-border" />}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p title={ref.name} className="truncate text-[12px] font-medium text-primary">{ref.name}</p>
-                <p className="text-[11px] tabular-nums text-secondary">{dimensionText(ref.width, ref.height)}</p>
-              </div>
-              {onRemoveReference ? (
-                <button
-                  type="button"
-                  data-general-image-send-reference-remove={ref.id}
-                  aria-label={COPY.removeReference(ref.name)}
-                  className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-                  disabled={sending}
-                  onClick={() => onRemoveReference(ref.id)}
-                >
-                  {SETUP_COPY.remove}
-                </button>
-              ) : null}
-            </div>
-            {service ? (
-              serviceSupportsReferences ? (
-                <div className="grid min-w-0 grid-cols-1 gap-1">
-                  <label className="flex min-h-11 min-w-0 items-center gap-2 text-[12px] text-primary">
-                    <input
-                      data-general-image-send-reference-toggle={ref.id}
-                      aria-label={COPY.sendReferenceToService(serviceLabel)}
-                      className="min-h-4 min-w-4 shrink-0"
-                      type="checkbox"
-                      checked={Boolean(allowImageServices && ref.sendToImageService)}
-                      disabled={sending || !allowImageServices}
-                      onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
-                    />
-                    <span className="min-w-0 break-words">{COPY.sendReferenceToService(serviceLabel)}</span>
-                  </label>
-                  {!allowImageServices ? <p className="text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p> : null}
-                </div>
-              ) : (
-                <p className="text-[11px] leading-4 text-secondary">{COPY.serviceDoesNotAcceptReferences(serviceLabel)}</p>
-              )
-            ) : null}
+      <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
+        {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside What Is Shared. */}
+        <details data-general-image-shared="true" className="min-w-0 flex-1">
+          <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{SETUP_COPY.whatIsShared}</summary>
+          <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
+            {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
+            {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))}</p> : null}
+            {approvedReferenceNames.length > 0 ? <p data-general-image-shared-approved-references="true" className="break-words">{COPY.sharedApprovedReferences(serviceLabel, approvedReferenceNames)}</p> : null}
+            {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
+            <p>{SETUP_COPY.noSharing}</p>
+            <p>{SETUP_COPY.modelSharing}</p>
+            {routing ? <p className="break-words">{routing}</p> : null}
+            <p>{SETUP_COPY.previewsMeaning}</p>
+            <p>{imageServiceActive ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff}</p>
+            {imageServiceActive ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
+            <p data-general-image-shared-model-limit="true">{SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}</p>
+            <p>{SETUP_COPY.modelCostMeaning}</p>
           </div>
-        ))}
-        {canRememberReferencesForProject && onRememberReferencesForProjectChange ? (
-          <label className="flex min-h-11 items-center gap-2 border-t border-border pt-1.5 text-[12px] text-primary">
-            <input
-              data-general-image-send-remember-references="true"
-              className="min-h-4 min-w-4"
-              type="checkbox"
-              checked={rememberReferencesForProject}
-              disabled={sending}
-              onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
-            />
-            <span>{COPY.useForThisProject}</span>
-          </label>
-        ) : null}
-      </div> : null}
-    </div> : null}
-    {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
-    <div className="grid gap-1.5">
-      <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} />
-      <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
-      <button
-        type="button"
-        data-general-image-send-without-preview="true"
-        className="focus-ring justify-self-center px-1 py-1.5 text-[12px] leading-4 text-secondary underline decoration-border underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={disabled}
-        onClick={() => onSend(false)}
-      >
-        {COPY.sendWithoutPhoto}
-      </button>
+        </details>
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
+      </div>
     </div>
-    <div className="flex flex-wrap items-start gap-2 border-t border-border pt-1">
-      {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside What Is Shared. */}
-      <details data-general-image-shared="true" className="min-w-0 flex-1">
-        <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{SETUP_COPY.whatIsShared}</summary>
-        <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
-          {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
-          {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))}</p> : null}
-          {approvedReferenceNames.length > 0 ? <p data-general-image-shared-approved-references="true" className="break-words">{COPY.sharedApprovedReferences(serviceLabel, approvedReferenceNames)}</p> : null}
-          {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
-          <p>{SETUP_COPY.noSharing}</p>
-          <p>{SETUP_COPY.modelSharing}</p>
-          {routing ? <p className="break-words">{routing}</p> : null}
-          <p>{SETUP_COPY.previewsMeaning}</p>
-          <p>{imageServiceActive ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff}</p>
-          {imageServiceActive ? <p>{SETUP_COPY.imageServicesMeaning}</p> : null}
-          <p data-general-image-shared-model-limit="true">{SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}</p>
-          <p>{SETUP_COPY.modelCostMeaning}</p>
+    <footer
+      data-general-image-send-footer="true"
+      className="sticky -bottom-3 z-10 grid min-w-0 grid-cols-1 gap-1.5 rounded-b border-t border-border bg-panel-raised px-3 py-2 shadow-[0_-6px_14px_-6px_var(--shadow-raised)]"
+    >
+      {connected ? (
+        <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-0.5 text-[12px] leading-4 text-primary">
+          <p className="break-words">{recipients.plannerSentence}</p>
+          {recipients.imageServiceSentence ? <p data-general-image-send-service-recipient="true" className="break-words">{recipients.imageServiceSentence}</p> : null}
         </div>
-      </details>
-      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={sending} onClick={onMoreOptions}>{COPY.moreOptions}</button>
-    </div>
+      ) : (
+        <p role="status" className="grid gap-0.5 text-[12px] leading-4 text-secondary">
+          {modelMissing ? <><span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span></> : COPY.connecting}
+        </p>
+      )}
+      {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
+      <div className="grid gap-1.5">
+        <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} />
+        <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>{sending ? COPY.sending : COPY.sendWithPhoto}</button>
+        <button
+          type="button"
+          data-general-image-send-without-preview="true"
+          className="focus-ring justify-self-center px-1 py-1 text-[12px] leading-4 text-secondary underline decoration-border underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => onSend(false)}
+        >
+          {COPY.sendWithoutPhoto}
+        </button>
+      </div>
+    </footer>
   </section>;
 }
