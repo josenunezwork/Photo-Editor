@@ -49,6 +49,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { measureGeneralImagePartialApplication, formatPartialApplicationCriticFeedback, formatPartialApplicationPlannerFeedback, type PartialApplicationDiagnostics } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
+import { generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes } from '@/lib/automation/generalImage/findingScopedFootprint';
 import type { GeneralImageRepairSelection, GeneralImageLocalRepairSelection } from './generalImageRepairInput';
 import { GENERAL_IMAGE_REPAIR_INPUT_COPY as REPAIR_COPY } from './generalImageRepairInputCopy';
 import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
@@ -4616,14 +4617,25 @@ export function createGeneralImageTaskController(
           if (!reserveCandidateSlot([parent.candidate.id, repair.id], repair)) { feedback = CONTINUATION_COPY.capacity; continue; }
           selectRepairCandidate(repair.id);
           const repairGeneration = repairSelectionGeneration;
-          localSelection = await workingInputs.activateLocalRepair(repair, parent, context, () => view.candidates, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairGeneration === repairSelectionGeneration && localRepairParent() === parent, now).catch(() => null);
+          localSelection = await workingInputs.activateLocalRepair(repair, parent, context, () => view.candidates, worker, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null && repairGeneration === repairSelectionGeneration && localRepairParent() === parent, now, [...regionState.resources.values()], proposal.repairScope).catch(() => null);
           if (!live(runEpoch)) return;
           if (!localSelection?.isCurrent()) { feedback = REPAIR_COPY.stale; continue; }
           localRepairCandidate = repair;
           continuationParent = continuationReviews.capture(parent);
           workingBase = parent.candidate.pixels;
         }
-        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(proposal.kind === 'experiment' && proposal.maskRegionIds && !localSelection && !regionSelection && !pendingMethod ? { maskRegionIds: proposal.maskRegionIds } : {}) };
+        const findingScopeCandidate = localRepairCandidate ?? (!regionSelection && !pendingMethod ? referenceCandidate() : null);
+        const findingScopeFields = findingScopeCandidate?.qualityEvidence?.findings
+          ? (() => {
+              const openFindingBoxes = generalImageOpenFindingBoxMetadata(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
+              const verifiedCleanBoxes = generalImageVerifiedCleanBoxes(findingScopeCandidate.qualityEvidence.findings, source.width, source.height);
+              return {
+                ...(openFindingBoxes.length > 0 ? { openFindingBoxes } : {}),
+                ...(verifiedCleanBoxes.length > 0 ? { verifiedCleanBoxes } : {}),
+              };
+            })()
+          : {};
+        const experiment = { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: localSelection || regionSelection ? input!.assets : pendingMethod ? methodAssets(pendingMethod.execution) : experimentAssets(), ...(localSelection ? { localRepairInput: localSelection.input, ...(proposal.repairScope ? { repairScope: proposal.repairScope } : {}) } : {}), ...(regionSelection ? { currentRegionInput: regionSelection.input } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(proposal.kind === 'experiment' && proposal.maskRegionIds && !localSelection && !regionSelection && !pendingMethod ? { maskRegionIds: proposal.maskRegionIds } : {}), ...findingScopeFields };
         if ((localSelection || regionSelection) && (!parseGeneralImageExperimentRequest(experiment) || localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent())) { feedback = CONTINUATION_COPY.capacity; continue; }
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
@@ -4636,7 +4648,7 @@ export function createGeneralImageTaskController(
           if (!live(runEpoch)) return;
           if (localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent()) { feedback = regionSelection ? CURRENT_REGION_COPY.stale : REPAIR_COPY.stale; continue; }
           if (regionSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, workingBase!, result.pixels, mask, effectiveRegionMaskAsset(regionState.resources.get(proposal.targetRegionId!)!, mask))) { feedback = CURRENT_REGION_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
-          if (localSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, workingBase!, result.pixels, mask, localSelection.footprint)) { feedback = REPAIR_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
+          if (localSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, localSelection.findingScope ? localSelection.input.pixels : workingBase!, result.pixels, mask, localSelection.footprint)) { feedback = REPAIR_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }
         }
         catch { if (localRepairCandidate) workingInputs.fence(localRepairCandidate.id); if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.', null, requestRevision); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
@@ -5087,7 +5099,7 @@ export function createGeneralImageTaskController(
       const parentForCandidate = activeParentCandidate
         ?? localRepairCandidate
         ?? (continuationParent && 'id' in continuationParent.candidate ? view.candidates.find(entry => entry.id === continuationParent!.candidate.id) ?? null : null);
-      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined, undefined, false, localFallback, dispatchedEditScope, parentForCandidate);
+      const candidate = await addCandidate(result, source, candidateMask, claimed, undefined, undefined, regionSelection ? { baseline: workingBase!, mask: candidateMask } : localSelection ? { baseline: localSelection.findingScope ? localSelection.input.pixels : workingBase!, mask: localSelection.footprint } : repairSelection ? { baseline: repairSelection.input.pixels, mask: repairSelection.footprint } : undefined, undefined, false, localFallback, dispatchedEditScope, parentForCandidate);
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }

@@ -68,15 +68,28 @@ describe('finding-scoped REPAIR selection', () => {
     expect(a[10 * W + 22]).toBe(255); expect(a[10 * W + 7]).toBe(0); expect(a[28 * W + 10]).toBe(0);
   });
 
-  it('keeps today’s payload without open localized findings and for local integration', async () => {
+  it('narrows local integration to finding-scoped when defect boxes are small, and respects full-mask override and the 35% cap', async () => {
     const f = await setup([finding(nearBox, { disposition: 'nonissue' }), finding(nearBox, { severity: 'none' }), finding({ ...nearBox, width: 0 })]);
     const selected = (await f.select())!;
     expect(selected.input.footprint.kind).toBe('retained-mask'); expect(selected.findingScope).toBeUndefined();
-    const g = await setup();
+    const g = await setup([finding(nearBox)], { kind: 'original-permission' });
     const record = { pixels: parent, output: g.output, footprint: g.heldFootprint };
     const review = { reviseReviewId: 'revise-output', reviewSequence: 1 } as GeneralImageRepairReviewReceipt;
-    const local = (await activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: 9, worker: g.worker, signal: new AbortController().signal, isCurrent: () => true, now: () => 0, localParent: { kind: 'original' }, findings: [finding(nearBox)] }))!;
-    expect(local.input.footprint.kind).toBe('retained-mask'); expect(local.findingScope).toBeUndefined();
+    // Small defect box on full permission (<= 35% area) narrows local integration to finding-scoped.
+    const smallBox = { x: 10 / W, y: 10 / H, width: 2 / W, height: 2 / H };
+    const scopedLocal = (await activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: 9, worker: g.worker, signal: new AbortController().signal, isCurrent: () => true, now: () => 0, localParent: { kind: 'original' }, findings: [finding(smallBox)] }))!;
+    expect(scopedLocal.input.footprint.kind).toBe('finding-scoped');
+    expect(scopedLocal.findingScope?.citedBoxes).toEqual([{ x: 10, y: 10, width: 2, height: 2 }]);
+    // Explicit repairScope: 'full-mask' opts out back to task-permission.
+    const fullLocal = (await activateGeneralImageRepairSelection({ origin: record, review, context, selectionRevision: 10, worker: g.worker, signal: new AbortController().signal, isCurrent: () => true, now: () => 0, localParent: { kind: 'original' }, findings: [finding(smallBox)], repairScope: 'full-mask' }))!;
+    expect(fullLocal.input.footprint.kind).toBe('task-permission');
+    expect(fullLocal.findingScope).toBeUndefined();
+    // When defect boxes exceed 35% of the parent mask area, local integration falls back to full retained-mask.
+    const narrowBase = await setup();
+    const narrowRecord = { pixels: parent, output: narrowBase.output, footprint: narrowBase.heldFootprint };
+    const wideLocal = (await activateGeneralImageRepairSelection({ origin: narrowRecord, review, context, selectionRevision: 11, worker: narrowBase.worker, signal: new AbortController().signal, isCurrent: () => true, now: () => 0, localParent: { kind: 'original' }, findings: [finding({ x: 8 / W, y: 6 / H, width: 10 / W, height: 18 / H })] }))!;
+    expect(wideLocal.input.footprint.kind).toBe('retained-mask');
+    expect(wideLocal.findingScope).toBeUndefined();
   });
 
   it('uses a task-permission base when the parent used task permission', async () => {

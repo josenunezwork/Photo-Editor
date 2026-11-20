@@ -1,7 +1,7 @@
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
-import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
+import type { GeneralImageInspectionRect, GeneralImageOpenFindingBox, GeneralImagePixels } from './types';
 
 /**
  * A finding-scoped REPAIR footprint narrows a reviewed parent's editable support to the critic's
@@ -20,7 +20,9 @@ import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
  * unreachable. The chosen radius is the largest one a reachable box needed.
  * The offline replay script mirrors these constants and this formula.
  */
-export const GENERAL_IMAGE_FINDING_SCOPE_LIMITS = /*#__PURE__*/ Object.freeze({ maxBoxes: 4, boxPadPx: 12, reachDilatePx: 6, minReach: 0.5, outwardPx: 6, maxOutwardPx: 20 });
+export const GENERAL_IMAGE_FINDING_SCOPE_LIMITS = /*#__PURE__*/ Object.freeze({ maxBoxes: 12, boxPadPx: 12, reachDilatePx: 6, minReach: 0.5, outwardPx: 6, maxOutwardPx: 20 });
+/** Maximum parent-mask area fraction for which local repair-integration automatically narrows its write lock to finding boxes. */
+export const GENERAL_IMAGE_LOCAL_REPAIR_FINDING_SCOPE_MAX_AREA_FRACTION = 0.35;
 /** The wire bound for a payload radius; the policy itself never goes below `outwardPx`. */
 export const GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX = 4;
 /** Default safety margin (px) dilated around detected people before subtracting them from expanded or derived repair areas. */
@@ -250,6 +252,73 @@ export interface GeneralImageFindingScopedMaskInput {
   readonly personMasks?: readonly Uint8Array[];
   /** Safety margin (px) around detected people; defaults to GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX (4). */
   readonly personMarginPx?: number;
+  /** Critic-verified nonissue boxes (eroded by 2 px) subtracted unless directly overlapped by an open finding box. */
+  readonly verifiedCleanBoxes?: readonly GeneralImageInspectionRect[];
+}
+
+function erodeRect(box: GeneralImageInspectionRect, erodePx: number): GeneralImageInspectionRect {
+  if (erodePx <= 0 || box.width <= erodePx * 2 || box.height <= erodePx * 2) return box;
+  return { x: box.x + erodePx, y: box.y + erodePx, width: box.width - erodePx * 2, height: box.height - erodePx * 2 };
+}
+
+function pointInAnyRect(x: number, y: number, rects: readonly GeneralImageInspectionRect[]): boolean {
+  return rects.some(rect => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height);
+}
+
+/** Builds an RGBA uint8 mask whose alpha is 255 inside eroded verified-clean boxes and 0 elsewhere. */
+export function buildGeneralImageVerifiedCleanMask(
+  verifiedCleanBoxes: readonly GeneralImageInspectionRect[],
+  width: number,
+  height: number,
+  erodePx = 2,
+): GeneralImagePixels | null {
+  if (!int(width) || !int(height) || width < 1 || height < 1 || verifiedCleanBoxes.length === 0) return null;
+  const rgba = new Uint8Array(width * height * 4);
+  try {
+    let any = false;
+    for (const raw of verifiedCleanBoxes) {
+      const box = erodeRect(raw, erodePx);
+      const x0 = Math.max(0, Math.min(width, box.x));
+      const y0 = Math.max(0, Math.min(height, box.y));
+      const x1 = Math.max(x0, Math.min(width, box.x + box.width));
+      const y1 = Math.max(y0, Math.min(height, box.y + box.height));
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          rgba[(y * width + x) * 4 + 3] = 255;
+          any = true;
+        }
+      }
+    }
+    return any ? encodeGeneralImagePixels(width, height, rgba) : null;
+  } finally {
+    rgba.fill(0);
+  }
+}
+
+/** Fraction of nonzero pixels in `base` (or full frame when `base` is null) that are nonzero in `narrowed`. */
+export function generalImageMaskCoverageRatio(
+  narrowed: GeneralImagePixels | null,
+  base: GeneralImagePixels | null,
+  width: number,
+  height: number,
+): number {
+  if (!narrowed || !int(width) || !int(height) || width < 1 || height < 1) return 0;
+  const narrowAlpha = alphaOf(narrowed, width, height);
+  const baseAlpha = base ? alphaOf(base, width, height) : null;
+  if (!narrowAlpha || (base && !baseAlpha)) { narrowAlpha?.fill(0); baseAlpha?.fill(0); return 0; }
+  try {
+    let baseCount = 0;
+    let narrowCount = 0;
+    for (let i = 0; i < narrowAlpha.length; i += 1) {
+      const inBase = baseAlpha ? baseAlpha[i]! > 0 : true;
+      if (inBase) baseCount += 1;
+      if (narrowAlpha[i]! > 0) narrowCount += 1;
+    }
+    return baseCount > 0 ? narrowCount / baseCount : 0;
+  } finally {
+    narrowAlpha.fill(0);
+    baseAlpha?.fill(0);
+  }
 }
 
 /** Returns the derived effective mask, or null when the inputs are invalid or the support is empty. */
@@ -269,6 +338,22 @@ export function deriveGeneralImageFindingScopedMask(input: GeneralImageFindingSc
         if (!grown[index] || allowed === 0) continue;
         rgba[index * 4 + 3] = allowed; any = true;
       }
+    }
+    if (any && input.verifiedCleanBoxes && input.verifiedCleanBoxes.length > 0) {
+      const erodedClean = input.verifiedCleanBoxes.map(box => erodeRect(box, 2));
+      for (const box of erodedClean) {
+        const x0 = Math.max(0, Math.min(width, box.x));
+        const y0 = Math.max(0, Math.min(height, box.y));
+        const x1 = Math.max(x0, Math.min(width, box.x + box.width));
+        const y1 = Math.max(y0, Math.min(height, box.y + box.height));
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            if (!pointInAnyRect(x, y, input.citedBoxes)) rgba[(y * width + x) * 4 + 3] = 0;
+          }
+        }
+      }
+      any = false;
+      for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! > 0) { any = true; break; }
     }
     if (any && input.personMasks && input.personMasks.length > 0) {
       const preAlpha = new Uint8Array(width * height);
@@ -334,6 +419,14 @@ export function resolveGeneralImageFindingScope(input: Omit<GeneralImageFindingS
 }
 
 const SEVERITY_RANK = { critical: 3, major: 2, minor: 1, none: 0 } as const;
+function findingToSourceRect(bbox: GeneralImageQualityFinding['bbox'], width: number, height: number): GeneralImageInspectionRect | null {
+  const x = Math.min(width - 1, Math.max(0, Math.floor(bbox.x * width + 1e-9)));
+  const y = Math.min(height - 1, Math.max(0, Math.floor(bbox.y * height + 1e-9)));
+  const right = Math.min(width, Math.max(x + 1, Math.ceil((bbox.x + bbox.width) * width - 1e-9)));
+  const bottom = Math.min(height, Math.max(y + 1, Math.ceil((bbox.y + bbox.height) * height - 1e-9)));
+  return Number.isFinite(right) && Number.isFinite(bottom) ? Object.freeze({ x, y, width: right - x, height: bottom - y }) : null;
+}
+
 /** Open localized findings become source-pixel boxes: most severe first, then finding order; at most `maxBoxes`. */
 export function generalImageOpenFindingBoxes(findings: readonly GeneralImageQualityFinding[] | undefined, width: number, height: number): GeneralImageInspectionRect[] {
   if (!findings || !int(width) || !int(height) || width < 1 || height < 1) return [];
@@ -342,9 +435,38 @@ export function generalImageOpenFindingBoxes(findings: readonly GeneralImageQual
     .filter(({ finding }) => finding.disposition !== 'nonissue' && finding.severity !== 'none' && finding.bbox.width > 0 && finding.bbox.height > 0)
     .sort((left, right) => SEVERITY_RANK[right.finding.severity] - SEVERITY_RANK[left.finding.severity] || left.index - right.index)
     .flatMap(({ finding: { bbox } }) => {
-      const x = Math.min(width - 1, Math.max(0, Math.floor(bbox.x * width))), y = Math.min(height - 1, Math.max(0, Math.floor(bbox.y * height)));
-      const right = Math.min(width, Math.max(x + 1, Math.ceil((bbox.x + bbox.width) * width))), bottom = Math.min(height, Math.max(y + 1, Math.ceil((bbox.y + bbox.height) * height)));
-      return Number.isFinite(right) && Number.isFinite(bottom) ? [Object.freeze({ x, y, width: right - x, height: bottom - y })] : [];
+      const rect = findingToSourceRect(bbox, width, height);
+      return rect ? [rect] : [];
+    })
+    .slice(0, LIMITS.maxBoxes);
+}
+
+/** Open localized findings with severity, category, and origin metadata in working-image pixels for Python experiments. */
+export function generalImageOpenFindingBoxMetadata(findings: readonly GeneralImageQualityFinding[] | undefined, width: number, height: number): GeneralImageOpenFindingBox[] {
+  if (!findings || !int(width) || !int(height) || width < 1 || height < 1) return [];
+  return findings
+    .map((finding, index) => ({ finding, index }))
+    .filter(({ finding }) => finding.disposition !== 'nonissue' && finding.severity !== 'none' && finding.bbox.width > 0 && finding.bbox.height > 0)
+    .sort((left, right) => SEVERITY_RANK[right.finding.severity] - SEVERITY_RANK[left.finding.severity]
+      || (left.finding.origin === 'introduced' ? 0 : 1) - (right.finding.origin === 'introduced' ? 0 : 1)
+      || (right.finding.bbox.width * right.finding.bbox.height) - (left.finding.bbox.width * left.finding.bbox.height)
+      || left.index - right.index)
+    .flatMap(({ finding }) => {
+      const rect = findingToSourceRect(finding.bbox, width, height);
+      if (!rect || finding.severity === 'none') return [];
+      return [Object.freeze({ ...rect, severity: finding.severity, category: finding.category, origin: finding.origin })];
+    })
+    .slice(0, LIMITS.maxBoxes);
+}
+
+/** Critic-verified nonissue findings become source-pixel boxes so repairs keep verified-clean regions untouched. */
+export function generalImageVerifiedCleanBoxes(findings: readonly GeneralImageQualityFinding[] | undefined, width: number, height: number): GeneralImageInspectionRect[] {
+  if (!findings || !int(width) || !int(height) || width < 1 || height < 1) return [];
+  return findings
+    .filter(finding => finding.disposition === 'nonissue' && finding.bbox.width > 0 && finding.bbox.height > 0)
+    .flatMap(({ bbox }) => {
+      const rect = findingToSourceRect(bbox, width, height);
+      return rect ? [rect] : [];
     })
     .slice(0, LIMITS.maxBoxes);
 }

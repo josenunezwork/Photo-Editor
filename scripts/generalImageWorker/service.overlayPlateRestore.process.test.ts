@@ -5,6 +5,8 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE as feature } from '@/lib/automation/
 import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
+import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { createGeneralImageHostQualityReview } from '@/automationRuntime/generalImage/generalImageQualityReview';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { getVerifiedOverlayPlateReview } from './workingInputReview';
@@ -257,7 +259,7 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       observedPlates = getVerifiedOverlayPlateReview(request);
       return {
         proposal: { kind: 'inspect' as const, views: [{ assetId: 'candidate-1', rect: { x: 10, y: 10, width: 20, height: 20 } }] },
-        receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: 10, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+        receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
       };
     });
 
@@ -427,5 +429,144 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       },
     });
     expect(vi.mocked(runner.experiment).mock.calls.length).toBe(runnerCallsAfterEdit);
+  });
+
+  it('keeps finding-scoped repair-integration locked to finding_mask, forwards openFindingBoxes/finding_mask/verified_clean_mask, and clamps out-of-finding writes bit-exact to REPAIR', async () => {
+    // 60x60 frame: wide edit mask [6..54, 6..54], defect only in [10..16, 10..16], verified-clean bezel at [38..52, 38..52].
+    const FW = 60, FH = 60;
+    const frameBytes = (fill: (x: number, y: number) => readonly [number, number, number, number]) => {
+      const buf = new Uint8Array(FW * FH * 4);
+      for (let y = 0; y < FH; y += 1) for (let x = 0; x < FW; x += 1) buf.set(fill(x, y), (y * FW + x) * 4);
+      return buf;
+    };
+    const fSourceBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [190, 75, 55, 255] : [80, 60, 45, 255]));
+    const fMaskBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [255, 255, 255, 255] : [0, 0, 0, 0]));
+    const fEditBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [120, 118, 116, 255] : [80, 60, 45, 255]));
+    const fSource = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(FW, FH, fSourceBytes)! };
+    const fMask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...encodeGeneralImagePixels(FW, FH, fMaskBytes)! };
+    const fEditPixels = encodeGeneralImagePixels(FW, FH, fEditBytes)!;
+    // The repair script fixes (12, 12) inside finding_mask AND accidentally paints bright white specks at (44, 44) outside finding_mask.
+    const buggyRepairBytes = fEditBytes.slice();
+    buggyRepairBytes.set([135, 133, 131, 255], (12 * FW + 12) * 4);
+    buggyRepairBytes.set([255, 255, 255, 255], (44 * FW + 44) * 4);
+    const buggyRepairPixels = encodeGeneralImagePixels(FW, FH, buggyRepairBytes)!;
+
+    const port = await new Promise<number>((resolve, reject) => {
+      const server = createServer();
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        if (!address || typeof address === 'string') return reject(new Error('Port unavailable.'));
+        server.close(() => resolve(address.port));
+      });
+    });
+    let observedRepairRequest: GeneralImageExperimentRequest | null = null;
+    const backend: GeneralImageWorkerBackend = {
+      status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor }),
+      propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => ({
+        proposal: request.role === 'critic'
+          ? { kind: 'critique' as const, verdict: 'revise' as const, summary: 'Residual smudge at top-left panel.', issues: ['Smudge at x=10..16, y=10..16'], metRequirementIds: [], unmetRequirementIds: ['req-1'] }
+          : { kind: 'question' as const, question: 'Confirm?', options: [] },
+        receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+      })),
+      imageEdit: vi.fn(async () => ({
+        pixels: fEditPixels,
+        summary: 'External image-edit candidate received.',
+        measurements: { sourceWidth: FW, sourceHeight: FH },
+        chargedMicros: 100,
+        costStatus: 'upper-bound' as const,
+      })),
+    };
+    const runner: GeneralImageComputeRunner = {
+      available: async () => true,
+      experiment: vi.fn(async (req: GeneralImageExperimentRequest) => {
+        if (req.assets.some(asset => asset.id === 'REPAIR')) {
+          observedRepairRequest = req;
+          return { kind: 'candidate' as const, pixels: buggyRepairPixels, report: { summary: 'Attempted local repair.', measurements: {} } };
+        }
+        return { kind: 'candidate' as const, pixels: fEditPixels, report: { summary: 'No plate restore needed.', measurements: { overlayPlateRestoreApplied: 0 } } };
+      }),
+      cancel: async () => {},
+    };
+    service = createGeneralImageWorkerService({ backend, runner, origin, token, port });
+    await service.listen();
+    const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: body === null ? 'GET' : 'POST',
+      headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === null ? null : JSON.stringify(body),
+    });
+
+    const goal = 'Remove the red promotional text. Keep the mailbox exactly as it is.';
+    const plannerTurn: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'scoped-local-task', intentEpoch: 0, role: 'planner',
+      routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1000,
+      planAllowed: true, goal, assets: [{ id: fSource.id, name: fSource.name, role: fSource.role, width: FW, height: FH }, { id: fMask.id, name: fMask.name, role: fMask.role, width: FW, height: FH }],
+      journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4,
+      observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 1000,
+      requirements: [{ id: 'req-1', text: goal, status: 'open' }], step: 1,
+    };
+    expect((await call('turn', plannerTurn)).status).toBe(200);
+    const editResp = await call(`image-edit?features=${revision},${feature}`, {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'scoped-local-task', intentEpoch: 0,
+      prompt: 'LOCAL EDIT: Remove red text.', source: fSource, mask: fMask, maskOrigin: 'person', imageService: descriptor, maxCostMicros: 100,
+    });
+    expect(editResp.status).toBe(200);
+    const editResult = await editResp.json() as { pixels: { width: number; height: number; rgbaBase64: string }; workingOutput: GeneralImageWorkingOutputProof };
+    expect(editResult.workingOutput).toBeTruthy();
+
+    const criticResp = await call('turn', {
+      ...plannerTurn, role: 'critic', planAllowed: false,
+      routing: { route: 'expert-critic', reason: 'generative-review' }, step: 2,
+      previews: [await createGeneralImagePreview(fSource, 'source', 'source'), await createGeneralImagePreview(editResult.pixels, 'candidate-1', 'candidate')],
+      requirements: [{ id: 'req-1', text: goal }],
+      workingReview: { outputId: editResult.workingOutput.outputId, scopeDigest: editResult.workingOutput.scopeDigest, candidate: editResult.pixels },
+      repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+    });
+    expect(criticResp.status).toBe(200);
+    const criticBody = await criticResp.json() as { workingRepairReview: GeneralImageRepairReviewReceipt };
+    expect(criticBody.workingRepairReview).toBeTruthy();
+
+    const activateResp = await call('repair-input/local-activate', {
+      version: GENERAL_IMAGE_PROTOCOL, purpose: 'reviewed-local-integration', taskId: 'scoped-local-task', intentEpoch: 0,
+      width: FW, height: FH, sourceSha256: editResult.workingOutput.sourceSha256, protectionMaskSha256: editResult.workingOutput.protectionMaskSha256,
+      serviceContextDigest: editResult.workingOutput.serviceContextDigest, goal, userDirections: [], requirements: [{ id: 'req-1', text: goal }],
+      outputId: criticBody.workingRepairReview.outputId, reviseReviewId: criticBody.workingRepairReview.reviseReviewId,
+      reviewSequence: criticBody.workingRepairReview.reviewSequence, selectionRevision: 1,
+      scopeDigest: criticBody.workingRepairReview.scopeDigest, effectiveMaskSha256: criticBody.workingRepairReview.effectiveMaskSha256,
+    });
+    expect(activateResp.status).toBe(200);
+    const activation = await activateResp.json() as { activationId: string; selectionRevision: number; scopeDigest: string };
+
+    const defectBox = { x: 10, y: 10, width: 6, height: 6 };
+    const cleanBox = { x: 38, y: 38, width: 14, height: 14 };
+    const expResp = await call('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'scoped-local-task', intentEpoch: 0,
+      program: 'def edit(images, context): return images["REPAIR"].copy()',
+      assets: [fSource, fMask],
+      openFindingBoxes: [{ ...defectBox, severity: 'major', category: 'other', origin: 'inherited' }],
+      verifiedCleanBoxes: [cleanBox],
+      localRepairInput: {
+        purpose: 'reviewed-local-integration', activationId: activation.activationId,
+        selectionRevision: activation.selectionRevision, scopeDigest: activation.scopeDigest,
+        pixels: editResult.pixels,
+        footprint: { kind: 'finding-scoped', base: { kind: 'task-permission' }, boxes: [defectBox], verifiedCleanBoxes: [cleanBox], outwardPx: 6 },
+        parent: { kind: 'original' },
+      },
+    });
+    expect(expResp.status).toBe(200);
+    const expBody = await expResp.json() as { kind: string; pixels: { width: number; height: number; rgbaBase64: string }; workingOutput?: GeneralImageWorkingOutputProof };
+    expect(expBody.kind).toBe('candidate');
+    expect(expBody.workingOutput).toBeTruthy();
+
+    // Runner received finding_mask, verified_clean_mask, and openFindingBoxes.
+    expect(observedRepairRequest).not.toBeNull();
+    expect(observedRepairRequest!.assets.map(asset => asset.id)).toEqual(expect.arrayContaining(['source', 'mask', 'REPAIR', 'finding_mask', 'verified_clean_mask']));
+    expect(observedRepairRequest!.openFindingBoxes).toHaveLength(1);
+
+    const out = decodeGeneralImagePixels(expBody.pixels)!;
+    // Pixel (12, 12) inside finding_mask keeps the repair script's edit.
+    expect(Array.from(out.subarray((12 * FW + 12) * 4, (12 * FW + 12) * 4 + 4))).toEqual([135, 133, 131, 255]);
+    // Pixel (44, 44) outside finding_mask (inside the wider edit mask) was clamped bit-exact to REPAIR ([120,118,116,255]), not [255,255,255,255].
+    expect(Array.from(out.subarray((44 * FW + 44) * 4, (44 * FW + 44) * 4 + 4))).toEqual([120, 118, 116, 255]);
   });
 });

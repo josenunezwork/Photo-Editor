@@ -114,6 +114,66 @@ def main() -> dict[str, Any]:
     source = images.get("source")
     if source is None: refuse("source asset is required")
     context: dict[str, Any] = {"sourceAssetId": "source"}
+    raw_finding_boxes = request.get("openFindingBoxes")
+    raw_clean_boxes = request.get("verifiedCleanBoxes")
+    h, w = int(source.shape[0]), int(source.shape[1])
+    if raw_clean_boxes is not None:
+        if not isinstance(raw_clean_boxes, list) or len(raw_clean_boxes) > 12:
+            refuse("verifiedCleanBoxes is invalid")
+        clean_rects: list[tuple[int, int, int, int]] = []
+        for entry in raw_clean_boxes:
+            if not isinstance(entry, dict):
+                refuse("verifiedCleanBoxes entry is invalid")
+            bx, by, bw, bh = entry.get("x"), entry.get("y"), entry.get("width"), entry.get("height")
+            if not all(isinstance(v, int) and not isinstance(v, bool) for v in (bx, by, bw, bh)):
+                refuse("verifiedCleanBoxes coordinates are invalid")
+            if bx < 0 or by < 0 or bw < 1 or bh < 1 or bx + bw > w or by + bh > h:
+                refuse("verifiedCleanBoxes out of bounds")
+            clean_rects.append((bx, by, bw, bh))
+        if "verified_clean_mask" not in images and clean_rects:
+            clean_arr = np.zeros((h, w, 4), dtype=np.uint8)
+            for bx, by, bw, bh in clean_rects:
+                ex0, ey0, ex1, ey1 = (bx + 2, by + 2, bx + bw - 2, by + bh - 2) if bw > 4 and bh > 4 else (bx, by, bx + bw, by + bh)
+                clean_arr[ey0:ey1, ex0:ex1, 3] = 255
+            clean_arr.setflags(write=False)
+            images["verified_clean_mask"] = clean_arr
+    else:
+        clean_rects = []
+    if raw_finding_boxes is not None:
+        if not isinstance(raw_finding_boxes, list) or len(raw_finding_boxes) > 12:
+            refuse("openFindingBoxes is invalid")
+        validated_boxes: list[dict[str, Any]] = []
+        for entry in raw_finding_boxes:
+            if not isinstance(entry, dict):
+                refuse("openFindingBoxes entry is invalid")
+            bx, by, bw, bh = entry.get("x"), entry.get("y"), entry.get("width"), entry.get("height")
+            sev, cat, org = entry.get("severity"), entry.get("category"), entry.get("origin")
+            if not all(isinstance(v, int) and not isinstance(v, bool) for v in (bx, by, bw, bh)):
+                refuse("openFindingBoxes coordinates are invalid")
+            if bx < 0 or by < 0 or bw < 1 or bh < 1 or bx + bw > w or by + bh > h:
+                refuse("openFindingBoxes out of bounds")
+            if not all(isinstance(v, str) and len(v) <= 64 for v in (sev, cat, org)):
+                refuse("openFindingBoxes metadata is invalid")
+            validated_boxes.append({"x": bx, "y": by, "width": bw, "height": bh, "severity": sev, "category": cat, "origin": org})
+        context["openFindingBoxes"] = tuple(validated_boxes)
+        if "finding_mask" not in images and validated_boxes:
+            fmask = np.zeros((h, w, 4), dtype=np.uint8)
+            pad = 12
+            for b in validated_boxes:
+                x0, y0 = max(0, b["x"] - pad), max(0, b["y"] - pad)
+                x1, y1 = min(w, b["x"] + b["width"] + pad), min(h, b["y"] + b["height"] + pad)
+                fmask[y0:y1, x0:x1, 3] = 255
+            if clean_rects:
+                raw_open = np.zeros((h, w), dtype=bool)
+                for b in validated_boxes:
+                    raw_open[b["y"]:b["y"] + b["height"], b["x"]:b["x"] + b["width"]] = True
+                for bx, by, bw, bh in clean_rects:
+                    ex0, ey0, ex1, ey1 = (bx + 2, by + 2, bx + bw - 2, by + bh - 2) if bw > 4 and bh > 4 else (bx, by, bx + bw, by + bh)
+                    fmask[ey0:ey1, ex0:ex1, 3] = np.where(raw_open[ey0:ey1, ex0:ex1], fmask[ey0:ey1, ex0:ex1, 3], 0)
+            if "mask" in images:
+                fmask[..., 3] = np.where((fmask[..., 3] > 0) & (images["mask"][..., 3] > 0), images["mask"][..., 3], 0)
+            fmask.setflags(write=False)
+            images["finding_mask"] = fmask
     method_context = request.get("methodContext")
     if method_context is not None:
         if not isinstance(method_context, dict) or set(method_context) != {"parameters", "referenceBindings"}: refuse("method context is invalid")

@@ -73,15 +73,19 @@ function parseFindingBoxes(value: unknown): readonly GeneralImageInspectionRect[
 export function parseGeneralImageRepairFootprintPayload(value: unknown): GeneralImageRepairFootprintPayload | null {
   const base = parseFootprintBase(value);
   if (base) return base;
-  const scoped = readExactDataRecord(value, { required: ['kind', 'base', 'boxes', 'outwardPx'] });
+  const scoped = readExactDataRecord(value, { required: ['kind', 'base', 'boxes', 'outwardPx'], optional: ['verifiedCleanBoxes'] });
   const scopedBase = scoped ? parseFootprintBase(scoped.base) : null; const boxes = scoped ? parseFindingBoxes(scoped.boxes) : null;
+  const verifiedCleanBoxes = scoped?.verifiedCleanBoxes === undefined ? undefined : parseFindingBoxes(scoped.verifiedCleanBoxes);
+  if (scoped?.verifiedCleanBoxes !== undefined && !verifiedCleanBoxes) return null;
   return scoped?.kind === 'finding-scoped' && scopedBase && boxes && count(scoped.outwardPx) && scoped.outwardPx >= GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX && scoped.outwardPx <= GENERAL_IMAGE_FINDING_SCOPE_LIMITS.maxOutwardPx
-    ? Object.freeze({ kind: 'finding-scoped', base: scopedBase, boxes, outwardPx: scoped.outwardPx }) : null;
+    ? Object.freeze({ kind: 'finding-scoped', base: scopedBase, boxes, outwardPx: scoped.outwardPx, ...(verifiedCleanBoxes ? { verifiedCleanBoxes } : {}) }) : null;
 }
 function footprintFits(footprint: GeneralImageRepairFootprintPayload, parent: GeneralImagePixels): boolean {
   if (footprint.kind === 'task-permission') return true;
   if (footprint.kind === 'retained-mask') return footprint.pixels.width === parent.width && footprint.pixels.height === parent.height;
-  return footprintFits(footprint.base, parent) && validGeneralImageFindingBoxes(footprint.boxes, parent.width, parent.height);
+  return footprintFits(footprint.base, parent)
+    && validGeneralImageFindingBoxes(footprint.boxes, parent.width, parent.height)
+    && (footprint.verifiedCleanBoxes === undefined || validGeneralImageFindingBoxes(footprint.verifiedCleanBoxes, parent.width, parent.height));
 }
 export function parseGeneralImageRepairServiceInput(value: unknown): GeneralImageRepairServiceInput | null {
   const v = readExactDataRecord(value, { required: ['purpose', 'activationId', 'selectionRevision', 'scopeDigest', 'pixels', 'footprint'] });

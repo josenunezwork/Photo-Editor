@@ -21,7 +21,7 @@ import { parseGeneralImageLocalRepairInput, parseGeneralImageLocalRepairInputCap
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from './continuationReviewTypes';
 import { parseGeneralImageContinuationReviewBinding, parseGeneralImageContinuationReviewCapability } from './continuationReviewProtocol';
 import { parseGeneralImageQualityEvidenceCapability, parseGeneralImageQualityReviewContext, parseGeneralImageQualityEvidence } from './qualityEvidenceProtocol';
-import { GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from './qualityEvidenceTypes';
+import { GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS, GENERAL_IMAGE_QUALITY_ORIGINS } from './qualityEvidenceTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import { parseGeneralImageRepairInputCapability, parseGeneralImageRepairInputPlanningContext, parseGeneralImageRepairReviewReceipt, parseGeneralImageRepairServiceInput } from './repairInputProtocol';
 import { parseGeneralImageNativeAdjustmentStepProposal, parseGeneralImageNativeAdjustmentStepCapability, parseGeneralImageNativeAdjustmentStepPlanningContext } from './nativeAdjustmentStepProtocol';
@@ -45,7 +45,7 @@ import { GENERAL_IMAGE_METHOD_LIMITS } from './methodTypes';
 import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
 import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest, type GeneralImageRegionChainResult } from './types';
 import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
-import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageInspectionRect, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
+import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageInspectionRect, type GeneralImageLocalRepairScope, type GeneralImageOpenFindingBox, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 export const GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS = 3;
@@ -256,11 +256,12 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
       return v && proposed && proposed.length > 0 && method && text(v.summary) && (v.initialAction == null || action) ? { kind: 'plan', requirements: proposed, methodRequirements: method, summary: v.summary, ...(action ? { initialAction: action } : {}) } : null;
     }
     case 'experiment': {
-      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds', 'targetRegionId', 'input', 'maskRegionIds'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds', 'targetRegionId', 'input', 'maskRegionIds', 'repairScope'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
       if (v?.maskRegionIds !== undefined && (!maskRegionIds(v.maskRegionIds) || v.input !== undefined || v.targetRegionId != null)) return null;
       if (v?.input !== undefined && (v.input !== 'repair-integration' && v.input !== 'CURRENT' || v.input === 'repair-integration' && v.targetRegionId != null || v.input === 'CURRENT' && !id(v.targetRegionId))) return null;
-      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { kind: 'experiment', ...(v.input === 'repair-integration' || v.input === 'CURRENT' ? { input: v.input } : {}), program: v.program, explanation: v.explanation, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), requirementIds: ids } : null;
+      if (v?.repairScope !== undefined && (v.input !== 'repair-integration' || (v.repairScope !== 'finding-boxes' && v.repairScope !== 'full-mask'))) return null;
+      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { kind: 'experiment', ...(v.input === 'repair-integration' || v.input === 'CURRENT' ? { input: v.input } : {}), ...(v.repairScope === 'finding-boxes' || v.repairScope === 'full-mask' ? { repairScope: v.repairScope as GeneralImageLocalRepairScope } : {}), program: v.program, explanation: v.explanation, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), requirementIds: ids } : null;
     }
     case 'native-adjustment-step': return parseGeneralImageNativeAdjustmentStepProposal(value);
     case 'image-edit-variants': return parseGeneralImageImageVariantsProposal(value);
@@ -559,8 +560,30 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if ((continuationReview || diagnosticCandidateSelection) && new TextEncoder().encode(JSON.stringify(result)).byteLength > GENERAL_IMAGE_MAX_WIRE_BYTES) return null;
   return result;
 }
+function parseOpenFindingBoxesForExperiment(value: unknown, width: number, height: number): readonly GeneralImageOpenFindingBox[] | null {
+  const items = readDenseDataArray(value, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings);
+  if (!items || items.length === 0) return null;
+  const boxes = items.map(item => {
+    const v = readExactDataRecord(item, { required: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'] });
+    if (!v || !count(v.x) || !count(v.y) || !count(v.width) || !count(v.height) || v.width < 1 || v.height < 1 || v.x + v.width > width || v.y + v.height > height) return null;
+    if (typeof v.severity !== 'string' || !(PRIOR_FINDING_SEVERITIES as readonly string[]).includes(v.severity)) return null;
+    if (typeof v.category !== 'string' || !(GENERAL_IMAGE_QUALITY_CATEGORIES as readonly string[]).includes(v.category)) return null;
+    if (typeof v.origin !== 'string' || !(GENERAL_IMAGE_QUALITY_ORIGINS as readonly string[]).includes(v.origin)) return null;
+    return Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height, severity: v.severity as GeneralImageOpenFindingBox['severity'], category: v.category as GeneralImageOpenFindingBox['category'], origin: v.origin as GeneralImageOpenFindingBox['origin'] });
+  });
+  return boxes.every(box => box !== null) ? Object.freeze(boxes as GeneralImageOpenFindingBox[]) : null;
+}
+function parseVerifiedCleanBoxesForExperiment(value: unknown, width: number, height: number): readonly GeneralImageInspectionRect[] | null {
+  const items = readDenseDataArray(value, GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS.findings);
+  if (!items || items.length === 0) return null;
+  const boxes = items.map(item => {
+    const v = readExactDataRecord(item, { required: ['x', 'y', 'width', 'height'] });
+    return v && count(v.x) && count(v.y) && count(v.width) && count(v.height) && v.width >= 1 && v.height >= 1 && v.x + v.width <= width && v.y + v.height <= height ? Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height }) : null;
+  });
+  return boxes.every(box => box !== null) ? Object.freeze(boxes as GeneralImageInspectionRect[]) : null;
+}
 export function parseGeneralImageExperimentRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageExperimentRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId', 'method', 'collectionBinding', 'localRepairInput', 'currentRegionInput', 'maskRegionIds', 'repairScope', 'openFindingBoxes', 'verifiedCleanBoxes'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
   if (v?.maskRegionIds !== undefined) {
     // Each region mask is one more source-sized raster in the sandbox, and its handle becomes an asset id there.
@@ -577,9 +600,16 @@ export function parseGeneralImageExperimentRequest(value: unknown, preparedRefer
     if (!localRepairInput || !assets || v.method !== undefined || v.collectionBinding !== undefined || v.targetRegionId != null || assets.some(asset => asset.role === 'reference' || asset.id === 'REPAIR' || asset.id === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)) return null;
     const source = assets.find(asset => asset.role === 'source')!;
     const footprint = localRepairInput.footprint;
-    const additional = 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + (footprint.kind === 'retained-mask' ? 1 : 0);
+    const extraFootprint = footprint.kind === 'retained-mask' || (footprint.kind === 'finding-scoped' && footprint.base.kind === 'retained-mask') ? 1 : 0;
+    const additional = 1 + (localRepairInput.parent.kind === 'registered-parent' ? 1 : 0) + extraFootprint;
     if (localRepairInput.pixels.width !== source.width || localRepairInput.pixels.height !== source.height || assets.reduce((sum, asset) => sum + asset.width * asset.height, 0) + source.width * source.height * additional > LIMIT.maxTotalPixels) return null;
   }
+  if (v?.repairScope !== undefined && (!localRepairInput || (v.repairScope !== 'finding-boxes' && v.repairScope !== 'full-mask'))) return null;
+  const expSource = assets?.find(asset => asset.role === 'source');
+  const openFindingBoxes = v?.openFindingBoxes === undefined ? null : expSource ? parseOpenFindingBoxesForExperiment(v.openFindingBoxes, expSource.width, expSource.height) : null;
+  if (v?.openFindingBoxes !== undefined && !openFindingBoxes) return null;
+  const verifiedCleanBoxes = v?.verifiedCleanBoxes === undefined ? null : expSource ? parseVerifiedCleanBoxesForExperiment(v.verifiedCleanBoxes, expSource.width, expSource.height) : null;
+  if (v?.verifiedCleanBoxes !== undefined && !verifiedCleanBoxes) return null;
   if (v?.collectionBinding !== undefined && !collectionBinding) return null;
   const method = v && v.method !== undefined ? parseGeneralImageMethodExecution(v.method, preparedReferenceCapability, supportSetCapability) : null;
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || !text(v.program, LIMIT.maxProgramCharacters) || !assets || !(v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId))) return null;
@@ -589,7 +619,7 @@ export function parseGeneralImageExperimentRequest(value: unknown, preparedRefer
   if (collectionBinding?.referenceSetDigest !== undefined && (!method || (method.definition.schema !== 'general-image-method-v1' && method.definition.schema !== 'general-image-method-v4') || method.definition.artifact.kind !== 'python' || (method.definition.schema === 'general-image-method-v1' ? !!method.preparation || v.targetRegionId != null : !method.preparation || v.targetRegionId !== method.preparation.targetRegionId) || method.definition.referenceSlots.length < 1 || method.definition.referenceSlots.length > 4 || method.invocation.referenceBindings.length !== method.definition.referenceSlots.length || !method.definition.referenceSlots.every((slot, index) => method.invocation.referenceBindings[index]?.name === slot.name && method.invocation.referenceBindings[index]?.assetId === 'collection-reference'))) return null;
   if (method?.definition.schema === 'general-image-method-v4' && (assets.length < 2 || assets.length > 3 || assets.filter(asset => asset.role === 'reference').length !== 1 || assets.some(asset => asset.role !== 'source' && asset.role !== 'reference' && asset.role !== 'mask') || method.invocation.referenceBindings[0]?.assetId !== assets.find(asset => asset.role === 'reference')?.id)) return null;
   if (v.method !== undefined && (!method || method.definition.artifact.kind !== 'python' || method.definition.artifact.program !== v.program || !validateGeneralImageMethodInvocation(method.definition, method.invocation, assets) || (method.invocation.targetRegionId ?? null) !== (v.targetRegionId ?? null))) return null;
-  return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, program: v.program, assets, ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}) };
+  return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, program: v.program, assets, ...(currentRegionInput ? { currentRegionInput } : {}), ...(localRepairInput ? { localRepairInput } : {}), ...(v.repairScope === 'finding-boxes' || v.repairScope === 'full-mask' ? { repairScope: v.repairScope as GeneralImageLocalRepairScope } : {}), ...(openFindingBoxes ? { openFindingBoxes } : {}), ...(verifiedCleanBoxes ? { verifiedCleanBoxes } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(maskRegionIds(v.maskRegionIds) ? { maskRegionIds: Object.freeze([...v.maskRegionIds]) } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}) };
 }
 function validCurrentRegionAssets(assets: readonly GeneralImageAsset[], pixels: GeneralImagePixels): boolean {
   const source = assets.find(asset => asset.role === 'source');
@@ -653,11 +683,12 @@ export function parseGeneralImageExperimentDiagnostic(value: unknown): GeneralIm
   return { stage: v.stage as GeneralImageExperimentDiagnostic['stage'], code: v.code as GeneralImageExperimentDiagnostic['code'], exceptionClass: v.exceptionClass as GeneralImageExperimentDiagnostic['exceptionClass'], programLine };
 }
 function observation(value: unknown): GeneralImageObservation | null {
-  const v = readExactDataRecord(value, { required: ['sequence'], optional: ['report', 'diagnostic'] });
-  if (!v || !count(v.sequence, LIMIT.maxHistory) || (v.report === undefined) === (v.diagnostic === undefined)) return null;
+  const v = readExactDataRecord(value, { required: ['sequence'], optional: ['candidateId', 'report', 'diagnostic'] });
+  if (!v || !count(v.sequence, LIMIT.maxHistory) || (v.report === undefined) === (v.diagnostic === undefined) || (v.candidateId !== undefined && !id(v.candidateId))) return null;
+  const candidateField = typeof v.candidateId === 'string' ? { candidateId: v.candidateId } : {};
   const report = v.report === undefined ? null : parseGeneralImageProgramReport(v.report);
   const diagnostic = v.diagnostic === undefined ? null : parseGeneralImageExperimentDiagnostic(v.diagnostic);
-  return report ? { sequence: v.sequence, report } : diagnostic ? { sequence: v.sequence, diagnostic } : null;
+  return report ? { sequence: v.sequence, ...candidateField, report } : diagnostic ? { sequence: v.sequence, ...candidateField, diagnostic } : null;
 }
 export function parseGeneralImageExperimentOutcome(value: unknown): GeneralImageExperimentOutcome | null {
   if (!isExactDataRecord(value)) return null;
