@@ -19,7 +19,7 @@ import {
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageUsage, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -29,7 +29,7 @@ export interface ImageSpendSettlement {
   readonly estimated: boolean;
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
 }
 
 export interface AssignmentAllowanceCheckResult {
@@ -335,7 +335,7 @@ function receiptMatchesSettlement(
     estimated?: boolean;
     invalidUsageFlag?: boolean;
     usage?: GeneralImageImageUsage;
-    usageStatus?: 'unavailable';
+    usageStatus?: GeneralImageUsageStatus;
   }>,
   incoming: ImageSpendSettlement,
 ): boolean {

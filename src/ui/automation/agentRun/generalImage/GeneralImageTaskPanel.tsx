@@ -1244,6 +1244,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null;
   const invalidUsageFlagged = Boolean(view?.spendSnapshot?.calls.some(call => call.invalidUsageFlag || call.conflicts?.some(c => c.invalidUsageFlag)));
+  const failedNoImageEstimatedFlagged = Boolean(
+    view?.spendSnapshot?.calls.some(call => call.usageStatus === 'estimated-failed-no-image' || call.conflicts?.some(c => c.usageStatus === 'estimated-failed-no-image'))
+    || view?.imageReceipts?.some(receipt => receipt.usageStatus === 'estimated-failed-no-image'),
+  );
+  const notBilledFailureFlagged = Boolean(
+    view?.spendSnapshot?.calls.some(call => call.usageStatus === 'not-billed-provider-docs' || call.conflicts?.some(c => c.usageStatus === 'not-billed-provider-docs'))
+    || view?.imageReceipts?.some(receipt => receipt.usageStatus === 'not-billed-provider-docs'),
+  );
   const conflictingReceiptFlagged = Boolean(view?.spendSnapshot?.calls.some(call => (call.conflicts?.length ?? 0) > 0 || (call.conflictCount ?? 0) > 0));
   const unmatchedMicros = view?.spendSnapshot?.unmatchedMicros ?? 0;
   const hasPreStartSpendDetails = Boolean(
@@ -1280,6 +1288,16 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {invalidUsageFlagged ? (
         <p data-general-image-invalid-usage="true" className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-5 text-primary">
           {COPY.invalidUsageNotice}
+        </p>
+      ) : null}
+      {failedNoImageEstimatedFlagged ? (
+        <p data-general-image-failed-no-image-estimate="true" className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-5 text-primary">
+          {COPY.failedNoImageEstimateNotice}
+        </p>
+      ) : null}
+      {notBilledFailureFlagged ? (
+        <p data-general-image-not-billed-failure="true" className="rounded border border-border bg-panel p-2 text-[12px] leading-5 text-secondary">
+          {COPY.notBilledFailureNotice}
         </p>
       ) : null}
       {conflictingReceiptFlagged ? (

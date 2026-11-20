@@ -5,7 +5,7 @@ import { MAX_SANE_IMAGE_CHARGE_MICROS } from '@/lib/automation/generalImage/spen
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageImageReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure } from './imageServiceFailure';
-import { createPaidImageCallRunner, splitQuoteMicros } from './paidImageCall';
+import { attachAdapterSettlementEvidence, createPaidImageCallRunner, resolvePaidImageSettlement, splitQuoteMicros } from './paidImageCall';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeminiImageService } from './geminiImageService';
 import * as imagePrices from './imagePrices';
@@ -316,5 +316,72 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     });
     expect(ledger.get(resId)?.status).toBe('settled');
     expect(ledger.get(resId)?.estimated).toBe(true);
+  });
+
+  it('settles failed no-image calls honestly ($0 when documented unbilled, published single-image price otherwise) and never under-counts calls that returned an image', async () => {
+    // 1. Documented unbilled provider error (no image, no usage) -> $0, not billed (provider documentation).
+    const unbilled = resolvePaidImageSettlement({
+      reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true },
+      quoteMicros: 795_456,
+      reservedMicros: 1_500_000,
+    });
+    expect(unbilled).toEqual({
+      chargedMicros: 0,
+      costStatus: 'reported',
+      estimated: false,
+      invalidUsageFlag: false,
+      usageStatus: 'not-billed-provider-docs',
+    });
+
+    // 2. Failed call without image and without documented non-billing -> published single-image price, estimated.
+    const estimated1K = resolvePaidImageSettlement({
+      reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600 },
+      quoteMicros: 795_456,
+      reservedMicros: 1_500_000,
+    });
+    expect(estimated1K).toEqual({
+      chargedMicros: 33_600,
+      costStatus: 'upper-bound',
+      estimated: true,
+      invalidUsageFlag: false,
+      usageStatus: 'estimated-failed-no-image',
+    });
+
+    // 3. Call that returned an image with NO usage keeps the full upper-bound quote even if evidence tries to pass failedWithoutImage on a success path.
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('asg-image-no-usage', 2_000_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const resId = (await runner.reserveSingle({ assignmentId: 'asg-image-no-usage', taskId: 't-img', reservedMicros: 1_500_000 }))!;
+    const imageWithoutUsage: GeneralImageServiceResult = attachAdapterSettlementEvidence(
+      { pixels: VALID_RESULT.pixels, summary: 'ok', measurements: {}, chargedMicros: 795_456, reservedMicros: 1_500_000, costStatus: 'upper-bound' },
+      { quoteMicros: 795_456, failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true },
+    );
+    const imgOutcome = await runner.dispatchReserved({
+      reservationId: resId,
+      assignmentId: 'asg-image-no-usage',
+      reservedMicros: 1_500_000,
+      signal: new AbortController().signal,
+      dispatch: async () => imageWithoutUsage,
+    });
+    expect(imgOutcome.kind).toBe('ok');
+    if (imgOutcome.kind === 'ok') {
+      expect(imgOutcome.receipt.chargedMicros).toBe(795_456);
+      expect(imgOutcome.receipt.costStatus).toBe('upper-bound');
+      expect(imgOutcome.estimated).toBe(true);
+    }
+    expect(ledger.assignmentSnapshot('asg-image-no-usage').settledMicros).toBe(795_456);
+
+    // 4. Corrupt/invalid usage on a failed no-image call still fails closed at the full upper-bound quote with invalidUsageFlag.
+    const invalidUsageFailure = resolvePaidImageSettlement({
+      reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, invalidUsageFlag: true },
+      quoteMicros: 795_456,
+      reservedMicros: 1_500_000,
+    });
+    expect(invalidUsageFailure).toMatchObject({
+      chargedMicros: 795_456,
+      costStatus: 'upper-bound',
+      estimated: true,
+      invalidUsageFlag: true,
+    });
   });
 });

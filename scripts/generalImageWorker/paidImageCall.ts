@@ -4,7 +4,7 @@ import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   parseGeneralImageSpendUsage,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import type { GeneralImageImageReceipt, GeneralImageImageUsage, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageReceipt, GeneralImageImageUsage, GeneralImageServiceResult, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
 import type { ImageReservationLedger, ImageReservationRecord } from './imageReservationLedger';
 
@@ -26,13 +26,28 @@ export function splitQuoteMicros(totalQuoteMicros: number, count: number): reado
  */
 export interface AdapterSettlementEvidence {
   readonly quoteMicros: number;
+  /**
+   * Published single-image price at the requested size (micro-dollars), used only when the call failed
+   * before producing an image with no usage reported and provider documentation does not state non-billing.
+   */
+  readonly failedNoImageEstimateMicros?: number;
+  /**
+   * True only when the adapter proved the call failed with no image returned and no usage reported.
+   * Calls that produced an image (or returned an unparseable 200 body) leave this false so settlement keeps the full quote.
+   */
+  readonly failedWithoutImage?: boolean;
+  /**
+   * True only when `failedWithoutImage` is true and the provider's official documentation states that
+   * this error status is not billed (e.g. Google Gemini API billing docs for HTTP 400/500 errors).
+   */
+  readonly notBilledPerProviderDocs?: boolean;
   readonly reportedUsage?: Readonly<{
     chargedMicros: number;
     costStatus: 'actual' | 'reported';
     usage?: GeneralImageImageUsage;
   }>;
   readonly invalidUsageFlag?: boolean;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
 }
 
 const singleSettlementEvidence = new WeakMap<object, AdapterSettlementEvidence>();
@@ -158,25 +173,58 @@ interface ValidatedBoundarySettlement {
   readonly estimated: boolean;
   readonly invalidUsageFlag: boolean;
   readonly usage?: GeneralImageImageUsage;
-  readonly usageStatus?: 'unavailable';
+  readonly usageStatus?: GeneralImageUsageStatus;
 }
 
 /**
  * Single settlement resolver for every adapter and runner path.
  * Takes `{ reportedUsage | none, quote }` (plus reserved hold ceiling as last-resort fallback when no quote was supplied),
  * validates every usage field at the runner boundary, and settles any missing or invalid usage at the trusted quote,
- * never silently falling back to the hold.
+ * never silently falling back to the hold. A failed call that returned no image and no usage settles at $0 when
+ * provider documentation establishes non-billing, or at the published single-image price when supplied; calls that
+ * produced an image (or carried malformed usage) always keep the full upper-bound quote.
  */
 export function resolvePaidImageSettlement(input: Readonly<{
   reported:
     | Readonly<{ kind: 'reportedUsage'; receipt: unknown; fromFailure: boolean }>
-    | Readonly<{ kind: 'none'; invalidUsageFlag?: boolean; usageStatus?: 'unavailable' }>;
+    | Readonly<{
+        kind: 'none';
+        invalidUsageFlag?: boolean;
+        usageStatus?: GeneralImageUsageStatus;
+        failedWithoutImage?: boolean;
+        failedNoImageEstimateMicros?: number;
+        notBilledPerProviderDocs?: boolean;
+      }>;
   quoteMicros?: number;
   reservedMicros: number;
 }>): ValidatedBoundarySettlement {
   const { reported, quoteMicros, reservedMicros } = input;
   const fallbackMicros = resolvePricingFallback(reservedMicros, quoteMicros);
   if (reported.kind === 'none') {
+    if (reported.failedWithoutImage === true && reported.invalidUsageFlag !== true) {
+      if (reported.notBilledPerProviderDocs === true) {
+        return {
+          chargedMicros: 0,
+          costStatus: 'reported',
+          estimated: false,
+          invalidUsageFlag: false,
+          usageStatus: 'not-billed-provider-docs',
+        };
+      }
+      if (
+        isSaneMicros(reported.failedNoImageEstimateMicros)
+        && reported.failedNoImageEstimateMicros > 0
+        && reported.failedNoImageEstimateMicros <= fallbackMicros
+      ) {
+        return {
+          chargedMicros: reported.failedNoImageEstimateMicros,
+          costStatus: 'upper-bound',
+          estimated: true,
+          invalidUsageFlag: false,
+          usageStatus: 'estimated-failed-no-image',
+        };
+      }
+    }
     return {
       chargedMicros: fallbackMicros,
       costStatus: 'upper-bound',
@@ -324,6 +372,14 @@ function buildSettlementInput(
         kind: 'none',
         invalidUsageFlag: evidence.invalidUsageFlag,
         usageStatus: evidence.usageStatus,
+        // Only failure paths can settle below the full quote; a call that returned an image never under-counts.
+        ...(fromFailure && evidence.failedWithoutImage === true
+          ? {
+              failedWithoutImage: true,
+              ...(evidence.failedNoImageEstimateMicros !== undefined ? { failedNoImageEstimateMicros: evidence.failedNoImageEstimateMicros } : {}),
+              ...(evidence.notBilledPerProviderDocs === true ? { notBilledPerProviderDocs: true } : {}),
+            }
+          : {}),
       },
       quoteMicros,
       reservedMicros,

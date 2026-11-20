@@ -11,6 +11,7 @@ import {
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
+  type GeneralImageUsageStatus,
   type GeneralImageWorkerSpendLedgerResponse,
 } from './types';
 
@@ -49,6 +50,8 @@ export const SPEND_LEDGER_LOCKED_MESSAGE = 'Another image engine is using this s
 const SPEND_CALL_STATUSES: readonly GeneralImageSpendCallStatus[] = ['held', 'settled', 'unconfirmed', 'released', 'cleared'];
 const LEDGER_HEALTH_STATES: readonly GeneralImageSpendLedgerHealth[] = ['ready', 'unreadable', 'locked'];
 const COST_STATUSES = ['actual', 'reported', 'upper-bound'] as const;
+const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs'];
+const isUsageStatus = (value: unknown): value is GeneralImageUsageStatus => typeof value === 'string' && (USAGE_STATUSES as readonly string[]).includes(value);
 
 function isSafeCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Number.isSafeInteger(value) && value >= 0;
@@ -121,7 +124,7 @@ export function serializeGeneralImageSpendConflictReceipt(
     estimated: conflict.estimated,
     ...(conflict.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(conflict.usage ? { usage: Object.freeze({ ...conflict.usage }) } : {}),
-    ...(conflict.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(conflict.usageStatus) ? { usageStatus: conflict.usageStatus } : {}),
     recordedAt: conflict.recordedAt,
   });
 }
@@ -141,21 +144,22 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
     return null;
   }
   if (v.invalidUsageFlag !== undefined && typeof v.invalidUsageFlag !== 'boolean') return null;
-  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
+  if (v.usageStatus !== undefined && !isUsageStatus(v.usageStatus)) return null;
   let usage: GeneralImageImageUsage | undefined;
   if (v.usage !== undefined) {
     const parsedUsage = parseGeneralImageSpendUsage(v.usage);
     if (!parsedUsage) return null;
     usage = parsedUsage;
   }
-  if (v.usageStatus === 'unavailable' && usage !== undefined) return null;
+  if (v.usageStatus !== undefined && usage !== undefined) return null;
+  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
   return serializeGeneralImageSpendConflictReceipt({
     chargedMicros: v.chargedMicros,
     costStatus: v.costStatus as GeneralImageSpendConflictReceipt['costStatus'],
     estimated: v.estimated,
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
-    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
     recordedAt: v.recordedAt,
   });
 }
@@ -174,7 +178,7 @@ export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCall
     ...(entry.estimated !== undefined ? { estimated: entry.estimated } : {}),
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
-    ...(entry.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
     ...(entry.overageMicros !== undefined && entry.overageMicros > 0 ? { overageMicros: entry.overageMicros } : {}),
     ...(entry.settledAt !== undefined ? { settledAt: entry.settledAt } : {}),
     ...(entry.clearedAt !== undefined ? { clearedAt: entry.clearedAt } : {}),
@@ -221,7 +225,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
   if (v.costStatus !== undefined && !(COST_STATUSES as readonly string[]).includes(String(v.costStatus))) return null;
   if (v.estimated !== undefined && typeof v.estimated !== 'boolean') return null;
   if (v.invalidUsageFlag !== undefined && typeof v.invalidUsageFlag !== 'boolean') return null;
-  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
+  if (v.usageStatus !== undefined && !isUsageStatus(v.usageStatus)) return null;
   if (v.overageMicros !== undefined && (!isSafeCount(v.overageMicros) || v.overageMicros <= 0 || v.overageMicros > MAX_SANE_IMAGE_CHARGE_MICROS)) return null;
   if (v.settledAt !== undefined && !isSafeCount(v.settledAt)) return null;
   if (v.clearedAt !== undefined && !isSafeCount(v.clearedAt)) return null;
@@ -273,7 +277,8 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     if ((v.status === 'held' || v.status === 'unconfirmed') && (v.settledAt !== undefined || v.clearedAt !== undefined)) return null;
     if (v.status === 'cleared' && v.settledAt !== undefined) return null;
   }
-  if (v.usageStatus === 'unavailable' && usage !== undefined) return null;
+  if (v.usageStatus !== undefined && usage !== undefined) return null;
+  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
 
   return serializeGeneralImageSpendCallEntry({
     reservationId: v.reservationId,
@@ -288,7 +293,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     ...(typeof v.estimated === 'boolean' ? { estimated: v.estimated } : {}),
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
-    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
     ...(typeof v.overageMicros === 'number' ? { overageMicros: v.overageMicros } : {}),
     ...(typeof v.settledAt === 'number' ? { settledAt: v.settledAt } : {}),
     ...(typeof v.clearedAt === 'number' ? { clearedAt: v.clearedAt } : {}),
@@ -308,7 +313,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
     estimated: entry.estimated,
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
-    ...(entry.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
     recordedAt: entry.recordedAt,
   });
 }
@@ -330,14 +335,15 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     return null;
   }
   if (v.invalidUsageFlag !== undefined && typeof v.invalidUsageFlag !== 'boolean') return null;
-  if (v.usageStatus !== undefined && v.usageStatus !== 'unavailable') return null;
+  if (v.usageStatus !== undefined && !isUsageStatus(v.usageStatus)) return null;
   let usage: GeneralImageImageUsage | undefined;
   if (v.usage !== undefined) {
     const parsedUsage = parseGeneralImageSpendUsage(v.usage);
     if (!parsedUsage) return null;
     usage = parsedUsage;
   }
-  if (v.usageStatus === 'unavailable' && usage !== undefined) return null;
+  if (v.usageStatus !== undefined && usage !== undefined) return null;
+  if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
   return serializeGeneralImageSpendUnmatchedReceipt({
     reservationId: v.reservationId,
     assignmentId: v.assignmentId,
@@ -346,7 +352,7 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     estimated: v.estimated,
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
-    ...(v.usageStatus === 'unavailable' ? { usageStatus: 'unavailable' as const } : {}),
+    ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
     recordedAt: v.recordedAt,
   });
 }

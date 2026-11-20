@@ -109,11 +109,15 @@ export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettl
 
 export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string {
   const amount = generalImageSpendMoney(receipt.chargedMicros);
-  const cost = receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
-    ? `${amount} spent.`
-    : receipt.usageStatus === 'unavailable'
-      ? `${amount} estimated; this service does not report usage.`
-      : `${amount} estimated; the service did not report usage.`;
+  const cost = receipt.usageStatus === 'not-billed-provider-docs'
+    ? `${amount} — not billed (provider documentation).`
+    : receipt.usageStatus === 'estimated-failed-no-image'
+      ? `${amount} estimated; the image call failed with no image or usage.`
+      : receipt.costStatus === 'actual' || receipt.costStatus === 'reported'
+        ? `${amount} spent.`
+        : receipt.usageStatus === 'unavailable'
+          ? `${amount} estimated; this service does not report usage.`
+          : `${amount} estimated; the service did not report usage.`;
   const usage = receipt.usage;
   const counts = usage ? ` Provider request usage: ${usage.textInputTokens} text input, ${usage.imageInputTokens} image input, ${usage.cachedTextInputTokens} cached text, ${usage.cachedImageInputTokens} cached image, ${usage.imageOutputTokens} image output tokens.` : '';
   const over = receipt.reservedMicros !== undefined ? receipt.chargedMicros - receipt.reservedMicros : 0;

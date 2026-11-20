@@ -521,6 +521,66 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(document.querySelector('[data-general-image-prior-spend-unknown="true"]')?.textContent).toContain(COPY.priorSpendUnknown);
     expect(document.querySelector('[data-general-image-invalid-usage="true"]')?.textContent).toContain(COPY.invalidUsageNotice);
 
+    // Failed no-image estimated settlement and documented not-billed settlement are both flagged in Details.
+    act(() => {
+      task.setView({
+        ...idleView,
+        taskId: 'task-1',
+        assignmentId: 'asg-1',
+        phase: 'stopped',
+        terminalReason: 'stopped',
+        source: sourceAsset,
+        goal: 'Make locker glass look real.',
+        canContinue: true,
+        ledgerState: 'ready',
+        imageReceipts: [
+          { chargedMicros: 33_600, costStatus: 'upper-bound', reservedMicros: 1_500_000, usageStatus: 'estimated-failed-no-image' },
+          { chargedMicros: 0, costStatus: 'reported', reservedMicros: 1_500_000, usageStatus: 'not-billed-provider-docs' },
+        ],
+        spendSnapshot: {
+          assignmentId: 'asg-1',
+          allowanceMicros: 4_000_000,
+          settledMicros: 33_600,
+          heldMicros: 0,
+          unconfirmedMicros: 0,
+          unmatchedMicros: 0,
+          remainingMicros: 3_966_400,
+          calls: [
+            {
+              reservationId: 'res-failed-est',
+              assignmentId: 'asg-1',
+              taskId: 'task-1',
+              reservedMicros: 1_500_000,
+              heldAt: 1,
+              status: 'settled',
+              chargedMicros: 33_600,
+              costStatus: 'upper-bound',
+              estimated: true,
+              usageStatus: 'estimated-failed-no-image',
+              settledAt: 2,
+            },
+            {
+              reservationId: 'res-not-billed',
+              assignmentId: 'asg-1',
+              taskId: 'task-1',
+              reservedMicros: 1_500_000,
+              heldAt: 3,
+              status: 'settled',
+              chargedMicros: 0,
+              costStatus: 'reported',
+              estimated: false,
+              usageStatus: 'not-billed-provider-docs',
+              settledAt: 4,
+            },
+          ],
+          unmatched: [],
+        },
+        stopSettlement: { status: 'settled-estimated', stoppedCallMicros: 33_600, totalSpentMicros: 33_600, estimated: true, heldMicros: 0, unconfirmedMicros: 0 },
+      });
+    });
+    expect(document.querySelector('[data-general-image-failed-no-image-estimate="true"]')?.textContent).toContain(COPY.failedNoImageEstimateNotice);
+    expect(document.querySelector('[data-general-image-not-billed-failure="true"]')?.textContent).toContain(COPY.notBilledFailureNotice);
+
     // Lower allowance via Details allowance form -> invokes controller.setAssignmentAllowance(1_000_000).
     const allowanceForm = document.querySelector<HTMLFormElement>('[data-general-image-assignment-allowance="true"]')!;
     const allowanceInput = allowanceForm.querySelector<HTMLInputElement>('input[type="number"]')!;
