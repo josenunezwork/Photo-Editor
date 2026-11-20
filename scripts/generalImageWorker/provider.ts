@@ -669,7 +669,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (!key) throw new Error('The configured model provider is unavailable.');
       const contract = prepareGeneralImageModelContract(request);
       // Cache-prefix order (stable metadata, previews, per-turn metadata, per-turn guidance) comes from the contract.
-      const content: Array<Record<string, string>> = generalImageModelInputParts(contract).map((part): Record<string, string> => 'text' in part ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image, detail: 'high' });
+      const content: Array<Record<string, string>> = generalImageModelInputParts(contract).map((part): Record<string, string> => 'text' in part ? { type: 'input_text', text: part.text } : { type: 'input_image', image_url: part.image, detail: part.detail ?? 'high' });
       let modelRouting: GeneralImageModelRoutingPolicy;
       try { modelRouting = await routing(deadlineAt === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))])); }
       catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'model routing could not be read', 'provider-unavailable'); }

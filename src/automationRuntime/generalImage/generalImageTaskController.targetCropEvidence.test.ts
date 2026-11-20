@@ -107,11 +107,8 @@ function pairedCropRects(request: GeneralImageModelRequest, candidateId: string)
   return pairs;
 }
 
-const coversPoint = (rect: GeneralImageInspectionRect, x: number, y: number) =>
-  x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-
 describe('live critic target crop evidence', () => {
-  it('attaches up to three 100% side-by-side target crops and factual measurements on a fresh masked candidate', async () => {
+  it('starts overview-first with factual target measurements and coordinates, then delivers 100% and 200% paired crops on inspect', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'panes.png', role: 'source', ...makeFrame() };
     const leftBox: GeneralImageInspectionRect = { x: 10, y: 8, width: 50, height: 48 };
     const centerBox: GeneralImageInspectionRect = { x: 580, y: 8, width: 40, height: 40 };
@@ -124,6 +121,7 @@ describe('live critic target crop evidence', () => {
     const { region } = await makeRegion(source, 'region-panes', 'task-3-crops', [leftBox, centerBox, rightBox]);
     const criticRequests: GeneralImageModelRequest[] = [];
     let plannerTurn = 0;
+    let criticTurn = 0;
 
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => ({
@@ -141,7 +139,11 @@ describe('live critic target crop evidence', () => {
           return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images', targetRegionId: 'region-panes', explanation: 'Tint panes.' });
         }
         criticRequests.push(request);
-        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked all three panes.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+        criticTurn += 1;
+        if (criticTurn === 1) {
+          return generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate-1', rect: centerBox, zoom: 2 }] });
+        }
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked panes after 200% inspect.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
       }),
       region: vi.fn(async () => ({ regions: [region], outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false } })),
       experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: candidatePixels, report: { summary: 'Tinted panes.', measurements: {} } })),
@@ -153,18 +155,20 @@ describe('live critic target crop evidence', () => {
     controllers.push(controller);
     await controller.start({ goal: 'Add depth behind glass panes.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10_000_000 });
 
-    expect(criticRequests).toHaveLength(1);
-    const pairs = pairedCropRects(criticRequests[0]!, 'candidate-1');
-    expect(pairs).toHaveLength(3);
-    expect(pairs.some(rect => coversPoint(rect, 35, 32))).toBe(true);
-    expect(pairs.some(rect => coversPoint(rect, 600, 28))).toBe(true);
-    expect(pairs.some(rect => coversPoint(rect, 1160, 28))).toBe(true);
+    expect(criticRequests).toHaveLength(2);
+    expect(pairedCropRects(criticRequests[0]!, 'candidate-1')).toEqual([]);
     expect(criticRequests[0]!.feedback).toContain('Target change measurement: targetPixels=5600');
     expect(criticRequests[0]!.feedback).toContain('Target crop [');
-    expect(controller.getSnapshot().inspections).toBe(0);
+    const zoomedCrops = criticRequests[1]!.previews.filter(preview => preview.crop !== undefined);
+    expect(zoomedCrops).toHaveLength(2);
+    expect(zoomedCrops.map(preview => [preview.role, preview.crop!.x, preview.crop!.width, preview.crop!.zoom, preview.width, preview.height])).toEqual([
+      ['candidate', centerBox.x, centerBox.width, 2, centerBox.width * 2, centerBox.height * 2],
+      ['source', centerBox.x, centerBox.width, 2, centerBox.width * 2, centerBox.height * 2],
+    ]);
+    expect(controller.getSnapshot().inspections).toBe(1);
   });
 
-  it.each(['masked', 'unmasked'] as const)('attaches 100% side-by-side target crops on a continuation/repair candidate (%s parent)', async mode => {
+  it.each(['masked', 'unmasked'] as const)('keeps continuation/repair critic overview-first with target measurements and coordinates (%s parent)', async mode => {
     const source: GeneralImageAsset = { id: 'source', name: 'room.png', role: 'source', ...makeFrame() };
     const leftBox: GeneralImageInspectionRect = { x: 20, y: 12, width: 60, height: 40 };
     const rightBox: GeneralImageInspectionRect = { x: 1120, y: 12, width: 60, height: 40 };
@@ -283,10 +287,7 @@ describe('live critic target crop evidence', () => {
     expect(criticRequests).toHaveLength(2);
     const repairCritic = criticRequests[1]!;
     expect(repairCritic.continuationReview?.parentOutputId).toBe('output-1');
-    const pairs = pairedCropRects(repairCritic, 'candidate-2');
-    expect(pairs).toHaveLength(2);
-    expect(pairs.some(rect => coversPoint(rect, 50, 32))).toBe(true);
-    expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
+    expect(pairedCropRects(repairCritic, 'candidate-2')).toEqual([]);
     expect(repairCritic.feedback).toContain('Target change measurement:');
     expect(repairCritic.feedback).toContain('Target crop [');
     expect(controller.getSnapshot().inspections).toBe(0);
@@ -347,11 +348,9 @@ describe('live critic target crop evidence', () => {
     await controller.start({ goal: 'Ground the lockers on the warehouse floor.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10_000_000 });
 
     expect(criticRequests).toHaveLength(1);
-    const pairs = pairedCropRects(criticRequests[0]!, 'candidate-1');
-    expect(pairs).toHaveLength(2);
-    expect(pairs.some(rect => coversPoint(rect, 50, 32))).toBe(true);
-    expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
+    expect(pairedCropRects(criticRequests[0]!, 'candidate-1')).toEqual([]);
     expect(criticRequests[0]!.feedback).toContain('Target change measurement: targetPixels=4800');
+    expect(criticRequests[0]!.feedback).toContain('Target crop [');
     expect(controller.getSnapshot().inspections).toBe(0);
 
     // Unmasked maskRegionIds Python experiment still keeps via local-program Keep without tripping areaEdit pixel lock.
@@ -476,11 +475,9 @@ describe('live critic target crop evidence', () => {
     expect(criticRequests).toHaveLength(2);
     const repairCritic = criticRequests[1]!;
     expect(repairCritic.continuationReview?.parentOutputId).toBe('output-1');
-    const pairs = pairedCropRects(repairCritic, 'candidate-2');
-    expect(pairs).toHaveLength(2);
-    expect(pairs.some(rect => coversPoint(rect, 50, 32))).toBe(true);
-    expect(pairs.some(rect => coversPoint(rect, 1150, 32))).toBe(true);
+    expect(pairedCropRects(repairCritic, 'candidate-2')).toEqual([]);
     expect(repairCritic.feedback).toContain('Target change measurement: targetPixels=4800');
+    expect(repairCritic.feedback).toContain('Target crop [');
     expect(controller.getSnapshot().inspections).toBe(0);
   });
 });

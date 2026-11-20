@@ -96,6 +96,10 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: fourViews }, 'planner')).toMatchObject({ kind: 'inspect', views: fourViews });
     expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: fourViews }, 'critic')).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [...fourViews, { assetId: 'source', rect: { x: 4, y: 0, width: 1, height: 1 } }] })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 256, height: 256 }, zoom: 2 }] })).toEqual({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 256, height: 256 }, zoom: 2 }] });
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 257, height: 10 }, zoom: 2 }] })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 3 }] })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 10, height: 10 }, zoom: 1 }] })).toEqual({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 10, height: 10 } }] });
   });
   it('normalizes absent attribution and rejects status leakage or plan role confusion', () => {
     expect(parseGeneralImageProposal({ kind: 'experiment', program: 'x', explanation: 'Try this.' })).toMatchObject({ requirementIds: [] });

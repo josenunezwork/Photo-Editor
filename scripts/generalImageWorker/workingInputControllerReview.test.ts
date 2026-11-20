@@ -116,10 +116,10 @@ describe('regional controller output through canonical Node review', () => {
       expect(result.issuedAccepted).toBe(true);
     }
   });
-  it('retains actual regional evidence for a critic without canonical working-output lineage', async () => {
+  it('retains actual regional metadata and measurement for a critic without canonical working-output lineage while omitting unrequested region overlay thumbnails', async () => {
     const result = await run('revise', false);
     expect(result.request.workingReview).toBeUndefined(); expect(result.request.regions).toHaveLength(1);
-    expect(result.request.browserRegionMeasurement).toBeDefined(); expect(result.request.previews.some(preview => preview.role === 'region')).toBe(true);
+    expect(result.request.browserRegionMeasurement).toBeDefined(); expect(result.request.previews.some(preview => preview.role === 'region')).toBe(false);
     expect(result.emittedRepair).toBe(false);
   });
 });

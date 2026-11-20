@@ -102,7 +102,7 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'publish', summary: expect.stringContaining('replacement') })]));
   });
 
-  it('attaches a native source/overlay close-up of a new region without spending an inspection', async () => {
+  it('keeps new region overlays overview-first without unrequested host close-ups and invites on-demand inspection', async () => {
     const { controller, worker, source } = fixture();
     const region = {
       id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
@@ -117,8 +117,9 @@ describe('general image task controller', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stop here.', unmet: [] }));
     await controller.start({ ...input(source), sharePreviews: true });
     const next = vi.mocked(worker.propose).mock.calls[1]![0];
-    expect(next.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.role, preview.crop!.x, preview.crop!.width])).toEqual([['source', 'source', 0, 1], ['region-1', 'region', 0, 1]]);
-    expect(next.feedback).toContain('Native close-ups of the new region');
+    expect(next.previews.filter(preview => preview.crop)).toEqual([]);
+    expect(next.previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'region-1', role: 'region' })]));
+    expect(next.feedback).toContain('Request inspect on a region overlay and source');
     expect(controller.getSnapshot().inspections).toBe(0);
   });
 

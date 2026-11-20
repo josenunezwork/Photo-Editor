@@ -313,7 +313,11 @@ describe('general image provider backend', () => {
     expect(told(fetcher)).toContain('Avoid repeating substantially identical unchanged-source crops unless answering a new measurement question');
     const inspect = outbound(fetcher).text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
     // The admitted set changes per turn, so text.format names only the id grammar (cache-stable); metadata lists it and admission refuses others.
-    expect(inspect?.properties?.views?.items?.properties?.assetId).toEqual({ type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' });
+    const viewChoices = inspect?.properties?.views?.items?.anyOf as Array<{ properties?: Record<string, unknown> }> | undefined;
+    expect(viewChoices).toHaveLength(2);
+    for (const viewChoice of viewChoices ?? []) {
+      expect(viewChoice.properties?.assetId).toEqual({ type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' });
+    }
   });
 
   it.each([{ shareEvidence: false, remainingInspections: 4 }, { shareEvidence: true, remainingInspections: 0 }])('removes inspection when unavailable: %j', async limits => {
@@ -328,11 +332,13 @@ describe('general image provider backend', () => {
     await provider(fetcher).propose({ ...request, shareEvidence: true }, signal);
     const body = outbound(fetcher);
     const inspect = body.text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
-    const rect = inspect?.properties?.views?.items?.properties?.rect;
+    const viewChoices = inspect?.properties?.views?.items?.anyOf as Array<{ properties?: { rect?: { properties?: Record<string, unknown> }; zoom?: Record<string, unknown> } }> | undefined;
+    const rect = viewChoices?.[0]?.properties?.rect;
     expect(rect?.properties?.x).toEqual({ type: 'integer', minimum: 0 });
     expect(rect?.properties?.y).toEqual({ type: 'integer', minimum: 0 });
     expect(rect?.properties?.width).toEqual({ type: 'integer', minimum: 1, maximum: 512 });
     expect(rect?.properties?.height).toEqual({ type: 'integer', minimum: 1, maximum: 512 });
+    expect(viewChoices?.[1]?.properties?.zoom).toMatchObject({ type: 'integer', enum: [1, 2] });
     expect(body.instructions).toContain('at most two crops, each 1 to 512 pixels on each edge');
     expect(body.instructions).toContain('using source-pixel coordinates and staying wholly inside');
     expect(body.instructions).toContain('When a preview already provides the whole image, inspect a specific detail');

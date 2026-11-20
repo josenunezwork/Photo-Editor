@@ -150,7 +150,7 @@ export type PixelPreparation =
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encode'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
-  | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect }
+  | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
   | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null }
   | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
@@ -246,10 +246,10 @@ export async function preparePixels(input: PixelPreparation) {
         const hit = recentRasters.get(input.pixels.rgbaBase64);
         if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height) {
           return input.rect
-            ? renderGeneralImagePreviewCropFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role, input.rect)
+            ? renderGeneralImagePreviewCropFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role, input.rect, input.zoom)
             : renderGeneralImagePreviewFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role);
         }
-        return await (input.rect ? createGeneralImagePreviewCrop(input.pixels, input.assetId, input.role, input.rect) : createGeneralImagePreview(input.pixels, input.assetId, input.role));
+        return await (input.rect ? createGeneralImagePreviewCrop(input.pixels, input.assetId, input.role, input.rect, input.zoom) : createGeneralImagePreview(input.pixels, input.assetId, input.role));
       }
       case 'digest': {
         const hit = recentRasters.get(input.pixels.rgbaBase64);

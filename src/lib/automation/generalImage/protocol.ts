@@ -290,13 +290,15 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
       const views = v ? readDenseDataArray(v.views, LIMIT.maxPlannerInspectionViews) : null;
       if (!v || !views || views.length === 0) return null;
       const parsed = views.map((view) => {
-        const entry = readExactDataRecord(view, { required: ['assetId', 'rect'] });
+        const entry = readExactDataRecord(view, { required: ['assetId', 'rect'], optional: ['zoom'] });
         const rect = entry ? readExactDataRecord(entry.rect, { required: ['x', 'y', 'width', 'height'] }) : null;
         const x = rect?.x; const y = rect?.y; const width = rect?.width; const height = rect?.height;
-        return entry && rect && id(entry.assetId) && typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number'
+        const rawZoom = entry?.zoom;
+        const zoom = rawZoom === undefined ? 1 : rawZoom === 1 || rawZoom === 2 ? rawZoom : 0;
+        return entry && rect && zoom > 0 && id(entry.assetId) && typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number'
           && Number.isSafeInteger(x) && Number.isSafeInteger(y) && Number.isSafeInteger(width) && Number.isSafeInteger(height) && x >= 0 && y >= 0
-          && width > 0 && height > 0 && width <= 512 && height <= 512
-          ? { assetId: entry.assetId, rect: { x, y, width, height } }
+          && width > 0 && height > 0 && width * zoom <= 512 && height * zoom <= 512
+          ? { assetId: entry.assetId, rect: { x, y, width, height }, ...(zoom === 2 ? { zoom: 2 as const } : {}) }
           : null;
       });
       return parsed.some((view) => !view) ? null : { kind: 'inspect', views: parsed as NonNullable<typeof parsed[number]>[] };
@@ -424,10 +426,12 @@ function preview(value: unknown): GeneralImagePreview | null {
   if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region', 'diagnostic', 'diagnostic-output', 'diagnostic-map'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !generalImagePngDataUrl(v.dataUrl)) return null;
   let crop: GeneralImagePreviewCrop | undefined;
   if (v.crop !== undefined) {
-    const rawCrop = readExactDataRecord(v.crop, { required: ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'] });
+    const rawCrop = readExactDataRecord(v.crop, { required: ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'], optional: ['zoom'] });
     const x = rawCrop?.x; const y = rawCrop?.y; const width = rawCrop?.width; const height = rawCrop?.height; const sourceWidth = rawCrop?.sourceWidth; const sourceHeight = rawCrop?.sourceHeight;
-    if (!rawCrop || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' || typeof sourceWidth !== 'number' || typeof sourceHeight !== 'number' || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight) || x < 0 || y < 0 || width < 1 || height < 1 || width > 512 || height > 512 || sourceWidth < 1 || sourceHeight < 1 || x + width > sourceWidth || y + height > sourceHeight || width !== v.width || height !== v.height) return null;
-    crop = { x, y, width, height, sourceWidth, sourceHeight };
+    const rawZoom = rawCrop?.zoom;
+    const zoom = rawZoom === undefined ? 1 : rawZoom === 1 || rawZoom === 2 ? rawZoom : 0;
+    if (!rawCrop || zoom === 0 || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' || typeof sourceWidth !== 'number' || typeof sourceHeight !== 'number' || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight) || x < 0 || y < 0 || width < 1 || height < 1 || width * zoom > 512 || height * zoom > 512 || sourceWidth < 1 || sourceHeight < 1 || x + width > sourceWidth || y + height > sourceHeight || width * zoom !== v.width || height * zoom !== v.height) return null;
+    crop = { x, y, width, height, sourceWidth, sourceHeight, ...(zoom === 2 ? { zoom: 2 as const } : {}) };
   }
   return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height, ...(crop ? { crop } : {}) };
 }

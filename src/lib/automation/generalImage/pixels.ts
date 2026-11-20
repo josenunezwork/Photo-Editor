@@ -3,7 +3,7 @@ import { knownPixelStringPreview, knownValidPixelStringLength, rememberPixelStri
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageInspectionZoom, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
@@ -440,16 +440,16 @@ const previewCropMemo = new WeakMap<GeneralImagePixels, Map<string, GeneralImage
 const copyPreviewCrop = (preview: GeneralImagePreview): GeneralImagePreview => ({ ...preview, crop: { ...preview.crop! } });
 
 /** Inspection crops retain source coordinates so a model cannot mistake a close-up for a new asset. */
-export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): Promise<GeneralImagePreview> {
-  const key = `${assetId}|${role}|${rect.x},${rect.y},${rect.width},${rect.height}`;
+export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect, zoom: GeneralImageInspectionZoom = 1): Promise<GeneralImagePreview> {
+  const key = `${assetId}|${role}|${rect.x},${rect.y},${rect.width},${rect.height}|${zoom}`;
   const memo = previewCropMemo.get(pixels);
   const cached = memo?.get(key);
   if (cached) return copyPreviewCrop(cached);
   let preview: GeneralImagePreview;
   if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES) {
     const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
-    preview = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'preview', pixels, assetId, role, rect }) : renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
-  } else preview = renderGeneralImagePreviewCrop(pixels, assetId, role, rect);
+    preview = canPreparePixelsInWorker() ? await preparePixelsInWorker({ kind: 'preview', pixels, assetId, role, rect, ...(zoom === 2 ? { zoom } : {}) }) : renderGeneralImagePreviewCrop(pixels, assetId, role, rect, zoom);
+  } else preview = renderGeneralImagePreviewCrop(pixels, assetId, role, rect, zoom);
   const entries = memo ?? new Map<string, GeneralImagePreview>();
   if (!memo) previewCropMemo.set(pixels, entries);
   entries.set(key, preview);
@@ -464,31 +464,54 @@ export function renderGeneralImagePreviewCropFromBytes(
   assetId: string,
   role: GeneralImagePreview['role'],
   rect: GeneralImageInspectionRect,
+  zoom: GeneralImageInspectionZoom = 1,
 ): GeneralImagePreview {
-  if (!Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height)
-    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512
+  const factor = zoom === 2 ? 2 : zoom === 1 ? 1 : 0;
+  if (factor === 0 || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height)
+    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width * factor > 512 || rect.height * factor > 512
     || rect.x + rect.width > sourceWidth || rect.y + rect.height > sourceHeight
     || bytes.length !== sourceWidth * sourceHeight * 4) throw new Error('Invalid inspection crop.');
-  const data = new Uint8Array(rect.width * rect.height * 4);
-  for (let y = 0; y < rect.height; y += 1) {
-    const start = ((rect.y + y) * sourceWidth + rect.x) * 4;
-    data.set(bytes.subarray(start, start + rect.width * 4), y * rect.width * 4);
+  const outWidth = rect.width * factor;
+  const outHeight = rect.height * factor;
+  const data = new Uint8Array(outWidth * outHeight * 4);
+  if (factor === 1) {
+    for (let y = 0; y < rect.height; y += 1) {
+      const start = ((rect.y + y) * sourceWidth + rect.x) * 4;
+      data.set(bytes.subarray(start, start + rect.width * 4), y * rect.width * 4);
+    }
+  } else {
+    // Nearest-neighbor 200% zoom preserves exact pixel boundaries, anti-aliased rims and faint tonal flecks without blur.
+    for (let y = 0; y < rect.height; y += 1) {
+      const srcRow = (rect.y + y) * sourceWidth + rect.x;
+      const dstRow0 = (y * 2) * outWidth;
+      const dstRow1 = (y * 2 + 1) * outWidth;
+      for (let x = 0; x < rect.width; x += 1) {
+        const s = (srcRow + x) * 4;
+        const r = bytes[s]!, g = bytes[s + 1]!, b = bytes[s + 2]!, a = bytes[s + 3]!;
+        const d0 = (dstRow0 + x * 2) * 4;
+        const d1 = (dstRow1 + x * 2) * 4;
+        data[d0] = r; data[d0 + 1] = g; data[d0 + 2] = b; data[d0 + 3] = a;
+        data[d0 + 4] = r; data[d0 + 5] = g; data[d0 + 6] = b; data[d0 + 7] = a;
+        data[d1] = r; data[d1 + 1] = g; data[d1 + 2] = b; data[d1 + 3] = a;
+        data[d1 + 4] = r; data[d1 + 5] = g; data[d1 + 6] = b; data[d1 + 7] = a;
+      }
+    }
   }
-  const png = encodeRgba8Png({ width: rect.width, height: rect.height, data });
+  const png = encodeRgba8Png({ width: outWidth, height: outHeight, data });
   return {
     assetId,
     role,
-    width: rect.width,
-    height: rect.height,
+    width: outWidth,
+    height: outHeight,
     dataUrl: `data:image/png;base64,${bytesToBase64(png)}`,
-    crop: { ...rect, sourceWidth, sourceHeight },
+    crop: { ...rect, sourceWidth, sourceHeight, ...(factor === 2 ? { zoom: 2 as const } : {}) },
   };
 }
 
-function renderGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): GeneralImagePreview {
+function renderGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect, zoom: GeneralImageInspectionZoom = 1): GeneralImagePreview {
   const bytes = decodeGeneralImagePixels(pixels);
   if (!bytes) throw new Error('Invalid inspection crop.');
-  return renderGeneralImagePreviewCropFromBytes(pixels.width, pixels.height, bytes, assetId, role, rect);
+  return renderGeneralImagePreviewCropFromBytes(pixels.width, pixels.height, bytes, assetId, role, rect, zoom);
 }
 
 export function measureGeneralImageCandidateFromBytes(

@@ -78,11 +78,11 @@ async function fixture(registered: boolean, options: Readonly<{ generic?: boolea
       let turn: GeneralImageModelTurnResult = generalImageTestTurn(request, { kind: 'critique', verdict: rejected ? 'reject' : accepted ? 'accept' : 'revise', summary: accepted ? 'Improved' : 'Improve appearance', issues: accepted ? [] : ['The middle object needs repair'], metRequirementIds: accepted ? options.refreshWithoutImageService && !generated ? ['req-2'] : ['req-1','req-2'] : rejected ? [] : ['req-2'], unmetRequirementIds: accepted ? options.refreshWithoutImageService && !generated ? ['req-1'] : [] : rejected ? ['req-1','req-2'] : ['req-1'] });
       if (options.evidenceOnly && turn.proposal.kind === 'critique') {
         const quality = request.qualityEvidence!;
-        const first = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 0); const second = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 320);
-        expect(first.map(view => view.role)).toEqual(['source', 'candidate']); expect(second.map(view => view.role)).toEqual(['source', 'candidate']);
+        const first = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 320); const second = quality.views.filter(view => view.kind === 'native-detail' && view.sourceRect?.x === 640);
+        expect(first.map(view => view.role)).toEqual(['source', 'candidate']); expect(second.map(view => view.role)).toEqual(['candidate', 'source']);
         turn = { ...turn, proposal: { ...turn.proposal, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: quality.viewSetDigest, findings: [
-          { requirementId: 'req-1', viewIds: first.map(view => view.viewId), bbox: { x: 1 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The edited pixel has a muted red value', candidateObservation: 'The edited pixel has a different red value', origin: 'introduced', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' },
-          { requirementId: 'req-2', viewIds: second.map(view => view.viewId), bbox: { x: 320 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The inspected pixel has the original color', candidateObservation: 'The inspected pixel retains that color', origin: 'inherited', disposition: 'nonissue', severity: 'none', confidence: 'high', suggestedIntervention: 'none' },
+          { requirementId: 'req-1', viewIds: first.map(view => view.viewId), bbox: { x: 320 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The inspected pixel has a muted red value', candidateObservation: 'The inspected pixel has a different red value', origin: 'introduced', disposition: 'defect', severity: 'minor', confidence: 'high', suggestedIntervention: 'local-compositing' },
+          { requirementId: 'req-2', viewIds: second.map(view => view.viewId), bbox: { x: 640 / 1024, y: 0, width: 1 / 1024, height: 1 }, category: 'texture', sourceObservation: 'The inspected pixel has the original color', candidateObservation: 'The inspected pixel retains that color', origin: 'inherited', disposition: 'nonissue', severity: 'none', confidence: 'high', suggestedIntervention: 'none' },
         ] } } };
       }
       const settled = registry.settleReviewOutcome(prepared!.token, turn, signal);
@@ -136,8 +136,8 @@ describe('actual host and private registry local repair integration', () => {
   it('retains actual earlier matched pairs when a later critic request names only the candidate', async () => {
     const f = await fixture(false, { evidenceOnly: true }); await f.start();
     const final = f.critics.at(-1)!; expect(f.critics).toHaveLength(3);
-    expect(final.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.crop!.x])).toEqual([['source', 0], ['candidate-1', 0], ['source', 320], ['candidate-1', 320], ['candidate-1', 640], ['source', 640]]);
-    expect(final.previews).toHaveLength(8); expect(f.controller.getSnapshot().inspections).toBe(2);
+    expect(final.previews.filter(preview => preview.crop).map(preview => [preview.assetId, preview.crop!.x])).toEqual([['source', 320], ['candidate-1', 320], ['candidate-1', 640], ['source', 640]]);
+    expect(final.previews).toHaveLength(6); expect(f.controller.getSnapshot().inspections).toBe(2);
     expect(f.controller.getSnapshot().candidates[0]?.qualityEvidence?.findings.map(finding => finding.viewIds)).toEqual([['quality-view-2', 'quality-view-3'], ['quality-view-4', 'quality-view-5']]);
     expect(f.controller.getSnapshot().candidates[0]?.review).toBe('revise'); expect(f.worker.experiment).not.toHaveBeenCalled(); f.controller.dispose();
   });

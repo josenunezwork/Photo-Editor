@@ -24,7 +24,9 @@ export function parseGeneralImageQualityView(value: unknown): GeneralImageQualit
   const v = readExactDataRecord(value, { required: ['viewId', 'previewIndex', 'assetId', 'role', 'kind', 'width', 'height', 'sourceRect', 'scale', 'previewSha256'] });
   const rect = v?.sourceRect === null ? null : box(v?.sourceRect, false);
   if (!v || !id(v.viewId) || !count(v.previewIndex, LIMIT.views - 1) || !id(v.assetId) || !oneOf(v.role, ['source', 'candidate']) || !oneOf(v.kind, ['individual-full', 'native-detail', 'sheet-triage']) || !count(v.width, 512) || v.width < 1 || !count(v.height, 512) || v.height < 1 || !oneOf(v.scale, ['native', 'downsampled']) || !hash(v.previewSha256)) return null;
-  if (v.kind === 'sheet-triage' ? v.sourceRect !== null || v.scale !== 'downsampled' : !rect || v.width > rect.width || v.height > rect.height || (v.scale === 'native') !== (v.width === rect.width && v.height === rect.height) || v.kind === 'native-detail' && v.scale !== 'native') return null;
+  const native1x = rect !== null && v.width === rect.width && v.height === rect.height;
+  const native2x = rect !== null && v.kind === 'native-detail' && v.width === rect.width * 2 && v.height === rect.height * 2;
+  if (v.kind === 'sheet-triage' ? v.sourceRect !== null || v.scale !== 'downsampled' : !rect || (!native2x && (v.width > rect.width || v.height > rect.height)) || (v.scale === 'native') !== (native1x || native2x) || v.kind === 'native-detail' && v.scale !== 'native') return null;
   return Object.freeze({ viewId: v.viewId, previewIndex: v.previewIndex, assetId: v.assetId, role: v.role, kind: v.kind, width: v.width, height: v.height, sourceRect: rect, scale: v.scale, previewSha256: v.previewSha256 });
 }
 function matchedNative(views: readonly GeneralImageQualityView[]): boolean {
