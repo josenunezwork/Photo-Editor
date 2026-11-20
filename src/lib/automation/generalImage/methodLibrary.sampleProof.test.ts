@@ -19,6 +19,7 @@ import {
   finalizeCapabilityProof,
 } from './capability/capabilityProof';
 import { CAPABILITY_RUNTIME_ID, CAPABILITY_STD_REVISION, CAPABILITY_VERDICT_REASONS, computeCapabilitySourceDigest } from './capability/capabilityProtocol';
+import { openNodeCapabilitySandbox } from '@/../scripts/catalogue/capabilityNodeSandbox';
 
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -237,7 +238,9 @@ it('requires proven capabilityProofs when saving a look with capabilities, store
     definition: defWithCap,
     contentDigest: await digestGeneralImageMethodDefinition(defWithCap),
   };
-  const { context, proof } = await sampleTestProof(versionWithCap);
+  const { context, proof } = await sampleTestProof(versionWithCap, 3, {
+    openCapabilitySandbox: def => openNodeCapabilitySandbox(def),
+  });
   const initial = await ready();
 
   // Saving a look with capabilities MUST fail closed when capabilityProofs are missing.

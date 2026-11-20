@@ -9,7 +9,14 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { MAX_PROJECT_METHOD_TARGETS, projectMethodSource } from './projectMethodTypes';
 import { isValidImportedSnapshotProvenance, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { runLocalMethod, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import {
+  buildCapabilityDefinitionFromBinding,
+  runLocalMethod,
+  type LocalMethodCapabilitySessionHandle,
+  type LocalMethodSource,
+} from '@/lib/automation/generalImage/methodLocalRunner';
+import type { CapabilityDefinition } from '@/lib/automation/generalImage/capability/capabilityProtocol';
+import type { CapabilitySandboxSession } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
@@ -44,6 +51,42 @@ export interface ProjectMethodExecutionPorts {
     photoSetDigest: string,
     signal?: AbortSignal,
   ) => Promise<BrandMarkSet | null | undefined>;
+  /** Optional sandbox opener for saved look capabilities; defaults to the browser opaque-origin sandbox. */
+  readonly openCapabilitySandbox?: (
+    definition: CapabilityDefinition,
+  ) => CapabilitySandboxSession | Promise<CapabilitySandboxSession>;
+}
+
+const CAPABILITY_SET_EDGE = 256;
+
+function downsampleCapabilitySetTile(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+): Uint8Array {
+  const out = new Uint8Array(CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE * 4);
+  for (let y = 0; y < CAPABILITY_SET_EDGE; y++) {
+    const y0 = Math.floor((y * height) / CAPABILITY_SET_EDGE);
+    const y1 = Math.max(y0 + 1, Math.ceil(((y + 1) * height) / CAPABILITY_SET_EDGE));
+    for (let x = 0; x < CAPABILITY_SET_EDGE; x++) {
+      const x0 = Math.floor((x * width) / CAPABILITY_SET_EDGE);
+      const x1 = Math.max(x0 + 1, Math.ceil(((x + 1) * width) / CAPABILITY_SET_EDGE));
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let sy = y0; sy < y1; sy++) {
+        for (let sx = x0; sx < x1; sx++) {
+          const p = (sy * width + sx) * 4;
+          r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; a += rgba[p + 3]!;
+        }
+      }
+      const count = (x1 - x0) * (y1 - y0);
+      const dp = (y * CAPABILITY_SET_EDGE + x) * 4;
+      out[dp] = Math.round(r / count);
+      out[dp + 1] = Math.round(g / count);
+      out[dp + 2] = Math.round(b / count);
+      out[dp + 3] = Math.round(a / count);
+    }
+  }
+  return out;
 }
 function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -354,87 +397,157 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     }
   }
   const startOrdinal = fresh.batchSummary?.nextOrdinal ?? 0;
-  for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
-    await guard.checkpoint?.(); guard.assertActive();
-    fresh = (await database.load(job.id)).job;
-    if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
-    if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
-    if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
-    requireWrite(await database.beginItem(job.id, fence, ordinal));
-    if (markCheckError !== null) {
-      requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
-      continue;
-    }
-    const target = scope.targets[ordinal]!;
-    let result: Awaited<ReturnType<typeof runLocalMethod>> | null = null;
-    let reason: string = COPY.unavailableSource;
-    let evidenceError: string | null = null;
-    try {
-      const project = await getProject(projectId);
-      if (!projectMethodTargetCurrent(project, scope, target)) reason = COPY.staleSource;
-      else {
-        const source = await ports.readSource(project!, target.documentRefId);
-        guard.assertActive();
-        const witness = await methodSampleWitness(projectMethodSource(target).id, source);
-        if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
-        else {
-          let markEvidence: LocalMethodSource['markEvidence'];
-          const effectiveMarkSet = learnedMarkSet
-            ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
-              ? { photos: 0, distinctPhotos: 0, templates: [] }
-              : null);
-          if (effectiveMarkSet) {
-            try {
-              markEvidence = await buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest);
-            } catch (error) {
+  const boundCapabilities = version.definition.schema === 'general-image-method-v6'
+    ? (version.definition.artifact.capabilities ?? [])
+    : [];
+  const capabilitySessions = new Map<string, LocalMethodCapabilitySessionHandle>();
+  try {
+    if (boundCapabilities.length > 0 && startOrdinal < scope.targets.length && markCheckError === null) {
+      let openSandbox = ports.openCapabilitySandbox;
+      if (!openSandbox && typeof document !== 'undefined') {
+        const { openBrowserCapabilitySandbox } = await import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox');
+        openSandbox = def => openBrowserCapabilitySandbox(def);
+      }
+      if (openSandbox) {
+        let setRasters: { readonly count: number; readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null = null;
+        if (boundCapabilities.some(binding => binding.inputKind === 'photo-and-set-summary')) {
+          const projectForSet = await getProject(projectId);
+          guard.assertActive();
+          if (projectForSet) {
+            const tiles: Uint8Array[] = [];
+            for (const target of scope.targets) {
               guard.assertActive();
-              evidenceError = formatMarkCheckError(error);
+              if (!projectMethodTargetCurrent(projectForSet, scope, target)) continue;
+              try {
+                const src = await ports.readSource(projectForSet, target.documentRefId);
+                guard.assertActive();
+                tiles.push(downsampleCapabilitySetTile(src.width, src.height, src.rgba));
+              } catch {
+                guard.assertActive();
+              }
             }
-            if (evidenceError === null && (!markEvidence
-              || markEvidence.pixelDigest !== witness.pixelDigest
-              || markEvidence.width !== source.width
-              || markEvidence.height !== source.height)) {
-              evidenceError = 'stale-mark-evidence';
-            }
-          }
-          if (evidenceError === null) {
-            guard.assertActive();
-            const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
-            const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
-            guard.assertActive();
-            result = await runLocalMethod(version.definition, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, proof.parameters);
-            reason = COPY.failedChecks;
-            if (result.status === 'needs-check') {
-              const markFailure = result.receipt.failures.find(f => f === 'stale-mark-evidence' || f === 'invalid-mark-evidence');
-              if (markFailure) evidenceError = markFailure;
+            if (tiles.length > 0) {
+              const tileBytes = CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE * 4;
+              const combined = new Uint8Array(tiles.length * tileBytes);
+              for (let i = 0; i < tiles.length; i++) combined.set(tiles[i]!, i * tileBytes);
+              setRasters = { count: tiles.length, width: CAPABILITY_SET_EDGE, height: CAPABILITY_SET_EDGE, rgba: combined };
             }
           }
         }
+        // Open exactly one sandbox session per capability for the entire batch job; closed in `finally`.
+        for (const binding of boundCapabilities) {
+          guard.assertActive();
+          const definition = await buildCapabilityDefinitionFromBinding(binding);
+          const session = await openSandbox(definition);
+          capabilitySessions.set(binding.capabilityId, { session });
+          if (binding.inputKind === 'photo-and-set-summary' && setRasters) {
+            guard.assertActive();
+            const { summary } = await session.reduceSet(setRasters);
+            capabilitySessions.set(binding.capabilityId, { session, setSummary: summary });
+          }
+        }
       }
-    } catch { guard.assertActive(); }
-    await guard.checkpoint?.(); guard.assertActive();
-    if (evidenceError !== null) {
-      markCheckError = evidenceError;
-      fresh = requireWrite(await database.failProjectMethodMarkLearning(
-        job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
-      ));
-      continue;
     }
-    if (!result || result.status === 'needs-check') {
-      requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : undefined));
-      continue;
+    const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
+    for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
+      await guard.checkpoint?.(); guard.assertActive();
+      fresh = (await database.load(job.id)).job;
+      if (!fresh || fresh.status !== 'running') throw new Error(COPY.leaseUnavailable);
+      if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
+      if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
+      requireWrite(await database.beginItem(job.id, fence, ordinal));
+      if (markCheckError !== null) {
+        requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.markCheckFailed, true, MARK_CHECK_FAILED_JSON));
+        continue;
+      }
+      const target = scope.targets[ordinal]!;
+      let result: Awaited<ReturnType<typeof runLocalMethod>> | null = null;
+      let reason: string = COPY.unavailableSource;
+      let evidenceError: string | null = null;
+      try {
+        const project = await getProject(projectId);
+        if (!projectMethodTargetCurrent(project, scope, target)) reason = COPY.staleSource;
+        else {
+          const source = await ports.readSource(project!, target.documentRefId);
+          guard.assertActive();
+          const witness = await methodSampleWitness(projectMethodSource(target).id, source);
+          if (!witness || methodJobJson(witness) !== methodJobJson(projectMethodSource(target))) reason = COPY.staleSource;
+          else {
+            let markEvidence: LocalMethodSource['markEvidence'];
+            const effectiveMarkSet = learnedMarkSet
+              ?? (ports.learnBrandMarks && version.definition.schema === 'general-image-method-v6'
+                ? { photos: 0, distinctPhotos: 0, templates: [] }
+                : null);
+            if (effectiveMarkSet) {
+              try {
+                markEvidence = await buildLocalMethodMarkEvidence(source, effectiveMarkSet, witness.pixelDigest);
+              } catch (error) {
+                guard.assertActive();
+                evidenceError = formatMarkCheckError(error);
+              }
+              if (evidenceError === null && (!markEvidence
+                || markEvidence.pixelDigest !== witness.pixelDigest
+                || markEvidence.width !== source.width
+                || markEvidence.height !== source.height)) {
+                evidenceError = 'stale-mark-evidence';
+              }
+            }
+            if (evidenceError === null) {
+              guard.assertActive();
+              const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
+              const evidence = await subjectEvidence?.(version.definition, sourceWithMark, guard.signal).catch(() => undefined);
+              guard.assertActive();
+              result = await runLocalMethod(
+                version.definition,
+                evidence ? { ...sourceWithMark, evidence } : sourceWithMark,
+                proof.parameters,
+                undefined,
+                capabilityRunOptions,
+              );
+              const failedVerdict = result.status === 'needs-check'
+                ? result.receipt.capabilityVerdicts?.find(v => !v.pass)
+                : undefined;
+              reason = failedVerdict ? failedVerdict.name : COPY.failedChecks;
+              if (result.status === 'needs-check') {
+                const markFailure = result.receipt.failures.find(f => f === 'stale-mark-evidence' || f === 'invalid-mark-evidence');
+                if (markFailure) evidenceError = markFailure;
+              }
+            }
+          }
+        }
+      } catch { guard.assertActive(); }
+      await guard.checkpoint?.(); guard.assertActive();
+      if (evidenceError !== null) {
+        markCheckError = evidenceError;
+        fresh = requireWrite(await database.failProjectMethodMarkLearning(
+          job.id, fence, photoSetDigest, markCheckError, COPY.markCheckFailed, MARK_CHECK_FAILED_JSON,
+        ));
+        continue;
+      }
+      if (!result || result.status === 'needs-check') {
+        requireWrite(await database.skipItem(job.id, fence, ordinal, reason, true, result ? methodJobJson(result.receipt) : undefined));
+        continue;
+      }
+      let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
+      try { record = await createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target)); }
+      catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
+      try {
+        const stored = await database.stageMethodCandidate(job.id, fence, record);
+        if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
+        else requireWrite(stored);
+      } catch (error) {
+        // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
+        await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
+        throw error;
+      }
     }
-    let record: Awaited<ReturnType<typeof createMethodCandidateRecord>>;
-    try { record = await createMethodCandidateRecord(job.id, ordinal, result, undefined, projectMethodTargetHead(target)); }
-    catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
-    try {
-      const stored = await database.stageMethodCandidate(job.id, fence, record);
-      if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
-      else requireWrite(stored);
-    } catch (error) {
-      // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
-      await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);
-      throw error;
+  } finally {
+    for (const handle of capabilitySessions.values()) {
+      try {
+        await handle.session.close();
+      } catch {
+        // Never let a sandbox close error mask the job outcome or cancellation error.
+      }
     }
   }
   fresh = (await database.load(job.id)).job;
