@@ -799,3 +799,99 @@ it('keeps a post-replace Keep covered from its recorded epoch after later saves 
   expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
     .toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
 });
+
+it('keys unkept prepared and attempted coverage by look contentDigest so changed capability versions re-run photos', async () => {
+  const { digestGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+  const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
+  const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
+  const { AutomationJobCoordinator } = await import('./coordinator');
+  const { AutomationJobsDatabase } = await import('./database');
+
+  const base = await methodJobTestSetup();
+  if (base.version.definition.schema !== 'general-image-method-v6') throw new Error('Expected v6');
+  const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 2_000_000, maxMilliseconds: 250 } as const;
+  const sourceCode = 'function run(photo, std, summary) { const o = std.u8(2); o[0] = 1; o[1] = 0; return o; }';
+  const passSandbox = async () => ({
+    reduceSet: async () => { throw new Error('unused'); },
+    executePhoto: async () => ({ result: { kind: 'verdict' as const, pass: true, reasonCode: 0, reasonText: '' }, elapsedMs: 1, usedBytes: 8, fuelRemaining: 100 }),
+    close: async () => {},
+  });
+
+  const v1Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '1'.repeat(64),
+  });
+  const v1Def = { ...base.version.definition, artifact: { ...base.version.definition.artifact, capabilities: [v1Binding] } };
+  const v1 = { ...base.version, version: 1, definition: v1Def, contentDigest: await digestGeneralImageMethodDefinition(v1Def) };
+  const v1Proof = { ...base.proof, version: 1, methodContentDigest: v1.contentDigest };
+
+  const v2Binding = await buildMethodCapabilityBinding({
+    capabilityId: 'cap-verdict-check',
+    name: 'Check photo',
+    sentence: 'Checks photo before applying look.',
+    runtime: 'capability-js-v1',
+    stdRevision: 'capability-std-v2',
+    runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+    stage: 'pre-check',
+    inputKind: 'photo-rgba8',
+    outputKind: 'verdict',
+    limits,
+    source: sourceCode,
+    proofDigest: '2'.repeat(64),
+  });
+  const v2Def = { ...base.version.definition, artifact: { ...base.version.definition.artifact, capabilities: [v2Binding] } };
+  const v2 = { ...v1, version: 2, parentDigest: v1.contentDigest, definition: v2Def, contentDigest: await digestGeneralImageMethodDefinition(v2Def) };
+  expect(v2.contentDigest).not.toBe(v1.contentDigest);
+
+  const [keptRef, preparedRef, attemptedRef] = base.project.documents;
+  const witnesses = await Promise.all(base.sources.map(source => methodSampleWitness(source.identity, source)));
+  const db = new AutomationJobsDatabase({ indexedDb: new IDBFactory(), databaseName: `cov-${crypto.randomUUID()}`, readProject: async () => base.project });
+  await db.submit(await createProjectMethodSubmission({
+    id: 'job-v1',
+    dedupeKey: 'job-v1',
+    project: base.project,
+    version: v1,
+    proof: v1Proof,
+    targets: base.sources.map((src, idx) => ({ documentRefId: src.identity, source: witnesses[idx]! })),
+  }));
+  base.publication.readSource.mockImplementation(async (_proj, id) => {
+    if (id === attemptedRef!.id) throw new Error('Unavailable');
+    return base.sources.find(source => source.identity === id)!;
+  });
+  const coord = new AutomationJobCoordinator({
+    database: db,
+    ownerId: 'tab',
+    getRuntime: () => null,
+    getProject: async () => base.project,
+    projectMethod: { readSource: base.publication.readSource, openCapabilitySandbox: passSandbox },
+  });
+  await coord.runNext();
+  expect(await keepProjectMethodResults('job-v1', [0], { database: db, ...base.publication })).toEqual(['kept']);
+
+  // Under v1's contentDigest, kept=1, prepared=1, attempted photo is covered -> 0 new photos.
+  const covV1 = (await readProjectMethodCoverage(
+    base.project,
+    [{ methodId: v1.methodId, contentDigest: v1.contentDigest }],
+    db,
+  )).get(v1.methodId);
+  expect(covV1).toEqual({ kept: 1, prepared: 1, total: 3, newPhotoIds: [] });
+
+  // Under v2's changed contentDigest (new capability proofDigest), unkept prepared and attempted
+  // photos from v1 are NOT covered and must re-run in "Apply to N New Photos", while kept stays kept.
+  const covV2 = (await readProjectMethodCoverage(
+    base.project,
+    [{ methodId: v2.methodId, contentDigest: v2.contentDigest }],
+    db,
+  )).get(v2.methodId);
+  expect(covV2).toEqual({ kept: 1, prepared: 0, total: 3, newPhotoIds: [preparedRef!.id, attemptedRef!.id] });
+});

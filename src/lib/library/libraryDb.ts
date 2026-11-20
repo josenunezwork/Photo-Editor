@@ -889,7 +889,12 @@ function imageMethodProjectRange(projectId: string): IDBKeyRange {
   return IDBKeyRange.bound(prefix, prefix + '\uffff');
 }
 
-export interface ProjectLookLabel { readonly methodId: string; readonly name: string; readonly stale: boolean }
+export interface ProjectLookLabel {
+  readonly methodId: string;
+  readonly name: string;
+  readonly stale: boolean;
+  readonly contentDigest?: string;
+}
 
 /** The Hub needs labels only. Confirmation still reads and verifies the saved look and its sample proof. */
 export async function readProjectLookLabels(projectIds: readonly string[]): Promise<ReadonlyMap<string, readonly ProjectLookLabel[]>> {
@@ -911,10 +916,15 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
           || !isRecord(definition) || definition.schema !== 'general-image-method-v6'
           || typeof definition.name !== 'string' || !isRecord(row.evidence.sampleProof)
           || row.evidence.sampleProof.methodContentDigest !== contentDigest) continue;
-        if ((latest.get(methodId)?.version ?? 0) < version) latest.set(methodId, { methodId, name: definition.name, version,
-          stale: !localMethodCapabilitiesMatch(definition.artifact, catalog) });
+        if ((latest.get(methodId)?.version ?? 0) < version) latest.set(methodId, {
+          methodId,
+          name: definition.name,
+          version,
+          contentDigest,
+          stale: !localMethodCapabilitiesMatch(definition.artifact, catalog),
+        });
       }
-      if (latest.size) labels.set(projectId, [...latest.values()].map(({ methodId, name, stale }) => ({ methodId, name, stale })));
+      if (latest.size) labels.set(projectId, [...latest.values()].map(({ methodId, name, stale, contentDigest }) => ({ methodId, name, stale, contentDigest })));
     }));
     return labels;
   });

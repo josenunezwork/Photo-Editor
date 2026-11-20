@@ -20,7 +20,14 @@ export function useProjectMethodCoverage(project: LibraryProject, methods: reado
   useEffect(() => {
     if (!enabled || !methods?.length) return;
     let current = true;
-    void readProjectMethodCoverage(project, methods.map(method => method.methodId), automationJobsDatabase).then(coverage => {
+    void readProjectMethodCoverage(
+      project,
+      methods.map(method => ({
+        methodId: method.methodId,
+        contentDigest: method.versions.at(-1)?.version.contentDigest,
+      })),
+      automationJobsDatabase,
+    ).then(coverage => {
       if (current) setSnapshot({ project, methods, jobRevision, coverage });
     }).catch(() => { if (current) setSnapshot(null); });
     return () => { current = false; };
