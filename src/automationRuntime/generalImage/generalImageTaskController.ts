@@ -2602,7 +2602,7 @@ export function createGeneralImageTaskController(
       const incumbentIndex = retained.findIndex(entry => entry.id === view.incumbentCandidateId);
       // The best minor-only result and the running best are pinned like the incumbent so a better earlier candidate is never evicted.
       const deliverableId = minorDelivery()?.id;
-      const runningBestId = runningBest !== null && runningBest.taskId === view.taskId && runningBest.intentRevision === view.intentRevision
+      const runningBestId = runningBest !== null && runningBest.taskId === view.taskId && runningBest.intentRevision === view.intentRevision && runningBest.pick.candidate.review !== 'rejected'
         ? runningBest.pick.candidate.id
         : undefined;
       let evictIndex = retained.findIndex((entry, index) => index !== incumbentIndex && entry.id !== deliverableId && entry.id !== runningBestId && entry.id !== continuationReviews.pinnedParentId() && !variantBatch.pins.has(entry.id));
@@ -2643,7 +2643,7 @@ export function createGeneralImageTaskController(
     if (view.candidates.length < GENERAL_IMAGE_LIMITS.maxCandidates) return true;
     if (view.candidates.length > GENERAL_IMAGE_LIMITS.maxCandidates) return false;
     const deliverableId = minorDelivery()?.id;
-    const runningBestId = runningBest !== null && runningBest.taskId === view.taskId && runningBest.intentRevision === view.intentRevision
+    const runningBestId = runningBest !== null && runningBest.taskId === view.taskId && runningBest.intentRevision === view.intentRevision && runningBest.pick.candidate.review !== 'rejected'
       ? runningBest.pick.candidate.id
       : undefined;
     const evicted = view.candidates.find(candidate => !parents.includes(candidate.id) && candidate.id !== view.incumbentCandidateId && candidate.id !== deliverableId && candidate.id !== runningBestId && !variantBatch.pins.has(candidate.id) && !candidateCompositions.has(candidate.id))
