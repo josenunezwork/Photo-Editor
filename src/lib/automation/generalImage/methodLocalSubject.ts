@@ -36,6 +36,10 @@ import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 
 export const STUDIO_GLASS_SUBJECT_ROUTE = 'plain-background-glass';
 export const LOCAL_OBJECT_ROUTE = 'local-object-model';
+export const CAPABILITY_SUBJECT_ROUTE = 'capability-subject-mask';
+export const CAPABILITY_MAX_PRODUCT_SET_PIECES = 16;
+export const CAPABILITY_SUBJECT_MIN_COVERAGE = 0.005;
+export const CAPABILITY_SUBJECT_MAX_FRAME_CONTACT = 0.02;
 
 export function methodRequiresSubject(artifact: GeneralImageMethodRecipeArtifact): boolean {
   return artifact.helpers.some(h => h.op !== 'measure-source' && h.op !== 'reference-tone')
@@ -49,6 +53,8 @@ export interface LocalSubjectEvidence {
   readonly reason: string | null;
   readonly route: string;
   readonly borderContact: number;
+  /** Admitted piece count for a verified multi-piece `capability-subject-mask` product set (`1..16`). */
+  readonly allowedPieces?: number;
 }
 export function localMethodWorkingSource(source: { width: number; height: number; rgba: Uint8Array }, maxEdge = 768) {
   const scale = Math.min(1, maxEdge / Math.max(source.width, source.height));
@@ -135,6 +141,32 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const working = localMethodWorkingSource(source);
   const { width, height } = working;
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
+  if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
+    const consolidated = consolidateCapabilitySubjectMatte(admitted.alpha, source.width, source.height, CAPABILITY_MAX_PRODUCT_SET_PIECES);
+    const workingCap = resampleAlphaArea(consolidated.mask, source.width, source.height, width, height);
+    const assessed = assessCapabilitySubjectMatte(working, workingCap, {
+      pieces: consolidated.pieces,
+      maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
+      anchorClipped,
+    });
+    if (assessed.reason) {
+      return {
+        alpha: null,
+        confidence: 0,
+        reason: `capability-subject-mask:${assessed.reason}`,
+        route: CAPABILITY_SUBJECT_ROUTE,
+        borderContact: assessed.measures.frameContact,
+      };
+    }
+    return {
+      alpha: consolidated.mask,
+      confidence: admittedMatteConfidence(assessed.measures),
+      reason: null,
+      route: CAPABILITY_SUBJECT_ROUTE,
+      borderContact: assessed.measures.frameContact,
+      allowedPieces: consolidated.pieces,
+    };
+  }
   const alpha = upsampleAlpha8Bilinear(admitted.alpha, source.width, source.height, width, height);
   const sanity = maskSanity(alpha, { width, height });
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
@@ -326,6 +358,87 @@ export function assessSubjectMatte(working: { width: number; height: number; dat
     : classicalOverlap !== null && classicalOverlap < minimumOverlap ? 'contradicts-classical-mask'
     : options.pair && (classicalCoverage ?? 0) < limits.minimumPairedClassicalCoverage ? 'incomplete-pair' : null;
   return { measures: { ...(model ? { modelScore: model.value } : {}), pieces: options.pieces, coverage, frameContact, edgeAgreement: agreement, classicalOverlap, classicalCoverage, excludedOverlap }, reason };
+}
+
+/**
+ * Consolidates a capability-authored binary `subject-mask` representing a 1..16 piece studio product set,
+ * dropping tiny single-pixel dust while preserving every significant piece and filling internal pinholes.
+ */
+export function consolidateCapabilitySubjectMatte(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  maxPieces = CAPABILITY_MAX_PRODUCT_SET_PIECES,
+): { readonly mask: Uint8Array; readonly pieces: number } {
+  const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
+  const { labels, components } = labelComponents(on, width, height, 8);
+  if (!components.length) return { mask: new Uint8Array(mask.length), pieces: 0 };
+  const largest = components.reduce((a, b) => (b.pixels > a.pixels ? b : a));
+  const minPiecePixels = Math.max(16, Math.floor(largest.pixels * 0.005));
+  const significant = components.filter(c => c.pixels >= minPiecePixels);
+  const pieces = significant.length;
+  if (pieces < 1 || pieces > maxPieces) {
+    return { mask: new Uint8Array(mask.length), pieces };
+  }
+  const keep = new Set(significant.map(c => c.id));
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < out.length; i++) if (keep.has(labels[i]!)) out[i] = 255;
+  const holes = labelComponents(Uint8Array.from(out, v => (v ? 0 : 1)), width, height, 4);
+  const pinhole = Math.max(4, largest.pixels * 0.002);
+  const small = new Set(holes.components.filter(c => !c.touchesFrame && c.pixels <= pinhole).map(c => c.id));
+  if (small.size) for (let i = 0; i < out.length; i++) if (!out[i] && small.has(holes.labels[i]!)) out[i] = 255;
+  return { mask: out, pieces };
+}
+
+/**
+ * Independent host admission gate for a `post-subject` `subject-mask` capability.
+ * Enforces piece bounds (`1..16`), coverage (`0.005..0.80`), photographic edge agreement (`>= 0.85`),
+ * no frame contact (`<= 0.02` unless anchored), and no person/animal overlap (`<= 0.30`).
+ */
+export function assessCapabilitySubjectMatte(
+  working: { readonly width: number; readonly height: number; readonly data: Uint8Array },
+  alpha: Uint8Array,
+  options: {
+    readonly pieces?: number;
+    readonly maxPieces?: number;
+    readonly anchorClipped?: boolean;
+    readonly excluded?: readonly Uint8Array[];
+  } = {},
+): { readonly measures: SubjectMatteMeasures; readonly reason: string | null } {
+  const { width, height } = working;
+  const n = width * height;
+  const maxPieces = Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, options.maxPieces ?? CAPABILITY_MAX_PRODUCT_SET_PIECES));
+  const on = Uint8Array.from(alpha, v => (v >= 128 ? 1 : 0));
+  let area = 0;
+  for (let i = 0; i < n; i++) area += on[i]!;
+  const pieces = options.pieces ?? consolidateCapabilitySubjectMatte(alpha, width, height, maxPieces).pieces;
+  const coverage = n > 0 ? area / n : 0;
+  const frameContact = measureMaxSourceEdgeContact(alpha, { width, height });
+  const agreement = area > 0 ? edgeAgreement(working, on) : 0;
+  const excludedOverlap = Math.max(0, ...(options.excluded ?? []).map(mask => subjectMaskOverlap(alpha, mask).inside));
+  const clippedSides = options.anchorClipped && options.excluded !== undefined
+    ? Object.values(measureSourceEdgeContacts(alpha, working)).filter(contact => contact > METHOD_CLIPPED_CONTACT).length
+    : 0;
+  const canAnchor = clippedSides >= 1 && clippedSides <= 2 && excludedOverlap === 0;
+  const limits = SUBJECT_MATTE_ADMISSION;
+  const reason = pieces < 1 ? 'no-subject'
+    : pieces > maxPieces ? 'split-subject'
+    : coverage < CAPABILITY_SUBJECT_MIN_COVERAGE || coverage > limits.maximumCoverage ? 'implausible-subject-size'
+    : frameContact > CAPABILITY_SUBJECT_MAX_FRAME_CONTACT && !canAnchor ? 'cropped-at-source-frame'
+    : excludedOverlap > limits.maximumExcludedOverlap ? 'person-or-animal'
+    : agreement < limits.minimumEdgeAgreement ? 'edge-disagreement' : null;
+  return {
+    measures: {
+      pieces,
+      coverage,
+      frameContact,
+      edgeAgreement: agreement,
+      classicalOverlap: null,
+      classicalCoverage: null,
+      excludedOverlap,
+    },
+    reason,
+  };
 }
 
 /** A deterministic admission score above the runner's floor, rising with how well the contour sits on photographic edges. */

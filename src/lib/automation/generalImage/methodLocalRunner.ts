@@ -27,15 +27,21 @@ import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResul
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import { localMethodCatalog } from './methodLocalCatalog';
 import {
+  admittedMatteConfidence,
   applyApprovedMarginMarks,
   applyCapabilityExclusionMask,
+  assessCapabilitySubjectMatte,
+  CAPABILITY_MAX_PRODUCT_SET_PIECES,
+  CAPABILITY_SUBJECT_ROUTE,
   clearMarkFromAlpha,
+  consolidateCapabilitySubjectMatte,
   decodeApprovedMarginMarkSpecs,
   decodeReplacementMarkSpec,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   localMethodWorkingSource,
   methodRequiresSubject,
+  resampleAlphaArea,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type LocalMethodMarkEvidence,
@@ -727,8 +733,65 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     }
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
-    const subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, frame?.edgeClipped === 'anchor-flush') : null;
-    if (subject) { const { alpha: _alpha, ...summary } = subject; receipt = { ...receipt, subject: summary }; }
+    const anchorClipped = frame?.edgeClipped === 'anchor-flush';
+    let subject = requiresSubject ? deriveLocalSubjectEvidence(cleanSource, admitted, anchorClipped) : null;
+
+    // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
+    // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
+    const postSubjectCap = boundCapabilities.find(cap => cap.stage === 'post-subject' && cap.outputKind === 'subject-mask');
+    if (requiresSubject && postSubjectCap && subject?.route !== CAPABILITY_SUBJECT_ROUTE) {
+      const personRefused = subject?.reason?.includes('person-or-animal') === true;
+      if (!personRefused) {
+        const exec = await executeBoundCapability(postSubjectCap, cleanSource);
+        if (!exec.ok) return refuse(exec.reason);
+        if (exec.result.kind !== 'subject-mask') return refuse('capability-output-invalid');
+        if (exec.result.nonZeroPixels > 0) {
+          const consolidated = consolidateCapabilitySubjectMatte(
+            exec.result.mask,
+            source.width,
+            source.height,
+            CAPABILITY_MAX_PRODUCT_SET_PIECES,
+          );
+          const capWorking = localMethodWorkingSource(cleanSource);
+          const workingCapMask = resampleAlphaArea(
+            consolidated.mask,
+            source.width,
+            source.height,
+            capWorking.width,
+            capWorking.height,
+          );
+          const assessed = assessCapabilitySubjectMatte(capWorking, workingCapMask, {
+            pieces: consolidated.pieces,
+            maxPieces: CAPABILITY_MAX_PRODUCT_SET_PIECES,
+            anchorClipped,
+          });
+          if (assessed.reason) {
+            receipt = {
+              ...receipt,
+              subject: {
+                confidence: 0,
+                reason: `capability-subject-mask:${assessed.reason}`,
+                route: CAPABILITY_SUBJECT_ROUTE,
+                borderContact: assessed.measures.frameContact,
+              },
+            };
+            return refuse(`capability-subject-mask:${assessed.reason}`);
+          }
+          subject = {
+            alpha: consolidated.mask,
+            confidence: admittedMatteConfidence(assessed.measures),
+            reason: null,
+            route: CAPABILITY_SUBJECT_ROUTE,
+            borderContact: assessed.measures.frameContact,
+            allowedPieces: consolidated.pieces,
+          };
+        }
+      }
+    }
+    if (subject) {
+      const { alpha: _alpha, allowedPieces: _allowedPieces, ...summary } = subject;
+      receipt = { ...receipt, subject: summary };
+    }
     if (requiresSubject && !subject?.alpha) return refuse(subject?.reason ?? 'subject-evidence-unavailable');
     if (validatedMark.mark && !validatedMark.mark.onPlainBackground) return refuse('mark-not-on-plain-background');
     for (const helper of artifact.helpers) {
@@ -749,7 +812,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       const corners = checkSourceCornerZonesEmpty((marginTextOutcome.marginTextLeftOut || capExclusionMask !== null) ? cleanSource : source, mask);
       if (!corners.empty) return refuse('logo-uncertain');
     }
-    const maxMainPieces = subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour' ? 2 : 1;
+    const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE
+      ? Math.max(1, Math.min(CAPABILITY_MAX_PRODUCT_SET_PIECES, subject.allowedPieces ?? 1))
+      : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour'
+        ? 2
+        : 1;
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
