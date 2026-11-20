@@ -238,7 +238,6 @@ function isRetryablePreImageUpstreamFailure(classified: GeneralImageImageService
   if (classified.receipt?.usage !== undefined) return false;
   if (classified.receipt?.costStatus === 'actual') return false;
   if (classified.receipt?.costStatus === 'reported' && classified.receipt.usageStatus !== 'not-billed-provider-docs') return false;
-  if (classified.kind !== 'unknown' && classified.kind !== 'invalid') return false;
   if (
     classified.diagnostic !== undefined
     && classified.diagnostic.reason !== 'response-envelope'
@@ -246,7 +245,13 @@ function isRetryablePreImageUpstreamFailure(classified: GeneralImageImageService
   ) {
     return false;
   }
-  if (classified.receipt?.usageStatus === 'not-billed-provider-docs' || classified.receipt?.usageStatus === 'estimated-failed-no-image') {
+  if (classified.receipt?.usageStatus === 'not-billed-provider-docs') {
+    // Provider-documented $0 pre-image failures (HTTP 400 or 5xx, no usage, no local refusal reason) retry once
+    // unless the failure kind blocks the provider or signals a content refusal.
+    return classified.kind === 'unknown' || classified.kind === 'invalid' || classified.kind === 'input' || classified.kind === 'rate';
+  }
+  if (classified.kind !== 'unknown' && classified.kind !== 'invalid') return false;
+  if (classified.receipt?.usageStatus === 'estimated-failed-no-image') {
     return true;
   }
   return classified.kind === 'unknown' && classified.diagnostic === undefined;

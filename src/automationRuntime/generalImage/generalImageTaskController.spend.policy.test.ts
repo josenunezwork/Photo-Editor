@@ -2528,4 +2528,116 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }
     }
   });
+
+  it('retries a chain image-edit once on a not-billed pre-image upstream failure (both HTTP 5xx and HTTP 400) on the same targetRegionId', async () => {
+    for (const kind of ['unknown', 'input'] as const) {
+      const f = makeTaskFixture({ criticVerdict: 'accept' });
+      const checkpointSha256 = 'c'.repeat(64);
+      const regionCapabilities = [{
+        modelId: 'sam-3.1',
+        name: 'SAM 3.1',
+        checkpointSha256,
+        promptKinds: ['text', 'geometric'] as const,
+        scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
+      }];
+      vi.mocked(f.worker.status).mockResolvedValue({
+        ...(await f.worker.status(new AbortController().signal)),
+        regionCapabilities,
+      });
+      const sha256Hex = async (bytes: Uint8Array) => {
+        const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      };
+      const sourceSha = await sha256Hex(decodeGeneralImagePixels(sourceAsset)!);
+      const alpha = new Uint8Array(sourceAsset.width * sourceAsset.height);
+      alpha.fill(255, 0, sourceAsset.width);
+      const alpha8Base64 = btoa(String.fromCharCode(...alpha));
+      const maskSha = await sha256Hex(alpha);
+      f.worker.region = vi.fn();
+      f.worker.regionChain = vi.fn(async (req) => ({
+        attemptedSteps: 1,
+        regions: [{
+          version: 1,
+          id: 'region_1_1',
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          sourceAssetId: 'source',
+          sourceSha256: sourceSha,
+          width: sourceAsset.width,
+          height: sourceAsset.height,
+          bounds: { x: 0, y: 0, width: sourceAsset.width, height: 1 },
+          coverage: 0.5,
+          parentIds: [],
+          overlayPreviewId: null,
+          modelId: 'sam-3.1',
+          checkpointSha256,
+          score: 0.9,
+          scoreKind: 'detector-confidence' as const,
+          provenance: 'model' as const,
+          maskSha256: maskSha,
+          alpha8Base64,
+        }],
+        evictedRegionIds: [],
+        targetRegionId: 'region_1_1',
+        feedback: 'Region chain completed.',
+      }));
+      vi.mocked(f.worker.propose).mockImplementation(async request => {
+        if (request.role === 'critic') {
+          return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Clean.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'chain',
+          steps: [{
+            id: '$1',
+            operation: { kind: 'segment', modelId: 'sam-3.1', sourceAssetId: 'source', prompt: { kind: 'text', text: 'red promotional text', exemplarBox: null } },
+            minCoverage: 0.01,
+            maxCoverage: 0.5,
+            minScore: 0.3,
+            scoreKind: 'detector-confidence',
+          }],
+          edit: { stepId: '$1', prompt: 'LOCAL EDIT: Remove the red promotional text.', requirementIds: ['req-1'] },
+          explanation: 'Segment overlay text and remove it in one chain.',
+        });
+      });
+      let calls = 0;
+      vi.mocked(f.worker.imageEdit).mockImplementation(async req => {
+        expect(req.targetRegionId).toBe('region_1_1');
+        calls += 1;
+        if (calls === 1) {
+          throw new GeneralImageImageServiceError(kind, 'sent', undefined, undefined, {
+            chargedMicros: 0,
+            costStatus: 'reported',
+            reservedMicros: 1_500_000,
+            usageStatus: 'not-billed-provider-docs',
+          });
+        }
+        return {
+          pixels: editedPixels(25),
+          summary: 'Recovered chain draft',
+          measurements: {},
+          chargedMicros: 49_000,
+          costStatus: 'actual' as const,
+          reservedMicros: 1_500_000,
+        };
+      });
+      try {
+        await f.controller.start({
+          goal: 'Remove the red promotional text.',
+          assets: [sourceAsset],
+          binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+          sourceKey: 'src-1',
+          sharePreviews: true,
+          maxImageCostMicros: 4_500_000,
+          maxModelCostMicros: 5_000_000,
+        });
+        const snap = f.controller.getSnapshot();
+        expect(snap.phase).toBe('ready');
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+        expect(snap.imageCostMicros).toBe(49_000);
+        expect(snap.journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(true);
+      } finally {
+        f.controller.dispose();
+      }
+    }
+  });
 });

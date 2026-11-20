@@ -229,3 +229,42 @@ it('permits one retry of a region-chain image-edit after a pre-image upstream fa
   expect((await call('image-edit', edit)).status).toBe(422);
   expect(backend.imageEdit).toHaveBeenCalledTimes(2);
 });
+
+it('permits one retry of a region-chain image-edit after a not-billed HTTP 400 pre-image upstream failure', async () => {
+  const { backend, call, turn } = await setup(chain());
+  expect((await turn()).status).toBe(200);
+  const chainRes = await call('region-chain', chainRequest);
+  expect(chainRes.status).toBe(200);
+  const local = parseGeneralImageRegionChainResult(await chainRes.json());
+  const edit = { ...imageRequest, targetRegionId: local?.targetRegionId };
+
+  let attempts = 0;
+  backend.imageEdit.mockImplementation(async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      const receipt = { chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: context.maxImageCostMicros, usageStatus: 'not-billed-provider-docs' as const };
+      throw attachAdapterSettlementEvidence(
+        new ImageServiceFailure('input', 'sent', 'The image service could not complete the request.', undefined, undefined, receipt),
+        { quoteMicros: context.maxImageCostMicros, failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, invalidUsageFlag: false },
+      );
+    }
+    return {
+      pixels: encodeGeneralImagePixels(8, 8, new Uint8Array(photo.length).fill(255))!,
+      summary: 'Recovered fixture result', measurements: {}, chargedMicros: context.maxImageCostMicros, costStatus: 'upper-bound',
+    };
+  });
+
+  const first = await call('image-edit', edit);
+  expect(first.status).toBe(422);
+  expect(await first.json()).toMatchObject({
+    code: 'image-service-failed',
+    kind: 'input',
+    dispatch: 'sent',
+    receipt: { chargedMicros: 0, costStatus: 'reported', usageStatus: 'not-billed-provider-docs' },
+  });
+
+  const retry = await call('image-edit', edit);
+  expect(retry.status).toBe(200);
+  expect((await call('image-edit', edit)).status).toBe(422);
+  expect(backend.imageEdit).toHaveBeenCalledTimes(2);
+});

@@ -3109,18 +3109,37 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           && failure.dispatch === 'sent'
           && failure.reason === undefined
           && callOutcome.receipt.usage === undefined
-          && (failure.kind === 'unknown' || failure.kind === 'invalid')
           && (
-            callOutcome.receipt.usageStatus === 'not-billed-provider-docs'
-            || callOutcome.receipt.usageStatus === 'estimated-failed-no-image'
-            || (failure.kind === 'unknown' && failure.diagnostic === undefined)
+            failure.diagnostic === undefined
+            || failure.diagnostic.reason === 'response-envelope'
+            || failure.diagnostic.reason === 'image-count'
+          )
+          && (
+            (
+              callOutcome.receipt.usageStatus === 'not-billed-provider-docs'
+              && (failure.kind === 'unknown' || failure.kind === 'invalid' || failure.kind === 'input' || failure.kind === 'rate')
+            )
+            || (
+              (failure.kind === 'unknown' || failure.kind === 'invalid')
+              && (
+                callOutcome.receipt.usageStatus === 'estimated-failed-no-image'
+                || (failure.kind === 'unknown' && failure.diagnostic === undefined)
+              )
+            )
           );
         if (retryablePreImageChainFailure && grant.regionChain) {
           // Keep the region-chain edit target open for at most one automatic retry after a pre-image upstream failure.
           grant.regionChain.targetRegionId = priorRegionChainTargetId;
           grant.regionChainRetried = true;
         }
-        const settledReceipt = callOutcome.kind === 'failed-settled' && failure.receipt ? callOutcome.receipt : undefined;
+        const settledReceipt = callOutcome.kind === 'failed-settled'
+          && (
+            failure.receipt
+            || callOutcome.receipt.usageStatus === 'not-billed-provider-docs'
+            || callOutcome.receipt.usageStatus === 'estimated-failed-no-image'
+          )
+          ? callOutcome.receipt
+          : undefined;
         spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
