@@ -100,6 +100,34 @@ export async function requireCurrentProjectLook(
   }
 }
 
+/**
+ * Reports whether a job's look version carries saved capabilities whose proof, runtime, source,
+ * or binding digest has been superseded by a newer saved version of the same look.
+ */
+export function methodCapabilityBindingsSuperseded(
+  jobVersion: GeneralImageMethodVersion,
+  latestVersion: GeneralImageMethodVersion | null | undefined,
+): boolean {
+  if (!latestVersion || jobVersion.methodId !== latestVersion.methodId) return false;
+  if (jobVersion.definition.schema !== 'general-image-method-v6'
+    || latestVersion.definition.schema !== 'general-image-method-v6') return false;
+  const jobCaps = jobVersion.definition.artifact.capabilities;
+  if (!jobCaps?.length) return false;
+  if (latestVersion.version < jobVersion.version) return false;
+  if (latestVersion.version === jobVersion.version && latestVersion.contentDigest === jobVersion.contentDigest) return false;
+  const latestCaps = latestVersion.definition.artifact.capabilities ?? [];
+  if (latestCaps.length !== jobCaps.length) return true;
+  const latestById = new Map(latestCaps.map(cap => [cap.capabilityId, cap] as const));
+  return jobCaps.some(cap => {
+    const current = latestById.get(cap.capabilityId);
+    return !current
+      || current.proofDigest !== cap.proofDigest
+      || current.runtimeDigest !== cap.runtimeDigest
+      || current.sourceDigest !== cap.sourceDigest
+      || current.contentDigest !== cap.contentDigest;
+  });
+}
+
 export async function createProjectMethodSubmission(request: ProjectMethodEnqueueRequest): Promise<AutomationJobSubmission> {
   // Capture before any digest yields: later catalog or selection edits cannot change this invocation.
   const versionJson = methodJobJson(request.version), proofJson = methodJobJson(request.proof);
