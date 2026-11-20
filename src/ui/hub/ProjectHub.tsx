@@ -21,7 +21,7 @@ import { Tooltip } from '@/ui/primitives';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
-import { readProjectGridView, writeProjectGridView } from '@/ui/projects/projectGridViewState';
+import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -282,13 +282,13 @@ export function ProjectHub(props: ProjectHubProps) {
       ? CSS.escape(hubProjectId)
       : hubProjectId.replace(/["\\]/g, '\\$&');
     const findDetailPane = () => hubRootRef.current?.querySelector<HTMLElement>(`[data-project-detail="${escapedProjectId}"]`) ?? null;
-    const savedScroll = readProjectGridView(hubProjectId).scrollTop;
+    const savedScroll = readProjectGridScrollTop(hubProjectId);
     const pane = findDetailPane();
     if (pane && savedScroll > 0) pane.scrollTop = savedScroll;
     return () => {
       const departing = findDetailPane();
       if (departing && Number.isFinite(departing.scrollTop)) {
-        writeProjectGridView(hubProjectId, { scrollTop: departing.scrollTop });
+        writeProjectGridScrollTop(hubProjectId, departing.scrollTop);
       }
     };
   }, [hubProjectId, hubSection]);

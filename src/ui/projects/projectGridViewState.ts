@@ -1,4 +1,5 @@
 import type { DocumentSortOrder } from './browserModel';
+import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
 export interface ProjectGridViewState {
@@ -14,7 +15,7 @@ export interface ProjectGridViewState {
   groupByProduct: boolean;
   dismissedNewLookPhotos?: string;
 }
-const PREFIX = 'gimpshop.projectGrid.v1:';
+const PREFIX = PROJECT_GRID_VIEW_STORAGE_PREFIX;
 const defaults = (): ProjectGridViewState => ({ query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false,
   sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false, groupByProduct: false });
 

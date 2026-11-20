@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
+import { readProjectGridScrollTop, writeProjectGridScrollTop } from './projectGridScrollState';
 import {
   PROJECT_GRID_REASON_HEIGHT, estimatedProjectGridTileHeight, gridArrowIndex, isMostlySquareProject, projectGridColumns, projectGridLayout, projectGridRange,
   projectGridVisibleRange, readProjectGridView, writeProjectGridView,
@@ -16,6 +17,20 @@ describe('project grid view preferences', () => {
     writeProjectGridView('a', { square: false });
     expect(readProjectGridView('a')).toMatchObject({ square: false, squareExplicit: true });
     expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0, groupByProduct: false });
+  });
+  it('reads and updates scrollTop via the boot-safe helper without clobbering other view fields', () => {
+    writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 120 });
+    expect(readProjectGridScrollTop('a')).toBe(120);
+    writeProjectGridScrollTop('a', 480);
+    expect(readProjectGridScrollTop('a')).toBe(480);
+    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 480 });
+    writeProjectGridScrollTop('fresh', 250);
+    expect(readProjectGridScrollTop('fresh')).toBe(250);
+    expect(readProjectGridView('fresh')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', scrollTop: 250 });
+    localStorage.setItem('gimpshop.projectGrid.v1:broken', '{');
+    expect(readProjectGridScrollTop('broken')).toBe(0);
+    writeProjectGridScrollTop('broken', -10);
+    expect(readProjectGridScrollTop('broken')).toBe(0);
   });
   it('detects mostly-square catalogues at the 60% threshold', () => {
     expect(isMostlySquareProject([])).toBe(false);
