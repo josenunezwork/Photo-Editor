@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 const BUTTON = 'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded border border-border bg-input text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
+const ACTIVE_BUTTON = 'focus-ring inline-flex h-8 shrink-0 items-center justify-center rounded border border-accent bg-accent-surface text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 
 export function ProjectGridViewControls({
   size,
@@ -23,6 +24,20 @@ export function ProjectGridViewControls({
 }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return <>
+    {onGroupByProductChange ? (
+      <Tooltip content={COPY.groupByProduct} side="bottom">
+        <button
+          aria-pressed={groupByProduct}
+          className={(groupByProduct ? ACTIVE_BUTTON : BUTTON) + ' gap-1.5 px-2.5'}
+          data-project-group-toggle="true"
+          onClick={() => onGroupByProductChange(!groupByProduct)}
+          type="button"
+        >
+          <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
+          {COPY.byProduct}
+        </button>
+      </Tooltip>
+    ) : null}
     <Popover.Root>
       <Popover.Trigger asChild>
         <button className={BUTTON + ' gap-1.5 px-2.5'} type="button">

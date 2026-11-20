@@ -628,7 +628,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   };
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveWork);
   const grid = useProjectGridInteraction({
-    projectId: project.id, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
+    projectId: project.id, documents: project.documents, shown: visibleDocuments, reset: photoQuery.resetVersion, renameOpen: photoRename.open,
     reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     select: selection.selectOnly, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
@@ -2310,6 +2310,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       ) : grid.scope.groupByProduct ? (
         <Suspense fallback={null}>
           <ProjectProductFamiliesGrid
+            lookStates={photoLookStates}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;
@@ -2357,6 +2358,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
+            const lookState = photoLookStates.get(ref.id) ?? 'none';
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
@@ -2380,7 +2382,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
                 selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={grid.tabStopId === ref.id}
                 working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
-                triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={edited} edits={edits} detailsOpen={detailsOpen}
+                triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
+                edits={edits} lookState={lookState} detailsOpen={detailsOpen}
                 showProductSlot={hasProductMatches}
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">

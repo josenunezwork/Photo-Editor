@@ -10,12 +10,30 @@ export interface ProjectGridViewState {
   scrollTop: number;
   size: number;
   square: boolean;
+  squareExplicit?: boolean;
   groupByProduct: boolean;
   dismissedNewLookPhotos?: string;
 }
 const PREFIX = 'gimpshop.projectGrid.v1:';
 const defaults = (): ProjectGridViewState => ({ query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false,
   sort: 'added', selected: [], selectionMode: false, scrollTop: 0, size: 1, square: false, groupByProduct: false });
+
+/** True when at least 60% of valid-dimension photos are roughly square (0.9 <= w / h <= 1.1). */
+export function isMostlySquareProject(
+  photos: readonly { readonly width: number; readonly height: number }[],
+): boolean {
+  let valid = 0;
+  let squareCount = 0;
+  for (const photo of photos) {
+    if (!Number.isFinite(photo.width) || !Number.isFinite(photo.height) || photo.width <= 0 || photo.height <= 0) {
+      continue;
+    }
+    valid += 1;
+    const aspect = photo.width / photo.height;
+    if (aspect >= 0.9 && aspect <= 1.1) squareCount += 1;
+  }
+  return valid > 0 && squareCount / valid >= 0.6;
+}
 
 /** This projection contains local view preferences only, never file handles or image bytes. */
 export function readProjectGridView(projectId: string): ProjectGridViewState {
@@ -30,6 +48,8 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
     if (saved.size === 0 || saved.size === 1 || saved.size === 2) state.size = saved.size;
     if (typeof saved.dismissedNewLookPhotos === 'string' && /^[0-9a-f]{64}$/.test(saved.dismissedNewLookPhotos)) state.dismissedNewLookPhotos = saved.dismissedNewLookPhotos;
     for (const key of ['expanded', 'square', 'selectionMode', 'groupByProduct'] as const) if (typeof saved[key] === 'boolean') state[key] = saved[key];
+    if (typeof saved.squareExplicit === 'boolean') state.squareExplicit = saved.squareExplicit;
+    else if (saved.square === true) state.squareExplicit = true;
     if (saved.query && typeof saved.query === 'object') {
       const query = saved.query as Record<string, unknown>;
       for (const key of Object.keys(state.query) as (keyof ProjectPhotoQuery)[]) {
@@ -51,7 +71,13 @@ export function readProjectGridView(projectId: string): ProjectGridViewState {
 }
 
 export function writeProjectGridView(projectId: string, patch: Partial<ProjectGridViewState>): void {
-  try { localStorage.setItem(PREFIX + projectId, JSON.stringify({ ...readProjectGridView(projectId), ...patch })); }
+  try {
+    const next: ProjectGridViewState = { ...readProjectGridView(projectId), ...patch };
+    if ('square' in patch && typeof patch.square === 'boolean' && patch.squareExplicit === undefined) {
+      next.squareExplicit = true;
+    }
+    localStorage.setItem(PREFIX + projectId, JSON.stringify(next));
+  }
   catch { /* Browsing remains available when the local preference quota is full. */ }
 }
 

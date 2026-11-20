@@ -16,6 +16,11 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { shortenName } from '@/lib/shell/copyFormat';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -179,7 +184,7 @@ beforeEach(() => {
 describe('Project Detail view controls', () => {
   it('keeps thumbnail settings behind View and restores them on return', async () => {
     const user = userEvent.setup();
-    const shown = project();
+    const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
     const current = renderDetail(shown);
     expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: PROJECT_GRID_COPY.square })).toBeNull();
@@ -1412,4 +1417,94 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
   dropOnDetail('project-1');
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   expect(showToast).not.toHaveBeenCalled();
+});
+
+it('shows per-photo look state pills, compact dimensions, middle-truncated titles, auto-square, and the direct By Product toggle', async () => {
+  const docs: LibraryDocumentRef[] = [
+    {
+      ...versionedDocument(),
+      id: 'p-kept',
+      title: '63-S-54368TN-standard-metal-locker_f2',
+      width: 1000,
+      height: 1000,
+      source: { kind: 'snapshot', tileDocumentId: 'head-kept', fidelity: 'editable' },
+    },
+    {
+      ...versionedDocument(),
+      id: 'p-ready',
+      title: '63-S-54368TN-standard-metal-locker_f3',
+      width: 1000,
+      height: 1000,
+      versions: [],
+      source: { kind: 'snapshot', tileDocumentId: 'head-ready', fidelity: 'editable' },
+    },
+    {
+      ...versionedDocument(),
+      id: 'p-check',
+      title: '67-band-room-installation',
+      width: 525,
+      height: 639,
+      versions: [],
+      source: { kind: 'snapshot', tileDocumentId: 'head-check', fidelity: 'editable' },
+    },
+  ];
+  const shown = project('project-1', docs);
+  const job = {
+    id: 'look-job-1',
+    status: 'succeeded',
+    updatedAt: 200,
+    plan: {
+      kind: PROJECT_METHOD_JOB_KIND,
+      recipeId: 'look-1',
+      recipeVersion: 1,
+      target: { kind: 'project', projectId: shown.id },
+      projectMethod: {
+        projectCreatedAt: shown.createdAt,
+        targets: docs.map(doc => ({ documentRefId: doc.id })),
+      },
+    },
+  } as unknown as AutomationJobRecord;
+  const items = [
+    { ordinal: 0, documentRefId: 'p-kept', status: 'succeeded', startedAt: 150, methodKeep: { state: 'kept', publication: { headTileDocumentId: 'head-kept' } } },
+    { ordinal: 1, documentRefId: 'p-ready', status: 'succeeded', startedAt: 150, methodResult: { resultId: 'res-ready' } },
+    { ordinal: 2, documentRefId: 'p-check', status: 'skipped', startedAt: 150, error: { code: 'needs-check', message: 'Needs review' } },
+  ] as unknown as AutomationJobItem[];
+  const listItemsSpy = vi.spyOn(automationJobsDatabase, 'listItems').mockResolvedValue({ items, corruptCount: 0 });
+  useAutomationJobsStore.setState({ jobs: [job] });
+  useLibraryStore.setState({ projects: [shown] });
+
+  try {
+    const view = renderDetail(shown);
+    await waitFor(() => {
+      expect(document.querySelector('[data-project-doc-tile="p-kept"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
+      expect(document.querySelector('[data-project-doc-tile="p-ready"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+      expect(document.querySelector('[data-project-doc-tile="p-check"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
+    });
+
+    // Look-kept tile replaces V<n> with the Kept pill while showing compact pixel dimensions.
+    expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000');
+    expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639');
+    const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
+    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 26));
+    expect(keptTitle.textContent).toContain('_f2');
+
+    // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).
+    const firstTileFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
+    expect(firstTileFrame.style.aspectRatio).toBe('1 / 1');
+
+    // Direct By Product toggle sits in the filter bar beside View.
+    const byProduct = screen.getByRole('button', { name: PROJECT_GRID_COPY.byProduct });
+    expect(byProduct.getAttribute('data-project-group-toggle')).toBe('true');
+    expect(byProduct.getAttribute('aria-pressed')).toBe('false');
+
+    // Explicit user preference overrides auto-square.
+    view.unmount();
+    writeProjectGridView(shown.id, { square: false });
+    renderDetail(shown);
+    const overriddenFrame = document.querySelector<HTMLElement>('[data-project-doc-tile="p-kept"] > div')!;
+    expect(overriddenFrame.style.aspectRatio).toBe('');
+  } finally {
+    listItemsSpy.mockRestore();
+    useAutomationJobsStore.setState({ jobs: [] });
+  }
 });

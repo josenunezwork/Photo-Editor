@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import {
-  PROJECT_GRID_REASON_HEIGHT, estimatedProjectGridTileHeight, gridArrowIndex, projectGridColumns, projectGridLayout, projectGridRange,
+  PROJECT_GRID_REASON_HEIGHT, estimatedProjectGridTileHeight, gridArrowIndex, isMostlySquareProject, projectGridColumns, projectGridLayout, projectGridRange,
   projectGridVisibleRange, readProjectGridView, writeProjectGridView,
 } from './projectGridViewState';
 
@@ -10,9 +10,29 @@ describe('project grid view preferences', () => {
   beforeEach(() => localStorage.clear());
   it('retains criteria, sort, selection, scroll and tile preferences independently per project', () => {
     writeProjectGridView('a', { query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450 });
+    expect(readProjectGridView('a').squareExplicit).toBeUndefined();
     writeProjectGridView('a', { square: true, groupByProduct: true, size: 2 });
-    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, groupByProduct: true, size: 2 });
+    expect(readProjectGridView('a')).toMatchObject({ query: { title: 'Spring', flag: 'pick' }, sort: 'rating', selected: ['photo-2'], scrollTop: 450, square: true, squareExplicit: true, groupByProduct: true, size: 2 });
+    writeProjectGridView('a', { square: false });
+    expect(readProjectGridView('a')).toMatchObject({ square: false, squareExplicit: true });
     expect(readProjectGridView('b')).toMatchObject({ query: EMPTY_PROJECT_PHOTO_QUERY, sort: 'added', selected: [], scrollTop: 0, groupByProduct: false });
+  });
+  it('detects mostly-square catalogues at the 60% threshold', () => {
+    expect(isMostlySquareProject([])).toBe(false);
+    expect(isMostlySquareProject([
+      { width: 1000, height: 1000 },
+      { width: 320, height: 320 },
+      { width: 1000, height: 950 },
+      { width: 525, height: 639 },
+      { width: 800, height: 528 },
+    ])).toBe(true);
+    expect(isMostlySquareProject([
+      { width: 1000, height: 1000 },
+      { width: 1000, height: 1000 },
+      { width: 525, height: 639 },
+      { width: 800, height: 528 },
+      { width: 4000, height: 3000 },
+    ])).toBe(false);
   });
   it('rejects broken or unbounded saved preferences', () => {
     localStorage.setItem('gimpshop.projectGrid.v1:a', '{');
