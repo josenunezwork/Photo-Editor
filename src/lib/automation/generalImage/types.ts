@@ -127,7 +127,7 @@ export interface GeneralImageRequirement extends GeneralImageRequirementInfo { r
 export type GeneralImagePublicationForm = 'overlay' | 'replacement';
 export interface GeneralImageExperimentDiagnostic {
   readonly stage: 'compile' | 'execute' | 'result' | 'runtime';
-  readonly code: 'syntax-error' | 'import-unavailable' | 'program-error' | 'invalid-result' | 'deadline' | 'resource-limit' | 'runtime-unavailable';
+  readonly code: 'syntax-error' | 'import-unavailable' | 'program-error' | 'invalid-result' | 'deadline' | 'resource-limit' | 'runtime-unavailable' | 'post-edit-unmix-requires-plates';
   readonly exceptionClass: 'SyntaxError' | 'ImportError' | 'ModuleNotFoundError' | 'NameError' | 'TypeError' | 'ValueError' | 'IndexError' | 'KeyError' | 'MemoryError' | 'OverflowError' | 'other' | null;
   readonly programLine: number | null;
 }
@@ -361,7 +361,14 @@ export interface GeneralImageImageUsage {
   readonly imageOutputTokens: number;
 }
 export type GeneralImageUsageStatus = 'unavailable' | 'estimated-failed-no-image' | 'not-billed-provider-docs';
-export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus'>;
+/** Bounded, sanitized upstream failure reason recorded on a not-billed receipt; never carries credentials or image bytes. */
+export interface GeneralImageUpstreamFailureReason {
+  readonly httpStatus?: number;
+  readonly finishReason?: string;
+  readonly blockReason?: string;
+  readonly message?: string;
+}
+export type GeneralImageImageReceipt = Pick<GeneralImageServiceResult, 'chargedMicros' | 'costStatus' | 'usage' | 'reservedMicros' | 'usageStatus'> & Readonly<{ readonly upstreamFailure?: GeneralImageUpstreamFailureReason }>;
 export interface GeneralImageServiceResult extends GeneralImageExperimentResult { /** The worker's deterministic check, present only when the request asked for it. */ readonly localCritic?: import('./localCriticTypes').GeneralImageLocalCriticReport; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly workingOutput?: GeneralImageWorkingOutputProof; readonly usageStatus?: GeneralImageUsageStatus; readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' | 'actual'; readonly usage?: GeneralImageImageUsage; readonly reservedMicros?: number; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
 /** Display-only progressive frame from an in-flight image edit; never a candidate, never keepable, never stored. */
 export interface GeneralImagePartialPreview { readonly index: number; readonly total: number; readonly pixels: GeneralImagePixels }
@@ -439,6 +446,7 @@ export interface GeneralImageSpendConflictReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }
 export interface GeneralImageSpendCallEntry {
@@ -455,6 +463,7 @@ export interface GeneralImageSpendCallEntry {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly overageMicros?: number;
   readonly settledAt?: number;
   readonly clearedAt?: number;
@@ -472,6 +481,7 @@ export interface GeneralImageSpendUnmatchedReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }
 export interface GeneralImageSpendLedgerSnapshot {

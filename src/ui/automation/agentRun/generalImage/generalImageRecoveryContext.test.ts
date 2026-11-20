@@ -90,8 +90,8 @@ describe('closed host recovery guidance', () => {
 describe('refused model turn guidance', () => {
   it.each(GENERAL_IMAGE_MODEL_REFUSAL_CAUSES)('names the next step for %s once the task has stopped', cause => {
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'failed', modelRefusalCause: cause }, true)).toBe(COPY.guidance.modelRefusal[cause]);
-    // Without Try Again on offer, the two causes whose advice names it fall back to New Request.
-    const fresh = cause === 'provider-rate-limited' || cause === 'provider-unavailable' ? COPY.guidance.modelRefusalFresh[cause] : COPY.guidance.modelRefusal[cause];
+    // Without Try Again on offer, the retryable causes whose advice names it fall back to New Request.
+    const fresh = cause === 'provider-rate-limited' || cause === 'provider-unavailable' || cause === 'turn-deadline' ? COPY.guidance.modelRefusalFresh[cause] : COPY.guidance.modelRefusal[cause];
     for (const phase of ['failed', 'partial'] as const) expect(generalImageRecoveryGuidance({ ...recoveryView, phase, modelRefusalCause: cause })).toBe(fresh);
     if (fresh !== COPY.guidance.modelRefusal[cause]) expect(fresh).not.toContain('Try Again');
     expect(generalImageRecoveryGuidance({ ...recoveryView, phase: 'planning', modelRefusalCause: cause, canProceed: false })).toBeNull();

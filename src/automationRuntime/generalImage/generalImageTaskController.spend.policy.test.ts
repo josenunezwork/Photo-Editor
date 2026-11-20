@@ -2640,4 +2640,71 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }
     }
   });
+
+  it('surfaces not-billed upstream failure reasons in the receipt and planner tool feedback so the next attempt can change the prompt', async () => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    const maskBytes = new Uint8Array(sourceAsset.width * sourceAsset.height * 4);
+    for (let i = 0; i < sourceAsset.width; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
+    const maskAsset = { id: 'mask', name: 'Mask', role: 'mask' as const, ...encodeGeneralImagePixels(sourceAsset.width, sourceAsset.height, maskBytes)! };
+    const plannerFeedbacks: string[] = [];
+    vi.mocked(f.worker.propose).mockImplementation(async request => {
+      if (request.role === 'planner') {
+        plannerFeedbacks.push(request.feedback);
+        if (plannerFeedbacks.length === 1) {
+          return generalImageTestTurn(request, {
+            kind: 'image-edit',
+            prompt: 'Erase the red CUSTOM watermark across the mailbox.',
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            explanation: 'Attempt image edit.',
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'finish',
+          outcome: 'partial',
+          summary: 'Stopping after inspecting upstream refusal.',
+          unmet: ['req-1'],
+        });
+      }
+      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'ok', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+    });
+    const upstreamFailure = {
+      httpStatus: 400,
+      finishReason: 'CUSTOM',
+      blockReason: 'IMAGE_SAFETY',
+      message: 'Edit blocked due to watermark policy.',
+    };
+    vi.mocked(f.worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('input', 'sent', undefined, undefined, {
+      chargedMicros: 0,
+      costStatus: 'reported',
+      reservedMicros: 1_500_000,
+      usageStatus: 'not-billed-provider-docs',
+      upstreamFailure,
+    }));
+    try {
+      await f.controller.start({
+        goal: 'Remove the red promotional text.',
+        assets: [sourceAsset, maskAsset],
+        areaOrigin: 'person',
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1',
+        sharePreviews: true,
+        maxImageCostMicros: 4_500_000,
+        maxModelCostMicros: 5_000_000,
+      });
+      const snap = f.controller.getSnapshot();
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
+      expect(snap.imageCostMicros).toBe(0);
+      expect(snap.imageReceipts?.at(-1)?.upstreamFailure).toEqual(upstreamFailure);
+      expect(plannerFeedbacks).toHaveLength(2);
+      expect(plannerFeedbacks[1]).toContain('HTTP 400');
+      expect(plannerFeedbacks[1]).toContain('finishReason=CUSTOM');
+      expect(plannerFeedbacks[1]).toContain('blockReason=IMAGE_SAFETY');
+      expect(plannerFeedbacks[1]).toContain('Edit blocked due to watermark policy.');
+      expect(plannerFeedbacks[1]).toContain('Adjust the edit prompt');
+    } finally {
+      f.controller.dispose();
+    }
+  });
 });

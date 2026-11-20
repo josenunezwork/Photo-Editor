@@ -170,4 +170,63 @@ describe('relaxed accept', () => {
     // Best-effort ranking also prefers the clean earlier candidate over the later streak-flagged candidate.
     expect(pickId([clean, streaky], { streakFlagged: entry => entry.id === 'candidate-2' })).toBe('candidate-1');
   });
+
+  it('ranks a streak-flagged candidate below any gated candidate whose findings are only local (rim, edge), including introduced border-rim findings', () => {
+    const localRimMajor: GeneralImageQualityFinding = {
+      requirementId: 'req-1',
+      viewIds: ['v1'],
+      bbox: { x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
+      category: 'matte-edge',
+      sourceObservation: 'Clean locker door frame.',
+      candidateObservation: 'Inset grey border rim along the glass pane edge.',
+      origin: 'introduced',
+      disposition: 'defect',
+      severity: 'major',
+      confidence: 'high',
+      suggestedIntervention: 'local-compositing',
+    };
+    const localRimInherited: GeneralImageQualityFinding = {
+      ...localRimMajor,
+      origin: 'inherited',
+    };
+    const globalDamageMajor: GeneralImageQualityFinding = {
+      requirementId: 'req-1',
+      viewIds: ['v1'],
+      bbox: { x: 0.1, y: 0.1, width: 0.4, height: 0.4 },
+      category: 'geometry',
+      sourceObservation: 'Intact metal handle.',
+      candidateObservation: 'Missing handle and warped keypad.',
+      origin: 'introduced',
+      disposition: 'defect',
+      severity: 'major',
+      confidence: 'high',
+      suggestedIntervention: 'regenerate',
+    };
+
+    const glassRecessIntroducedRim = candidate(1, { pixels: changedInBox, findings: [localRimMajor] });
+    const glassRecessInheritedRim = candidate(1, { pixels: changedInBox, findings: [localRimInherited] });
+    const streakyMinor = candidate(2, { pixels: changedInBox, findings: [finding('minor')] });
+    const streakyFlag = (entry: GeneralImageCandidate) => entry.id === 'candidate-2';
+
+    // 1. Streak-flagged candidate with only a minor finding still ranks below an inherited major local-rim candidate.
+    expect(pickId([glassRecessInheritedRim, streakyMinor], { gate: pass, streakFlagged: streakyFlag })).toBe('candidate-1');
+    expect(pickId([streakyMinor, glassRecessInheritedRim], { gate: pass, streakFlagged: streakyFlag })).toBe('candidate-1');
+
+    // 2. Streak-flagged candidate ranks below a gated glass_recess candidate whose only finding is an introduced border-rim.
+    expect(pickId([glassRecessIntroducedRim, streakyMinor], { gate: pass, streakFlagged: streakyFlag })).toBe('candidate-1');
+    expect(pickId([streakyMinor, glassRecessIntroducedRim], { gate: pass, streakFlagged: streakyFlag })).toBe('candidate-1');
+
+    // 3. A candidate that fails the delivery gate is still never picked over the gated streak-flagged candidate.
+    expect(pickId([glassRecessIntroducedRim, streakyMinor], {
+      gate: entry => (entry.id === 'candidate-1' ? FAIL : pass),
+      streakFlagged: streakyFlag,
+    })).toBe('candidate-2');
+
+    // 4. A candidate with introduced structural/non-local damage remains ineligible even beside a streak-flagged candidate.
+    const damaged = candidate(1, { pixels: changedInBox, findings: [globalDamageMajor] });
+    expect(pickId([damaged, streakyMinor], { gate: pass, streakFlagged: streakyFlag })).toBe('candidate-2');
+
+    // 5. Without a streak-flagged candidate, introduced major rim findings stay excluded by the static artifact guard.
+    expect(pickId([glassRecessIntroducedRim], { gate: pass })).toBeNull();
+  });
 });

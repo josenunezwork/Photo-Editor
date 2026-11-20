@@ -41,6 +41,25 @@ const openFindings = (candidate: GeneralImageCandidate): readonly GeneralImageQu
   candidate.qualityEvidence?.findings.filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none') ?? [];
 const severe = (finding: GeneralImageQualityFinding) => finding.severity === 'critical' || finding.severity === 'major';
 
+const LOCAL_EDGE_OR_RIM_TEXT_RE = /\b(?:rim|rims|border|borders|edge|edges|fringe|fringes|halo|halos|outline|outlines|seam|seams|perimeter|bezel|inset|frame)\b/i;
+const GLOBAL_PATTERN_OR_DAMAGE_TEXT_RE = /\b(?:streak|streaks|haze|milky|fog|band|bands|banding|stripe|stripes|diagonal|repeated|repetitive|smear|blur|distort|missing|corrupt|warped|invented|hallucinat|deleted|removed\s+object|person|face|hardware|keypad|handle|lock)\b/i;
+
+/** True when a non-critical finding describes only a local rim, border, or edge issue rather than global streaks or structural damage. */
+export function isLocalEdgeOrRimFinding(finding: GeneralImageQualityFinding): boolean {
+  if (finding.severity === 'critical') return false;
+  const text = `${finding.candidateObservation} ${finding.sourceObservation}`;
+  if (GLOBAL_PATTERN_OR_DAMAGE_TEXT_RE.test(text)) return false;
+  if (finding.category === 'matte-edge') return true;
+  if (finding.suggestedIntervention === 'local-compositing' && LOCAL_EDGE_OR_RIM_TEXT_RE.test(text)) return true;
+  return (finding.category === 'lighting' || finding.category === 'contact' || finding.category === 'other')
+    && LOCAL_EDGE_OR_RIM_TEXT_RE.test(text);
+}
+
+/** True when every open finding on `candidate` is local (rim, border, or edge), or when no open finding exists. */
+export function hasOnlyLocalEdgeOrRimFindings(candidate: GeneralImageCandidate): boolean {
+  return openFindings(candidate).every(isLocalEdgeOrRimFinding);
+}
+
 /** Verified facts are read defensively: a candidate recorded before a fact existed simply passes it. */
 function failedFact(candidate: GeneralImageCandidate): boolean {
   const facts = candidate.verifiedFacts as Partial<GeneralImageVerifiedFacts> | undefined;
@@ -91,11 +110,17 @@ function verdictTier(candidate: GeneralImageCandidate, intentRevision: number, o
 export interface GeneralImageDeliveryRankOptions {
   /** True when the multi-pane glass streak check flags repeated diagonal streaks or uniform haze on this candidate. */
   readonly streakFlagged?: boolean;
+  /**
+   * When true (only alongside a streak-flagged candidate in best-effort selection), admits a non-streak-flagged
+   * candidate whose only static ineligibility is an introduced major local rim/edge finding so it outranks streaks.
+   */
+  readonly allowLocalEdgeOrRimIntroduced?: boolean;
 }
 
 /**
  * The delivery key, or null when the candidate is ineligible. The gate runs only once the static checks pass.
- * Key: [verdictTier, critical, major, introduced, regressed, streakFlagged, strong collateral boxes, open findings, finding area, -review order].
+ * A streak-flagged candidate drops to tier 5, below every non-streak-flagged gated candidate (tiers 0..4).
+ * Key: [effectiveTier, critical, major, introduced, regressed, streakFlagged, strong collateral boxes, open findings, finding area, -review order].
  */
 export function generalImageDeliveryRank(
   candidate: GeneralImageCandidate,
@@ -103,13 +128,21 @@ export function generalImageDeliveryRank(
   gate?: GeneralImageDeliveryGate | null,
   options?: GeneralImageDeliveryRankOptions,
 ): GeneralImageDeliveryRank | null {
-  if (generalImageDeliveryStaticIneligibility(candidate) !== null) return null;
+  const ineligibility = generalImageDeliveryStaticIneligibility(candidate);
+  if (ineligibility !== null) {
+    const localRimFallback = ineligibility === 'introduced-artifact'
+      && options?.allowLocalEdgeOrRimIntroduced === true
+      && options?.streakFlagged !== true
+      && hasOnlyLocalEdgeOrRimFindings(candidate);
+    if (!localRimFallback) return null;
+  }
   if (!generalImageDeliveryGateResult(candidate, gate).pass) return null;
   const open = openFindings(candidate);
   const count = (predicate: (finding: GeneralImageQualityFinding) => boolean) => open.filter(predicate).length;
   const area = open.reduce((sum, { bbox }) => sum + (Number.isFinite(bbox.width * bbox.height) ? bbox.width * bbox.height : 1), 0);
+  const effectiveTier = options?.streakFlagged === true ? 5 : verdictTier(candidate, intentRevision, open);
   return Object.freeze([
-    verdictTier(candidate, intentRevision, open),
+    effectiveTier,
     count(finding => finding.severity === 'critical'),
     count(finding => finding.severity === 'major'),
     count(finding => finding.origin === 'introduced'),
@@ -137,15 +170,41 @@ export function generalImageBestEffortPick(
   options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
 ): GeneralImageBestEffortPick | null {
   let best: GeneralImageBestEffortPick | null = null;
-  for (const candidate of candidates) {
-    if (generalImageDeliveryStaticIneligibility(candidate) !== null) continue;
+  const consider = (
+    currentBest: GeneralImageBestEffortPick | null,
+    candidate: GeneralImageCandidate,
+    allowLocalEdgeOrRimIntroduced: boolean,
+  ): GeneralImageBestEffortPick | null => {
+    const flagged = options.streakFlagged?.(candidate) === true;
+    const ineligibility = generalImageDeliveryStaticIneligibility(candidate);
+    if (ineligibility !== null) {
+      const localFallback = allowLocalEdgeOrRimIntroduced
+        && !flagged
+        && ineligibility === 'introduced-artifact'
+        && hasOnlyLocalEdgeOrRimFindings(candidate);
+      if (!localFallback) return currentBest;
+    }
     const gate = generalImageDeliveryGateResult(candidate, options.gate);
     const rank = generalImageDeliveryRank(candidate, intentRevision, gate, {
-      streakFlagged: options.streakFlagged?.(candidate) === true,
+      streakFlagged: flagged,
+      allowLocalEdgeOrRimIntroduced,
     });
-    if (rank === null) continue;
-    const order = best === null ? -1 : compareRanks(rank, best.rank);
-    if (best === null || order < 0 || order === 0 && candidate.id < best.candidate.id) best = Object.freeze({ candidate, rank, gate });
+    if (rank === null) return currentBest;
+    const order = currentBest === null ? -1 : compareRanks(rank, currentBest.rank);
+    if (currentBest === null || order < 0 || order === 0 && candidate.id < currentBest.candidate.id) {
+      return Object.freeze({ candidate, rank, gate });
+    }
+    return currentBest;
+  };
+  for (const candidate of candidates) best = consider(best, candidate, false);
+  // If the best statically eligible candidate is flagged for repeated streaks, prefer any gated clean candidate
+  // whose findings are only local (rim, border, edge) even when the critic marked that local rim as introduced.
+  if (best !== null && options.streakFlagged?.(best.candidate) === true) {
+    for (const candidate of candidates) {
+      if (generalImageDeliveryStaticIneligibility(candidate) === 'introduced-artifact') {
+        best = consider(best, candidate, true);
+      }
+    }
   }
   return best;
 }

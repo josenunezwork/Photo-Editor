@@ -43,6 +43,8 @@ export const AGY_CLI_PLANNER_PROVIDER = 'agy-cli' as const;
 export const AGY_CLI_NOT_SIGNED_IN = 'The Antigravity CLI (agy) is not signed in, so every planner and critic turn is refused. Run agy once, sign in, then start the task again.';
 export const AGY_CLI_USAGE_LIMIT = 'The Antigravity CLI (agy) has reached its usage or quota limit, so every planner and critic turn is refused. Check your quota or choose another --planner-provider.';
 export const AGY_CLI_PLANNER_ADAPTER_REVISION = 'agy-cli-acp-v1' as const;
+/** Default shorter per-turn deadline for planner repair turns on agy-cli (still bounded by turnTimeoutMs when lower). */
+export const AGY_CLI_REPAIR_TURN_TIMEOUT_MS = 240_000;
 /** Real Gemini 4 context and output limits for subscription ACP turns; metered providers keep their own smaller caps. */
 export const AGY_CLI_PLANNER_MAX_INPUT = 1_048_576;
 export const AGY_CLI_PLANNER_MAX_OUTPUT = 65_536;
@@ -100,6 +102,8 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly nominalCeilingMicros?: number;
   /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
   readonly turnTimeoutMs?: number;
+  /** Shorter upper bound on planner repair turns, further capped by turnTimeoutMs when lower (default 240 s). */
+  readonly repairTurnTimeoutMs?: number;
   /** Maximum silence on the ACP output stream before retrying a hung turn once (default 120 s). */
   readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: AgyCliExecutableProfile;
@@ -189,6 +193,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const routes = resolveAgyCliRoutes(options.routes);
   const policy = createAgyCliRoutingPolicy(options);
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
+  const repairTurnTimeoutMs = bounded(options.repairTurnTimeoutMs, AGY_CLI_REPAIR_TURN_TIMEOUT_MS, 10_000, 900_000);
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
@@ -247,7 +252,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
       }
       if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
-      const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
+      const routeTimeoutMs = route === 'repair' ? Math.min(turnTimeoutMs, repairTurnTimeoutMs) : turnTimeoutMs;
+      const deadline = performance.now() + Math.min(routeTimeoutMs, deadlineAt === undefined ? routeTimeoutMs : deadlineAt - Date.now());
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let processReceipt: AgyProcessReceipt | null = null;
       let stream: AgyCliStreamDiagnostic | null = null;
@@ -265,7 +271,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         } catch (error) {
           if (error instanceof AgyCliCleanupUncertainError) halted = true;
           if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline');
+          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
           verified = null;
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
@@ -309,7 +315,13 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               reported = AGY_CLI_USAGE_LIMIT;
               options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
             }
-            const refusalCause = result.notSignedIn ? 'provider-auth' : result.usageLimited ? 'provider-rate-limited' : null;
+            const refusalCause = result.notSignedIn
+              ? 'provider-auth'
+              : result.usageLimited
+                ? 'provider-rate-limited'
+                : processReceipt.failure === 'deadline'
+                  ? 'turn-deadline'
+                  : null;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
           }
           stage = 'admission';
@@ -332,7 +344,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           }
           if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
           if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline');
+          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline', 'turn-deadline');
           delivered = true;
           stage = 'validated';
           turnResult = { proposal: admission.proposal, receipt };

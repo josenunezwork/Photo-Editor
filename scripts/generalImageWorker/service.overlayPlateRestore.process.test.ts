@@ -8,6 +8,8 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview } from '@/automationRuntime/generalImage/generalImageQualityReview';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 import { getVerifiedOverlayPlateReview } from './workingInputReview';
+import { ImageServiceFailure } from './imageServiceFailure';
+import { attachAdapterSettlementEvidence } from './paidImageCall';
 
 const W = 40;
 const H = 40;
@@ -338,5 +340,92 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     expect(runner.experiment).not.toHaveBeenCalled();
     const body = await response.json() as { measurements: Record<string, number> };
     expect(body.measurements).not.toHaveProperty('overlayPlateRestoreApplied');
+  });
+
+  it('allows unmix_overlay_text(mode="auto") after two failed not-billed image calls and refuses it with a named reason after one successful image call', async () => {
+    const { backend, runner, call } = await startFixture(
+      'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      async () => ({
+        kind: 'candidate',
+        pixels: plateRestoredPixels,
+        report: { summary: 'Unmixed overlay text on device.', measurements: {} },
+      }),
+    );
+
+    const notBilledFailure = () => {
+      const receipt = {
+        chargedMicros: 0,
+        costStatus: 'reported' as const,
+        reservedMicros: 100,
+        usageStatus: 'not-billed-provider-docs' as const,
+      };
+      return attachAdapterSettlementEvidence(
+        new ImageServiceFailure('input', 'sent', 'The image service could not complete the request.', undefined, undefined, receipt),
+        { quoteMicros: 100, failedWithoutImage: true, failedNoImageEstimateMicros: 50, notBilledPerProviderDocs: true, invalidUsageFlag: false },
+      );
+    };
+
+    vi.mocked(backend.imageEdit)
+      .mockRejectedValueOnce(notBilledFailure())
+      .mockRejectedValueOnce(notBilledFailure());
+
+    const editBody = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      prompt: 'LOCAL EDIT: Erase the red promotional text across the mailbox.',
+      source,
+      mask,
+      maskOrigin: 'person' as const,
+      imageService: descriptor,
+      maxCostMicros: 100,
+    };
+
+    // Two failed not-billed image calls leave successfulImageCalls at 0.
+    expect((await call(`image-edit?features=${revision},${feature}`, editBody)).status).toBe(422);
+    expect((await call(`image-edit?features=${revision},${feature}`, editBody)).status).toBe(422);
+
+    const autoUnmixProgram = [
+      'def edit(images, context):',
+      "    r = unmix_overlay_text(images['source'], images['mask'][..., 3] > 0, mode='auto')",
+      "    return {'pixels': r['pixels'], 'summary': 'auto unmix', 'measurements': {}}",
+    ].join('\n');
+
+    // On-device unmix_overlay_text(mode='auto') is allowed when no image-edit candidate was delivered.
+    const allowedResp = await call('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      program: autoUnmixProgram,
+      assets: [source, mask],
+    });
+    expect(allowedResp.status).toBe(200);
+    expect(await allowedResp.json()).toMatchObject({ kind: 'candidate' });
+    expect(runner.experiment).toHaveBeenCalledTimes(1);
+
+    // One successful delivered image-edit call activates the post-edit unmix guard.
+    const okEditResp = await call(`image-edit?features=${revision},${feature}`, editBody);
+    expect(okEditResp.status).toBe(200);
+    const runnerCallsAfterEdit = vi.mocked(runner.experiment).mock.calls.length;
+
+    // Subsequent unmix_overlay_text(mode='auto') is refused with the plain named code and never ValueError.
+    const refusedResp = await call('experiment', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'overlay-task',
+      intentEpoch: 0,
+      program: autoUnmixProgram,
+      assets: [source, mask],
+    });
+    expect(refusedResp.status).toBe(200);
+    expect(await refusedResp.json()).toEqual({
+      kind: 'refused',
+      diagnostic: {
+        stage: 'compile',
+        code: 'post-edit-unmix-requires-plates',
+        exceptionClass: null,
+        programLine: 2,
+      },
+    });
+    expect(vi.mocked(runner.experiment).mock.calls.length).toBe(runnerCallsAfterEdit);
   });
 });

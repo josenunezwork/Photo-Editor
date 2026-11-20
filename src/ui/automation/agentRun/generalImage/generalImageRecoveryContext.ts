@@ -88,7 +88,7 @@ export function generalImageRecoveryGuidance(view: GeneralImageTaskView, canRetr
   // A refused model turn names its own next step; the cause is a closed value the controller set, never model text.
   if (view.modelRefusalCause && (view.phase === 'failed' || view.phase === 'partial')) {
     const cause = view.modelRefusalCause;
-    return !canRetry && (cause === 'provider-rate-limited' || cause === 'provider-unavailable') ? guidance.modelRefusalFresh[cause] : guidance.modelRefusal[cause];
+    return !canRetry && (cause === 'provider-rate-limited' || cause === 'provider-unavailable' || cause === 'turn-deadline') ? guidance.modelRefusalFresh[cause] : guidance.modelRefusal[cause];
   }
   if (view.phase !== 'failed' && view.phase !== 'partial' && view.phase !== 'unsupported') return view.canProceed ? guidance.proceed : null;
   if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) return guidance.modelCallLimit;

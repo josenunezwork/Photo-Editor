@@ -19,7 +19,7 @@ import {
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import type { GeneralImageImageUsage, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageUsage, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -30,6 +30,7 @@ export interface ImageSpendSettlement {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
 }
 
 export interface AssignmentAllowanceCheckResult {
@@ -707,6 +708,7 @@ function buildLedger(
                 ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
                 ...(settlement.usage ? { usage: settlement.usage } : {}),
                 ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+                ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
                 recordedAt: Date.now(),
               }));
               return { changed: true, result: null };
@@ -725,6 +727,7 @@ function buildLedger(
               ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
               ...(settlement.usage ? { usage: settlement.usage } : {}),
               ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+              ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
               recordedAt: Date.now(),
             });
             const nextConflicts = [...(existing.conflicts ?? []), nextConflict].slice(-32);
@@ -756,6 +759,7 @@ function buildLedger(
             ...(settlement.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
             ...(settlement.usage ? { usage: settlement.usage } : {}),
             ...(settlement.usageStatus ? { usageStatus: settlement.usageStatus } : {}),
+            ...(settlement.upstreamFailure ? { upstreamFailure: settlement.upstreamFailure } : {}),
             ...(overageMicros > 0 ? { overageMicros } : {}),
             settledAt: Date.now(),
             ...(existing.clearedAt !== undefined ? { clearedAt: existing.clearedAt } : {}),

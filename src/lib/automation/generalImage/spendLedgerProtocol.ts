@@ -1,4 +1,5 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseGeneralImageUpstreamFailureReason } from './imageReceipt';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageClearUnconfirmedHoldResponse,
@@ -11,6 +12,7 @@ import {
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
+  type GeneralImageUpstreamFailureReason,
   type GeneralImageUsageStatus,
   type GeneralImageWorkerSpendLedgerResponse,
 } from './types';
@@ -118,6 +120,9 @@ export function effectiveSpendCallOverageMicros(entry: GeneralImageSpendCallEntr
 export function serializeGeneralImageSpendConflictReceipt(
   conflict: GeneralImageSpendConflictReceipt,
 ): GeneralImageSpendConflictReceipt {
+  const upstreamFailure = conflict.usageStatus === 'not-billed-provider-docs' && conflict.upstreamFailure
+    ? parseGeneralImageUpstreamFailureReason(conflict.upstreamFailure) ?? undefined
+    : undefined;
   return Object.freeze({
     chargedMicros: conflict.chargedMicros,
     costStatus: conflict.costStatus,
@@ -125,6 +130,7 @@ export function serializeGeneralImageSpendConflictReceipt(
     ...(conflict.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(conflict.usage ? { usage: Object.freeze({ ...conflict.usage }) } : {}),
     ...(isUsageStatus(conflict.usageStatus) ? { usageStatus: conflict.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: conflict.recordedAt,
   });
 }
@@ -132,7 +138,7 @@ export function serializeGeneralImageSpendConflictReceipt(
 export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralImageSpendConflictReceipt | null {
   const v = readExactDataRecord(value, {
     required: ['chargedMicros', 'costStatus', 'estimated', 'recordedAt'],
-    optional: ['invalidUsageFlag', 'usage', 'usageStatus'],
+    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure'],
   });
   if (
     !v
@@ -153,6 +159,13 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
   if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
+  if (v.upstreamFailure !== undefined) {
+    if (v.usageStatus !== 'not-billed-provider-docs') return null;
+    const parsedFailure = parseGeneralImageUpstreamFailureReason(v.upstreamFailure);
+    if (!parsedFailure) return null;
+    upstreamFailure = parsedFailure;
+  }
   return serializeGeneralImageSpendConflictReceipt({
     chargedMicros: v.chargedMicros,
     costStatus: v.costStatus as GeneralImageSpendConflictReceipt['costStatus'],
@@ -160,11 +173,15 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: v.recordedAt,
   });
 }
 
 export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCallEntry): GeneralImageSpendCallEntry {
+  const upstreamFailure = entry.usageStatus === 'not-billed-provider-docs' && entry.upstreamFailure
+    ? parseGeneralImageUpstreamFailureReason(entry.upstreamFailure) ?? undefined
+    : undefined;
   return Object.freeze({
     reservationId: entry.reservationId,
     assignmentId: entry.assignmentId,
@@ -179,6 +196,7 @@ export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCall
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
     ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     ...(entry.overageMicros !== undefined && entry.overageMicros > 0 ? { overageMicros: entry.overageMicros } : {}),
     ...(entry.settledAt !== undefined ? { settledAt: entry.settledAt } : {}),
     ...(entry.clearedAt !== undefined ? { clearedAt: entry.clearedAt } : {}),
@@ -200,6 +218,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
       'invalidUsageFlag',
       'usage',
       'usageStatus',
+      'upstreamFailure',
       'overageMicros',
       'settledAt',
       'clearedAt',
@@ -263,6 +282,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     || v.invalidUsageFlag !== undefined
     || usage !== undefined
     || v.usageStatus !== undefined
+    || v.upstreamFailure !== undefined
     || v.overageMicros !== undefined
     || v.settledAfterClear !== undefined
     || v.conflictCount !== undefined
@@ -279,6 +299,13 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
   if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
+  if (v.upstreamFailure !== undefined) {
+    if (v.usageStatus !== 'not-billed-provider-docs') return null;
+    const parsedFailure = parseGeneralImageUpstreamFailureReason(v.upstreamFailure);
+    if (!parsedFailure) return null;
+    upstreamFailure = parsedFailure;
+  }
 
   return serializeGeneralImageSpendCallEntry({
     reservationId: v.reservationId,
@@ -294,6 +321,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     ...(typeof v.overageMicros === 'number' ? { overageMicros: v.overageMicros } : {}),
     ...(typeof v.settledAt === 'number' ? { settledAt: v.settledAt } : {}),
     ...(typeof v.clearedAt === 'number' ? { clearedAt: v.clearedAt } : {}),
@@ -305,6 +333,9 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
 }
 
 export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSpendUnmatchedReceipt): GeneralImageSpendUnmatchedReceipt {
+  const upstreamFailure = entry.usageStatus === 'not-billed-provider-docs' && entry.upstreamFailure
+    ? parseGeneralImageUpstreamFailureReason(entry.upstreamFailure) ?? undefined
+    : undefined;
   return Object.freeze({
     reservationId: entry.reservationId,
     assignmentId: entry.assignmentId,
@@ -314,6 +345,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
     ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: entry.recordedAt,
   });
 }
@@ -321,7 +353,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
 export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralImageSpendUnmatchedReceipt | null {
   const v = readExactDataRecord(value, {
     required: ['reservationId', 'assignmentId', 'chargedMicros', 'costStatus', 'estimated', 'recordedAt'],
-    optional: ['invalidUsageFlag', 'usage', 'usageStatus'],
+    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure'],
   });
   if (
     !v
@@ -344,6 +376,13 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
   }
   if (v.usageStatus !== undefined && usage !== undefined) return null;
   if (v.usageStatus === 'not-billed-provider-docs' && v.chargedMicros !== 0) return null;
+  let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
+  if (v.upstreamFailure !== undefined) {
+    if (v.usageStatus !== 'not-billed-provider-docs') return null;
+    const parsedFailure = parseGeneralImageUpstreamFailureReason(v.upstreamFailure);
+    if (!parsedFailure) return null;
+    upstreamFailure = parsedFailure;
+  }
   return serializeGeneralImageSpendUnmatchedReceipt({
     reservationId: v.reservationId,
     assignmentId: v.assignmentId,
@@ -353,6 +392,7 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: v.recordedAt,
   });
 }

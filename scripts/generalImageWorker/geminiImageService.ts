@@ -22,7 +22,12 @@ import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { approvedReferencesOf, GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import {
+  GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS,
+  parseGeneralImageUpstreamFailureReason,
+  sanitizeGeneralImageUpstreamFailureText,
+} from '@/lib/automation/generalImage/imageReceipt';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
@@ -177,8 +182,8 @@ async function boundedJson(response: Response, limit: number, diagnoseJson = fal
   try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
   catch (error) { if (diagnoseJson && error instanceof SyntaxError) throw responseFailure('response-json'); throw error; }
 }
-async function boundedJsonAllowNonOk(response: Response, limit: number, signal?: AbortSignal): Promise<unknown> {
-  if (!response.body) return null;
+async function boundedErrorBodyAllowNonOk(response: Response, limit: number, signal?: AbortSignal): Promise<Readonly<{ payload: unknown; rawText: string | null }>> {
+  if (!response.body) return { payload: null, rawText: null };
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
@@ -187,18 +192,156 @@ async function boundedJsonAllowNonOk(response: Response, limit: number, signal?:
       const item = await reader.read();
       if (item.done) break;
       size += item.value.byteLength;
-      if (size > limit) { await reader.cancel().catch(() => undefined); return null; }
+      if (size > limit) { await reader.cancel().catch(() => undefined); return { payload: null, rawText: null }; }
       parts.push(item.value);
     }
   } catch {
-    return null;
+    return { payload: null, rawText: null };
   } finally { reader.releaseLock(); }
-  if (signal?.aborted) return null;
+  if (signal?.aborted) return { payload: null, rawText: null };
   const result = new Uint8Array(size);
   let offset = 0;
   for (const part of parts) { result.set(part, offset); offset += part.byteLength; }
-  try { return JSON.parse(new TextDecoder().decode(result)) as unknown; }
-  catch { return null; }
+  const decoded = new TextDecoder().decode(result);
+  try { return { payload: JSON.parse(decoded) as unknown, rawText: decoded }; }
+  catch { return { payload: null, rawText: decoded }; }
+}
+
+function readStringField(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim().length > 0) return value;
+  }
+  return undefined;
+}
+
+function readBlockedSafetyCategories(raw: unknown): string | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const blocked: string[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const category = readStringField(item, ['category']);
+    if (!category) continue;
+    const prob = typeof item.probability === 'string' ? item.probability.toUpperCase() : '';
+    if (item.blocked === true || prob === 'HIGH' || prob === 'MEDIUM') {
+      if (!blocked.includes(category)) blocked.push(category);
+    }
+  }
+  return blocked.length > 0 ? blocked.join(',') : undefined;
+}
+
+/**
+ * Extracts bounded, credential-free and image-byte-free upstream diagnostic fields from a Gemini non-OK response
+ * settled as not-billed so receipts and planner tool results explain why the call failed.
+ */
+export function extractGeminiUpstreamFailure(
+  httpStatus: number,
+  errorPayload: unknown,
+  rawText: string | null = null,
+  extraSecrets: readonly string[] = [],
+): GeneralImageUpstreamFailureReason {
+  let rawFinish: string | undefined;
+  let rawBlock: string | undefined;
+  let rawMessage: string | undefined;
+
+  if (isRecord(errorPayload)) {
+    const errObj = isRecord(errorPayload.error) ? errorPayload.error : null;
+    const promptFeedback = isRecord(errorPayload.promptFeedback)
+      ? errorPayload.promptFeedback
+      : isRecord(errorPayload.prompt_feedback)
+        ? errorPayload.prompt_feedback
+        : null;
+    const candidates = Array.isArray(errorPayload.candidates) ? errorPayload.candidates.filter(isRecord) : [];
+    const steps = Array.isArray(errorPayload.steps)
+      ? errorPayload.steps.filter(isRecord)
+      : Array.isArray(errorPayload.outputs)
+        ? errorPayload.outputs.filter(isRecord)
+        : [];
+    const details = errObj && Array.isArray(errObj.details) ? errObj.details.filter(isRecord) : [];
+
+    rawFinish = readStringField(errorPayload, ['finishReason', 'finish_reason', 'stopReason', 'stop_reason'])
+      ?? (errObj ? readStringField(errObj, ['finishReason', 'finish_reason']) : undefined);
+    if (!rawFinish) {
+      for (const candidate of candidates) {
+        rawFinish = readStringField(candidate, ['finishReason', 'finish_reason']);
+        if (rawFinish) break;
+      }
+    }
+    if (!rawFinish) {
+      for (const step of steps) {
+        rawFinish = readStringField(step, ['finishReason', 'finish_reason', 'stopReason', 'stop_reason']);
+        if (rawFinish) break;
+      }
+    }
+    if (!rawFinish) {
+      for (const detail of details) {
+        rawFinish = readStringField(detail, ['finishReason', 'finish_reason'])
+          ?? (isRecord(detail.metadata) ? readStringField(detail.metadata, ['finishReason', 'finish_reason']) : undefined);
+        if (rawFinish) break;
+      }
+    }
+
+    rawBlock = (promptFeedback ? readStringField(promptFeedback, ['blockReason', 'block_reason']) : undefined)
+      ?? readStringField(errorPayload, ['blockReason', 'block_reason', 'safetyReason', 'safety_reason'])
+      ?? (errObj ? readStringField(errObj, ['blockReason', 'block_reason', 'safetyReason', 'safety_reason']) : undefined)
+      ?? (promptFeedback ? readBlockedSafetyCategories(promptFeedback.safetyRatings ?? promptFeedback.safety_ratings) : undefined)
+      ?? readBlockedSafetyCategories(errorPayload.safetyRatings ?? errorPayload.safety_ratings)
+      ?? (errObj ? readBlockedSafetyCategories(errObj.safetyRatings ?? errObj.safety_ratings) : undefined);
+    if (!rawBlock) {
+      for (const candidate of candidates) {
+        rawBlock = readBlockedSafetyCategories(candidate.safetyRatings ?? candidate.safety_ratings);
+        if (rawBlock) break;
+      }
+    }
+    if (!rawBlock) {
+      for (const detail of details) {
+        rawBlock = readStringField(detail, ['reason', 'blockReason', 'block_reason']);
+        if (rawBlock) break;
+      }
+    }
+    if (!rawBlock && errObj) {
+      rawBlock = readStringField(errObj, ['status']);
+    }
+
+    rawMessage = (errObj ? readStringField(errObj, ['message']) : undefined)
+      ?? (promptFeedback ? readStringField(promptFeedback, ['blockReasonMessage', 'block_reason_message']) : undefined)
+      ?? readStringField(errorPayload, ['message', 'finishMessage', 'finish_message']);
+    if (!rawMessage) {
+      for (const candidate of candidates) {
+        rawMessage = readStringField(candidate, ['finishMessage', 'finish_message']);
+        if (rawMessage) break;
+      }
+    }
+    if (!rawMessage) {
+      for (const step of steps) {
+        if (Array.isArray(step.content)) {
+          for (const item of step.content) {
+            if (isRecord(item) && item.type === 'text' && typeof item.text === 'string' && item.text.trim().length > 0) {
+              rawMessage = item.text;
+              break;
+            }
+          }
+        }
+        if (rawMessage) break;
+      }
+    }
+  } else if (typeof rawText === 'string' && rawText.trim().length > 0) {
+    rawMessage = rawText;
+  }
+
+  const finishReason = rawFinish ? sanitizeGeneralImageUpstreamFailureText(rawFinish, 80, extraSecrets) : undefined;
+  const blockReason = rawBlock ? sanitizeGeneralImageUpstreamFailureText(rawBlock, 120, extraSecrets) : undefined;
+  const message = rawMessage
+    ? sanitizeGeneralImageUpstreamFailureText(rawMessage, GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS, extraSecrets)
+    : undefined;
+
+  const candidate: GeneralImageUpstreamFailureReason = {
+    ...(Number.isSafeInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599 ? { httpStatus } : {}),
+    ...(finishReason ? { finishReason } : {}),
+    ...(blockReason ? { blockReason } : {}),
+    ...(message ? { message } : {}),
+  };
+  return parseGeneralImageUpstreamFailureReason(candidate) ?? Object.freeze({ httpStatus: Math.max(100, Math.min(599, Math.trunc(httpStatus))) });
 }
 function canvasFor(width: number, height: number, imageSize: '1K' | '2K', lite = false): Canvas | null {
   const canvases = imageSize === '2K' ? [{ ratio: '3:2', width: 2528, height: 1696 }] : lite ? CANVASES.filter(canvas => LITE_RATIOS.has(canvas.ratio)) : CANVASES;
@@ -865,7 +1008,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           throw new ImageServiceFailure('unknown', 'unknown', 'Image service did not reply.');
         }
         if (!response.ok) {
-          const errorPayload = await boundedJsonAllowNonOk(response, MAX_CATALOG_BYTES, upstreamAbort.signal);
+          const { payload: errorPayload, rawText: errorRawText } = await boundedErrorBodyAllowNonOk(response, MAX_CATALOG_BYTES, upstreamAbort.signal);
           const errorUsage = isRecord(errorPayload)
             ? (errorPayload.usage ?? (isRecord(errorPayload.error) ? errorPayload.error.usage : undefined))
             : undefined;
@@ -879,12 +1022,21 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           // Only when no usage (and no malformed usage) is present and no image was returned do we settle
           // at $0 (for documented 400/5xx errors) or at the published single-image price (for other non-OK errors).
           const documentedNotBilled = !errorActual && !invalidErrorUsage && (response.status === 400 || (response.status >= 500 && response.status <= 599));
+          const upstreamFailure = documentedNotBilled
+            ? extractGeminiUpstreamFailure(response.status, errorPayload, errorRawText, [key])
+            : undefined;
           const errorReceipt: GeneralImageImageReceipt = errorActual
             ? { ...errorActual, costStatus: 'actual', reservedMicros }
             : invalidErrorUsage
               ? pricingReceipt
               : documentedNotBilled
-                ? Object.freeze({ chargedMicros: 0, costStatus: 'reported' as const, reservedMicros, usageStatus: 'not-billed-provider-docs' as const })
+                ? Object.freeze({
+                    chargedMicros: 0,
+                    costStatus: 'reported' as const,
+                    reservedMicros,
+                    usageStatus: 'not-billed-provider-docs' as const,
+                    ...(upstreamFailure ? { upstreamFailure } : {}),
+                  })
                 : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const });
           const errEvidence: AdapterSettlementEvidence = {
             quoteMicros: boundMicros,
@@ -896,6 +1048,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                     failedWithoutImage: true,
                     failedNoImageEstimateMicros: publishedImagePriceMicros,
                     ...(documentedNotBilled ? { notBilledPerProviderDocs: true } : {}),
+                    ...(documentedNotBilled && upstreamFailure ? { upstreamFailure } : {}),
                     invalidUsageFlag: false,
                   }),
           };

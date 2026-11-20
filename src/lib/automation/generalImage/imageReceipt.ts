@@ -1,7 +1,91 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import type { GeneralImageImageReceipt, GeneralImageUsageStatus } from './types';
+import type { GeneralImageImageReceipt, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from './types';
 
 const USAGE_STATUSES: readonly GeneralImageUsageStatus[] = ['unavailable', 'estimated-failed-no-image', 'not-billed-provider-docs'];
+
+/** Maximum retained characters for an upstream error message text on a not-billed receipt. */
+export const GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS = 200;
+const MAX_FINISH_REASON_CHARS = 80;
+const MAX_BLOCK_REASON_CHARS = 120;
+
+const DATA_IMAGE_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/gi;
+const LONG_BASE64_OR_IMAGE_HEADER_RE = /(?:\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)[A-Za-z0-9+/=]{12,}|(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{64,}={0,2}(?![A-Za-z0-9+/=_-])/g;
+const API_KEY_TOKEN_RE = /\b(?:AIza[0-9A-Za-z_-]{10,}|sk-[0-9A-Za-z_-]{10,}|ya29\.[0-9A-Za-z._-]{10,})\b/g;
+const AUTH_SCHEME_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const HEADER_SECRET_RE = /\b(x-goog-api-key|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password)\s*([:=])\s*(['"]?)[^\s'",;}{)\]]+\3/gi;
+// eslint-disable-next-line no-control-regex -- Strip ASCII control bytes before recording upstream error text.
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]+/g;
+
+function containsSensitiveUpstreamPayload(value: string): boolean {
+  DATA_IMAGE_URI_RE.lastIndex = 0;
+  LONG_BASE64_OR_IMAGE_HEADER_RE.lastIndex = 0;
+  API_KEY_TOKEN_RE.lastIndex = 0;
+  AUTH_SCHEME_RE.lastIndex = 0;
+  HEADER_SECRET_RE.lastIndex = 0;
+  CONTROL_CHARS_RE.lastIndex = 0;
+  return DATA_IMAGE_URI_RE.test(value)
+    || LONG_BASE64_OR_IMAGE_HEADER_RE.test(value)
+    || API_KEY_TOKEN_RE.test(value)
+    || AUTH_SCHEME_RE.test(value)
+    || HEADER_SECRET_RE.test(value)
+    || CONTROL_CHARS_RE.test(value);
+}
+
+/** Redacts credentials, tokens, and image/base64 payloads, collapses whitespace, and bounds length. */
+export function sanitizeGeneralImageUpstreamFailureText(
+  raw: string,
+  maxChars = GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS,
+  extraSecrets: readonly string[] = [],
+): string | undefined {
+  let cleaned = raw;
+  for (const secret of extraSecrets) {
+    const trimmed = secret.trim();
+    if (trimmed.length < 4) continue;
+    cleaned = cleaned.split(trimmed).join('[redacted]');
+    const encoded = encodeURIComponent(trimmed);
+    if (encoded !== trimmed) cleaned = cleaned.split(encoded).join('[redacted]');
+  }
+  cleaned = cleaned
+    .replace(DATA_IMAGE_URI_RE, '[redacted-image]')
+    .replace(LONG_BASE64_OR_IMAGE_HEADER_RE, '[redacted-bytes]')
+    .replace(API_KEY_TOKEN_RE, '[redacted-key]')
+    .replace(AUTH_SCHEME_RE, '[redacted-auth]')
+    .replace(HEADER_SECRET_RE, '[redacted-credential]')
+    .replace(CONTROL_CHARS_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxChars ? cleaned.slice(0, maxChars).trimEnd() : cleaned;
+}
+
+/** Validates a bounded, sanitized upstream failure record; refuses credentials, raw image bytes, or unknown keys. */
+export function parseGeneralImageUpstreamFailureReason(value: unknown): GeneralImageUpstreamFailureReason | null {
+  const v = readExactDataRecord(value, { required: [], optional: ['httpStatus', 'finishReason', 'blockReason', 'message'] });
+  if (!v) return null;
+  let httpStatus: number | undefined;
+  if (v.httpStatus !== undefined) {
+    if (typeof v.httpStatus !== 'number' || !Number.isSafeInteger(v.httpStatus) || v.httpStatus < 100 || v.httpStatus > 599) return null;
+    httpStatus = v.httpStatus;
+  }
+  const boundedText = (raw: unknown, max: number): string | null | undefined => {
+    if (raw === undefined) return undefined;
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > max || containsSensitiveUpstreamPayload(trimmed)) return null;
+    return trimmed;
+  };
+  const finishReason = boundedText(v.finishReason, MAX_FINISH_REASON_CHARS);
+  const blockReason = boundedText(v.blockReason, MAX_BLOCK_REASON_CHARS);
+  const message = boundedText(v.message, GENERAL_IMAGE_UPSTREAM_FAILURE_MESSAGE_MAX_CHARS);
+  if (finishReason === null || blockReason === null || message === null) return null;
+  if (httpStatus === undefined && finishReason === undefined && blockReason === undefined && message === undefined) return null;
+  return Object.freeze({
+    ...(httpStatus !== undefined ? { httpStatus } : {}),
+    ...(finishReason !== undefined ? { finishReason } : {}),
+    ...(blockReason !== undefined ? { blockReason } : {}),
+    ...(message !== undefined ? { message } : {}),
+  });
+}
 
 function isValidUsageStatusForReceipt(
   usageStatus: unknown,
@@ -16,18 +100,39 @@ function isValidUsageStatusForReceipt(
 
 /** Spending survives unusable pixels; this parser admits only the receipt, independently of the image. */
 export function parseGeneralImageImageReceipt(value: unknown): GeneralImageImageReceipt | null {
-  const v = readExactDataRecord(value, { required: ['chargedMicros', 'costStatus'], optional: ['usage', 'reservedMicros', 'usageStatus'] });
+  const v = readExactDataRecord(value, { required: ['chargedMicros', 'costStatus'], optional: ['usage', 'reservedMicros', 'usageStatus', 'upstreamFailure'] });
   const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   if (!v || !count(v.chargedMicros) || (v.costStatus !== 'actual' && v.costStatus !== 'reported' && v.costStatus !== 'upper-bound')) return null;
   if (v.reservedMicros !== undefined && (!count(v.reservedMicros) || v.reservedMicros < 1 || v.reservedMicros > 100_000_000)) return null;
   const costStatus = v.costStatus as GeneralImageImageReceipt['costStatus'];
   if (v.usageStatus !== undefined && !isValidUsageStatusForReceipt(v.usageStatus, costStatus, v.chargedMicros, v.usage !== undefined)) return null;
+  let upstreamFailure: GeneralImageUpstreamFailureReason | undefined;
+  if (v.upstreamFailure !== undefined) {
+    if (v.usageStatus !== 'not-billed-provider-docs') return null;
+    const parsedFailure = parseGeneralImageUpstreamFailureReason(v.upstreamFailure);
+    if (!parsedFailure) return null;
+    upstreamFailure = parsedFailure;
+  }
   const usage = v.usage === undefined ? null : readExactDataRecord(v.usage, { required: ['textInputTokens', 'imageInputTokens', 'cachedTextInputTokens', 'cachedImageInputTokens', 'imageOutputTokens'] });
   if (v.usage !== undefined && (!usage || Object.values(usage).some(n => !count(n)) || Number(usage.cachedTextInputTokens) > Number(usage.textInputTokens) || Number(usage.cachedImageInputTokens) > Number(usage.imageInputTokens))) return null;
   if (costStatus === 'actual' && (!usage || v.reservedMicros === undefined)) return null;
-  return { chargedMicros: v.chargedMicros, costStatus, ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros as number }), ...(v.usageStatus !== undefined ? { usageStatus: v.usageStatus as GeneralImageUsageStatus } : {}), ...(usage ? { usage: { textInputTokens: Number(usage.textInputTokens), imageInputTokens: Number(usage.imageInputTokens), cachedTextInputTokens: Number(usage.cachedTextInputTokens), cachedImageInputTokens: Number(usage.cachedImageInputTokens), imageOutputTokens: Number(usage.imageOutputTokens) } } : {}) };
+  return {
+    chargedMicros: v.chargedMicros,
+    costStatus,
+    ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros as number }),
+    ...(v.usageStatus !== undefined ? { usageStatus: v.usageStatus as GeneralImageUsageStatus } : {}),
+    ...(upstreamFailure ? { upstreamFailure } : {}),
+    ...(usage ? { usage: { textInputTokens: Number(usage.textInputTokens), imageInputTokens: Number(usage.imageInputTokens), cachedTextInputTokens: Number(usage.cachedTextInputTokens), cachedImageInputTokens: Number(usage.cachedImageInputTokens), imageOutputTokens: Number(usage.imageOutputTokens) } } : {}),
+  };
 }
 
 export function generalImageReceiptFromResult(result: GeneralImageImageReceipt): GeneralImageImageReceipt {
-  return { chargedMicros: result.chargedMicros, costStatus: result.costStatus, ...(result.reservedMicros === undefined ? {} : { reservedMicros: result.reservedMicros }), ...(result.usage ? { usage: result.usage } : {}), ...(result.usageStatus ? { usageStatus: result.usageStatus } : {}) };
+  return {
+    chargedMicros: result.chargedMicros,
+    costStatus: result.costStatus,
+    ...(result.reservedMicros === undefined ? {} : { reservedMicros: result.reservedMicros }),
+    ...(result.usage ? { usage: result.usage } : {}),
+    ...(result.usageStatus ? { usageStatus: result.usageStatus } : {}),
+    ...(result.upstreamFailure ? { upstreamFailure: result.upstreamFailure } : {}),
+  };
 }

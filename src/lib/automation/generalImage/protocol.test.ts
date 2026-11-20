@@ -41,6 +41,7 @@ describe('general image protocol', () => {
     const report = { summary: 'Measured the marked region.', measurements: { 'mean delta': 1.25 } };
     expect(parseGeneralImageExperimentOutcome({ kind: 'observation', report })).toEqual({ kind: 'observation', report });
     expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'compile', code: 'syntax-error', exceptionClass: 'SyntaxError', programLine: 2 } })).toMatchObject({ kind: 'refused' });
+    expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'compile', code: 'post-edit-unmix-requires-plates', exceptionClass: null, programLine: 2 } })).toEqual({ kind: 'refused', diagnostic: { stage: 'compile', code: 'post-edit-unmix-requires-plates', exceptionClass: null, programLine: 2 } });
     expect(parseGeneralImageExperimentOutcome({ kind: 'candidate', pixels: source, report: { ...report, measurements: { x: Infinity } } })).toBeNull();
     expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: 0, detail: 'leak' } })).toBeNull();
   });

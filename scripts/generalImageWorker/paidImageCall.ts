@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
+import { parseGeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/imageReceipt';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   parseGeneralImageSpendUsage,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import type { GeneralImageImageReceipt, GeneralImageImageUsage, GeneralImageServiceResult, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageImageReceipt, GeneralImageImageUsage, GeneralImageServiceResult, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure } from './imageServiceFailure';
 import type { ImageReservationLedger, ImageReservationRecord } from './imageReservationLedger';
 
@@ -41,6 +42,8 @@ export interface AdapterSettlementEvidence {
    * this error status is not billed (e.g. Google Gemini API billing docs for HTTP 400/500 errors).
    */
   readonly notBilledPerProviderDocs?: boolean;
+  /** Bounded, sanitized upstream failure reason captured on a not-billed error; never carries credentials or image bytes. */
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly reportedUsage?: Readonly<{
     chargedMicros: number;
     costStatus: 'actual' | 'reported';
@@ -174,6 +177,7 @@ interface ValidatedBoundarySettlement {
   readonly invalidUsageFlag: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
 }
 
 /**
@@ -194,6 +198,7 @@ export function resolvePaidImageSettlement(input: Readonly<{
         failedWithoutImage?: boolean;
         failedNoImageEstimateMicros?: number;
         notBilledPerProviderDocs?: boolean;
+        upstreamFailure?: GeneralImageUpstreamFailureReason;
       }>;
   quoteMicros?: number;
   reservedMicros: number;
@@ -203,12 +208,16 @@ export function resolvePaidImageSettlement(input: Readonly<{
   if (reported.kind === 'none') {
     if (reported.failedWithoutImage === true && reported.invalidUsageFlag !== true) {
       if (reported.notBilledPerProviderDocs === true) {
+        const upstreamFailure = reported.upstreamFailure
+          ? parseGeneralImageUpstreamFailureReason(reported.upstreamFailure) ?? undefined
+          : undefined;
         return {
           chargedMicros: 0,
           costStatus: 'reported',
           estimated: false,
           invalidUsageFlag: false,
           usageStatus: 'not-billed-provider-docs',
+          ...(upstreamFailure ? { upstreamFailure } : {}),
         };
       }
       if (
@@ -378,6 +387,7 @@ function buildSettlementInput(
               failedWithoutImage: true,
               ...(evidence.failedNoImageEstimateMicros !== undefined ? { failedNoImageEstimateMicros: evidence.failedNoImageEstimateMicros } : {}),
               ...(evidence.notBilledPerProviderDocs === true ? { notBilledPerProviderDocs: true } : {}),
+              ...(evidence.notBilledPerProviderDocs === true && evidence.upstreamFailure ? { upstreamFailure: evidence.upstreamFailure } : {}),
             }
           : {}),
       },
@@ -493,6 +503,7 @@ export function createPaidImageCallRunner(
         reservedMicros,
         ...(validated.usage ? { usage: validated.usage } : {}),
         ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
+        ...(validated.upstreamFailure ? { upstreamFailure: validated.upstreamFailure } : {}),
       });
       const record = await ledger.settle(
         reservationId,
@@ -503,6 +514,7 @@ export function createPaidImageCallRunner(
           ...(validated.invalidUsageFlag ? { invalidUsageFlag: true } : {}),
           ...(validated.usage ? { usage: validated.usage } : {}),
           ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
+          ...(validated.upstreamFailure ? { upstreamFailure: validated.upstreamFailure } : {}),
         },
         assignmentId,
       );
