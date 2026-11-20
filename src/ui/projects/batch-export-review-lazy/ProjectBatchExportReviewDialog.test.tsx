@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -11,6 +12,15 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+
+async function chooseSelectOption(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  optionLabel: string,
+): Promise<void> {
+  await user.click(screen.getByRole('combobox', { name: label }));
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
 
 const docs: LibraryDocumentRef[] = [
   {
@@ -37,6 +47,9 @@ const docs: LibraryDocumentRef[] = [
 
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
 });
 
 afterEach(() => {
@@ -46,7 +59,8 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
-  it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', () => {
+  it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', async () => {
+    const user = userEvent.setup();
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
     const { unmount } = render(
@@ -62,15 +76,18 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    fireEvent.change(screen.getByLabelText(COPY.formatLabel), { target: { value: 'webp' } });
-    fireEvent.change(screen.getByLabelText(COPY.longEdgeLabel), { target: { value: '2048' } });
+    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
     fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
-    fireEvent.change(screen.getByLabelText(COPY.namingLabel), { target: { value: 'prefix-seq' } });
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
 
     expect(screen.getByText('lookbook_001.webp (+1 more file)')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    const confirmButton = screen.getByRole('button', { name: COPY.confirm(2) });
+    expect(confirmButton.className).toContain('rounded');
+    expect(confirmButton.className).not.toContain('rounded-full');
+    await user.click(confirmButton);
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({
         format: 'webp',
@@ -97,10 +114,10 @@ describe('ProjectBatchExportReviewDialog', () => {
         />
       </TooltipPrimitive.Provider>,
     );
-    expect((screen.getByLabelText(COPY.formatLabel) as HTMLSelectElement).value).toBe('webp');
-    expect((screen.getByLabelText(COPY.longEdgeLabel) as HTMLSelectElement).value).toBe('2048');
-    expect((screen.getByLabelText(COPY.namingLabel) as HTMLSelectElement).value).toBe('prefix-seq');
-    expect(screen.queryByLabelText(COPY.sourceLabel)).toBeNull();
+    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.webp);
+    expect(screen.getByRole('combobox', { name: COPY.longEdgeLabel }).textContent).toContain(COPY.longEdgePresets['2048']);
+    expect(screen.getByRole('combobox', { name: COPY.namingLabel }).textContent).toContain(COPY.namingPatterns['prefix-seq']);
+    expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
   });
 
   it('offers one ZIP for a larger selection', () => {
@@ -155,7 +172,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     ));
   });
 
-  it('presents edited vs original photo source choice when snapshot-backed photos have saved edits', () => {
+  it('presents edited vs original photo source choice when snapshot-backed photos have saved edits', async () => {
+    const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
       <TooltipPrimitive.Provider>
@@ -170,18 +188,19 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    const sourceSelect = screen.getByLabelText(COPY.sourceLabel) as HTMLSelectElement;
-    expect(sourceSelect.value).toBe('edited');
+    const sourceSelect = screen.getByRole('combobox', { name: COPY.sourceLabel });
+    expect(sourceSelect.textContent).toContain(COPY.sourceEdited);
     expect(screen.getByText(COPY.sourceHelp)).toBeTruthy();
 
-    fireEvent.change(sourceSelect, { target: { value: 'originals' } });
-    fireEvent.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ sourceChoice: 'originals' }),
     );
   });
 
-  it('offers Name files by SKU and optional exported-files CSV list', () => {
+  it('offers Name files by SKU and optional exported-files CSV list', async () => {
+    const user = userEvent.setup();
     const onConfirm = vi.fn();
     const skuDocs: LibraryDocumentRef[] = [
       { ...docs[0]!, title: '67-band-room-1' },
@@ -204,7 +223,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     expect(screen.getByText('67-band-room-1.jpg (+2 more files)')).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText(COPY.namingLabel), { target: { value: 'sku' } });
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
     expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
     expect(screen.getByText('61362GY-A.jpg (+2 more files)')).toBeTruthy();
 
@@ -237,5 +256,49 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     expect(screen.getByText(COPY.lookContext(2, 'White Catalogue'))).toBeTruthy();
+  });
+
+  it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const third: LibraryDocumentRef = { ...docs[0]!, id: 'c', title: 'locker-3.png' };
+    const allDocs = [...docs, third];
+    const editedKept = [docs[0]!];
+    const selectedDocs = [docs[1]!, third];
+
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectBatchExportReviewDialog
+          documents={allDocs}
+          hasEdits={true}
+          initialScopeId="all"
+          onCancel={vi.fn()}
+          onConfirm={onConfirm}
+          open={true}
+          projectName="Catalogue"
+          scopeOptions={[
+            { id: 'all', documents: allDocs, hasEdits: true },
+            { id: 'edited-kept', documents: editedKept, hasEdits: true },
+            { id: 'selected', documents: selectedDocs, hasEdits: false },
+          ]}
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    expect(screen.getByRole('dialog', { name: COPY.projectTitle })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.scopeLabel }).textContent).toContain(COPY.scopeAll(3));
+    expect(screen.getByRole('button', { name: COPY.zip })).toBeTruthy();
+
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeEditedKept(1));
+    expect(screen.getByRole('button', { name: COPY.confirm(1) })).toBeTruthy();
+
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeSelected(2));
+    expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ format: 'jpeg' }),
+      undefined,
+      selectedDocs,
+    );
   });
 });

@@ -7,8 +7,15 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
+  projectTitle: 'Export Photos',
   description: (count: number) =>
     `Review format, size, quality, and file names for ${countNoun(count, 'selected photo')}. Your choices are remembered on this device.`,
+  projectDescription: (count: number) =>
+    `Review format, size, quality, and file names for ${countNoun(count, 'photo')}. Your choices are remembered on this device.`,
+  scopeLabel: 'Photos to include',
+  scopeAll: (count: number) => `All photos (${count.toString()})`,
+  scopeEditedKept: (count: number) => `Edited & kept photos (${count.toString()})`,
+  scopeSelected: (count: number) => `Selected photos (${count.toString()})`,
   lookContext: (count: number, lookName: string) =>
     `${countNoun(count, 'photo')} with “${lookName}”.`,
   sourceLabel: 'Photo source',

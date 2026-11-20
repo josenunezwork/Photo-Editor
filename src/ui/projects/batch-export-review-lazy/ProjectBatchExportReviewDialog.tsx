@@ -22,6 +22,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -30,18 +31,44 @@ import {
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 const FIELD_CLASS =
-  'focus-ring min-h-8 w-full rounded border border-control bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
+  'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
+const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded-full border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11`;
+
+export type BatchExportScopeId = 'all' | 'edited-kept' | 'selected';
+
+export interface BatchExportScopeOption {
+  readonly id: BatchExportScopeId;
+  readonly documents: readonly LibraryDocumentRef[];
+  readonly hasEdits: boolean;
+}
+
+function batchExportScopeLabel(option: BatchExportScopeOption): string {
+  switch (option.id) {
+    case 'all':
+      return COPY.scopeAll(option.documents.length);
+    case 'edited-kept':
+      return COPY.scopeEditedKept(option.documents.length);
+    case 'selected':
+      return COPY.scopeSelected(option.documents.length);
+  }
+}
 
 export interface ProjectBatchExportReviewDialogProps {
   readonly open: boolean;
   readonly projectName: string;
   readonly documents: readonly LibraryDocumentRef[];
   readonly hasEdits: boolean;
+  readonly scopeOptions?: readonly BatchExportScopeOption[];
+  readonly initialScopeId?: BatchExportScopeId;
   readonly initialSettings?: BatchExportSettings;
   readonly lookName?: string;
-  readonly onConfirm: (settings: BatchExportSettings, destination?: BatchExportDestination) => void;
+  readonly onConfirm: (
+    settings: BatchExportSettings,
+    destination?: BatchExportDestination,
+    selectedDocuments?: readonly LibraryDocumentRef[],
+  ) => void;
   readonly onCancel: () => void;
 }
 
@@ -50,6 +77,8 @@ export function ProjectBatchExportReviewDialog({
   projectName,
   documents,
   hasEdits,
+  scopeOptions,
+  initialScopeId,
   initialSettings,
   lookName,
   onConfirm,
@@ -59,12 +88,20 @@ export function ProjectBatchExportReviewDialog({
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     initialSettings ?? readRememberedBatchExportSettings(),
   );
+  const defaultScopeId = initialScopeId ?? scopeOptions?.[0]?.id ?? 'all';
+  const [scopeId, setScopeId] = useState<BatchExportScopeId>(defaultScopeId);
 
   const folderPending = useRef(false);
   const mounted = useRef(false);
   const [picking, setPicking] = useState(false);
   const [folderError, setFolderError] = useState(false);
-  const individual = documents.length <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
+  const hasScopes = Boolean(scopeOptions && scopeOptions.length > 0);
+  const activeScope = hasScopes
+    ? (scopeOptions!.find((option) => option.id === scopeId) ?? scopeOptions![0]!)
+    : null;
+  const activeDocuments = activeScope ? activeScope.documents : documents;
+  const activeHasEdits = activeScope ? activeScope.hasEdits : hasEdits;
+  const individual = activeDocuments.length <= INDIVIDUAL_BATCH_EXPORT_LIMIT;
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
 
   useEffect(() => {
@@ -75,21 +112,22 @@ export function ProjectBatchExportReviewDialog({
   useEffect(() => {
     if (open) {
       setDraft(initialSettings ?? readRememberedBatchExportSettings());
+      setScopeId(defaultScopeId);
     }
-  }, [initialSettings, open]);
+  }, [defaultScopeId, initialSettings, open]);
 
   const effectiveSettings: BatchExportSettings = useMemo(
-    () => (hasEdits ? draft : { ...draft, sourceChoice: 'originals' }),
-    [draft, hasEdits],
+    () => (activeHasEdits ? draft : { ...draft, sourceChoice: 'originals' }),
+    [activeHasEdits, draft],
   );
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(documents, projectName, effectiveSettings),
-    [documents, effectiveSettings, projectName],
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, effectiveSettings),
+    [activeDocuments, effectiveSettings, projectName],
   );
   const previewExample = useMemo(() => {
     if (effectiveSettings.namingPattern === 'sku') {
-      const matchedIndex = documents.findIndex(
+      const matchedIndex = activeDocuments.findIndex(
         (doc) => Boolean(doc.product?.sku?.trim() || doc.product?.handle?.trim()),
       );
       if (matchedIndex >= 0 && previewNames[matchedIndex]) {
@@ -97,13 +135,17 @@ export function ProjectBatchExportReviewDialog({
       }
     }
     return previewNames[0];
-  }, [documents, effectiveSettings.namingPattern, previewNames]);
+  }, [activeDocuments, effectiveSettings.namingPattern, previewNames]);
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
   const submit = (destination?: BatchExportDestination) => {
     const saved = writeRememberedBatchExportSettings(effectiveSettings);
+    if (hasScopes) {
+      onConfirm(saved, destination, activeDocuments);
+      return;
+    }
     if (destination) onConfirm(saved, destination);
     else onConfirm(saved);
   };
@@ -124,9 +166,46 @@ export function ProjectBatchExportReviewDialog({
     }
   };
 
+  const sourceSelectOptions = useMemo(
+    () => [
+      { value: 'edited', label: COPY.sourceEdited },
+      { value: 'originals', label: COPY.sourceOriginals },
+    ],
+    [],
+  );
+  const formatSelectOptions = useMemo(
+    () => (Object.keys(COPY.formats) as BatchExportFormat[]).map((format) => ({
+      value: format,
+      label: COPY.formats[format],
+    })),
+    [],
+  );
+  const longEdgeSelectOptions = useMemo(
+    () => (Object.keys(COPY.longEdgePresets) as BatchExportLongEdgePreset[]).map((preset) => ({
+      value: preset,
+      label: COPY.longEdgePresets[preset],
+    })),
+    [],
+  );
+  const namingSelectOptions = useMemo(
+    () => (Object.keys(COPY.namingPatterns) as BatchExportNamingPattern[]).map((pattern) => ({
+      value: pattern,
+      label: COPY.namingPatterns[pattern],
+    })),
+    [],
+  );
+  const scopeSelectOptions = useMemo(
+    () => (scopeOptions ?? []).map((option) => ({
+      value: option.id,
+      label: batchExportScopeLabel(option),
+      disabled: option.documents.length === 0,
+    })),
+    [scopeOptions],
+  );
+
   return (
     <Dialog
-      description={COPY.description(documents.length)}
+      description={hasScopes ? COPY.projectDescription(activeDocuments.length) : COPY.description(activeDocuments.length)}
       footer={
         <>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={picking} onClick={onCancel} type="button">
@@ -140,11 +219,11 @@ export function ProjectBatchExportReviewDialog({
           <button
             className={PRIMARY_BUTTON_CLASS}
             data-batch-export-confirm="true"
-            disabled={picking || documents.length === 0}
+            disabled={picking || activeDocuments.length === 0}
             onClick={() => submit(individual ? undefined : { kind: 'zip' })}
             type="button"
           >
-            {individual ? COPY.confirm(documents.length) : COPY.zip}
+            {individual ? COPY.confirm(activeDocuments.length) : COPY.zip}
           </button>
         </>
       }
@@ -155,83 +234,85 @@ export function ProjectBatchExportReviewDialog({
       showCloseButton={!picking}
       open={open}
       surfaceWidthClass="w-[min(480px,calc(100vw-2rem))]"
-      title={COPY.title}
+      title={hasScopes ? COPY.projectTitle : COPY.title}
     >
       <div className="mt-3 grid gap-3 text-[12px] text-primary">
         {lookName ? (
           <p className="font-medium text-primary" data-batch-export-look-context="true">
-            {COPY.lookContext(documents.length, lookName)}
+            {COPY.lookContext(activeDocuments.length, lookName)}
           </p>
         ) : null}
         {folderError ? <p role="alert" className="text-secondary">{COPY.folderError}</p> : null}
-        {hasEdits ? (
+        {hasScopes && activeScope ? (
+          <div className="grid gap-1" data-batch-export-scope="true">
+            <span className="text-[11px] font-medium text-secondary">
+              {COPY.scopeLabel}
+            </span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.scopeLabel}
+              onChange={(value) => setScopeId(value as BatchExportScopeId)}
+              options={scopeSelectOptions}
+              value={activeScope.id}
+            />
+          </div>
+        ) : null}
+        {activeHasEdits ? (
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-source`}>
+            <span className="text-[11px] font-medium text-secondary">
               {COPY.sourceLabel}
-            </label>
-            <select
-              className={FIELD_CLASS}
-              id={`${formId}-source`}
-              onChange={(event) =>
+            </span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.sourceLabel}
+              onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
-                  sourceChoice: event.currentTarget.value as BatchExportSourceChoice,
+                  sourceChoice: value as BatchExportSourceChoice,
                 }))
               }
+              options={sourceSelectOptions}
               value={draft.sourceChoice}
-            >
-              <option value="edited">{COPY.sourceEdited}</option>
-              <option value="originals">{COPY.sourceOriginals}</option>
-            </select>
+            />
             <p className="text-[11px] text-secondary">{COPY.sourceHelp}</p>
           </div>
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-format`}>
+            <span className="text-[11px] font-medium text-secondary">
               {COPY.formatLabel}
-            </label>
-            <select
-              className={FIELD_CLASS}
-              id={`${formId}-format`}
-              onChange={(event) =>
+            </span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.formatLabel}
+              onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
-                  format: event.currentTarget.value as BatchExportFormat,
+                  format: value as BatchExportFormat,
                 }))
               }
+              options={formatSelectOptions}
               value={draft.format}
-            >
-              {(Object.keys(COPY.formats) as BatchExportFormat[]).map((format) => (
-                <option key={format} value={format}>
-                  {COPY.formats[format]}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-size`}>
+            <span className="text-[11px] font-medium text-secondary">
               {COPY.longEdgeLabel}
-            </label>
-            <select
-              className={FIELD_CLASS}
-              id={`${formId}-size`}
-              onChange={(event) =>
+            </span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.longEdgeLabel}
+              onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
-                  longEdgePreset: event.currentTarget.value as BatchExportLongEdgePreset,
+                  longEdgePreset: value as BatchExportLongEdgePreset,
                 }))
               }
+              options={longEdgeSelectOptions}
               value={draft.longEdgePreset}
-            >
-              {(Object.keys(COPY.longEdgePresets) as BatchExportLongEdgePreset[]).map((preset) => (
-                <option key={preset} value={preset}>
-                  {COPY.longEdgePresets[preset]}
-                </option>
-              ))}
-            </select>
+            />
           </div>
         </div>
 
@@ -304,26 +385,21 @@ export function ProjectBatchExportReviewDialog({
         </div>
 
         <div className="grid gap-1">
-          <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-naming`}>
+          <span className="text-[11px] font-medium text-secondary">
             {COPY.namingLabel}
-          </label>
-          <select
-            className={FIELD_CLASS}
-            id={`${formId}-naming`}
-            onChange={(event) =>
+          </span>
+          <Select
+            className={SELECT_CLASS}
+            label={COPY.namingLabel}
+            onChange={(value) =>
               setDraft((current) => ({
                 ...current,
-                namingPattern: event.currentTarget.value as BatchExportNamingPattern,
+                namingPattern: value as BatchExportNamingPattern,
               }))
             }
+            options={namingSelectOptions}
             value={draft.namingPattern}
-          >
-            {(Object.keys(COPY.namingPatterns) as BatchExportNamingPattern[]).map((pattern) => (
-              <option key={pattern} value={pattern}>
-                {COPY.namingPatterns[pattern]}
-              </option>
-            ))}
-          </select>
+          />
           {draft.namingPattern === 'sku' ? (
             <p className="text-[11px] text-secondary">{COPY.skuNamingHelp}</p>
           ) : null}
@@ -357,7 +433,7 @@ export function ProjectBatchExportReviewDialog({
               {COPY.previewLabel}
             </span>
             <p className="mt-0.5 break-all font-medium text-primary" data-batch-export-preview="true">
-              {COPY.previewMore(previewExample.fileName, Math.max(0, documents.length - 1))}
+              {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
             </p>
           </div>
         ) : null}

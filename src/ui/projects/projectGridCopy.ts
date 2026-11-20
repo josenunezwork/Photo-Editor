@@ -9,7 +9,7 @@ export const PROJECT_GRID_COPY = {
   },
   details: (title: string) => `Photo details: ${title}`,
   select: (title: string) => `Select photo: ${title}`,
-  rename: 'Rename Photos', name: 'Display name', pattern: 'Name pattern',
+  rename: 'Rename Photos', renameMenu: 'Rename Photos…', name: 'Display name', pattern: 'Name pattern',
   patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
   save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',
   renamed: (count: number) => `${count} photo${count === 1 ? '' : 's'} renamed.`,

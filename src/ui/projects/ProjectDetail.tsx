@@ -46,10 +46,6 @@ import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
-import {
-  projectExportTone,
-  summarizeProjectExport,
-} from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { ProjectGridTile, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
@@ -1249,27 +1245,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     }
   };
 
-  // Batch export of the currently-filtered set — `runProjectExport` verbatim with
-  // the same handle-aware resolver + download deps as the per-document export.
-  const handleBatchExport = async () => {
-    if (!actions || documentWorkRef.current || visibleDocuments.length === 0) {
-      return;
-    }
-    const choice = hasEdits(visibleDocuments) ? await exportChoice.choose() : 'originals';
-    if (!choice) return;
-    const request = selection.reserveWork();
-    if (!request) return;
-    try {
-      const result = await batchExport.run(project, photoQueryBatchExportLabel(photoQuery.query), visibleDocuments, {
-        resolveFile: ref => projectEditExportFile(project.id, ref, choice, actions, resolveDocumentFile),
-        download: (file, fileName) => downloadBlob(file, fileName),
-      }, request);
-      if (result?.termination === 'completed' && request.current() && result.current()) {
-        actions.showToast(summarizeProjectExport(result.summary), projectExportTone(result.summary));
-      }
-    } finally {
-      request.finish();
-    }
+  // Route filtered-grid export through the shared batch export review dialog so format,
+  // long-edge sizing, naming, and ZIP/folder choices stay unified across every export door.
+  const beginShownExportReview = () => {
+    const refs = visibleDocuments.filter(ref => ref.source.kind !== 'placeholder');
+    reviewSelectedExport(refs, undefined, undefined, photoQueryBatchExportLabel(photoQuery.query));
   };
 
   // Remove every reject-flagged document in sequence so snapshot cleanup runs
@@ -1315,13 +1295,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const runSelectedExportWithSettings = (
     settings: BatchExportSettings,
     destination: BatchExportDestination = { kind: 'downloads' },
+    scope: string = PROJECT_BATCH_EXPORT_COPY.selected,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
     const { runConfiguredBatchExport } = await import('./batch-export-review-lazy/batchExportDelivery');
     return runConfiguredBatchExport({
       project,
-      scope: PROJECT_BATCH_EXPORT_COPY.selected,
+      scope,
       refs,
       settings,
       destination,
@@ -1339,15 +1320,49 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       request,
       progress,
     );
-  const reviewSelectedExport = (refs: readonly LibraryDocumentRef[], initialSettings?: BatchExportSettings, lookName?: string) => {
+  const reviewSelectedExport = (
+    refs: readonly LibraryDocumentRef[],
+    initialSettings?: BatchExportSettings,
+    lookName?: string,
+    scopeLabel: string = PROJECT_BATCH_EXPORT_COPY.selected,
+  ) => {
     if (!actions || documentWorkRef.current || refs.length === 0) return;
     void batchExportReview.review(refs, hasEdits(refs), initialSettings, lookName).then(review => {
       if (!review || !selection.isCurrentView()) return;
       lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export' }, refs, runSelectedExportWithSettings(review.settings, review.destination));
+      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, scopeLabel));
     });
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
+  const exportableProjectDocuments = useMemo(
+    () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
+    [project.documents, docSort],
+  );
+  const beginProjectExportReview = () => {
+    if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
+    const editedKept = exportableProjectDocuments.filter(
+      ref => photoLookStates.get(ref.id) === 'kept' || projectDocumentHasEdits(ref, editSession(ref)) || earlierVersionCount(ref) > 0,
+    );
+    const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
+    const scopeOptions = [
+      { id: 'all' as const, documents: exportableProjectDocuments, hasEdits: hasEdits(exportableProjectDocuments) },
+      { id: 'edited-kept' as const, documents: editedKept, hasEdits: hasEdits(editedKept) },
+      ...(selectedExportable.length > 0
+        ? [{ id: 'selected' as const, documents: selectedExportable, hasEdits: hasEdits(selectedExportable) }]
+        : []),
+    ];
+    void batchExportReview.review(
+      exportableProjectDocuments,
+      hasEdits(exportableProjectDocuments),
+      undefined,
+      undefined,
+      { scopeOptions, initialScopeId: 'all' },
+    ).then(review => {
+      if (!review || !selection.isCurrentView() || review.documents.length === 0) return;
+      lastBatchExportSettingsRef.current = review.settings;
+      selection.run({ kind: 'export' }, review.documents, runSelectedExportWithSettings(review.settings, review.destination, PROJECT_BATCH_EXPORT_COPY.all));
+    });
+  };
   const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
     && (selection.result?.operation.kind !== 'export' || actions !== null)
     && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
@@ -1716,8 +1731,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       refused: ingestBusy || !canPickFolder, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
     },
     {
-      key: 'export', label: exportBusy ? 'Exporting…' : 'Export project…',
-      ariaLabel: refusedProjectControlName('Export project', exportRefusal),
+      key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
+      ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
       detail: exportRefusal ?? undefined,
       refused: exportRefusal !== null, dataAttribute: 'data-project-export-archive',
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
@@ -1960,6 +1975,18 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
           onClick={event => continueProject(event.currentTarget)}
           ref={titleRow.continueButton}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
+        {hasPhotos ? (
+          <button
+            className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+            data-project-export-photos="true"
+            disabled={working || !actions || exportableProjectDocuments.length === 0}
+            onClick={beginProjectExportReview}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5" />
+            {PROJECT_DETAIL_COPY.exportPhotos}
+          </button>
+        ) : null}
         {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} side="bottom">
           <button
             aria-disabled={methodsRefusal !== null || undefined}
@@ -2124,8 +2151,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
               aria-label={photoQueryBatchExportLabel(photoQuery.query)}
               className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
               data-doc-batch-export="true"
-              disabled={working || visibleDocuments.length === 0}
-              onClick={() => void handleBatchExport()}
+              disabled={working || !actions || !visibleDocuments.some(ref => ref.source.kind !== 'placeholder')}
+              onClick={beginShownExportReview}
               type="button"
             >
               <Download aria-hidden="true" className="h-3 w-3" />

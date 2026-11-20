@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -44,25 +45,51 @@ it('shows a compact successful export notice with the per-photo receipt behind o
   expect(screen.getByText('“Photo 0”')).toBeTruthy();
 });
 
-it('closes the Selection Actions popover as soon as Export Selected runs so it never covers the grid', () => {
+it('promotes Export Selected onto the selection bar and groups secondary actions into a Radix dropdown menu', async () => {
+  const user = userEvent.setup();
   const onExport = vi.fn();
+  const onFlag = vi.fn();
+  const onRating = vi.fn();
+  const onRemove = vi.fn();
   render(<ProjectDocumentSelectionToolbar
     busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
     inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
     onAddToProject={vi.fn()} onAskSet={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
-    onExport={onExport} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
-    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
+    onExport={onExport} onFlag={onFlag} onInspect={vi.fn()} onOpenSelected={vi.fn()}
+    onRating={onRating} onRemove={onRemove} onRename={vi.fn()} onReveal={vi.fn()}
     onSelectShown={vi.fn()} shown={5} total={3} triggerRef={createRef<HTMLButtonElement>()} />);
   const sticky = document.querySelector('[data-project-selection-sticky="true"]');
   expect(sticky?.className).toContain('sticky');
   expect(sticky?.className).toContain('-top-4');
   expect(document.querySelector('[data-project-selection-count="true"]')?.textContent).toBe(SELECTION_COPY.selected(3, 0));
   expect(screen.getByRole('button', { name: SELECTION_COPY.ask })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.actions }));
+
+  // Export Selected… is directly reachable on the selection bar without opening Selection Actions.
   const exportAction = screen.getByRole('button', { name: SELECTION_COPY.export });
-  fireEvent.click(exportAction);
+  expect(exportAction.getAttribute('data-project-selection-export')).toBe('true');
+  await user.click(exportAction);
   expect(onExport).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('button', { name: SELECTION_COPY.export })).toBeNull();
+
+  // Secondary actions live in the grouped Selection Actions dropdown menu with Flag & Rating submenus.
+  const actionsButton = screen.getByRole('button', { name: SELECTION_COPY.actions });
+  await user.click(actionsButton);
+  expect(screen.queryByRole('menuitem', { name: SELECTION_COPY.export })).toBeNull();
+  const flagSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.flagSubmenu });
+  flagSub.focus();
+  await user.keyboard('{ArrowRight}');
+  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.pick }));
+  expect(onFlag).toHaveBeenCalledExactlyOnceWith('pick');
+
+  await user.click(actionsButton);
+  const ratingSub = await screen.findByRole('menuitem', { name: SELECTION_COPY.ratingSubmenu });
+  ratingSub.focus();
+  await user.keyboard('{ArrowRight}');
+  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.ratingValue(4) }));
+  expect(onRating).toHaveBeenCalledExactlyOnceWith(4);
+
+  await user.click(actionsButton);
+  await user.click(await screen.findByRole('menuitem', { name: SELECTION_COPY.remove }));
+  expect(onRemove).toHaveBeenCalledOnce();
 });
 
 it('keeps export failures visible and exposes their per-photo reasons without a disclosure', () => {

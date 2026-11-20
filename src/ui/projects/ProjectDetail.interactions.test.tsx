@@ -659,12 +659,13 @@ describe('Project Detail title row and Options', () => {
     const options = screen.getByRole('button', { name: 'Project options' });
     const back = screen.getByRole('button', { name: 'Back to all projects' });
     const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });
+    const exportPhotos = container.querySelector<HTMLButtonElement>('[data-project-export-photos]');
     const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
     // Agentic builds end the row with the image engine status; it is not one of the project's own actions.
-    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, methods, options].includes(element as HTMLButtonElement));
+    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, exportPhotos, methods, options].includes(element as HTMLButtonElement));
     expect(title.parentElement!.lastElementChild === options || !row.includes(title.parentElement!.lastElementChild!)).toBe(true);
 
-    expect(row).toEqual(count ? [back, title, add, resume, methods, options] : [back, title, add, options]);
+    expect(row).toEqual(count ? [back, title, add, resume, exportPhotos, methods, options] : [back, title, add, options]);
     expect(container.querySelector('[data-project-automation-open]')).toBeNull();
     expect(row.filter(element => element.classList.contains('bg-action'))).toEqual([count ? methods : add]);
     if (count > 0 && count < 3) {
@@ -918,9 +919,12 @@ describe('photo manager grid', () => {
     });
     useLibraryStore.setState({ projects: [shown], setDocumentFlag: flag, setDocumentsMark, undoDocumentsMark });
     writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: true });
+    const user = userEvent.setup();
     renderDetail(shown);
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    fireEvent.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledWith('project-1', ['ref-1', 'ref-2'], { field: 'flag', value: 'pick' }));
     expect(setDocumentsMark).toHaveBeenCalledTimes(1);
     expect(flag).not.toHaveBeenCalled();
@@ -1282,7 +1286,9 @@ describe('photo manager grid', () => {
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => {
       expect(setDocumentsMark).toHaveBeenCalledWith(shown.id, ['d-small-1', 'd-small-2', 'l-small-1'], { field: 'flag', value: 'pick' });
     });
@@ -1348,7 +1354,9 @@ describe('photo manager grid', () => {
 
     await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
+    (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
     await waitFor(() => expect(setDocumentsMark).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
 
@@ -1507,4 +1515,28 @@ it('shows per-photo look state pills, compact dimensions, middle-truncated title
     listItemsSpy.mockRestore();
     useAutomationJobsStore.setState({ jobs: [] });
   }
+});
+
+it('opens the unified export dialog from Export Photos and Export Shown with project scope options', async () => {
+  const user = userEvent.setup();
+  const docs: LibraryDocumentRef[] = [
+    { ...versionedDocument(), id: 'e1', title: 'locker-1', width: 1000, height: 1000 },
+    { ...versionedDocument(), id: 'e2', title: 'locker-2', width: 1000, height: 1000, versions: [] },
+  ];
+  const shown = project('export-proj', docs);
+  const actions = { showToast: vi.fn() } as unknown as CanvasActions;
+  useLibraryStore.setState({ projects: [shown] });
+  renderDetail(shown, actions);
+
+  await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
+  const projectDialog = await screen.findByRole('dialog', { name: 'Export Photos' });
+  expect(within(projectDialog).getByRole('combobox', { name: 'Photos to include' }).textContent).toContain('All photos (2)');
+  await user.click(within(projectDialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Export Photos' })).toBeNull());
+
+  // Filtering and clicking Export Shown routes through the same batch export review dialog.
+  fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'locker-1' } });
+  await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-export]')!);
+  const shownDialog = await screen.findByRole('dialog', { name: 'Export Selected Photos' });
+  expect(within(shownDialog).getByRole('button', { name: 'Export 1 Photo' })).toBeTruthy();
 });
