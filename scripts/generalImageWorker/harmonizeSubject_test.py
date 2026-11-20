@@ -142,6 +142,27 @@ class HarmonizeTest(unittest.TestCase):
         self.assertEqual(r_gap["filledHoleCount"], 0)
         self.assertTrue((r_gap["pixels"][gap] == img2[gap]).all(), "background pixels inside arm-body gap must be untouched")
 
+    def test_i_feathers_outer_edge_inward_on_hard_mask_without_touching_scene(self):
+        # Dark cabinet on a bright warehouse wall: default 2 px inward feather softens the outer mask edge
+        # relative to the interior so SAM boundary edges do not show a hard step halo, without touching scene pixels.
+        from scipy import ndimage as ndi
+        img, inside = scene(8)
+        default_out = harmonize(img, inside)["pixels"]
+        hard_out = harmonize(img, inside, feather_px=0.0)["pixels"]
+        self.assertTrue((default_out[~inside] == img[~inside]).all(), "scene pixels never change with feather")
+        self.assertTrue((hard_out[~inside] == img[~inside]).all(), "scene pixels never change without feather")
+        dist = ndi.distance_transform_edt(inside)
+        outer_rim = inside & (dist <= 1.1)
+        deep_interior = inside & (dist >= 6.0)
+        rim_delta_default = np.abs(default_out[outer_rim, :3].astype(float) - img[outer_rim, :3].astype(float)).mean()
+        rim_delta_hard = np.abs(hard_out[outer_rim, :3].astype(float) - img[outer_rim, :3].astype(float)).mean()
+        interior_delta_default = np.abs(default_out[deep_interior, :3].astype(float) - img[deep_interior, :3].astype(float)).mean()
+        self.assertGreater(interior_delta_default, 8.0)
+        self.assertLess(rim_delta_default, interior_delta_default * 0.45, "outer 1 px rim should ramp smoothly inward")
+        self.assertGreater(rim_delta_hard, interior_delta_default * 0.85, "feather_px=0 applies full shift at outer edge")
+        with self.assertRaises(ValueError):
+            harmonize(img, inside, feather_px=-1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

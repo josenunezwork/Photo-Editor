@@ -55,7 +55,7 @@ def _hrm_stats(lab):
 
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
                                match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True,
-                               hole_px=64, hole_fraction=0.005):
+                               hole_px=64, hole_fraction=0.005, feather_px=2.0):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
     Returns dict: revision, pixels, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
@@ -105,6 +105,9 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     strength = float(strength)
     if not 0.0 <= strength <= 1.0:
         raise ValueError("strength must be 0..1")
+    feather = float(feather_px)
+    if not 0.0 <= feather <= 8.0:
+        raise ValueError("feather_px must be 0..8")
     band = int(band_px)
     if not 4 <= band <= 96:
         raise ValueError("band_px must be 4..96")
@@ -168,9 +171,14 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             out[:, 2] += sw * (cc * _hrm_np.sin(h0 + dh) - out[:, 2])
         return out
 
-    # Ramp: soft-mask coverage, or a 1 px Gaussian feather of a hard outline; only subject pixels change.
+    # Ramp: soft-mask coverage, or an inward distance feather of a hard outline; only subject pixels change.
     soft = mask.dtype != _hrm_np.bool_ and bool(((cover > 0.02) & (cover < 0.98)).any())
-    ramp = cover if soft else _hrm_np.clip(_hrm_ndi.gaussian_filter(cover, 1.0), 0.0, 1.0)
+    if soft:
+        ramp = cover
+    elif feather > 0.0:
+        ramp = _hrm_np.clip((depth_in - 0.5) / feather, 0.0, 1.0)
+    else:
+        ramp = cover
     target = inside & allowed & visible & (ramp > 0)
     result = img.copy()
     skin_px = 0
