@@ -189,7 +189,7 @@ function ExampleThumbnail({
   );
 }
 
-export function ProjectMethodTeachStep({
+function ProjectMethodTeachStepBody({
   project,
   savedMethod,
   group,
@@ -204,8 +204,6 @@ export function ProjectMethodTeachStep({
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
-  if (!__AGENTIC_PROVIDERS__) return null;
-
   const initialDefaults = useMemo(() => defaultTeachStepKindForGroup(group.kind), [group.kind]);
   const [kind, setKind] = useState<TeachStepKind>(initialDefaults.defaultKind);
   const [stepName, setStepName] = useState(() =>
@@ -988,6 +986,12 @@ export function ProjectMethodTeachStep({
       ) : null}
     </section>
   );
+}
+
+/** Teaching a step needs the local image engine, which only agentic builds can connect. */
+export function ProjectMethodTeachStep(props: ProjectMethodTeachStepProps) {
+  if (!__AGENTIC_PROVIDERS__) return null;
+  return <ProjectMethodTeachStepBody {...props} />;
 }
 
 export default ProjectMethodTeachStep;

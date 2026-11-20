@@ -8,7 +8,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -256,7 +256,7 @@ export function ProjectMethodNeedCheckGroups({
     if (current) void current.promise.then(opened => opened?.close()).catch(() => undefined);
   }, [capabilitySessionKey, lookDefinition, openCapabilitySandbox, readDraftSource]);
 
-  const ensureCapabilitySessions = async (): Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | null> => {
+  const ensureCapabilitySessions = useCallback(async (): Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | null> => {
     if (activeCapabilities.length === 0 || !capabilitySessionKey) return null;
     let entry = capabilitySessionsRef.current;
     if (!entry || entry.key !== capabilitySessionKey) {
@@ -279,7 +279,7 @@ export function ProjectMethodNeedCheckGroups({
     }
     const opened = await entry.promise;
     return opened && opened.sessions.size > 0 ? opened.sessions : null;
-  };
+  }, [activeCapabilities, capabilitySessionKey, openCapabilitySandbox, project, readDraftSource]);
 
   const inspectableMaskForRow = (
     row: ProjectMethodResultRow,
@@ -397,7 +397,7 @@ export function ProjectMethodNeedCheckGroups({
       }
     })();
     return () => { active = false; };
-  }, [boundCapabilities, capabilitySessionKey, drafts, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
+  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
 
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup) => {
     const ref = refs.get(row.documentRefId);
