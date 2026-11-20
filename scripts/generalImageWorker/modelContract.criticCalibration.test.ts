@@ -362,4 +362,34 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(plannerContract.turnGuidance).toContain('do not double-dilate');
     expect(plannerContract.turnGuidance).not.toContain('with pythonTools unmix_overlay_text before any paid image-edit');
   });
+
+  it('guides overlay-text prompts to describe the overlay plainly and prefer on-device unmix/plate restore on policy refusal without evasion wording', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({
+      imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
+      revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    });
+    const baseReq: GeneralImageModelRequest = {
+      ...makeCriticRequest(removalGoal),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+    };
+    const withToolkitReq: GeneralImageModelRequest = { ...baseReq };
+    bindGeneralImagePythonToolContext(withToolkitReq, toolkit, () => true);
+
+    for (const req of [withToolkitReq, baseReq]) {
+      const guidance = prepareGeneralImageModelContract(req).turnGuidance;
+      expect(guidance).toContain('describe the content plainly and accurately');
+      expect(guidance).toContain('the red promotional text \'CUSTOM\' printed over this product photo');
+      expect(guidance).toContain('product\'s own surface and lettering intact');
+      expect(guidance).toContain('refuses on safety or policy grounds');
+      expect(guidance).toContain('unmix_overlay_text');
+      expect(guidance).toContain('plate restore');
+      expect(guidance).toContain('over rephrasing and resending');
+      // Never instruct the planner to disguise wording or work around provider policy filters.
+      expect(guidance.toLowerCase()).not.toContain('bypass');
+      expect(guidance.toLowerCase()).not.toContain('evade');
+      expect(guidance.toLowerCase()).not.toContain('never write "watermark"');
+      expect(guidance.toLowerCase()).not.toContain('avoid the word');
+    }
+  });
 });
