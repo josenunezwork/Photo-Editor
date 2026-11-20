@@ -1119,6 +1119,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodAutomation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodCapabilitySessions.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSubject.ts' },
@@ -1132,9 +1133,24 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
+  // Pure source-digest manifest read by `methodLocalCompatibility.ts` to verify capability runtime freshness without loading the sandbox.
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodRecipeTypes.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodJsonBudgets.ts' },
+  // Sandboxed capability compiler, stdlib, proof parser, and browser iframe/worker host: reached only via `await import()`
+  // when a saved look actually binds a capability, keeping `agent-image-task` and ordinary looks free of sandbox bytes.
+  ...([
+    'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts',
+    'src/lib/automation/generalImage/capability/capabilityCompiler.ts',
+    'src/lib/automation/generalImage/capability/capabilityProof.ts',
+    'src/lib/automation/generalImage/capability/capabilityProtocol.ts',
+    'src/lib/automation/generalImage/capability/capabilityScoring.ts',
+    'src/lib/automation/generalImage/capability/capabilityStd.ts',
+    'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({
+    chunk: 'project-method-capability', match: 'exact', path,
+  })),
   // The agentic image engine reads this grammar with its other protocols. In the local builds,
   // keep it independent of Ask's pixel code and the method executor.
   ...([

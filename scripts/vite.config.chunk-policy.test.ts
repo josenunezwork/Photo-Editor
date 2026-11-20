@@ -371,6 +371,13 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method-catalog');
       }
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts', mode))
+        .toBe('project-method-catalog');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodCapabilitySessions.ts', mode))
+        .toBe('project-method');
+      expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts', mode))
+        .toBe('project-method-capability');
+      expect(emittedChunkFileName('project-method-capability')).toBe('project-method-lazy/[name]-[hash].js');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodOutputs.ts', mode))
         .toBe('project-method');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodProtocol.ts', mode))
@@ -982,6 +989,14 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityProof.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityProtocol.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts': ['project-method-catalog', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityScoring.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityStd.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairTypes.ts': ['project-method-contracts', 'agent-image-task'],
@@ -990,6 +1005,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],

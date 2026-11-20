@@ -1,15 +1,18 @@
 import type { CapabilitySetRastersInput } from './capability/capabilityBrowserSandbox';
 import type { CapabilitySandboxFactory } from './capability/capabilityProof';
-import { CAPABILITY_HARD_CEILINGS } from './capability/capabilityProtocol';
 import {
   buildCapabilityDefinitionFromBinding,
   type LocalMethodCapabilitySessionHandle,
 } from './methodLocalRunner';
 import type { GeneralImageMethodCapabilityBinding } from './methodRecipeTypes';
 
+// Mirrors `CAPABILITY_HARD_CEILINGS.maxInputPixels` in `capabilityProtocol.ts` so session
+// helpers stay decoupled from the capability compiler/sandbox graph until a capability runs.
+const CAPABILITY_MAX_INPUT_PIXELS = 64_000_000;
+
 export const CAPABILITY_SET_EDGE = 256;
 export const MAX_CAPABILITY_SET_TILES = Math.floor(
-  CAPABILITY_HARD_CEILINGS.maxInputPixels / (CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE),
+  CAPABILITY_MAX_INPUT_PIXELS / (CAPABILITY_SET_EDGE * CAPABILITY_SET_EDGE),
 );
 
 /** Box-averages an RGBA8 raster into a fixed 256×256 tile for set-reducer capabilities. */
