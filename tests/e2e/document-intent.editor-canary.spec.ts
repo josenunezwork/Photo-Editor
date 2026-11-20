@@ -63,7 +63,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
       await close.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(close).toBeHidden();
 
-      await page.getByRole('button', { name: 'Back to the Project Hub', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to Projects', exact: true }).click();
       await page.locator('[data-hub-nav="start"]').click();
       const target = page.getByRole('heading', { name: START_SECTION_COPY.dropHeadline, exact: true });
       await target.hover(); const dropBounds = (await target.boundingBox())!;
@@ -88,7 +88,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720
       await page.keyboard.press('ControlOrMeta+z');
       await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
 
-      await page.getByRole('button', { name: 'Back to the Project Hub', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to Projects', exact: true }).click();
       await page.evaluate(async () => {
         const response = await fetch('/samples/scene.png');
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': await response.blob() })]);
