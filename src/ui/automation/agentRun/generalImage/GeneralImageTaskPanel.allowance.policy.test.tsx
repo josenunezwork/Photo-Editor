@@ -208,7 +208,7 @@ describe('image-service allowance and hold policy', () => {
       />,
     );
 
-    const input = await screen.findByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
+    const input = await screen.findByRole('spinbutton', { name: SEND_COPY.imageLimit }) as HTMLInputElement;
     expect(input.value).toBe('1');
     expect(input.min).toBe('1.5');
     expect(input.getAttribute('aria-invalid')).toBe('true');

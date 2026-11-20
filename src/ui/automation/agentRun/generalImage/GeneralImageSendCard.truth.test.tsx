@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas } from './GeneralImageSendCard';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -25,10 +26,40 @@ function readyWorker(): GeneralImageWorkerStatus {
   };
 }
 
-it('shows connection state while no worker is connected and supplies no invented duration', () => {
-  const { container } = render(<GeneralImageSendCard goal="Remove an object" worker={null} photoUrl={null} maxModelCostMicros={0}
+function codexGeminiWorker(): GeneralImageWorkerStatus {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    workerId: 'worker-codex',
+    runtime: 'ready',
+    provider: 'codex-cli',
+    model: 'gpt-6.2-sol',
+    providerReady: true,
+    modelRouting: {
+      ...GENERAL_IMAGE_TEST_POLICY,
+      plannerProvider: 'codex-cli',
+      plannerAdapterRevision: 'codex-cli-exec-json-v1',
+    },
+    imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'rev-1' },
+  };
+}
+
+/** Text visible on the Send card face excluding the collapsed What Is Shared disclosure details. */
+function cardFaceText(container: HTMLElement): string {
+  const clone = container.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('details').forEach(el => el.remove());
+  return clone.textContent ?? '';
+}
+
+it('shows connecting status while no worker is connected and never renders a duplicate engine-ready pill', () => {
+  const { container, rerender } = render(<GeneralImageSendCard goal="Remove an object" worker={null} photoUrl={null} maxModelCostMicros={0}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
-  expect(container.querySelector('[data-engine-estimate]')?.textContent).toBe(ENGINE_CONNECTION_COPY.checking);
+  expect(container.querySelector('[data-engine-estimate]')).toBeNull();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.connecting)).toBeTruthy();
+
+  rerender(<GeneralImageSendCard goal="Remove an object" worker={codexGeminiWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  expect(container.querySelector('[data-engine-estimate]')).toBeNull();
+  expect(cardFaceText(container)).not.toContain(ENGINE_CONNECTION_COPY.connected);
 });
 
 it('reports "46 areas found" in send card data for 46 detected, 0 inferred panes and exposes Point/Brush before sending', () => {
@@ -121,12 +152,9 @@ it('counts disjoint areas directly from a send mask asset when no detectionUnion
   });
 });
 
-it('renders the image-service choice unticked on the Send card with honest worker-derived hold and optional settled typical cost', () => {
+it('says each thing once with plain display names, single money line beside Send, Image limit label, and raw ids only in Details', () => {
   const onAllowImageServicesChange = vi.fn();
-  const geminiWorker: GeneralImageWorkerStatus = {
-    ...readyWorker(),
-    imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'rev-1' },
-  };
+  const geminiWorker = codexGeminiWorker();
   const { container, rerender } = render(
     <GeneralImageSendCard
       goal="Make the glass look real"
@@ -136,6 +164,7 @@ it('renders the image-service choice unticked on the Send card with honest worke
       allowImageServices={false}
       onAllowImageServicesChange={onAllowImageServicesChange}
       typicalImageMicros={50_000}
+      paidHoldSummary={null}
       sending={false}
       blockedReason={null}
       onSend={vi.fn()}
@@ -145,41 +174,97 @@ it('renders the image-service choice unticked on the Send card with honest worke
 
   const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).toBe(
-    'Sends the marked area of this photo to gemini / gemini-nano-banana-2.1. Usually about $0.05 an image; up to $1.50 is held per image until the service reports the cost.',
-  );
-  expect(screen.queryByRole('spinbutton', { name: GENERAL_IMAGE_SETUP_COPY.maximumCost })).toBeNull();
+  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
+  expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')).toBeNull();
+  // No raw tool/model IDs, no duplicate engine-ready pill, no model-charge sentence on the card face for a subscription CLI.
+  const untickedFace = cardFaceText(container);
+  expect(untickedFace).not.toContain('codex-cli');
+  expect(untickedFace).not.toContain('gpt-6.2-sol');
+  expect(untickedFace).not.toContain('gemini-nano-banana-2.1');
+  expect(untickedFace).not.toContain('This photo goes to the engine');
+  expect(untickedFace).not.toContain('$');
+  // Raw identifiers and planner spending limit live inside What Is Shared (Details).
+  const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
+  expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();
+  expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
+  // Second send action is a plain text link button labeled "Send without the preview".
+  const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
+  expect(sendWithout.textContent).toBe('Send without the preview');
+
   fireEvent.click(checkbox);
   expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
 
-  // Without settled receipts and with a different worker hold ($0.30), no typical amount is invented and the hold follows worker status.
-  const otherServiceWorker: GeneralImageWorkerStatus = {
-    ...readyWorker(),
-    imageService: { provider: 'openai', model: 'gpt-image-test', maxCostMicrosPerCall: 300_000, executionRevision: 'rev-2' },
-  };
+  // Ticked with settled receipt: plain names, Image limit with no paragraph under it, and money ONCE next to Send.
   rerender(
     <GeneralImageSendCard
       goal="Make the glass look real"
-      worker={otherServiceWorker}
+      worker={geminiWorker}
       photoUrl="data:image/png;base64,AA=="
       maxModelCostMicros={1_500_000}
       allowImageServices={true}
       onAllowImageServicesChange={onAllowImageServicesChange}
       maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
       onMaxImageCostMicrosChange={vi.fn()}
-      typicalImageMicros={null}
-      imageCostDisclosure="$2.00 total image-service allowance."
+      typicalImageMicros={50_000}
+      paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)}
       sending={false}
       blockedReason={null}
       onSend={vi.fn()}
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).toBe(
-    'Sends the marked area of this photo to openai / gpt-image-test. Up to $0.30 is held per image until the service reports the cost.',
+  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
+  expect(screen.getByText('The marked area goes to the image service (Gemini).')).toBeTruthy();
+  const limitInput = screen.getByRole('spinbutton', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
+  expect(limitInput.value).toBe('2');
+  expect(limitInput.getAttribute('aria-describedby')).toBeNull();
+  const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
+  expect(paidHoldEl?.textContent).toBe('1 image · up to $1.50 held of $2.00 · usually about $0.05');
+  // Money appears strictly once on the card face (only inside the paid-hold line beside Send).
+  const tickedFaceWithoutHold = (() => {
+    const clone = container.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('details, [data-general-image-paid-hold]').forEach(el => el.remove());
+    return clone.textContent ?? '';
+  })();
+  expect(tickedFaceWithoutHold).not.toContain('$');
+  expect(tickedFaceWithoutHold).not.toContain('codex-cli');
+  expect(tickedFaceWithoutHold).not.toContain('gemini-nano-banana-2.1');
+
+  // Without settled receipts and with a paid API planner: no typical amount is invented, and the planner gets one short limit clause.
+  const paidApiWorker: GeneralImageWorkerStatus = {
+    ...readyWorker(),
+    provider: 'openai',
+    model: 'gpt-6.2-sol',
+    imageService: { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 300_000, executionRevision: 'rev-2' },
+  };
+  rerender(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={paidApiWorker}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices={true}
+      onAllowImageServicesChange={onAllowImageServicesChange}
+      maxImageCostMicros={2_000_000}
+      remainingImageAllowanceMicros={2_000_000}
+      onMaxImageCostMicrosChange={vi.fn()}
+      typicalImageMicros={null}
+      paidHoldSummary={generalImagePaidHoldSummary(1, 300_000)}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
   );
-  expect(container.querySelector('[data-general-image-send-service-meaning]')?.textContent).not.toContain('$0.05');
-  expect((screen.getByRole('spinbutton', { name: GENERAL_IMAGE_SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
+  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol), up to $1.50.')).toBeTruthy();
+  expect(screen.getByText('The marked area goes to the image service (OpenAI).')).toBeTruthy();
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.30 held of $2.00');
+  expect(cardFaceText(container)).not.toContain('$0.05');
+  expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
 
   // When the worker offers no image service, no image-service choice renders on the card.
   rerender(

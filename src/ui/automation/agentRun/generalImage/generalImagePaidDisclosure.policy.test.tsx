@@ -17,6 +17,7 @@ import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageRetry } from './GeneralImageRetry';
+import { GeneralImageSendCard } from './GeneralImageSendCard';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
@@ -24,6 +25,7 @@ import {
   GENERAL_IMAGE_PAID_CONTROLLER_METHODS,
   GENERAL_IMAGE_PAID_ENTRY_POINTS,
   describePendingPaidAction,
+  formatSendCardPaidHoldDisclosure,
   generalImagePaidHoldSummary,
 } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_COPY as COPY, generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure } from './generalImageCopy';
@@ -256,6 +258,68 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       />,
     );
     expect(filmContainer.querySelector('[data-general-image-paid-hold="try-more"]')?.textContent).toBe(threeImageHold);
+    cleanup();
+
+    // Send card (GeneralImageSendCard): single money line derived from describePendingPaidAction + remaining allowance + optional typical cost.
+    const sendCardWorker: GeneralImageWorkerStatus = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      workerId: 'worker-send-card',
+      runtime: 'ready',
+      provider: 'codex-cli',
+      model: 'gpt-6.2-sol',
+      providerReady: true,
+      modelRouting: {
+        ...GENERAL_IMAGE_TEST_POLICY,
+        plannerProvider: 'codex-cli',
+        plannerAdapterRevision: 'codex-cli-exec-json-v1',
+      },
+      imageService: {
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        maxCostMicrosPerCall: 1_500_000,
+        executionRevision: 'gemini-image-jpeg-v4',
+      },
+    };
+    const { container: sendCardContainer, rerender: rerenderSendCard } = render(
+      <GeneralImageSendCard
+        goal="Clean up the sign"
+        worker={sendCardWorker}
+        photoUrl="data:image/png;base64,AA=="
+        maxModelCostMicros={1_500_000}
+        allowImageServices
+        maxImageCostMicros={2_000_000}
+        remainingImageAllowanceMicros={2_000_000}
+        typicalImageMicros={50_000}
+        paidHoldSummary={oneImageHold}
+        sending={false}
+        blockedReason={null}
+        onSend={vi.fn()}
+        onMoreOptions={vi.fn()}
+      />,
+    );
+    const sendCardHoldText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
+    expect(sendCardHoldText).toBe(formatSendCardPaidHoldDisclosure(oneImageHold, 2_000_000, 50_000));
+    expect(sendCardHoldText).toContain(oneImageHold);
+    rerenderSendCard(
+      <GeneralImageSendCard
+        goal="Clean up the sign"
+        worker={sendCardWorker}
+        photoUrl="data:image/png;base64,AA=="
+        maxModelCostMicros={1_500_000}
+        allowImageServices
+        maxImageCostMicros={6_000_000}
+        remainingImageAllowanceMicros={6_000_000}
+        typicalImageMicros={null}
+        paidHoldSummary={threeImageHold}
+        sending={false}
+        blockedReason={null}
+        onSend={vi.fn()}
+        onMoreOptions={vi.fn()}
+      />,
+    );
+    const sendCardThreeText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
+    expect(sendCardThreeText).toBe(formatSendCardPaidHoldDisclosure(threeImageHold, 6_000_000, null));
+    expect(sendCardThreeText).toContain(threeImageHold);
     cleanup();
 
     // Retry Option in GeneralImageFailedOptions

@@ -90,16 +90,18 @@ describe('MAGIC1 E1: one card, then none', () => {
     const pairWorker = vi.fn(async () => ({ controller, status: worker }));
     const { capture, previewPhoto } = panel({ pairWorker });
     const card = await screen.findByRole('region', { name: CARD.region });
-    await waitFor(() => expect(within(card).getByText(CARD.recipient('openai / terra', '$1.50'))).toBeTruthy());
-    // The request once, the photo that will go to the engine, the recipient and the limit, and two unselected sends.
+    await waitFor(() => expect(within(card).getByText(CARD.plannerRecipient('OpenAI', '$1.50'))).toBeTruthy());
+    // The request once, the photo thumbnail, the plain-name recipient line, and both unselected sends.
     expect(within(card).getByText(SETUP_COPY.requestQuote('Make the tote forest green'))).toBeTruthy();
     expect(screen.queryByLabelText(SETUP_COPY.goal)).toBeNull();
     expect(within(card).getByRole('img', { name: CARD.photoAlt }).getAttribute('src')).toBe('data:image/png;base64,AAAA');
     expect(previewPhoto).toHaveBeenCalled();
-    expect(within(card).getByText(CARD.sendWithPhotoMeaning('openai'))).toBeTruthy();
-    // ADR 0092's remaining Start facts are the form's own sentences, one step away.
+    expect(within(card).getByRole('button', { name: CARD.sendWithoutPhoto })).toBeTruthy();
+    // ADR 0092's remaining Start facts and raw IDs live inside What Is Shared, one step away.
     const shared = within(card).getByText(SETUP_COPY.whatIsShared).closest('details')!;
     for (const sentence of [SETUP_COPY.modelSharing, SETUP_COPY.previewsMeaning, SETUP_COPY.imageServicesOff, SETUP_COPY.noSharing, SETUP_COPY.modelCostMeaning]) expect(within(shared).getByText(sentence)).toBeTruthy();
+    expect(within(shared).getByText(/openai \/ terra/)).toBeTruthy();
+    expect(within(shared).getByText(SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
     expect(within(shared).getByText(/Familiar planning: routine-model/)).toBeTruthy();
     // No form, no Start, no capture, no task.
     expect(screen.queryByRole('button', { name: COPY.start })).toBeNull();
@@ -180,7 +182,7 @@ describe('MAGIC1 E1: one card, then none', () => {
       const { controller } = liveController();
       const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
       const card = await screen.findByRole('region', { name: CARD.region });
-      await waitFor(() => expect(within(card).getByText(CARD.recipient('openai / terra', '$1.50'))).toBeTruthy());
+      await waitFor(() => expect(within(card).getByText(CARD.plannerRecipient('OpenAI', '$1.50'))).toBeTruthy());
 
       // Clicking Point and Brush on the Send card starts Ask's area tools without starting or capturing anything.
       fireEvent.click(within(card).getByRole('button', { name: ASK_AREA_COPY.pointToolShort }));
@@ -409,8 +411,7 @@ describe('starter send review with remembered choices', () => {
     const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: worker })) });
     const send = await screen.findByRole('button', { name: share ? CARD.sendWithPhoto : CARD.sendWithoutPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(CARD.recipient('openai / terra', '$0.90'))).toBeTruthy();
-    expect(screen.getByText(CARD.sendWithoutPhotoMeaning)).toBeTruthy();
+    expect(screen.getByText(CARD.plannerRecipient('OpenAI', '$0.90'))).toBeTruthy();
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
@@ -427,13 +428,12 @@ describe('starter send review with remembered choices', () => {
     const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
     const send = await screen.findByRole('button', { name: CARD.sendWithoutPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(CARD.sendWithoutPreviewsWithImageService)).toBeTruthy();
-    expect(screen.queryByText(CARD.sendWithoutPhotoMeaning)).toBeNull();
+    expect(screen.getByText(CARD.imageServiceRecipient('Gemini'))).toBeTruthy();
     expect(screen.getByText(SETUP_COPY.imageServicesOn)).toBeTruthy();
     expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
     expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(CARD.imageServiceMeaning('gemini / image-model', '$0.25', null))).toBeTruthy();
-    expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('1');
+    expect((screen.getByRole('spinbutton', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('1');
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.25 held of $1.00');
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
@@ -448,13 +448,14 @@ describe('starter send review with remembered choices', () => {
     panel({ pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
     const checkbox = await screen.findByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
-    expect(screen.getByText(CARD.imageServiceMeaning('gemini / gemini-nano-banana-2.1', '$1.50', null))).toBeTruthy();
+    expect(screen.queryByText(CARD.imageServiceRecipient('Gemini'))).toBeNull();
     expect(document.querySelector('[data-general-image-paid-hold="send-card"]')).toBeNull();
 
     fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(true);
-    expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
-    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(screen.getByText(CARD.imageServiceRecipient('Gemini'))).toBeTruthy();
+    expect((screen.getByRole('spinbutton', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('2');
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 held of $2.00');
 
     const send = screen.getByRole('button', { name: CARD.sendWithPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
@@ -536,7 +537,7 @@ it.each([2, 3])('states how many of three options are ready (%s)', async count =
   const live = liveController();
   const pricedWorker = { ...worker, imageService: { provider: 'fixture', model: 'fixture', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 } };
   panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: pricedWorker })) });
-  await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
+  await screen.findByText(CARD.plannerRecipient('OpenAI', '$1.50'));
   const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
   live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, failures: count < 3 ? [{ option: 3, kind: 'rate', dispatch: 'notSent' }] : [], imageBoundMicros: 40_000 } });
   expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
@@ -554,7 +555,7 @@ it('rechecks idle setup when polling confirms a configured model', async () => {
   await screen.findAllByText(ENGINE_CONNECTION_COPY.modelMissing);
   ready = true;
   act(() => generalImageConnection.paired(worker));
-  await screen.findByText(CARD.recipient('openai / terra', '$1.50'));
+  await screen.findByText(CARD.plannerRecipient('OpenAI', '$1.50'));
   expect(pairWorker).toHaveBeenCalledTimes(2);
   expect(controller.start).not.toHaveBeenCalled();
 });
