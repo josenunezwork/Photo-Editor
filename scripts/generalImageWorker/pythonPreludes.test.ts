@@ -121,7 +121,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(unmixSource).toContain('def unmix_overlay_text(');
     const glassSource = generalImagePythonHelperSource(GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME);
     expect(glassSource).toContain(`GLASS_RECESS_REVISION = "${GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION}"`);
-    expect(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION).toBe('glass-recess-v1');
+    expect(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION).toBe('glass-recess-v2');
     expect(glassSource).toContain('def glass_recess(');
     const glassOnly = prepareGeneralImageProgram('def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(glassOnly.lineOffset).toBe(1);
