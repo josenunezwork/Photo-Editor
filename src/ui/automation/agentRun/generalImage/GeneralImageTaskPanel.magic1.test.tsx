@@ -12,6 +12,8 @@ import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './Genera
 import { GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY } from './generalImageFailureHelp';
+import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -47,7 +49,7 @@ function panel(props: Partial<GeneralImageTaskPanelProps> & Pick<GeneralImageTas
 }
 
 beforeEach(() => { vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:result'), revokeObjectURL: vi.fn() })); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); window.history.replaceState(null, '', '/'); act(() => useEditorStore.setState({ document: null })); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); generalImageSessionSetup.clear(); resetAskAreaState(); window.history.replaceState(null, '', '/'); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 E1: one card, then none', () => {
   it('does not capture a replacement photo while the first Planning frame is being painted', async () => {
@@ -162,6 +164,52 @@ describe('MAGIC1 E1: one card, then none', () => {
     panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })), initialGoal: '  ' });
     await waitFor(() => expect(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto })).toBeTruthy());
     expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+  });
+
+  it('starts Ask Point and Brush area tools from the Send card and shows the marked area on the card thumbnail before sending', async () => {
+    const doc = createBlankDocument(40, 20, 'Lockers');
+    act(() => useEditorStore.setState({ document: doc }));
+    const putImageData = vi.fn();
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+      createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+      putImageData,
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+    const toDataUrlSpy = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,MASKOVERLAY');
+    try {
+      offer();
+      const { controller } = liveController();
+      const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
+      const card = await screen.findByRole('region', { name: CARD.region });
+      await waitFor(() => expect(within(card).getByText(CARD.recipient('openai / terra', '$1.50'))).toBeTruthy());
+
+      // Clicking Point and Brush on the Send card starts Ask's area tools without starting or capturing anything.
+      fireEvent.click(within(card).getByRole('button', { name: ASK_AREA_COPY.pointToolShort }));
+      expect(getAskAreaRawState().toolMode).toBe('point');
+      fireEvent.click(within(card).getByRole('button', { name: ASK_AREA_COPY.brushToolShort }));
+      expect(getAskAreaRawState().toolMode).toBe('brush');
+      expect(capture).not.toHaveBeenCalled();
+      expect(controller.start).not.toHaveBeenCalled();
+
+      // Marking an area updates the Send card thumbnail overlay and count.
+      const mask = new Float32Array(40 * 20);
+      for (let y = 4; y < 12; y += 1) {
+        for (let x = 8; x < 24; x += 1) mask[y * 40 + x] = 1;
+      }
+      act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 40, height: 20 }, mask));
+
+      expect(card.querySelector('[data-general-image-send-photo-marked="true"]')).not.toBeNull();
+      expect(card.querySelector('[data-general-image-send-photo-overlay="true"]')?.getAttribute('src')).toBe('data:image/png;base64,MASKOVERLAY');
+      expect(within(card).getByText(CARD.areaMarked(1))).toBeTruthy();
+
+      // Sending exits the area tool cleanly and captures with the marked area enabled.
+      fireEvent.click(within(card).getByRole('button', { name: CARD.sendWithPhoto }));
+      expect(getAskAreaRawState().toolMode).toBe('idle');
+      await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+      expect(capture).toHaveBeenCalledWith('editable', expect.any(AbortSignal));
+    } finally {
+      getContextSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+    }
   });
 
   it('sends words from Ask straight through once a choice is kept for the tab, as Ask’s own box does', async () => {

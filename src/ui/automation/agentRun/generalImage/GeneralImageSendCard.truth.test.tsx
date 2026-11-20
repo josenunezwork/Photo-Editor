@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { GeneralImageSendCard, buildGeneralImageSendCardRegionData } from './GeneralImageSendCard';
+import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas } from './GeneralImageSendCard';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
@@ -195,4 +195,70 @@ it('renders the image-service choice unticked on the Send card with honest worke
     />,
   );
   expect(container.querySelector('[data-general-image-send-card-image-service]')).toBeNull();
+});
+
+it('always shows Mark the Area (Point and Brush) before any area exists and displays the marked area overlay on the card thumbnail', () => {
+  const onAdjustArea = vi.fn();
+  const onClearArea = vi.fn();
+  const onSend = vi.fn();
+
+  // Two disjoint brushed islands in a 20x10 float mask -> 2 areas marked.
+  const mask = new Float32Array(20 * 10);
+  for (let y = 1; y <= 3; y += 1) {
+    for (let x = 1; x <= 3; x += 1) mask[y * 20 + x] = 1;
+    for (let x = 14; x <= 16; x += 1) mask[y * 20 + x] = 1;
+  }
+  expect(countFeatheredMaskAreas(mask, 20, 10)).toBe(2);
+  const regionData = buildGeneralImageSendCardRegionData({ featheredMask: { data: mask, width: 20, height: 10 } });
+  expect(regionData).toMatchObject({ areaCount: 2, summary: '2 areas marked' });
+
+  const { container, rerender } = render(
+    <GeneralImageSendCard
+      goal="Remove the badge"
+      worker={readyWorker()}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      onAdjustArea={onAdjustArea}
+      sending={false}
+      blockedReason={null}
+      onSend={onSend}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.markArea)).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.markAreaHint)).toBeTruthy();
+  expect(container.querySelector('[data-general-image-send-photo-overlay]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.pointToolShort }));
+  fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }));
+  expect(onAdjustArea).toHaveBeenNthCalledWith(1, 'point');
+  expect(onAdjustArea).toHaveBeenNthCalledWith(2, 'brush');
+  expect(onSend).not.toHaveBeenCalled();
+
+  rerender(
+    <GeneralImageSendCard
+      goal="Remove the badge"
+      worker={readyWorker()}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      regionData={regionData}
+      areaOverlayUrl="data:image/png;base64,OVERLAY=="
+      hasMarkedArea
+      areaToolMode="brush"
+      onAdjustArea={onAdjustArea}
+      onClearArea={onClearArea}
+      sending={false}
+      blockedReason={null}
+      onSend={onSend}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+
+  expect(container.querySelector('[data-general-image-send-photo-marked="true"]')).not.toBeNull();
+  expect(container.querySelector('[data-general-image-send-photo-overlay="true"]')?.getAttribute('src')).toBe('data:image/png;base64,OVERLAY==');
+  expect(screen.getByText('2 areas marked')).toBeTruthy();
+  expect(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText(ASK_AREA_COPY.brushHint)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
+  expect(onClearArea).toHaveBeenCalledTimes(1);
 });

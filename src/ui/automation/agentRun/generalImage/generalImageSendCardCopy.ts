@@ -7,6 +7,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
  */
 export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   region: 'Send to the Engine',
+  markArea: 'Mark the Area',
+  markAreaHint: 'Point at or brush what should change before sending.',
+  areaMarked: (count: number) => `${countNoun(count, 'area')} marked`,
   areasFound: (count: number) => `${countNoun(count, 'area')} found`,
   areasFoundWithInferred: (detectedCount: number, inferredCount: number) =>
     inferredCount > 0
