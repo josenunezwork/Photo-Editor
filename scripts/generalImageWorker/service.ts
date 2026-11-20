@@ -3237,7 +3237,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:finalResult.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask,...(overlayPlates?{overlayPlates}:{})},controller.signal):null;
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
         if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}
-        if (!child && overlayPlates && overlayPlates.plateRects.length > 0) {
+        if (!child && overlayPlates && (overlayPlates.plateRects.length > 0 || (overlayPlates.flatPanelRects?.length ?? 0) > 0)) {
           const candidateSha = sourceDigest(finalResult.pixels);
           const originalSha = sourceDigest(registry.sourceAsset());
           if (candidateSha && originalSha) {

@@ -48,12 +48,16 @@ function makeQualityContext(crops: readonly GeneralImageInspectionRect[]): Gener
 function makeOverlayCriticRequest(options: {
   readonly crops?: readonly GeneralImageInspectionRect[];
   readonly plateRects?: readonly GeneralImageInspectionRect[];
+  readonly flatPanelRects?: readonly GeneralImageInspectionRect[];
+  readonly fullIsNative?: boolean;
   readonly withQuality?: boolean;
   readonly remainingInspections?: number;
   readonly goal?: string;
 } = {}): GeneralImageModelRequest {
   const crops = options.crops ?? [];
-  const previews = [fullDownsampledSource, fullDownsampledCand, ...crops.flatMap(nativeCropPair)];
+  const fullSrc = options.fullIsNative ? { ...fullDownsampledSource, width: 1000, height: 1000 } : fullDownsampledSource;
+  const fullCand = options.fullIsNative ? { ...fullDownsampledCand, width: 1000, height: 1000 } : fullDownsampledCand;
+  const previews = [fullSrc, fullCand, ...crops.flatMap(nativeCropPair)];
   const qualityEvidence = options.withQuality ? makeQualityContext(crops) : undefined;
   const req: GeneralImageModelRequest = {
     version: GENERAL_IMAGE_PROTOCOL,
@@ -81,7 +85,7 @@ function makeOverlayCriticRequest(options: {
     step: 2,
     ...(qualityEvidence ? { qualityEvidence } : {}),
   };
-  if (options.plateRects && options.plateRects.length > 0) {
+  if ((options.plateRects && options.plateRects.length > 0) || (options.flatPanelRects && options.flatPanelRects.length > 0)) {
     const bound = bindVerifiedOverlayPlateReview(req, {
       taskId: req.taskId,
       intentEpoch: req.intentEpoch,
@@ -91,10 +95,11 @@ function makeOverlayCriticRequest(options: {
       width: 1000,
       height: 1000,
       evidence: {
-        platesRecovered: options.plateRects.length,
-        restoreApplied: true,
+        platesRecovered: options.plateRects?.length ?? 0,
+        restoreApplied: (options.plateRects?.length ?? 0) > 0,
         hasDropShadow: false,
-        plateRects: options.plateRects,
+        plateRects: options.plateRects ?? [],
+        ...(options.flatPanelRects ? { flatPanelRects: options.flatPanelRects } : {}),
       },
     }, () => true);
     expect(bound).toBe(true);
@@ -279,11 +284,62 @@ describe('overlay-text critic 100% plate inspection gate', () => {
 
   it('keeps critic instructions and response schema byte-identical with and without overlayPlateReview (prompt-cache stability)', () => {
     const withoutPlates = makeOverlayCriticRequest({ crops: [], remainingInspections: 2 });
-    const withPlates = makeOverlayCriticRequest({ crops: [{ x: 244, y: 244, width: 512, height: 512 }], plateRects: [T4_US_MAIL, T4_TAG_1P], remainingInspections: 2 });
+    const withPlates = makeOverlayCriticRequest({ crops: [{ x: 244, y: 244, width: 512, height: 512 }], plateRects: [T4_US_MAIL, T4_TAG_1P], flatPanelRects: [{ x: 368, y: 384, width: 160, height: 255 }], remainingInspections: 2 });
     const c1 = prepareGeneralImageModelContract(withoutPlates);
     const c2 = prepareGeneralImageModelContract(withPlates);
     expect(c2.instructions).toBe(c1.instructions);
     expect(c2.metadata).toBe(c1.metadata);
     expect(JSON.stringify(c2.schema)).toBe(JSON.stringify(c1.schema));
+  });
+
+  it('requires a 2x zoomed crop of flat panels on 1000 px photos even when fullIsNative is true (T5 door 1P blind spot)', () => {
+    const T5_DOOR_1P: GeneralImageInspectionRect = { x: 368, y: 384, width: 160, height: 255 };
+    // Even with fullIsNative=true (1000x1000 full preview, no zoomed crop), accept MUST be blocked until a 2x zoomed crop covers the flat panel.
+    const fullNativeNoZoom = makeOverlayCriticRequest({
+      crops: [],
+      plateRects: [T5_OUTGOING, T5_US_MAIL],
+      flatPanelRects: [T5_DOOR_1P],
+      fullIsNative: true,
+      remainingInspections: 2,
+    });
+    const contract = prepareGeneralImageModelContract(fullNativeNoZoom);
+    expect(contract.turnGuidance).toContain('2× zoom');
+    expect(contract.turnGuidance).toContain('x=368');
+    expect(() => validateGeneralImageModelProposal(acceptProposal(), fullNativeNoZoom)).toThrow(expect.objectContaining({
+      reason: 'invalid-proposal',
+    }));
+
+    // A wide 512x512 crop on a 1000x1000 photo (> half of 1000) is NOT a 2x zoom and still blocks accept for the flat panel.
+    const wideOnly = makeOverlayCriticRequest({
+      crops: [{ x: 244, y: 244, width: 512, height: 512 }],
+      plateRects: [T5_OUTGOING, T5_US_MAIL],
+      flatPanelRects: [T5_DOOR_1P],
+      remainingInspections: 2,
+    });
+    expect(() => validateGeneralImageModelProposal(acceptProposal(), wideOnly)).toThrow(expect.objectContaining({
+      reason: 'invalid-proposal',
+    }));
+
+    // A tight 2x zoomed crop (<= 500x500 on 1000x1000) covering the flat panel satisfies the flat-panel zoom gate.
+    const zoomedDoor1P: GeneralImageInspectionRect = { x: 336, y: 352, width: 224, height: 319 };
+    const withZoom = makeOverlayCriticRequest({
+      crops: [{ x: 244, y: 244, width: 512, height: 512 }, zoomedDoor1P],
+      plateRects: [T5_OUTGOING, T5_US_MAIL],
+      flatPanelRects: [T5_DOOR_1P],
+      remainingInspections: 2,
+    });
+    expect(asCritique(validateGeneralImageModelProposal(acceptProposal(), withZoom)).verdict).toBe('accept');
+
+    // When remainingInspections is 0 and no 2x zoomed flat-panel crop is attached, accept projects to uncertain.
+    const noInspections = makeOverlayCriticRequest({
+      crops: [],
+      flatPanelRects: [T5_DOOR_1P],
+      fullIsNative: true,
+      remainingInspections: 0,
+    });
+    expect(asCritique(validateGeneralImageModelProposal(acceptProposal(), noInspections))).toMatchObject({
+      verdict: 'uncertain',
+      uncertainReason: 'insufficient-evidence',
+    });
   });
 });

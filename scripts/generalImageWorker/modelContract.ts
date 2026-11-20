@@ -402,6 +402,8 @@ export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageMo
   });
 }
 
+const FLAT_PANEL_ZOOM_MIN_FRAME_DIM = 800;
+
 interface EvaluatedOverlayPlateEntry {
   readonly bbox: GeneralImageInspectionRect;
   readonly normalizedBbox: GeneralImageQualityBox;
@@ -411,9 +413,13 @@ interface EvaluatedOverlayPlateEntry {
 }
 
 interface OverlayTextPlateInspectionState {
+  readonly width: number;
+  readonly height: number;
   readonly fullIsNative: boolean;
   readonly plates: readonly EvaluatedOverlayPlateEntry[];
   readonly uncoveredPlates: readonly EvaluatedOverlayPlateEntry[];
+  readonly flatPanels: readonly EvaluatedOverlayPlateEntry[];
+  readonly uncoveredFlatPanels: readonly EvaluatedOverlayPlateEntry[];
   readonly missingAnyNativeView: boolean;
   readonly overlayPlateReview: VerifiedOverlayPlateReview | null;
 }
@@ -425,7 +431,33 @@ function rectCoversPlate(outer: GeneralImageInspectionRect, inner: GeneralImageI
     && outer.y + outer.height >= inner.y + inner.height;
 }
 
-function nativePairedPreviewRects(request: GeneralImageModelRequest): Readonly<{ fullIsNative: boolean; rects: readonly GeneralImageInspectionRect[] }> {
+/** A paired crop counts as a 2x zoom when each axis is at most half the source frame. */
+function is2xZoomedCropRect(rect: GeneralImageInspectionRect, width: number, height: number): boolean {
+  return rect.width <= Math.floor(width / 2) && rect.height <= Math.floor(height / 2);
+}
+
+function cropCoversFlatPanel(
+  crop: GeneralImageInspectionRect,
+  panel: GeneralImageInspectionRect,
+  width: number,
+  height: number,
+): boolean {
+  if (rectCoversPlate(crop, panel)) return true;
+  const x0 = Math.max(crop.x, panel.x);
+  const y0 = Math.max(crop.y, panel.y);
+  const x1 = Math.min(crop.x + crop.width, panel.x + panel.width);
+  const y1 = Math.min(crop.y + crop.height, panel.y + panel.height);
+  if (x1 <= x0 || y1 <= y0) return false;
+  const maxCoverableW = Math.min(panel.width, Math.floor(width / 2));
+  const maxCoverableH = Math.min(panel.height, Math.floor(height / 2));
+  return ((x1 - x0) * (y1 - y0)) / Math.max(1, maxCoverableW * maxCoverableH) >= 0.75;
+}
+
+function nativePairedPreviewRects(request: GeneralImageModelRequest): Readonly<{
+  fullIsNative: boolean;
+  rects: readonly GeneralImageInspectionRect[];
+  croppedRects: readonly GeneralImageInspectionRect[];
+}> {
   const source = request.assets.find(asset => asset.role === 'source');
   const fullSourceNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
   const fullCandidateNative = source !== undefined && request.previews.some(preview => preview.role === 'candidate' && !preview.crop && preview.width === source.width && preview.height === source.height);
@@ -442,12 +474,15 @@ function nativePairedPreviewRects(request: GeneralImageModelRequest): Readonly<{
       candidateCropKeys.add(key);
     }
   }
-  const rects: GeneralImageInspectionRect[] = [];
-  if (fullIsNative && source) rects.push({ x: 0, y: 0, width: source.width, height: source.height });
+  const croppedRects: GeneralImageInspectionRect[] = [];
   for (const [key, rect] of sourceCrops) {
-    if (candidateCropKeys.has(key)) rects.push(rect);
+    if (candidateCropKeys.has(key)) croppedRects.push(rect);
   }
-  return { fullIsNative, rects };
+  const rects: GeneralImageInspectionRect[] = [
+    ...(fullIsNative && source ? [{ x: 0, y: 0, width: source.width, height: source.height }] : []),
+    ...croppedRects,
+  ];
+  return { fullIsNative, rects, croppedRects };
 }
 
 function coveringNativeQualityViewPairs(
@@ -482,26 +517,41 @@ function evaluateOverlayTextPlateInspection(
   const width = overlayPlateReview?.width ?? source?.width ?? 1;
   const height = overlayPlateReview?.height ?? source?.height ?? 1;
   const native = nativePairedPreviewRects(request);
+  const toNormalized = (bbox: GeneralImageInspectionRect): GeneralImageQualityBox => ({
+    x: Math.max(0, Math.min(1, bbox.x / width)),
+    y: Math.max(0, Math.min(1, bbox.y / height)),
+    width: Math.max(0, Math.min(1 - Math.max(0, bbox.x / width), bbox.width / width)),
+    height: Math.max(0, Math.min(1 - Math.max(0, bbox.y / height), bbox.height / height)),
+  });
   const plates: EvaluatedOverlayPlateEntry[] = (overlayPlateReview?.plateRects ?? []).map(bbox => {
     const coveredByNativeView = native.fullIsNative || native.rects.some(rect => rectCoversPlate(rect, bbox));
     const coveringNativeViewPairs = coveringNativeQualityViewPairs(quality, bbox);
-    const normalizedBbox: GeneralImageQualityBox = {
-      x: Math.max(0, Math.min(1, bbox.x / width)),
-      y: Math.max(0, Math.min(1, bbox.y / height)),
-      width: Math.max(0, Math.min(1 - Math.max(0, bbox.x / width), bbox.width / width)),
-      height: Math.max(0, Math.min(1 - Math.max(0, bbox.y / height), bbox.height / height)),
-    };
     return {
       bbox,
-      normalizedBbox,
+      normalizedBbox: toNormalized(bbox),
       coveredByNativeView,
       coveringNativeViewPairs,
       recommendedViewIds: coveringNativeViewPairs[0] ?? [],
     };
   });
   const uncoveredPlates = plates.filter(plate => !plate.coveredByNativeView);
-  const missingAnyNativeView = plates.length === 0 && !native.fullIsNative && native.rects.length === 0;
-  return { fullIsNative: native.fullIsNative, plates, uncoveredPlates, missingAnyNativeView, overlayPlateReview };
+  // Full-frame views on >=800 px photos hide subtle low-frequency grey ghosts on flat metal panels; require a paired 2x zoomed crop even when fullIsNative is true.
+  const flatPanels: EvaluatedOverlayPlateEntry[] = Math.max(width, height) >= FLAT_PANEL_ZOOM_MIN_FRAME_DIM
+    ? (overlayPlateReview?.flatPanelRects ?? []).map(bbox => {
+      const coveredByNativeView = native.croppedRects.some(rect => is2xZoomedCropRect(rect, width, height) && cropCoversFlatPanel(rect, bbox, width, height));
+      const coveringNativeViewPairs = coveringNativeQualityViewPairs(quality, bbox);
+      return {
+        bbox,
+        normalizedBbox: toNormalized(bbox),
+        coveredByNativeView,
+        coveringNativeViewPairs,
+        recommendedViewIds: coveringNativeViewPairs[0] ?? [],
+      };
+    })
+    : [];
+  const uncoveredFlatPanels = flatPanels.filter(panel => !panel.coveredByNativeView);
+  const missingAnyNativeView = plates.length === 0 && flatPanels.length === 0 && !native.fullIsNative && native.rects.length === 0;
+  return { width, height, fullIsNative: native.fullIsNative, plates, uncoveredPlates, flatPanels, uncoveredFlatPanels, missingAnyNativeView, overlayPlateReview };
 }
 
 function formatPlateRects(plates: readonly EvaluatedOverlayPlateEntry[]): string {
@@ -520,7 +570,7 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   const missingCropNote = !fullIsNative && pairedCrops === 0 && request.shareEvidence && request.remainingInspections > 0
     ? ' No 100% native source/candidate target crop pair is attached yet on this downsampled image: inspect a 100% target crop before accepting.'
     : '';
-  const overlayPlateNote = overlayInspection === null
+  const overlayBaseNote = overlayInspection === null
     ? ''
     : overlayInspection.uncoveredPlates.length > 0
       ? ` Overlay-text inspection gate: you MUST NOT return accept until at least one 100% native view covers every recovered plate/label area. Uncovered plate/label areas (source pixels): ${formatPlateRects(overlayInspection.uncoveredPlates)}. Request an inspect view covering these areas before accepting.`
@@ -529,6 +579,10 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
         : overlayInspection.plates.length > 0
           ? ` Overlay-text plate verification: compare every recovered plate/label area at 100% native resolution (${formatPlateRects(overlayInspection.plates)}) and include one localized finding in sourceComparison.localizedEvidence.findings overlapping each listed area citing a covering 100% native source/candidate view pair (disposition nonissue when crisp and legible, or defect if blurred, garbled, or tinted). Accepting without verifying every listed plate/label area at 100% is not permitted.`
           : '';
+  const flatPanelZoomNote = overlayInspection && overlayInspection.uncoveredFlatPanels.length > 0
+    ? ` Flat-panel 2× zoom gate: full-frame or wide 512 px views hide subtle grey tonal variation on cleaned flat panels. You MUST NOT return accept until a paired 2× zoom crop (<= ${Math.floor(overlayInspection.width / 2)}×${Math.floor(overlayInspection.height / 2)} px) covers every cleaned flat panel (source pixels): ${formatPlateRects(overlayInspection.uncoveredFlatPanels)}. Request an inspect view covering these flat panels before accepting.`
+    : '';
+  const overlayPlateNote = `${overlayBaseNote}${flatPanelZoomNote}`;
   const barelyChangedNote = change?.belowMinimum
     ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
     : '';
@@ -762,6 +816,11 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
   const repairAllowed = repairInputContext(request) !== null || localRepair !== null;
   const currentAllowed = currentRegionInputContext(request) !== null || workingInputAllowed(request);
   const continuation=continuationReviewContext(request);
+  // Keep source/candidate inspectable on >=800 px photos with cleaned flat panels even when the whole preview is native so the critic can zoom 2x onto panels.
+  const overlayReview = request.role === 'critic' ? getVerifiedOverlayPlateReview(request) : null;
+  const allowFlatPanelZoomOnFull = overlayReview !== null
+    && Math.max(overlayReview.width, overlayReview.height) >= FLAT_PANEL_ZOOM_MIN_FRAME_DIM
+    && (overlayReview.flatPanelRects?.length ?? 0) > 0;
   return [...new Set([
     ...request.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').map(asset => asset.id),
     ...request.previews.filter(preview => preview.role === 'candidate').map(preview => preview.assetId),
@@ -769,7 +828,7 @@ function inspectionAssetIds(request: GeneralImageModelRequest): readonly string[
     ...(continuation?[continuation.assetId]:[]),
     ...(localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
     ...(request.regions ?? []).flatMap(region => region.overlayPreviewId === null ? [] : [region.overlayPreviewId]),
-  ])].filter(id => !isDiagnosticCandidateId(id) && !(request.role === 'critic' && criticHasEveryPixel(request, id)) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
+  ])].filter(id => !isDiagnosticCandidateId(id) && !(request.role === 'critic' && !allowFlatPanelZoomOnFull && criticHasEveryPixel(request, id)) && (id !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentAllowed) && (id !== GENERAL_IMAGE_REPAIR_ASSET_ID || repairAllowed) && (id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID)&&(id!==GENERAL_IMAGE_CONTINUATION_PARENT_ID||continuation!==null));
 }
 
 /**
@@ -954,6 +1013,15 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
       coveredByNativeView: plate.coveredByNativeView,
       recommendedViewIds: plate.recommendedViewIds,
     })),
+    ...(overlayInspection.flatPanels.length > 0 ? {
+      uncoveredFlatPanelCount: overlayInspection.uncoveredFlatPanels.length,
+      flatPanels: overlayInspection.flatPanels.map(panel => ({
+        bbox: panel.bbox,
+        normalizedBbox: panel.normalizedBbox,
+        coveredBy2xZoomView: panel.coveredByNativeView,
+        recommendedViewIds: panel.recommendedViewIds,
+      })),
+    } : {}),
   } : null;
   const continuation=continuationReviewContext(request);
   const revision = criteriaRevisionContext(request);
@@ -1135,6 +1203,12 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
         return fail('overlay-text accept requires at least one 100% native view covering each recovered plate/label area');
       }
       return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Overlay-text acceptance requires at least one 100% native view covering each recovered plate or label area.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+    }
+    if (overlayInspection.uncoveredFlatPanels.length > 0) {
+      if (request.remainingInspections > 0 && inspectionAssetIds(request).length > 0) {
+        return fail('overlay-text accept requires a 2x zoomed native crop covering each cleaned flat panel');
+      }
+      return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Overlay-text acceptance requires a 2× zoomed crop covering each cleaned flat panel.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
     }
     if (overlayInspection.plates.length > 0 && localized) {
       const plateVerifiedAtNative = (plate: EvaluatedOverlayPlateEntry) => localized.findings.some(finding =>

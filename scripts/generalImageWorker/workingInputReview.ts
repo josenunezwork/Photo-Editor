@@ -94,6 +94,7 @@ export interface OverlayPlateEvidence {
   readonly restoreApplied: boolean;
   readonly hasDropShadow: boolean;
   readonly plateRects: readonly GeneralImageInspectionRect[];
+  readonly flatPanelRects?: readonly GeneralImageInspectionRect[];
 }
 export interface RegisteredOutputOverlayPlates {
   readonly taskId: string;
@@ -116,6 +117,7 @@ export interface VerifiedOverlayPlateReview {
   readonly restoreApplied: boolean;
   readonly hasDropShadow: boolean;
   readonly plateRects: readonly GeneralImageInspectionRect[];
+  readonly flatPanelRects?: readonly GeneralImageInspectionRect[];
 }
 interface VerifiedOverlayPlateRecord {
   readonly context: VerifiedOverlayPlateReview;
@@ -235,9 +237,10 @@ export function getVerifiedPartialApplicationReview(request: GeneralImageModelRe
 }
 export function bindVerifiedOverlayPlateReview(request: GeneralImageModelRequest, record: RegisteredOutputOverlayPlates, isCurrent: () => boolean): boolean {
   try {
+    const flatPanelRects = record.evidence.flatPanelRects ?? [];
     if (!isCurrent() || request.role !== 'critic' || !request.shareEvidence
       || record.taskId !== request.taskId || record.intentEpoch !== request.intentEpoch
-      || record.width < 1 || record.height < 1 || record.evidence.plateRects.length === 0) return false;
+      || record.width < 1 || record.height < 1 || (record.evidence.plateRects.length === 0 && flatPanelRects.length === 0)) return false;
     if (request.qualityEvidence && (request.qualityEvidence.sourceWidth !== record.width || request.qualityEvidence.sourceHeight !== record.height || request.qualityEvidence.candidateSha256 !== record.candidatePixelDigest)) return false;
     const context: VerifiedOverlayPlateReview = JSON.parse(canonicalStableJson({
       schema: 'overlay-plate-review-v1',
@@ -250,6 +253,7 @@ export function bindVerifiedOverlayPlateReview(request: GeneralImageModelRequest
       restoreApplied: record.evidence.restoreApplied,
       hasDropShadow: record.evidence.hasDropShadow,
       plateRects: record.evidence.plateRects,
+      ...(flatPanelRects.length > 0 ? { flatPanelRects } : {}),
     }, { maxDepth: 8, maxNodes: 500, maxStringCodeUnits: 16_384, maxUtf8Bytes: 16_384 }));
     freezeReviewGraph(context);
     freezeReviewGraph(request);

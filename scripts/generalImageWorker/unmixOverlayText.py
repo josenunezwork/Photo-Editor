@@ -691,3 +691,239 @@ def unmix_overlay_text(
         "plateRects": plate_rects,
         "measurements": measurements,
     }
+
+
+LEVEL_FLAT_PANELS_REVISION = "level-flat-panels-v1"
+
+
+def level_flat_panels(
+    image_rgba,
+    edit_mask,
+    *,
+    protect_mask=None,
+    sigma=4.0,
+):
+    """Deterministically levels low-frequency grey tonal variation inside removed overlay areas on flat/brushed panels.
+
+    Matches the low-frequency luminance (and subtle residual chroma drift) of each cleaned smooth panel area
+    inside `edit_mask` to a robust linear studio-lighting plane fitted on the immediately surrounding clean
+    pixels of that same panel. Preserves high-frequency brushed-metal grain, hardware/lock cores, panel seams,
+    and any `protect_mask` (such as recovered nameplates). Leaves pixels outside `edit_mask` and alpha bit-exact.
+    """
+    src = np.asarray(image_rgba)
+    if src.ndim != 3 or src.shape[2] != 4 or src.dtype != np.uint8:
+        raise ValueError("image_rgba must be uint8 HxWx4")
+    h, w, _ = src.shape
+    if h * w > _UOT_MAX_PIXELS:
+        raise ValueError("image exceeds 4194304 pixel limit")
+    em_full = _uot_as_mask(edit_mask, (h, w), "edit_mask")
+    pm_full = _uot_as_mask(protect_mask, (h, w), "protect_mask") if protect_mask is not None else None
+    sigma_f = float(max(1.5, min(16.0, sigma)))
+
+    def _empty():
+        return {
+            "revision": LEVEL_FLAT_PANELS_REVISION,
+            "pixels": src.copy(),
+            "panelRects": [],
+            "measurements": {
+                "flatPanelLeveled": 0,
+                "flatPanelCount": 0,
+                "flatPanelPixels": 0,
+                "flatPanelShiftBefore": 0.0,
+                "flatPanelShiftAfter": 0.0,
+                "flatPanelVarRatioBefore": 0.0,
+                "flatPanelVarRatioAfter": 0.0,
+            },
+        }
+
+    ey, ex = np.where(em_full)
+    if len(ey) < 150:
+        return _empty()
+    pad = 48
+    cy0, cy1 = max(0, int(ey.min()) - pad), min(h, int(ey.max()) + pad + 1)
+    cx0, cx1 = max(0, int(ex.min()) - pad), min(w, int(ex.max()) + pad + 1)
+    del ey, ex
+
+    rgb = src[cy0:cy1, cx0:cx1, :3].astype(np.float32)
+    em = em_full[cy0:cy1, cx0:cx1]
+    pm = pm_full[cy0:cy1, cx0:cx1] if pm_full is not None else None
+    ch_h, ch_w, _ = rgb.shape
+
+    L = _uot_luma(rgb)
+    lrange5 = ndimage.maximum_filter(L, size=5) - ndimage.minimum_filter(L, size=5)
+    gx = ndimage.sobel(L, axis=1) * np.float32(0.125)
+    gy = ndimage.sobel(L, axis=0) * np.float32(0.125)
+    gmag = np.hypot(gx, gy)
+    del gx, gy
+
+    # Exclude studio-white exterior backdrops connected to the crop perimeter so white backgrounds are never treated as metal panels.
+    border_white = L > np.float32(240.0)
+    bw_lbl, _ = ndimage.label(border_white)
+    border_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
+    ext_white = np.isin(bw_lbl, list(border_ids)) if border_ids else np.zeros((ch_h, ch_w), dtype=bool)
+    near_ext_white = ndimage.binary_dilation(ext_white, iterations=2)
+    del bw_lbl, border_white, ext_white
+
+    # Guard structural edges, seams, locks, rivets, and recovered plates; lrange5 already spans a 2 px radius.
+    hard_guard = (lrange5 > np.float32(15.0)) | ndimage.binary_dilation(gmag > np.float32(5.0), iterations=1)
+    if pm is not None:
+        hard_guard |= ndimage.binary_dilation(pm, iterations=2)
+    del gmag
+
+    smooth = (~hard_guard) & (~near_ext_white) & (lrange5 <= np.float32(12.0))
+    del hard_guard, near_ext_white, lrange5
+    near_mask = ndimage.binary_dilation(em, iterations=36)
+    comp_lbl, _ = ndimage.label(smooth & (em | near_mask))
+    del smooth, near_mask
+
+    out_c = rgb.copy()
+    panels_leveled = 0
+    pixels_leveled = 0
+    max_shift_before = 0.0
+    max_shift_after = 0.0
+    max_var_ratio_before = 0.0
+    max_var_ratio_after = 0.0
+    raw_rects = []
+
+    for cid, sl in enumerate(ndimage.find_objects(comp_lbl), 1):
+        if sl is None:
+            continue
+        comp = comp_lbl[sl] == cid
+        em_s = em[sl]
+        in_p = comp & em_s
+        sur_p = comp & (~em_s)
+        in_cnt = int(in_p.sum())
+        sur_cnt = int(sur_p.sum())
+        if in_cnt < 150 or sur_cnt < 150:
+            continue
+        in_y, in_x = np.where(in_p)
+        if (int(in_x.max()) - int(in_x.min()) + 1) < 12 or (int(in_y.max()) - int(in_y.min()) + 1) < 12:
+            continue
+
+        L_s = L[sl]
+        rgb_s = rgb[sl]
+        sh, sw = comp.shape
+        ym, xm = sh * 0.5, sw * 0.5
+        sy, sx = np.where(sur_p)
+        yn = (sy.astype(np.float64) - ym) / max(sh, 1)
+        xn = (sx.astype(np.float64) - xm) / max(sw, 1)
+        A = np.stack([np.ones_like(xn), xn, yn], axis=1)
+        val_s = L_s[sur_p].astype(np.float64)
+
+        # Two-pass outlier-trimmed linear plane fit models natural studio light gradients across the clean panel surround.
+        inliers = np.ones(len(val_s), dtype=bool)
+        for _ in range(2):
+            coef, _, _, _ = np.linalg.lstsq(A[inliers], val_s[inliers], rcond=None)
+            res_s = np.abs(val_s - (A @ coef))
+            mad = float(np.median(res_s))
+            keep = res_s <= max(mad * 3.0 + 1.5, 3.0)
+            if int(keep.sum()) >= max(50, len(val_s) // 2):
+                inliers = keep
+        coef, _, _, _ = np.linalg.lstsq(A[inliers], val_s[inliers], rcond=None)
+        sur_resid = val_s[inliers] - (A[inliers] @ coef)
+        sur_resid_std = float(sur_resid.std())
+        sur_resid_var = float(sur_resid.var())
+        if sur_resid_std > 4.0:
+            continue
+
+        # Restrict correction to interior pixels whose base tone belongs to the same surface as the clean surround.
+        sur_rgb_med = np.median(rgb_s[sur_p][inliers], axis=0)
+        in_rgb_diff = np.abs(rgb_s[in_p] - sur_rgb_med[None, :]).max(axis=-1)
+        same_panel_in = in_p.copy()
+        same_panel_in[in_p] = in_rgb_diff <= np.float32(22.0)
+        if int(same_panel_in.sum()) < 150:
+            continue
+
+        yy, xx = np.mgrid[0:sh, 0:sw]
+        L_plane = (coef[0] + coef[1] * ((xx - xm) / max(sw, 1)) + coef[2] * ((yy - ym) / max(sh, 1))).astype(np.float32)
+        # Preserve smooth non-planar edge/mullion shading present in the clean surround via damped normalized convolution.
+        sur_f = sur_p.astype(np.float32)
+        r_num = ndimage.gaussian_filter((L_s - L_plane) * sur_f, sigma=np.float32(18.0))
+        r_den = ndimage.gaussian_filter(sur_f, sigma=np.float32(18.0))
+        L_target = L_plane + np.clip(r_num / (r_den + np.float32(0.02)), np.float32(-14.0), np.float32(14.0))
+
+        # Normalized convolution computes low-frequency luminance strictly over valid panel pixels so seams and locks never bleed in.
+        valid_f = (sur_p | same_panel_in).astype(np.float32)
+        num = ndimage.gaussian_filter(L_s * valid_f, sigma=sigma_f)
+        den = ndimage.gaussian_filter(valid_f, sigma=sigma_f)
+        L_low = np.where(den > np.float32(1e-3), num / np.maximum(den, np.float32(1e-3)), L_s)
+        delta_L = np.clip(L_target - L_low, np.float32(-18.0), np.float32(18.0))
+
+        err_before = L_s[same_panel_in] - L_target[same_panel_in]
+        low_err_before = L_low[same_panel_in] - L_target[same_panel_in]
+        shift_before = float(np.abs(low_err_before).mean())
+        mean_bias_before = abs(float(err_before.mean()))
+        var_ratio_before = float(err_before.var()) / max(sur_resid_var, 0.25)
+        low_p95_before = float(np.percentile(np.abs(low_err_before), 95))
+        if low_p95_before < 1.2 and mean_bias_before < 0.8:
+            continue
+
+        not_panel = ~(sur_p | same_panel_in)
+        dist_from_edge = ndimage.distance_transform_edt(~not_panel)
+        w_edge = np.clip(dist_from_edge / np.float32(1.5), np.float32(0.0), np.float32(1.0)).astype(np.float32)
+        dist_in_mask = ndimage.distance_transform_edt(em_s)
+        w_mask = np.clip(dist_in_mask / np.float32(2.0), np.float32(0.0), np.float32(1.0)).astype(np.float32)
+        weight = same_panel_in.astype(np.float32) * w_edge * w_mask
+
+        out_s = out_c[sl]
+        corr_L = weight * delta_L
+        for c in range(3):
+            ch_off = rgb_s[..., c] - L_s
+            sur_ch_off = float(np.median(ch_off[sur_p][inliers]))
+            ch_num = ndimage.gaussian_filter(ch_off * valid_f, sigma=sigma_f)
+            ch_low = np.where(den > np.float32(1e-3), ch_num / np.maximum(den, np.float32(1e-3)), ch_off)
+            delta_ch = np.clip(np.float32(sur_ch_off) - ch_low, np.float32(-6.0), np.float32(6.0))
+            out_s[..., c] = np.clip(out_s[..., c] + corr_L + weight * delta_ch, np.float32(0.0), np.float32(255.0))
+        out_c[sl] = out_s
+
+        L_after = _uot_luma(out_s)
+        num_after = ndimage.gaussian_filter(L_after * valid_f, sigma=sigma_f)
+        L_after_low = np.where(den > np.float32(1e-3), num_after / np.maximum(den, np.float32(1e-3)), L_after)
+        low_err_after = L_after_low[same_panel_in] - L_target[same_panel_in]
+        err_after = L_after[same_panel_in] - L_target[same_panel_in]
+        shift_after = float(np.abs(low_err_after).mean())
+        var_ratio_after = float(err_after.var()) / max(sur_resid_var, 0.25)
+
+        py, px = np.where(same_panel_in)
+        bx0 = int(px.min()) + sl[1].start + cx0
+        by0 = int(py.min()) + sl[0].start + cy0
+        bx1 = int(px.max()) + 1 + sl[1].start + cx0
+        by1 = int(py.max()) + 1 + sl[0].start + cy0
+        area = int(same_panel_in.sum())
+        raw_rects.append((bx0, by0, bx1, by1, area, shift_before))
+
+        panels_leveled += 1
+        pixels_leveled += int((weight > np.float32(0.01)).sum())
+        max_shift_before = max(max_shift_before, shift_before)
+        max_shift_after = max(max_shift_after, shift_after)
+        max_var_ratio_before = max(max_var_ratio_before, var_ratio_before)
+        max_var_ratio_after = max(max_var_ratio_after, var_ratio_after)
+
+    del comp_lbl, L, rgb
+    out_c_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
+    del out_c
+
+    out = src.copy()
+    if panels_leveled > 0:
+        crop_out = out[cy0:cy1, cx0:cx1, :3]
+        crop_out[em] = out_c_u8[em]
+        out[cy0:cy1, cx0:cx1, :3] = crop_out
+    out[..., 3] = src[..., 3]
+
+    raw_rects.sort(key=lambda item: (-(item[4] * item[5]), -item[4]))
+    panel_rects = [[r[0], r[1], r[2], r[3]] for r in raw_rects]
+
+    return {
+        "revision": LEVEL_FLAT_PANELS_REVISION,
+        "pixels": out,
+        "panelRects": panel_rects,
+        "measurements": {
+            "flatPanelLeveled": 1 if panels_leveled > 0 else 0,
+            "flatPanelCount": int(panels_leveled),
+            "flatPanelPixels": int(pixels_leveled),
+            "flatPanelShiftBefore": round(float(max_shift_before), 2),
+            "flatPanelShiftAfter": round(float(max_shift_after), 2),
+            "flatPanelVarRatioBefore": round(float(max_var_ratio_before), 2),
+            "flatPanelVarRatioAfter": round(float(max_var_ratio_after), 2),
+        },
+    }

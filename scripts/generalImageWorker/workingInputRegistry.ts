@@ -350,7 +350,7 @@ export class WorkingInputRegistry {
       this.#lineage.set(output, Object.freeze({ parentOutputId: consumed?.outputId ?? null, acceptedReviewId: consumed?.acceptedReviewId ?? null, selectionRevision: consumed?.selectionRevision ?? null, inputPixelDigest: inputIdentity.pixels, ...(consumed?.purpose === 'accepted-current-region' ? { purpose: consumed.purpose, requiresExpertReview: consumed.requiresExpertReview, regionId: consumed.regionId, effectiveMaskSha256: consumed.effectiveMaskSha256 } : {}), ...(consumed && consumed.purpose !== 'accepted-current' && consumed.purpose !== 'accepted-current-region' ? { purpose: consumed.purpose, reviseReviewId: consumed.reviseReviewId, reviewSequence: consumed.reviewSequence, effectiveMaskSha256: consumed.effectiveMaskSha256, ...(consumed.purpose === 'reviewed-local-integration' ? { integrationOutputId: consumed.integrationOutputId, integrationPixelDigest: consumed.integrationPixelDigest } : {}) } : {}), ...(reference ? { pythonReferenceOutputId: reference.output.outputId, pythonReferencePixelDigest: reference.output.candidatePixelDigest } : {}) }));
       this.#captureMaskCoverage(output, effective);
       this.#capturePartialApplication(output, pixels, effective);
-      if (raw.overlayPlates && raw.overlayPlates.plateRects.length > 0) {
+      if (raw.overlayPlates && (raw.overlayPlates.plateRects.length > 0 || (raw.overlayPlates.flatPanelRects?.length ?? 0) > 0)) {
         this.#overlayPlates.set(output, Object.freeze({
           taskId: output.taskId,
           intentEpoch: output.intentEpoch,

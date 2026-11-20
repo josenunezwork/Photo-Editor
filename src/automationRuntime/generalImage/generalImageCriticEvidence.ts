@@ -517,7 +517,7 @@ function measureFlatPanelUniformityBytes(
   const flatOuter = new Uint8Array(count);
   const hardEdge = new Uint8Array(count);
   for (let i = 0; i < count; i += 1) {
-    if (outer20[i] && !inner1[i] && lrange[i]! <= 3.0) flatOuter[i] = 1;
+    if (outer20[i] && !inner1[i] && lrange[i]! <= 5.0) flatOuter[i] = 1;
     if (lrange[i]! > 12.0) hardEdge[i] = 1;
   }
   // Exclude a 6 px skirt around strong structural edges so door bevels and panel seams are not mistaken for blotches.
@@ -562,7 +562,7 @@ function measureFlatPanelUniformityBytes(
     if (surCount < 400) continue;
     const surMean = surSum / surCount;
     const surVar = Math.max(0, surSqSum / surCount - surMean * surMean);
-    if (Math.sqrt(surVar) > 1.5) continue;
+    if (Math.sqrt(surVar) > 2.5) continue;
     const sr = srSum / surCount;
     const sg = sgSum / surCount;
     const sb = sbSum / surCount;
@@ -583,7 +583,7 @@ function measureFlatPanelUniformityBytes(
           const nx = x + dx;
           if (nx < 0 || nx >= width) continue;
           const nIdx = nRow + nx;
-          if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 5.0) continue;
+          if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 7.0) continue;
           const noff = nIdx * 4;
           if (Math.abs(candBytes[noff]! - sr) <= 12 && Math.abs(candBytes[noff + 1]! - sg) <= 12 && Math.abs(candBytes[noff + 2]! - sb) <= 12) {
             visitedInner[nIdx] = stamp;
@@ -614,7 +614,7 @@ function measureFlatPanelUniformityBytes(
       if (cy < minY) minY = cy;
       if (cy > maxY) maxY = cy;
       const tryPush = (nIdx: number) => {
-        if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 5.0) return;
+        if (visitedInner[nIdx] === stamp || !maskBin[nIdx] || nearHardEdge[nIdx] || lrange[nIdx]! > 7.0) return;
         const noff = nIdx * 4;
         if (Math.abs(candBytes[noff]! - sr) <= 12 && Math.abs(candBytes[noff + 1]! - sg) <= 12 && Math.abs(candBytes[noff + 2]! - sb) <= 12) {
           visitedInner[nIdx] = stamp;
@@ -633,7 +633,9 @@ function measureFlatPanelUniformityBytes(
     const varianceRatio = inVar / Math.max(surVar, 0.25);
     const meanLumaShift = inMean - surMean;
     const uneven = (varianceRatio >= 4.0 && inVar >= 1.5 && Math.abs(meanLumaShift) >= 2.0)
-      || (varianceRatio >= 6.0 && inVar >= 2.0);
+      || (varianceRatio >= 6.0 && inVar >= 2.0)
+      || (Math.abs(meanLumaShift) >= 2.5 && varianceRatio >= 2.5 && inVar >= 1.2)
+      || (Math.abs(meanLumaShift) >= 3.5 && inVar >= 1.0);
     rawReports.push(Object.freeze({
       bbox: Object.freeze({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }),
       surroundPixels: surCount,
@@ -890,6 +892,19 @@ export function measureGeneralImagePaneStreakRepetition(
   return measurePaneStreakRepetitionBytes(source.width, source.height, srcBytes, candBytes, maskBytes);
 }
 
+const FLAT_PANEL_ZOOM_MIN_FRAME_DIM = 800;
+
+/** Builds a tight 2x-zoomed native crop (at most half the frame per side) centred on a flat panel. */
+function flatPanelZoomCropRect(box: GeneralImageInspectionRect, width: number, height: number): GeneralImageInspectionRect {
+  const maxW = Math.min(width, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.floor(width / 2)));
+  const maxH = Math.min(height, MAX_FINDING_CROP, Math.max(MIN_FINDING_CROP, Math.floor(height / 2)));
+  const cropW = Math.min(maxW, Math.max(MIN_FINDING_CROP, box.width + 64));
+  const cropH = Math.min(maxH, Math.max(MIN_FINDING_CROP, box.height + 64));
+  const x = Math.max(0, Math.min(width - cropW, Math.round(box.x + box.width / 2 - cropW / 2)));
+  const y = Math.max(0, Math.min(height - cropH, Math.round(box.y + box.height / 2 - cropH / 2)));
+  return Object.freeze({ x, y, width: cropW, height: cropH });
+}
+
 /**
  * Selects up to `maxRects` 100% native target crop rects (primary, lowest-delta, and highest-delta components when
  * masked, or changed-extent crops when unmasked) and computes exact per-crop and aggregate target change measurements.
@@ -910,12 +925,31 @@ export function generalImageTargetCropEvidence(
   const paneStreakRepetition = measurePaneStreakRepetitionBytes(width, height, srcBytes, candBytes, maskBytes);
   let rects = selectTargetCropRects(width, height, srcBytes, candBytes, maskBytes, maxRects);
   const unevenPanels = flatPanelUniformity.filter(panel => panel.uneven);
-  if (unevenPanels.length > 0 && rects.length < maxRects) {
-    const extraBoxes = unevenPanels
-      .map(panel => panel.bbox)
-      .filter(box => !rects.some(existing => generalImageRectContains(existing, box)));
-    if (extraBoxes.length > 0) {
-      rects = generalImageCoveringRects([...rects, ...extraBoxes], width, height, maxRects);
+  const isLargePhoto = Math.max(width, height) >= FLAT_PANEL_ZOOM_MIN_FRAME_DIM && Math.min(width, height) >= 512;
+  const zoomCandidatePanels = unevenPanels.length > 0 ? unevenPanels : (isLargePhoto ? flatPanelUniformity.slice(0, 1) : []);
+  if (zoomCandidatePanels.length > 0) {
+    if (isLargePhoto) {
+      // On 1000 px photos, place a tight 2x-zoomed flat-panel crop ahead of wider 512 px crops so auto-evidence deduplication keeps it.
+      const zoomMaxW = Math.floor(width / 2);
+      const zoomMaxH = Math.floor(height / 2);
+      const zoomedPanels: GeneralImageInspectionRect[] = [];
+      for (const panel of zoomCandidatePanels) {
+        const alreadyZoomed = rects.some(existing => existing.width <= zoomMaxW && existing.height <= zoomMaxH && generalImageRectContains(existing, panel.bbox))
+          || zoomedPanels.some(existing => generalImageRectContains(existing, panel.bbox));
+        if (!alreadyZoomed && zoomedPanels.length < Math.min(2, maxRects)) {
+          zoomedPanels.push(flatPanelZoomCropRect(panel.bbox, width, height));
+        }
+      }
+      if (zoomedPanels.length > 0) {
+        rects = Object.freeze([...zoomedPanels, ...rects].slice(0, maxRects));
+      }
+    } else if (unevenPanels.length > 0 && rects.length < maxRects) {
+      const extraBoxes = unevenPanels
+        .map(panel => panel.bbox)
+        .filter(box => !rects.some(existing => generalImageRectContains(existing, box)));
+      if (extraBoxes.length > 0) {
+        rects = generalImageCoveringRects([...rects, ...extraBoxes], width, height, maxRects);
+      }
     }
   }
   if (paneStreakRepetition?.repeated && paneStreakRepetition.exampleBoxes.length > 0 && rects.length < maxRects) {

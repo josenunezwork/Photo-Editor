@@ -287,6 +287,50 @@ describe('per-target 100% critic crop evidence and change measurements', () => {
     expect(cleanPanels.every(p => !p.uneven)).toBe(true);
   });
 
+  it('flags brushed-metal door tonal shift (~-4.8 luma, ~3.6x variance) and attaches a 2x zoomed crop on 1000 px photos ahead of wider crops', () => {
+    const width = 1000, height = 1000;
+    const src = solidRgba(width, height, 255, 255, 255, 255);
+    // Flat brushed-silver door panel (x=340..560, y=340..660) with subtle 1-level grain.
+    for (let y = 340; y < 660; y += 1) {
+      for (let x = 340; x < 560; x += 1) {
+        const grain = ((x * 7 + y * 13) % 3) - 1;
+        const v = 188 + grain;
+        const off = (y * width + x) * 4;
+        src[off] = v; src[off + 1] = v; src[off + 2] = v; src[off + 3] = 255;
+      }
+    }
+    // Single wide diagonal overlay mask spanning 600x500 across the center (so primary target crop is 512x512).
+    const mask = solidRgba(width, height, 0, 0, 0, 0);
+    fillRect(mask, width, 200, 260, 600, 480, 255, 255, 255, 255);
+    // Keep upper strip of door clean outside mask (y=340..395) to act as surrounding flat panel.
+    fillRect(mask, width, 340, 340, 220, 55, 0, 0, 0, 0);
+
+    // Candidate leaves a -4.8 luma grey tonal stain inside the door panel (x=360..540, y=405..620) with gentle variation.
+    const cand = new Uint8Array(src);
+    for (let y = 405; y < 620; y += 1) {
+      for (let x = 360; x < 540; x += 1) {
+        const drop = Math.round(4.8 + 1.4 * Math.sin((y - 405) / 22));
+        const off = (y * width + x) * 4;
+        cand[off] = Math.max(0, src[off]! - drop);
+        cand[off + 1] = Math.max(0, src[off + 1]! - drop);
+        cand[off + 2] = Math.max(0, src[off + 2]! - drop);
+      }
+    }
+
+    const evidence = generalImageTargetCropEvidence(
+      encodeGeneralImagePixels(width, height, src)!,
+      encodeGeneralImagePixels(width, height, cand)!,
+      encodeGeneralImagePixels(width, height, mask)!,
+      3,
+    )!;
+    expect(evidence.flatPanelUniformity.some(panel => panel.uneven)).toBe(true);
+    // A tight 2x zoomed crop (<= 500x500 on 1000x1000) covering the uneven flat panel must be emitted and survive auto-evidence deduplication.
+    const zoomed = evidence.rects.find(r => r.width <= 500 && r.height <= 500 && generalImageRectContains(r, { x: 370, y: 415, width: 150, height: 180 }));
+    expect(zoomed).toBeDefined();
+    const auto = generalImageAutoEvidenceRects([], evidence.rects, 3);
+    expect(auto).toContainEqual(zoomed);
+  });
+
   it('flags repeated diagonal milky streaks across glass panes via cross-pane autocorrelation while allowing darker recessed interiors with subtle non-repeating edge reflections', () => {
     const width = 420, height = 220;
     const src = solidRgba(width, height, 65, 65, 65, 255);

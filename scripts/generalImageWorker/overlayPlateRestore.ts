@@ -19,6 +19,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 
 export const OVERLAY_PLATE_RESTORE_MAX_RECTS = 6;
+export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
 const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
@@ -36,7 +37,7 @@ export function isOverlayTextRemovalTask(texts: readonly (string | null | undefi
   return false;
 }
 
-/** Deterministic worker program that invokes unmix_overlay_text in mode='plates' inside the sandboxed Python toolkit. */
+/** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */
 export const OVERLAY_PLATE_RESTORE_PROGRAM = [
   'def edit(images, context):',
   "    src = images[context['sourceAssetId']]",
@@ -45,23 +46,41 @@ export const OVERLAY_PLATE_RESTORE_PROGRAM = [
   "    r = unmix_overlay_text(src, mask, mode='plates', base_rgba=base, edit_mask=mask, clean_white_backdrop=True)",
   "    m = r['measurements']",
   "    rects = r.get('plateRects') or []",
+  "    plates_ok = int(m.get('isTranslucent', 0)) == 1 and int(m.get('hasDropShadow', 0)) == 0 and len(rects) > 0",
+  "    working = r['pixels'] if plates_ok else base",
+  '    pm = np.zeros(mask.shape, dtype=bool)',
+  '    for box in rects:',
+  '        pm[int(box[1]):int(box[3]), int(box[0]):int(box[2])] = True',
+  '    fp = level_flat_panels(working, mask, protect_mask=pm)',
+  "    fpm = fp['measurements']",
+  "    fp_rects = fp.get('panelRects') or []",
+  "    fp_ok = int(fpm.get('flatPanelLeveled', 0)) == 1",
   '    out_m = {',
-  "        'overlayPlateRestoreApplied': 0,",
+  "        'overlayPlateRestoreApplied': 1 if plates_ok else 0,",
   "        'overlayPlateIsTranslucent': int(m.get('isTranslucent', 0)),",
   "        'overlayPlateHasDropShadow': int(m.get('hasDropShadow', 0)),",
   "        'overlayPlateCount': len(rects),",
   "        'overlayPlatePixels': int(m.get('platePixels', 0)),",
   "        'overlayPlateWhiteCleanedPx': int(m.get('whiteBackdropCleanedPx', 0)),",
   "        'overlayPlateChangedPixels': int(m.get('changedPixels', 0)),",
+  "        'flatPanelLeveled': 1 if fp_ok else 0,",
+  "        'flatPanelCount': int(fpm.get('flatPanelCount', 0)),",
+  "        'flatPanelPixels': int(fpm.get('flatPanelPixels', 0)),",
+  "        'flatPanelShiftBefore': float(fpm.get('flatPanelShiftBefore', 0.0)),",
+  "        'flatPanelShiftAfter': float(fpm.get('flatPanelShiftAfter', 0.0)),",
   '    }',
   `    for i, box in enumerate(rects[:${OVERLAY_PLATE_RESTORE_MAX_RECTS}], 1):`,
   "        out_m[f'overlayPlate{i}X0'] = int(box[0])",
   "        out_m[f'overlayPlate{i}Y0'] = int(box[1])",
   "        out_m[f'overlayPlate{i}X1'] = int(box[2])",
   "        out_m[f'overlayPlate{i}Y1'] = int(box[3])",
-  "    if int(m.get('isTranslucent', 0)) == 1 and int(m.get('hasDropShadow', 0)) == 0 and len(rects) > 0:",
-  "        out_m['overlayPlateRestoreApplied'] = 1",
-  "        return {'pixels': r['pixels'], 'summary': 'Restored overlay-text plates on device.', 'measurements': out_m}",
+  `    for i, box in enumerate(fp_rects[:${OVERLAY_FLAT_PANEL_MAX_RECTS}], 1):`,
+  "        out_m[f'flatPanel{i}X0'] = int(box[0])",
+  "        out_m[f'flatPanel{i}Y0'] = int(box[1])",
+  "        out_m[f'flatPanel{i}X1'] = int(box[2])",
+  "        out_m[f'flatPanel{i}Y1'] = int(box[3])",
+  '    if plates_ok or fp_ok:',
+  "        return {'pixels': fp['pixels'], 'summary': 'Restored overlay-text plates and leveled flat panels on device.', 'measurements': out_m}",
   "    return {'kind': 'observation', 'summary': 'Skipped overlay-text plate composite.', 'measurements': out_m}",
 ].join('\n');
 
@@ -74,6 +93,12 @@ export interface ParsedOverlayPlateMeasurements {
   readonly whiteBackdropCleanedPx: number;
   readonly changedPixels: number;
   readonly plateRects: readonly GeneralImageInspectionRect[];
+  readonly flatPanelLeveled: boolean;
+  readonly flatPanelCount: number;
+  readonly flatPanelPixels: number;
+  readonly flatPanelShiftBefore: number;
+  readonly flatPanelShiftAfter: number;
+  readonly flatPanelRects: readonly GeneralImageInspectionRect[];
 }
 
 export interface OverlayPlateRestoreReview {
@@ -81,6 +106,7 @@ export interface OverlayPlateRestoreReview {
   readonly restoreApplied: boolean;
   readonly hasDropShadow: boolean;
   readonly plateRects: readonly GeneralImageInspectionRect[];
+  readonly flatPanelRects?: readonly GeneralImageInspectionRect[];
 }
 
 export interface PostEditOverlayPlateRestoreOutcome {
@@ -98,6 +124,11 @@ const RESERVED_KEYS: readonly string[] = Object.freeze([
   'overlayPlateWhiteCleanedPx',
   'overlayPlateHasDropShadow',
   'overlayPlateChangedPixels',
+  'flatPanelLeveled',
+  'flatPanelCount',
+  'flatPanelPixels',
+  'flatPanelShiftBefore',
+  'flatPanelShiftAfter',
   'taskRegionsOracle',
   'taskRegionsMismatch',
   'collateralFlagged',
@@ -113,23 +144,19 @@ const RESERVED_KEYS: readonly string[] = Object.freeze([
   'registrationScale',
 ]);
 
-/** Extracts typed overlay-plate measurements and clamped source-pixel rectangles from the worker program report. */
-export function parseOverlayPlateRestoreMeasurements(
+function parseRectPrefix(
   measurements: Readonly<Record<string, number>>,
+  prefix: string,
+  maxRects: number,
   width: number,
   height: number,
-): ParsedOverlayPlateMeasurements | null {
-  if (typeof measurements.overlayPlateRestoreApplied !== 'number') return null;
-  const num = (key: string) => {
-    const value = measurements[key];
-    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
-  };
-  const plateRects: GeneralImageInspectionRect[] = [];
-  for (let i = 1; i <= OVERLAY_PLATE_RESTORE_MAX_RECTS; i += 1) {
-    const rawX0 = measurements[`overlayPlate${i}X0`];
-    const rawY0 = measurements[`overlayPlate${i}Y0`];
-    const rawX1 = measurements[`overlayPlate${i}X1`];
-    const rawY1 = measurements[`overlayPlate${i}Y1`];
+): readonly GeneralImageInspectionRect[] {
+  const rects: GeneralImageInspectionRect[] = [];
+  for (let i = 1; i <= maxRects; i += 1) {
+    const rawX0 = measurements[`${prefix}${i}X0`];
+    const rawY0 = measurements[`${prefix}${i}Y0`];
+    const rawX1 = measurements[`${prefix}${i}X1`];
+    const rawY1 = measurements[`${prefix}${i}Y1`];
     if (
       typeof rawX0 !== 'number' || !Number.isFinite(rawX0)
       || typeof rawY0 !== 'number' || !Number.isFinite(rawY0)
@@ -141,9 +168,29 @@ export function parseOverlayPlateRestoreMeasurements(
     const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil(rawX1)));
     const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil(rawY1)));
     if (x1 > x0 && y1 > y0) {
-      plateRects.push(Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }));
+      rects.push(Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }));
     }
   }
+  return Object.freeze(rects);
+}
+
+/** Extracts typed overlay-plate and flat-panel levelling measurements and clamped source-pixel rectangles from the worker program report. */
+export function parseOverlayPlateRestoreMeasurements(
+  measurements: Readonly<Record<string, number>>,
+  width: number,
+  height: number,
+): ParsedOverlayPlateMeasurements | null {
+  if (typeof measurements.overlayPlateRestoreApplied !== 'number') return null;
+  const num = (key: string) => {
+    const value = measurements[key];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  };
+  const dec = (key: string) => {
+    const value = measurements[key];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.round(value * 100) / 100) : 0;
+  };
+  const plateRects = parseRectPrefix(measurements, 'overlayPlate', OVERLAY_PLATE_RESTORE_MAX_RECTS, width, height);
+  const flatPanelRects = parseRectPrefix(measurements, 'flatPanel', OVERLAY_FLAT_PANEL_MAX_RECTS, width, height);
   return Object.freeze({
     applied: num('overlayPlateRestoreApplied') === 1,
     isTranslucent: num('overlayPlateIsTranslucent') === 1,
@@ -152,7 +199,13 @@ export function parseOverlayPlateRestoreMeasurements(
     platePixels: num('overlayPlatePixels'),
     whiteBackdropCleanedPx: num('overlayPlateWhiteCleanedPx'),
     changedPixels: num('overlayPlateChangedPixels'),
-    plateRects: Object.freeze(plateRects),
+    plateRects,
+    flatPanelLeveled: num('flatPanelLeveled') === 1,
+    flatPanelCount: Math.max(num('flatPanelCount'), flatPanelRects.length),
+    flatPanelPixels: num('flatPanelPixels'),
+    flatPanelShiftBefore: dec('flatPanelShiftBefore'),
+    flatPanelShiftAfter: dec('flatPanelShiftAfter'),
+    flatPanelRects,
   });
 }
 
@@ -230,28 +283,46 @@ export async function runPostEditOverlayPlateRestore(
   const parsed = parseOverlayPlateRestoreMeasurements(outcome.report.measurements, source.width, source.height);
   if (!parsed) return null;
 
+  const hasFlatPanelTelemetry = typeof outcome.report.measurements.flatPanelLeveled === 'number';
+  const platesApplied = outcome.kind === 'candidate' && parsed.applied;
+  const flatPanelApplied = outcome.kind === 'candidate' && parsed.flatPanelLeveled;
   const telemetry: Record<string, number> = {
-    overlayPlateRestoreApplied: outcome.kind === 'candidate' && parsed.applied ? 1 : 0,
+    overlayPlateRestoreApplied: platesApplied ? 1 : 0,
     overlayPlateCount: parsed.platesRecovered,
     overlayPlatePixels: parsed.platePixels,
     overlayPlateWhiteCleanedPx: parsed.whiteBackdropCleanedPx,
     overlayPlateHasDropShadow: parsed.hasDropShadow ? 1 : 0,
     overlayPlateChangedPixels: parsed.changedPixels,
+    ...(hasFlatPanelTelemetry ? {
+      flatPanelLeveled: flatPanelApplied ? 1 : 0,
+      flatPanelCount: parsed.flatPanelCount,
+      flatPanelPixels: parsed.flatPanelPixels,
+      flatPanelShiftBefore: parsed.flatPanelShiftBefore,
+      flatPanelShiftAfter: parsed.flatPanelShiftAfter,
+    } : {}),
   };
 
-  const review: OverlayPlateRestoreReview | null = parsed.plateRects.length > 0
+  const review: OverlayPlateRestoreReview | null = (parsed.plateRects.length > 0 || parsed.flatPanelRects.length > 0)
     ? Object.freeze({
         platesRecovered: parsed.platesRecovered,
-        restoreApplied: outcome.kind === 'candidate' && parsed.applied,
+        restoreApplied: platesApplied,
         hasDropShadow: parsed.hasDropShadow,
         plateRects: parsed.plateRects,
+        ...(parsed.flatPanelRects.length > 0 ? { flatPanelRects: parsed.flatPanelRects } : {}),
       })
     : null;
 
-  if (outcome.kind === 'candidate' && parsed.applied) {
+  if (outcome.kind === 'candidate' && (parsed.applied || parsed.flatPanelLeveled)) {
     const locked = input.restoreOutside ? input.restoreOutside(outcome.pixels) : outcome.pixels;
     if (!locked) return null;
-    const summaryNote = `Worker overlay-plate restore: composited ${parsed.platesRecovered} plate${parsed.platesRecovered === 1 ? '' : 's'} (${parsed.platePixels} px) and cleaned ${parsed.whiteBackdropCleanedPx} white-backdrop px.`;
+    const notes: string[] = [];
+    if (platesApplied) {
+      notes.push(`Worker overlay-plate restore: composited ${parsed.platesRecovered} plate${parsed.platesRecovered === 1 ? '' : 's'} (${parsed.platePixels} px) and cleaned ${parsed.whiteBackdropCleanedPx} white-backdrop px.`);
+    }
+    if (flatPanelApplied) {
+      notes.push(`Worker flat-panel tonal levelling: leveled ${parsed.flatPanelCount} flat panel${parsed.flatPanelCount === 1 ? '' : 's'} (${parsed.flatPanelPixels} px, mean shift ${parsed.flatPanelShiftBefore.toFixed(2)} to ${parsed.flatPanelShiftAfter.toFixed(2)}).`);
+    }
+    const summaryNote = notes.length > 0 ? notes.join(' ') : null;
     return Object.freeze({
       applied: true,
       pixels: locked,

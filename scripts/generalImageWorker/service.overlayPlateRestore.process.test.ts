@@ -151,6 +151,15 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
               overlayPlate1Y0: 14,
               overlayPlate1X1: 24,
               overlayPlate1Y1: 24,
+              flatPanelLeveled: 1,
+              flatPanelCount: 1,
+              flatPanelPixels: 80,
+              flatPanelShiftBefore: 3.4,
+              flatPanelShiftAfter: 1.1,
+              flatPanel1X0: 8,
+              flatPanel1Y0: 8,
+              flatPanel1X1: 30,
+              flatPanel1Y1: 30,
             },
           },
         };
@@ -178,6 +187,11 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       overlayPlateWhiteCleanedPx: 25,
       overlayPlateHasDropShadow: 0,
       overlayPlateChangedPixels: 125,
+      flatPanelLeveled: 1,
+      flatPanelCount: 1,
+      flatPanelPixels: 80,
+      flatPanelShiftBefore: 3.4,
+      flatPanelShiftAfter: 1.1,
     });
     expect(body.summary).toContain('overlay-plate restore');
     const out = decodeGeneralImagePixels(body.pixels)!;
@@ -209,6 +223,15 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
             overlayPlate1Y0: 14,
             overlayPlate1X1: 24,
             overlayPlate1Y1: 24,
+            flatPanelLeveled: 1,
+            flatPanelCount: 1,
+            flatPanelPixels: 80,
+            flatPanelShiftBefore: 3.4,
+            flatPanelShiftAfter: 1.1,
+            flatPanel1X0: 8,
+            flatPanel1Y0: 8,
+            flatPanel1X1: 30,
+            flatPanel1Y1: 30,
           },
         },
       }),
@@ -289,6 +312,7 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       restoreApplied: true,
       hasDropShadow: false,
       plateRects: [{ x: 14, y: 14, width: 10, height: 10 }],
+      flatPanelRects: [{ x: 8, y: 8, width: 22, height: 22 }],
     });
   });
 

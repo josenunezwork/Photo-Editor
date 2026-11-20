@@ -70,6 +70,43 @@ describe('parseOverlayPlateRestoreMeasurements & mergeOverlayPlateMeasurements',
         { x: 549, y: 475, width: 12, height: 19 },
         { x: 546, y: 385, width: 23, height: 12 },
       ],
+      flatPanelLeveled: false,
+      flatPanelCount: 0,
+      flatPanelPixels: 0,
+      flatPanelShiftBefore: 0,
+      flatPanelShiftAfter: 0,
+      flatPanelRects: [],
+    });
+  });
+
+  it('parses flat-panel tonal levelling measurements and clamped panel rects', () => {
+    const parsed = parseOverlayPlateRestoreMeasurements({
+      overlayPlateRestoreApplied: 0,
+      overlayPlateIsTranslucent: 1,
+      overlayPlateHasDropShadow: 1,
+      overlayPlateCount: 1,
+      overlayPlatePixels: 0,
+      overlayPlateWhiteCleanedPx: 0,
+      overlayPlateChangedPixels: 4200,
+      flatPanelLeveled: 1,
+      flatPanelCount: 2,
+      flatPanelPixels: 4200,
+      flatPanelShiftBefore: 3.45,
+      flatPanelShiftAfter: 1.12,
+      flatPanel1X0: 368,
+      flatPanel1Y0: 384,
+      flatPanel1X1: 528,
+      flatPanel1Y1: 639,
+    }, 1000, 1000);
+    expect(parsed).toMatchObject({
+      applied: false,
+      hasDropShadow: true,
+      flatPanelLeveled: true,
+      flatPanelCount: 2,
+      flatPanelPixels: 4200,
+      flatPanelShiftBefore: 3.45,
+      flatPanelShiftAfter: 1.12,
+      flatPanelRects: [{ x: 368, y: 384, width: 160, height: 255 }],
     });
   });
 
@@ -185,6 +222,58 @@ describe('runPostEditOverlayPlateRestore', () => {
     expect(out!.measurements.overlayPlateRestoreApplied).toBe(0);
     expect(out!.measurements.overlayPlateHasDropShadow).toBe(1);
     expect(out!.review?.plateRects).toEqual([{ x: 4, y: 4, width: 8, height: 8 }]);
+  });
+
+  it('applies flat-panel tonal levelling even when hasDropShadow skips plate compositing, recording measurements and flatPanelRects', async () => {
+    const out = await runPostEditOverlayPlateRestore({
+      taskId: 'task-t3-flat-panel',
+      intentEpoch: 0,
+      source,
+      editResult,
+      mask,
+      runner: {
+        experiment: async () => ({
+          kind: 'candidate',
+          pixels: restoredPixels,
+          report: {
+            summary: 'Leveled flat panels after overlay-text removal.',
+            measurements: {
+              overlayPlateRestoreApplied: 0,
+              overlayPlateIsTranslucent: 1,
+              overlayPlateHasDropShadow: 1,
+              overlayPlateCount: 1,
+              overlayPlatePixels: 0,
+              overlayPlateWhiteCleanedPx: 0,
+              overlayPlateChangedPixels: 64,
+              flatPanelLeveled: 1,
+              flatPanelCount: 1,
+              flatPanelPixels: 64,
+              flatPanelShiftBefore: 3.1,
+              flatPanelShiftAfter: 0.9,
+              flatPanel1X0: 2,
+              flatPanel1Y0: 2,
+              flatPanel1X1: 12,
+              flatPanel1Y1: 14,
+            },
+          },
+        }),
+      },
+      signal: new AbortController().signal,
+    });
+    expect(out).not.toBeNull();
+    expect(out!.applied).toBe(true);
+    expect(out!.pixels).toEqual(restoredPixels);
+    expect(out!.measurements).toMatchObject({
+      overlayPlateRestoreApplied: 0,
+      overlayPlateHasDropShadow: 1,
+      flatPanelLeveled: 1,
+      flatPanelCount: 1,
+      flatPanelPixels: 64,
+      flatPanelShiftBefore: 3.1,
+      flatPanelShiftAfter: 0.9,
+    });
+    expect(out!.summaryNote).toContain('flat-panel tonal levelling');
+    expect(out!.review?.flatPanelRects).toEqual([{ x: 2, y: 2, width: 10, height: 12 }]);
   });
 
   it('returns null when a stub runner omits overlay-plate telemetry so unrelated tests stay unaffected', async () => {

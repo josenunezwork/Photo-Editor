@@ -19,6 +19,13 @@ def load_helper():
     return ns["unmix_overlay_text"]
 
 
+def load_helpers():
+    ns = {}
+    with open(HELPER, encoding="utf-8") as fh:
+        exec(compile(fh.read(), HELPER, "exec"), ns)
+    return ns["unmix_overlay_text"], ns["level_flat_panels"]
+
+
 def make_scene_with_translucent_red(
     *,
     overlay_rgb=(205.0, 68.0, 48.0),
@@ -301,6 +308,75 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertEqual(res["measurements"]["isTranslucent"], 1)
         # Must stay well under 90 MB at 1 MP so the 512 MiB Docker sandbox never trips runtime:resource-limit.
         self.assertLess(peak, 90_000_000)
+
+    def test_level_flat_panels_evens_low_freq_tonal_ghost_preserving_grain_hardware_and_outside_mask(self):
+        _, level_flat_panels = load_helpers()
+        h, w = 320, 320
+        rng = np.random.default_rng(7)
+        # Studio white background + brushed silver door panel (x=70..250, y=40..280) with gentle vertical lighting gradient + fine grain.
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        yy, xx = np.mgrid[0:h, 0:w]
+        plane = 190.0 - 0.02 * (yy - 40) + 0.01 * (xx - 70)
+        grain = rng.normal(0.0, 1.4, size=(h, w))
+        panel_region = (xx >= 70) & (xx < 250) & (yy >= 40) & (yy < 280)
+        for ch in range(3):
+            clean[..., ch] = np.where(panel_region, np.round(np.clip(plane + grain, 0, 255)), 255).astype(np.uint8)
+        # Dark vertical cabinet seam at x=70..73 and x=247..250.
+        clean[40:280, 70:73, :3] = (90, 90, 92)
+        clean[40:280, 247:250, :3] = (90, 90, 92)
+        # Metallic lock cylinder (x=96..114, y=148..166) with crisp concentric contrast.
+        clean[148:166, 96:114, :3] = (120, 120, 122)
+        clean[152:162, 100:110, :3] = (52, 52, 54)
+        clean[155:159, 104:106, :3] = (210, 210, 212)
+        # Crisp white 1P plate (x=150..180, y=145..170) protected via protect_mask.
+        plate_mask = np.zeros((h, w), dtype=bool)
+        plate_mask[145:170, 150:180] = True
+        clean[plate_mask, :3] = (246, 246, 246)
+        clean[150:164, 156:160, :3] = (20, 20, 20)
+
+        # Removed-text edit_mask crosses the middle of the door (y=115..225, x=75..245).
+        edit_mask = np.zeros((h, w), dtype=bool)
+        edit_mask[115:225, 75:245] = True
+
+        # Simulate post-edit tonal ghost: -6 luma wave inside edit_mask across the flat panel (outside lock and plate).
+        ghosted = clean.copy().astype(np.float32)
+        wave = -5.5 - 2.0 * np.sin((yy - 115.0) / 16.0) * np.cos((xx - 75.0) / 20.0)
+        ghost_zone = edit_mask & ~plate_mask & ~((xx >= 94) & (xx < 116) & (yy >= 146) & (yy < 168))
+        for ch in range(3):
+            ghosted[..., ch] = np.where(ghost_zone, np.clip(ghosted[..., ch] + wave, 0.0, 255.0), ghosted[..., ch])
+        ghosted_u8 = np.round(ghosted).astype(np.uint8)
+        ghosted_u8[..., 3] = 200
+
+        res = level_flat_panels(ghosted_u8, edit_mask, protect_mask=plate_mask)
+        out = res["pixels"]
+        m = res["measurements"]
+        self.assertEqual(m["flatPanelLeveled"], 1)
+        self.assertGreaterEqual(m["flatPanelCount"], 1)
+        self.assertGreater(m["flatPanelPixels"], 5000)
+        self.assertGreater(m["flatPanelShiftBefore"], 3.0)
+        self.assertLess(m["flatPanelShiftAfter"], m["flatPanelShiftBefore"] * 0.5)
+        self.assertGreaterEqual(len(res["panelRects"]), 1)
+
+        # Outside edit_mask and alpha channel stay bit-identical.
+        self.assertTrue(np.array_equal(out[~edit_mask], ghosted_u8[~edit_mask]))
+        self.assertTrue(np.array_equal(out[..., 3], ghosted_u8[..., 3]))
+        # Hardware lock core and protected 1P plate stay untouched.
+        self.assertTrue(np.array_equal(out[150:164, 98:112, :3], ghosted_u8[150:164, 98:112, :3]))
+        self.assertTrue(np.array_equal(out[plate_mask, :3], ghosted_u8[plate_mask, :3]))
+        # Interior flat metal matches the clean ground truth closely AND preserves brushed micro-grain.
+        eval_zone = (xx >= 128) & (xx < 238) & (yy >= 180) & (yy < 218)
+        mae_before = float(np.abs(ghosted_u8[eval_zone, :3].astype(float) - clean[eval_zone, :3].astype(float)).mean())
+        mae_after = float(np.abs(out[eval_zone, :3].astype(float) - clean[eval_zone, :3].astype(float)).mean())
+        self.assertGreater(mae_before, 3.5)
+        self.assertLess(mae_after, 1.5)
+        hf_after = float(np.diff(out[eval_zone, 0].astype(float)).std())
+        hf_clean = float(np.diff(clean[eval_zone, 0].astype(float)).std())
+        self.assertGreater(hf_after, hf_clean * 0.75)
+
+        # Already-uniform clean panel is not altered unnecessarily.
+        clean_res = level_flat_panels(clean, edit_mask, protect_mask=plate_mask)
+        self.assertEqual(clean_res["measurements"]["flatPanelLeveled"], 0)
+        self.assertTrue(np.array_equal(clean_res["pixels"], clean))
 
 
 if __name__ == "__main__":

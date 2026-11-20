@@ -2262,7 +2262,11 @@ export function createGeneralImageTaskController(
             candidateTargetCropNotes.set(candidate.pixels, formatGeneralImageTargetCropEvidence(targetCropEvidence));
           }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
-          const generic = [...targets, ...targetComponentRects, ...partial?.recommendedCropRects ?? []];
+          // Put tight 2x-zoomed flat-panel crops ahead of wider 512 px target rects so deduplication never drops a flat-panel zoom.
+          const flatPanelZoomRects = targetCropEvidence && Math.max(width, height) >= 800 && Math.min(width, height) >= 512
+            ? targetComponentRects.filter(r => r.width <= Math.floor(width / 2) && r.height <= Math.floor(height / 2))
+            : [];
+          const generic = [...flatPanelZoomRects, ...targets, ...targetComponentRects, ...partial?.recommendedCropRects ?? []];
           // With coverage on, the change atlas and rim sweep take the measured-change slots, one fewer on a fresh review so the
           // critic keeps an inspection for the listed tiles; every changed region outside the views is still named in feedback. When the
           // pixels cannot be read for coverage, the review falls back to exactly the crops it gets with coverage off.
