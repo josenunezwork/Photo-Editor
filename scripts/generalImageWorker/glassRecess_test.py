@@ -412,26 +412,104 @@ class GlassRecessTests(unittest.TestCase):
             tracemalloc.stop()
         self.assertLess(peak, 64 * 1024 * 1024)
 
-    def test_erodes_pane_masks_clear_of_frames_and_keypads_by_default(self):
+    def test_defaults_keep_outer_2px_non_brightening_and_explicit_erode_still_protects_perimeter(self):
         glass_recess, _ = load_helper()
         src, mask, boxes = make_pane_bank(rows=2, cols=2)
         res = glass_recess(src, mask, light_dir="top-right")
         out = res["pixels"]
-        self.assertEqual(res["measurements"]["erodePx"], 1)
+        self.assertEqual(res["measurements"]["erodePx"], 0)
         self.assertEqual(res["measurements"]["reflectionStrength"], 0.2)
         self.assertEqual(res["measurements"]["depthStrength"], 0.78)
         self.assertEqual(res["measurements"]["contactStrength"], 0.72)
         self.assertEqual(res["measurements"]["glassAttenuation"], 0.42)
-        self.assertEqual(res["measurements"]["featherPx"], 1.5)
-        # Outer 1 px perimeter of every interior pane stays bit-exact so loose SAM masks never spill onto frames/keypads
-        # without leaving a wide frosty border ring inside the window opening.
+        self.assertEqual(res["measurements"]["featherPx"], 0.5)
+        # Outside pane_mask remains bit-exact everywhere (ADR 0163).
+        self.assertTrue(np.array_equal(out[~mask], src[~mask]))
+        # Default erode_px=0 recesses all the way to the inner bezel with zero positive luma change in the outer 2 px.
+        dl = luma(out) - luma(src)
         for x0, y0, x1, y1 in boxes:
-            self.assertTrue(np.array_equal(out[y0:y0 + 1, x0:x1], src[y0:y0 + 1, x0:x1]))
-            self.assertTrue(np.array_equal(out[y1 - 1:y1, x0:x1], src[y1 - 1:y1, x0:x1]))
-            self.assertTrue(np.array_equal(out[y0:y1, x0:x0 + 1], src[y0:y1, x0:x0 + 1]))
-            self.assertTrue(np.array_equal(out[y0:y1, x1 - 1:x1], src[y0:y1, x1 - 1:x1]))
+            sub_m = mask[y0:y1, x0:x1]
+            dist = ndi.distance_transform_edt(sub_m)
+            outer2 = sub_m & (dist <= 2.0)
+            self.assertLessEqual(float(dl[y0:y1, x0:x1][outer2].max()), 0.0)
+            self.assertLess(float(dl[y0:y1, x0:x1][outer2].mean()), -5.0)
             # Interior stays visibly recessed.
             self.assertFalse(np.array_equal(out[y0 + 3:y1 - 3, x0 + 3:x1 - 3], src[y0 + 3:y1 - 3, x0 + 3:x1 - 3]))
+
+        # Explicit erode_px=1 still keeps the outer 1 px perimeter bit-exact when a caller has an oversized loose mask.
+        eroded = glass_recess(src, mask, light_dir="top-right", erode_px=1)["pixels"]
+        for x0, y0, x1, y1 in boxes:
+            self.assertTrue(np.array_equal(eroded[y0:y0 + 1, x0:x1], src[y0:y0 + 1, x0:x1]))
+            self.assertTrue(np.array_equal(eroded[y1 - 1:y1, x0:x1], src[y1 - 1:y1, x0:x1]))
+            self.assertTrue(np.array_equal(eroded[y0:y1, x0:x0 + 1], src[y0:y1, x0:x0 + 1]))
+            self.assertTrue(np.array_equal(eroded[y0:y1, x1 - 1:x1], src[y0:y1, x1 - 1:x1]))
+
+    def test_no_positive_luma_change_in_outer_2px_even_with_dark_cavities_and_strong_reflection(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=3)
+        # Stress dark interior cavities right against inner bezels where additive reflection previously caused bright rim halos.
+        dark_cavity = src.copy()
+        for x0, y0, x1, y1 in boxes:
+            dark_cavity[y0:y1, x0:x1, :3] = (10, 12, 14)
+            dark_cavity[y0 + 18:y1 - 10, x0:x1, :3] = (210, 195, 75)
+        for rs in (0.20, 0.60, 1.0):
+            for ep, fp in ((0, 0.5), (0, 1.5), (1, 1.5)):
+                out = glass_recess(dark_cavity, mask, light_dir="top-right", reflection_strength=rs, erode_px=ep, feather_px=fp)["pixels"]
+                dl = luma(out) - luma(dark_cavity)
+                for x0, y0, x1, y1 in boxes:
+                    sub_m = mask[y0:y1, x0:x1]
+                    dist = ndi.distance_transform_edt(sub_m)
+                    outer2 = sub_m & (dist <= 2.0)
+                    self.assertLessEqual(float(dl[y0:y1, x0:x1][outer2].max()), 0.0, f"rs={rs} erode={ep} feather={fp}")
+
+    def test_real_t1_composite_and_two_locker_photos_have_zero_outer_2px_brightening(self):
+        glass_recess, _ = load_helper()
+        try:
+            from PIL import Image
+        except ImportError:
+            return
+        bench_runs = "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out/engbench11.report/runs"
+        t1_src_path = os.path.join(bench_runs, "T1-glass", "source.png")
+        t1_mask_path = os.path.join(bench_runs, "T1-glass", "masks", "region_9.png")
+        locker1_path = os.path.join(bench_runs, "T11-recolor-92", "source.png")
+        locker2_path = os.path.join(bench_runs, "T12-recolor-95", "source.png")
+        if not all(os.path.exists(p) for p in (t1_src_path, t1_mask_path, locker1_path, locker2_path)):
+            return
+
+        cases = []
+        mask_img = Image.open(t1_mask_path).convert("L")
+        t1_rgba = np.array(Image.open(t1_src_path).convert("RGBA").resize(mask_img.size, Image.Resampling.LANCZOS), dtype=np.uint8)
+        cases.append(("T1-composite", t1_rgba, np.array(mask_img) > 127))
+
+        l1_rgba = np.array(Image.open(locker1_path).convert("RGBA"), dtype=np.uint8)
+        l1_mask = np.zeros(l1_rgba.shape[:2], dtype=bool)
+        for x0, x1 in ((370, 468), (486, 584), (602, 700)):
+            l1_mask[150:420, x0:x1] = True
+        cases.append(("T11-locker", l1_rgba, l1_mask))
+
+        l2_rgba = np.array(Image.open(locker2_path).convert("RGBA"), dtype=np.uint8)
+        l2_mask = np.zeros(l2_rgba.shape[:2], dtype=bool)
+        for y0, y1 in ((160, 410), (490, 740)):
+            for x0, x1 in ((355, 455), (475, 575), (595, 695)):
+                l2_mask[y0:y1, x0:x1] = True
+        cases.append(("T12-locker", l2_rgba, l2_mask))
+
+        for label, rgba, pane_mask in cases:
+            res = glass_recess(rgba, pane_mask, light_dir="top-right")
+            out = res["pixels"]
+            self.assertTrue(np.array_equal(out[~pane_mask], rgba[~pane_mask]), label)
+            dl = luma(out) - luma(rgba)
+            lbl, _ = ndi.label(pane_mask)
+            for cid, sl in enumerate(ndi.find_objects(lbl), 1):
+                if sl is None:
+                    continue
+                sub = lbl[sl] == cid
+                if int(sub.sum()) < 48:
+                    continue
+                dist = ndi.distance_transform_edt(sub)
+                outer2 = sub & (dist <= 2.0)
+                if outer2.any():
+                    self.assertLessEqual(float(dl[sl][outer2].max()), 0.0, f"{label} comp={cid}")
 
 
 if __name__ == "__main__":

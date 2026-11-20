@@ -6,12 +6,15 @@ import { formatGeneralImageCollateralFact } from '@/lib/automation/generalImage/
 import {
   generalImageBestEffortDelivery,
   generalImageBestEffortPick,
+  generalImageBestGatePassingPick,
   generalImageCitedAreaChange,
   generalImageDeliveryRank,
   generalImageFindingBoxCoverage,
   generalImageFindingsUnionCoverage,
+  generalImageGatePassingRank,
   generalImageMaskBounds,
   generalImageRelaxedAccept,
+  generalImageUpdateRunningBest,
   hasOnlyLocalEdgeOrRimFindings,
   isGlobalScopeFinding,
   isLocalEdgeOrRimFinding,
@@ -312,5 +315,48 @@ describe('relaxed accept', () => {
     // A candidate whose findings span >= 60% of the frame in union is still excluded beside a streak-flagged competitor.
     const globalCoverageCand = candidate(5, { pixels: changedInBox, findings: [leftHalf, rightHalf] });
     expect(pickId([globalCoverageCand, cand2StreakyIE], { gate: pass, streakFlagged })).toBeNull();
+  });
+});
+
+describe('running best gate-passing selection (never worse than the best seen)', () => {
+  const pass: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['product-hue'] };
+  const localRim = (w = 0.2, h = 0.2): GeneralImageQualityFinding => ({
+    requirementId: 'req-1', viewIds: ['v1'], bbox: { x: 0.1, y: 0.1, width: w, height: h }, category: 'matte-edge',
+    sourceObservation: 'Clean edge.', candidateObservation: 'Rim smudge.', origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'local-compositing',
+  });
+  const nonLocalMajor = (w = 0.3, h = 0.3): GeneralImageQualityFinding => ({
+    requirementId: 'req-1', viewIds: ['v1'], bbox: { x: 0.2, y: 0.2, width: w, height: h }, category: 'text-logo',
+    sourceObservation: 'Clean surface.', candidateObservation: 'Red strip left.', origin: 'introduced', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
+  });
+
+  it('keeps the earlier running best on ties and regressions, and upgrades only on strict improvement', () => {
+    const c1 = candidate(1, { findings: [nonLocalMajor(0.3, 0.3)] });
+    const c2Equal = candidate(2, { findings: [nonLocalMajor(0.3, 0.3)] });
+    const c3Worse = candidate(3, { findings: [nonLocalMajor(0.3, 0.3), nonLocalMajor(0.2, 0.2)] });
+    const c4Better = candidate(4, { findings: [localRim(0.15, 0.15)] });
+
+    let best = generalImageUpdateRunningBest(null, c1, 1, { gate: pass });
+    expect(best?.candidate.id).toBe('candidate-1');
+    best = generalImageUpdateRunningBest(best, c2Equal, 1, { gate: pass });
+    expect(best?.candidate.id).toBe('candidate-1');
+    best = generalImageUpdateRunningBest(best, c3Worse, 1, { gate: pass });
+    expect(best?.candidate.id).toBe('candidate-1');
+    best = generalImageUpdateRunningBest(best, c4Better, 1, { gate: pass });
+    expect(best?.candidate.id).toBe('candidate-4');
+
+    // Deterministic regardless of input order: chronological fold keeps candidate-1 over equal candidate-2.
+    expect(generalImageBestGatePassingPick([c2Equal, c1, c3Worse], 1, { gate: pass })?.candidate.id).toBe('candidate-1');
+    expect(generalImageBestGatePassingPick([c3Worse, c4Better, c1], 1, { gate: pass })?.candidate.id).toBe('candidate-4');
+  });
+
+  it('excludes gate-failed candidates and ranks smaller measured scope ahead of larger scope at equal severity', () => {
+    const smallScope = candidate(1, { findings: [nonLocalMajor(0.2, 0.2)] });
+    const largeScope = candidate(2, { findings: [nonLocalMajor(0.8, 0.8)] });
+    const gateFailed = candidate(3, { review: 'accepted', findings: [] });
+
+    expect(generalImageGatePassingRank(gateFailed, 1, FAIL)).toBeNull();
+    expect(generalImageBestGatePassingPick([largeScope, smallScope, gateFailed], 1, {
+      gate: entry => entry.id === 'candidate-3' ? FAIL : pass,
+    })?.candidate.id).toBe('candidate-1');
   });
 });

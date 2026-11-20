@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import {
   evaluateGeneralImageFineDetailInspection,
@@ -188,18 +188,18 @@ function baseRequest(task: BenchTaskSpec, role: 'planner' | 'critic', overrides:
     remainingInspections: 2,
     observations: [],
     userDirections: [],
-    requirements: [{ id: 'req-1', text: task.prompt, status: 'pending' }],
+    requirements: [{ id: 'req-1', text: task.prompt, status: 'open' }],
     step: 1,
     ...overrides,
   };
 }
 
-function validAcceptCritique(requirementIds: readonly string[] = ['req-1']): { proposal: GeneralImageProposal } {
+function validAcceptCritique(requirementIds: readonly string[] = ['req-1']): { proposal: Record<string, unknown> } {
   return {
     proposal: {
       kind: 'critique',
       verdict: 'accept',
-      uncertainReason: null,
+      uncertainReason: undefined,
       summary: 'Completed the requested edit cleanly.',
       issues: [],
       metRequirementIds: [...requirementIds],
@@ -224,12 +224,12 @@ function validAcceptCritique(requirementIds: readonly string[] = ['req-1']): { p
   };
 }
 
-function validReviseCritique(requirementIds: readonly string[] = ['req-1']): { proposal: GeneralImageProposal } {
+function validReviseCritique(requirementIds: readonly string[] = ['req-1']): { proposal: Record<string, unknown> } {
   return {
     proposal: {
       kind: 'critique',
       verdict: 'revise',
-      uncertainReason: null,
+      uncertainReason: undefined,
       summary: 'Visible defect remains on the target area.',
       issues: ['Residual artifact visible on the target area.'],
       metRequirementIds: [],
@@ -319,7 +319,7 @@ describe('overview-first request size across all 13 bench tasks', () => {
         ...(refPreview ? [refPreview] : []),
       ];
       const afterRepairContract = prepareGeneralImageModelContract(baseRequest(task, 'planner', {
-        routing: { route: 'repair', reason: 'revise' },
+        routing: { route: 'repair', reason: 'candidate-revision' },
         previews: [
           sourcePreview,
           { ...candidatePreview, assetId: 'previous-candidate' },

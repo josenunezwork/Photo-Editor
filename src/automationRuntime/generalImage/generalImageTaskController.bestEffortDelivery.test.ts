@@ -139,10 +139,10 @@ describe('best-effort delivery at failure stops', () => {
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', terminalReason: 'budget-minor', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'minor', stopReason: 'repair-limit' } });
     f.controller.dispose();
   });
-  it('excludes a visible new artifact (an introduced major finding)', async () => {
+  it('excludes a visible new artifact (an introduced major finding) from best-effort delivery while keeping the best gate-passing selection', async () => {
     const f = await run({ critic: (request, index) => review(request, index === 1 ? 'revise' : 'uncertain', ['major'], 'introduced') });
     expect(f.controller.getSnapshot().candidates.length).toBeGreaterThan(1);
-    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: null, delivery: null });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', delivery: null });
     f.controller.dispose();
   });
 });

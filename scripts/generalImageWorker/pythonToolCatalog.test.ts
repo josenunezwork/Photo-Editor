@@ -160,13 +160,13 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     const glass = catalog.glassRecess!;
     expect(glass).toBeDefined();
     expect(glass.revision).toBe(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION);
-    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.78, contact_strength=0.72, glass_attenuation=0.42, reflection_strength=0.20, seed=0, min_pane_px=48, erode_px=1, feather_px=1.5, edit_mask=None)');
+    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.78, contact_strength=0.72, glass_attenuation=0.42, reflection_strength=0.20, seed=0, min_pane_px=48, erode_px=0, feather_px=0.5, edit_mask=None)');
     expect(glass.useWhen).toContain('First-line route');
     expect(glass.useWhen).toContain('connected pane');
     expect(glass.useWhen).toContain('darker back cavity');
     expect(glass.useWhen).toContain('contact occlusion');
     expect(glass.useWhen).toContain('continuous low-contrast bank-wide reflection');
-    expect(glass.useWhen).toContain('feathers each pane edge');
+    expect(glass.useWhen).toContain('outer 2 px bezel jamb strictly non-brightening');
     expect(glass.useWhen).toContain('image service only if');
     expect(glass.returns).toContain('meanSignedLumaDelta');
     expect(glass.returns).toContain('meanPositiveBrightening');

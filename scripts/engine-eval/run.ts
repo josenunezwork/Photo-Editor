@@ -1248,9 +1248,10 @@ async function runSingleTask(input: {
   let resultFile: string | null = null;
   let resultImage: RgbaImage | null = null;
 
-  const selected = view.candidates.find(c => c.id === view.selectedCandidateId)
-    ?? view.candidates[view.candidates.length - 1]
-    ?? null;
+  // Respect the controller's terminal selection strictly: never resurrect an unselected or gate-failed candidate.
+  const selected = view.selectedCandidateId === null
+    ? null
+    : view.candidates.find(c => c.id === view.selectedCandidateId) ?? null;
 
   for (const candidate of view.candidates) {
     const decoded = decodeGeneralImagePixels(candidate.pixels);

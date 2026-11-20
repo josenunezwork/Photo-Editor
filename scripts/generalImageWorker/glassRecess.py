@@ -267,8 +267,8 @@ def glass_recess(
     reflection_strength=0.20,
     seed=0,
     min_pane_px=48,
-    erode_px=1,
-    feather_px=1.5,
+    erode_px=0,
+    feather_px=0.5,
     edit_mask=None,
 ):
     """Shade each glass pane component as a recessed interior behind real glass in one call.
@@ -353,8 +353,11 @@ def glass_recess(
         y0, y1 = sl[0].start, sl[0].stop
         x0, x1 = sl[1].start, sl[1].stop
         ph, pw = y1 - y0, x1 - x0
-        m = lbl[sl] == comp_id
-        # Erode each pane inward clear of frames and keypad bezels while keeping canvas-clipped edges intact.
+        m_orig = lbl[sl] == comp_id
+        # Border-aware distance from the original pane bezel boundary drives reflection rim occlusion and zero-brightening guards.
+        dist_orig = _glr_border_aware_dist(m_orig, y0, y1, x0, x1, h, w)
+        m = m_orig
+        # Optional inward erosion when a caller passes erode_px > 0 for loose masks; default is 0 so bright items near inner bezels leave no unshaded rim halo.
         eff_erode = min(erode_i, max(0, (min(ph, pw) - 8) // 4))
         if eff_erode > 0:
             padded = _glr_np.zeros((ph + 2 * eff_erode, pw + 2 * eff_erode), dtype=bool)
@@ -379,10 +382,13 @@ def glass_recess(
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
         lin = _glr_linear(src_patch)
 
-        # Normalized pane coordinates and border-aware interior distance from the pane frame.
+        # Normalized pane coordinates and border-aware interior distance from the active pane boundary.
         u = _glr_np.linspace(0.0, 1.0, pw, dtype=_glr_np.float32)[None, :]
         v = _glr_np.linspace(0.0, 1.0, ph, dtype=_glr_np.float32)[:, None]
-        dist_edge = _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
+        dist_edge = dist_orig if m is m_orig else _glr_border_aware_dist(m, y0, y1, x0, x1, h, w)
+        # Keep the outer 2 px bezel jamb free of additive reflection and channel lift so inner bezels never show a bright rim halo.
+        refl_rim_t = _glr_np.clip((dist_orig - 2.0) / 3.0, 0.0, 1.0)
+        refl_rim = (refl_rim_t * refl_rim_t * (3.0 - 2.0 * refl_rim_t)).astype(_glr_np.float32)
 
         # 1. Per-pane interior depth: top-down shading, directional inner frame jamb, and back-cavity drop-off.
         if ly <= 0.25:
@@ -402,9 +408,9 @@ def glass_recess(
         cavity_gain = _glr_back_cavity_depth(lin, y_lin, m, v, lx, ly, ph, pw, depth_strength)
         total_depth_gain = recess_gain * cavity_gain
 
-        # Subtle cool interior ambient shift inside deeper shadow cavities.
+        # Subtle cool interior ambient shift inside deeper shadow cavities; suppress blue lift inside the outer 2 px bezel jamb.
         cool_t = _glr_np.clip(1.0 - total_depth_gain, 0.0, 1.0) * 0.055
-        cool_rgb = _glr_np.stack([1.0 - 0.55 * cool_t, _glr_np.ones_like(cool_t), 1.0 + 0.75 * cool_t], axis=-1)
+        cool_rgb = _glr_np.stack([1.0 - 0.55 * cool_t, _glr_np.ones_like(cool_t), 1.0 + 0.75 * cool_t * refl_rim], axis=-1)
         work = lin * total_depth_gain[..., None] * cool_rgb
 
         # 2. Contact occlusion directly under the lowest bright objects in this pane.
@@ -425,11 +431,11 @@ def glass_recess(
             hi_rolloff = 1.0 - (0.36 * glass_attenuation) * (yw / (yw + 0.12))
             work = _glr_np.maximum(0.0, work * hi_rolloff[..., None])
 
-        # 4. ONE continuous low-contrast bank-wide reflection sampled in global image coordinates.
+        # 4. ONE continuous low-contrast bank-wide reflection sampled in global image coordinates, occluded in the outer 2 px jamb.
         refl = _glr_bank_reflection(x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
-        work = work + refl
+        work = work + refl * refl_rim[..., None]
 
-        # 5. Smooth inward edge feathering strictly inside active pane support so no vertical border smudge remains.
+        # 5. Smooth inward edge feathering strictly inside active pane support without double-retreating from the bezel.
         if feather_f > 0.0:
             t_edge = _glr_np.clip(dist_edge / (feather_f + 0.5), 0.0, 1.0)
             edge_feather = (t_edge * t_edge * (3.0 - 2.0 * t_edge)).astype(_glr_np.float32)
@@ -441,6 +447,15 @@ def glass_recess(
         src_u8 = img[sl][..., :3].astype(_glr_np.float32)
         w_eff = _glr_np.where(active, blend * edge_feather, 0.0)[..., None]
         blended = _glr_np.clip(_glr_np.rint(src_u8 * (1.0 - w_eff) + srgb_new * w_eff), 0.0, 255.0).astype(_glr_np.uint8)
+        # Hard guard: no pixel in the outer 2 px of any pane may brighten in luma above source.
+        outer_rim = active & (dist_orig <= 2.0)
+        if outer_rim.any():
+            src_rim_u8 = img[sl][..., :3]
+            b_luma = blended[..., 0].astype(_glr_np.float32) * _glr_LUMA[0] + blended[..., 1].astype(_glr_np.float32) * _glr_LUMA[1] + blended[..., 2].astype(_glr_np.float32) * _glr_LUMA[2]
+            s_luma = src_u8[..., 0] * _glr_LUMA[0] + src_u8[..., 1] * _glr_LUMA[1] + src_u8[..., 2] * _glr_LUMA[2]
+            bright_rim = outer_rim & (b_luma > s_luma)
+            if bright_rim.any():
+                blended[bright_rim] = _glr_np.minimum(blended[bright_rim], src_rim_u8[bright_rim])
         out_patch = out[sl]
         out_patch[active, :3] = blended[active]
 

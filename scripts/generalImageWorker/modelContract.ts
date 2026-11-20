@@ -8,6 +8,7 @@ import { diagnosticRasterPlanning, diagnosticRasterMetadata, diagnosticRasterPre
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_FINAL_INSPECTION_NOTICE, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, getGeneralImagePythonToolContext, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { describeGeneralImagePythonTools, describeGeneralImagePythonToolOverview, generalImageHelperFirstContract } from './pythonToolCatalog';
+import { generalImageProgramCharacterBudget } from './pythonPreludes';
 import { parseGeneralImageCurrentRegionInputCapability } from '@/lib/automation/generalImage/currentRegionInputProtocol';
 import { parseGeneralImageRegionReference } from '@/lib/automation/generalImage/regionProtocol';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
@@ -1169,7 +1170,25 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
     ...(repair ? { repairInput: { ...repair, meaning: 'host-selected reviewed unsuccessful candidate', accepted: false, incumbent: false, usesOriginalTaskMask: true, footprint: 'actual parent support intersected with original task permission', originalAlphaPreserved: true } } : {}), imageServicesAllowed: request.imageServicesAllowed, observations, previousProgram: request.previousProgram, ...(request.remainingRegionOperations === undefined ? {} : { remainingRegionOperations: request.remainingRegionOperations }), ...(request.remainingMethodCreations === undefined ? {} : { remainingMethodCreations: request.remainingMethodCreations }), ...(request.remainingModelCalls === undefined ? {} : { remainingModelCalls: request.remainingModelCalls }), ...(request.modelCallCapacity === undefined ? {} : { modelCallCapacity: request.modelCallCapacity }), methods: request.methods ?? [], ...(request.methodRegionPreparation ? { methodRegionPreparation: request.methodRegionPreparation } : {}), ...(request.methodPreparedReference ? { methodPreparedReference: request.methodPreparedReference } : {}), ...(request.methodSupportSet ? { methodSupportSet: request.methodSupportSet } : {}), ...(workingInputAllowed(request) ? { imageEditInput: { sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, meaning: 'host-resolved accepted working result', usesOriginalTaskMask: true } } : {}), methodLearning: parseGeneralImageMethodLearningProjection(request.methodLearning ?? [], request.methods ?? []) ?? [], loadedMethod: request.loadedMethod ?? null,
   };
-  const metadata: Record<string, unknown> = critic ? review : { ...review, ...taskTime(request) };
+  const plannerProgramBudget = !critic && request.remainingExperiments !== 0
+    ? (() => {
+        const budget = generalImageProgramCharacterBudget(request.previousProgram);
+        const remainingForScript = budget.previousProgramPreludeCharacters !== undefined
+          ? Math.max(0, budget.maxProgramCharacters - budget.previousProgramPreludeCharacters)
+          : budget.maxProgramCharacters;
+        return {
+          maxProgramCharacters: budget.maxProgramCharacters,
+          remainingProgramCharacters: remainingForScript,
+          ...(budget.previousProgramCharacters !== undefined ? {
+            previousProgramCharacters: budget.previousProgramCharacters,
+            previousProgramHelpers: budget.previousProgramHelpers,
+            previousProgramPreludeCharacters: budget.previousProgramPreludeCharacters,
+            previousProgramRemainingCharacters: budget.previousProgramRemainingCharacters,
+          } : {}),
+        };
+      })()
+    : null;
+  const metadata: Record<string, unknown> = critic ? review : { ...review, ...(plannerProgramBudget ? { programCharacterBudget: plannerProgramBudget } : {}), ...taskTime(request) };
   const stableKeys: readonly string[] = critic ? CRITIC_STABLE_KEYS : [...PLANNER_STATIC_KEYS, ...PLANNER_TASK_KEYS];
   const pick = (stable: boolean) => Object.fromEntries((stable ? stableKeys.filter(key => Object.hasOwn(metadata, key)) : Object.keys(metadata).filter(key => !stableKeys.includes(key))).map(key => [key, metadata[key]]));
   return { stable: JSON.stringify(pick(true)), turn: JSON.stringify(pick(false)) };
