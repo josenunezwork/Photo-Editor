@@ -15,7 +15,13 @@ import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
 import { CAPABILITY_VERDICT_REASONS } from './capability/capabilityProtocol';
-import { SAMPLE_MEASUREMENT_CAPABILITY, SAMPLE_VERDICT_CAPABILITY } from './capability/capabilityTestFixtures';
+import {
+  CORNER_LOGO_CAPABILITY,
+  downsampleArea256,
+  RED_OVERLAY_CAPABILITY,
+  SAMPLE_MEASUREMENT_CAPABILITY,
+  SAMPLE_VERDICT_CAPABILITY,
+} from './capability/capabilityTestFixtures';
 import { openNodeCapabilitySandbox } from '@/../scripts/catalogue/capabilityNodeSandbox';
 import * as framing from './methodLocalFraming';
 import * as renderer from './methodLocalPixels';
@@ -2503,4 +2509,392 @@ describe('saved capabilities inside runLocalMethod (Ruling 1: tighten-only verdi
     expect(heldBlank.status).toBe('needs-check');
     expect(heldBlank.receipt.failures).toEqual([`capability-verdict:${SAMPLE_VERDICT_CAPABILITY.name}`]);
   }, 30_000);
+});
+
+describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclusion-mask host guards)', () => {
+  const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
+  const smbRoot = [
+    resolve(process.cwd(), 'tests/fixtures/photos/smb'),
+    '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+  ].find(dir => existsSync(join(dir, 'lockers')) && existsSync(join(dir, 'mailboxes')));
+
+  async function loadRealPhoto(filePath: string, identity: string): Promise<LocalMethodSource> {
+    const buf = await readFile(filePath);
+    if (filePath.toLowerCase().endsWith('.png')) {
+      const p = await decodePngPixels(new Uint8Array(buf));
+      return { width: p.width, height: p.height, rgba: p.data, identity, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' };
+    }
+    const d = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100 });
+    return {
+      width: d.width,
+      height: d.height,
+      rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength),
+      identity,
+      revision: '1',
+      decoder: 'test-srgb',
+      orientation: 1,
+      profile: 'srgb',
+    };
+  }
+
+  it('guard: refuses exclusion-mask inside product interior or over non-plain background, and preserves untouched source.rgba when valid', async () => {
+    const base = await whiteMethod();
+    const limits = { maxCodeBytes: 4096, maxMemoryBytes: 8 * 1024 * 1024, maxFuel: 5_000_000, maxMilliseconds: 500 };
+
+    // Synthetic white-studio photo with product at x=[50..150], y=[40..160] and a detached grey mark at x=[12..34], y=[12..24].
+    const makeStudioWithMark = () => {
+      const w = 200, h = 200;
+      const rgba = new Uint8Array(w * h * 4).fill(255);
+      for (let y = 40; y < 160; y++) for (let x = 50; x < 150; x++) rgba.set([70, 95, 130, 255], (y * w + x) * 4);
+      for (let y = 12; y < 24; y++) for (let x = 12; x < 34; x++) rgba.set([90, 90, 90, 255], (y * w + x) * 4);
+      return { width: w, height: h, rgba, identity: 'studio-mark', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' as const };
+    };
+
+    // 1. Interior core mask -> refused with 'capability-mask-touched-product'.
+    const interiorMaskCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-bad-interior',
+      name: 'Mask Product Interior',
+      sentence: 'Masks pixels inside the product interior.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.25 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = 80; y < 120; y++) {
+          for (let x = 80; x < 120; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: 'a'.repeat(64),
+    });
+    const studioPhoto = makeStudioWithMark();
+    const originalBytesBefore = studioPhoto.rgba.slice();
+    const interiorLook = { ...base, artifact: { ...base.artifact, capabilities: [interiorMaskCap] } };
+    const interiorRes = await runLocalMethod(interiorLook, studioPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(interiorRes.status).toBe('needs-check');
+    expect(interiorRes.receipt.failures).toEqual(['capability-mask-touched-product']);
+
+    // 2. Busy/textured non-plain photo -> refused with 'capability-mask-not-on-plain-background'.
+    const busyPhoto: LocalMethodSource = {
+      width: 200,
+      height: 200,
+      rgba: (() => {
+        const buf = new Uint8Array(200 * 200 * 4);
+        for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) {
+          const p = (y * 200 + x) * 4;
+          buf[p] = ((x * 37 + y * 53) % 220) + 15;
+          buf[p + 1] = ((x * 19 + y * 71) % 210) + 20;
+          buf[p + 2] = ((x * 43 + y * 29) % 200) + 25;
+          buf[p + 3] = 255;
+        }
+        return buf;
+      })(),
+      identity: 'busy-room',
+      revision: '1',
+      decoder: 'test-srgb',
+      orientation: 1,
+      profile: 'srgb',
+    };
+    const cornerPatchCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-corner-patch',
+      name: 'Mask Top Left Patch',
+      sentence: 'Masks detached top-left mark on plain background.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.1 },
+      limits,
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = 12; y < 24; y++) {
+          for (let x = 12; x < 34; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: 'b'.repeat(64),
+    });
+    const patchLook = { ...base, artifact: { ...base.artifact, capabilities: [cornerPatchCap] } };
+    const busyRes = await runLocalMethod(patchLook, busyPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(busyRes.status).toBe('needs-check');
+    expect(busyRes.receipt.failures).toEqual(['capability-mask-not-on-plain-background']);
+
+    // 3. Valid plain-background exclusion mask resolves the detached mark while keeping source.rgba byte-identical.
+    const withoutCap = await runLocalMethod(base, studioPhoto);
+    expect(withoutCap.status).toBe('needs-check');
+    const withCap = await runLocalMethod(patchLook, studioPhoto, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(withCap.status).toBe('checks-passed');
+    expect(studioPhoto.rgba).toEqual(originalBytesBefore);
+    if (withCap.status === 'checks-passed') {
+      expect(withCap.candidate.source.rgba).toEqual(originalBytesBefore);
+      expect(withCap.receipt.checks.find(c => c.metric === 'source-preservation')?.status).toBe('pass');
+      expect(withCap.receipt.pixelDigest).toBe(await sha256Bytes(originalBytesBefore));
+    }
+  }, 30_000);
+
+  it.skipIf(!smbRoot)('real SMB photos: CORNER_LOGO_CAPABILITY clears plain corner logo on 01, RED_OVERLAY_CAPABILITY is refused over mailbox metal, and room scene 59 is refused', async () => {
+    const base = await whiteMethod();
+    const mk1000 = (capabilities: Parameters<typeof buildMethodCapabilityBinding>[0] extends never ? never : readonly Awaited<ReturnType<typeof buildMethodCapabilityBinding>>[]) => ({
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        checks: [
+          ...base.artifact.checks.map(c =>
+            c.metric === 'subject-position' || c.metric === 'subject-fill' ? { ...c, tolerance: 0.05 }
+              : c.metric === 'background-evenness' ? { ...c, maximum: 6 } : c),
+        ],
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+        capabilities,
+      },
+    });
+
+    // 1. Proven example capability #1: CORNER_LOGO_CAPABILITY on real lockers (plain corner logo on 01-61362GY-A_f1.jpg).
+    const lockers1000 = join(smbRoot!, 'lockers-1000');
+    const lockersOrig = join(smbRoot!, 'lockers');
+    const pickLocker = (name: string) => existsSync(join(lockers1000, name)) ? join(lockers1000, name) : join(lockersOrig, name);
+    const l01 = await loadRealPhoto(pickLocker('01-61362GY-A_f1.jpg'), '01-61362GY-A_f1.jpg');
+    const l06 = await loadRealPhoto(pickLocker('06-66016TN-A_f.jpg'), '06-66016TN-A_f.jpg');
+    const l10 = await loadRealPhoto(pickLocker('10-54368TN-A_f.jpg'), '10-54368TN-A_f.jpg');
+    const l01Original = l01.rgba.slice();
+
+    const cornerBinding = await buildMethodCapabilityBinding({
+      capabilityId: CORNER_LOGO_CAPABILITY.capabilityId,
+      name: CORNER_LOGO_CAPABILITY.name,
+      sentence: CORNER_LOGO_CAPABILITY.description,
+      runtime: 'capability-js-v1',
+      stdRevision: CORNER_LOGO_CAPABILITY.stdRevision,
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: CORNER_LOGO_CAPABILITY.stage,
+      inputKind: CORNER_LOGO_CAPABILITY.inputKind,
+      outputKind: CORNER_LOGO_CAPABILITY.outputKind,
+      regionBound: CORNER_LOGO_CAPABILITY.regionBound,
+      limits: CORNER_LOGO_CAPABILITY.limits,
+      source: CORNER_LOGO_CAPABILITY.source,
+      setReducerSource: CORNER_LOGO_CAPABILITY.setReducerSource,
+      proofDigest: 'c'.repeat(64),
+    });
+    const cornerSession = openNodeCapabilitySandbox(CORNER_LOGO_CAPABILITY);
+    try {
+      const setPhotos = [l01, l06, l10];
+      const setRgba = new Uint8Array(setPhotos.length * 256 * 256 * 4);
+      setPhotos.forEach((p, idx) => {
+        setRgba.set(downsampleArea256(p.width, p.height, p.rgba), idx * 256 * 256 * 4);
+      });
+      const { summary } = await cornerSession.reduceSet({ count: setPhotos.length, width: 256, height: 256, rgba: setRgba });
+      const cornerLook = mk1000([cornerBinding]);
+      const res01 = await runLocalMethod(cornerLook, l01, {}, undefined, {
+        capabilitySessions: new Map([[cornerBinding.capabilityId, { session: cornerSession, setSummary: summary }]]),
+      });
+      expect(res01.status).toBe('checks-passed');
+      expect(l01.rgba).toEqual(l01Original);
+      if (res01.status === 'checks-passed') {
+        expect(res01.candidate.source.rgba).toEqual(l01Original);
+        expect(res01.receipt.checks.find(c => c.metric === 'source-preservation')?.status).toBe('pass');
+      }
+    } finally {
+      await cornerSession.close();
+    }
+
+    // 2. Proven example capability #2: RED_OVERLAY_CAPABILITY masks red overlay text printed across mailbox metal ->
+    //    MUST be refused by the product-interior host guard (never allowed to erase inside the product).
+    const redOverlayBinding = await buildMethodCapabilityBinding({
+      capabilityId: RED_OVERLAY_CAPABILITY.capabilityId,
+      name: RED_OVERLAY_CAPABILITY.name,
+      sentence: RED_OVERLAY_CAPABILITY.description,
+      runtime: 'capability-js-v1',
+      stdRevision: RED_OVERLAY_CAPABILITY.stdRevision,
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: RED_OVERLAY_CAPABILITY.stage,
+      inputKind: RED_OVERLAY_CAPABILITY.inputKind,
+      outputKind: RED_OVERLAY_CAPABILITY.outputKind,
+      regionBound: RED_OVERLAY_CAPABILITY.regionBound,
+      limits: RED_OVERLAY_CAPABILITY.limits,
+      source: RED_OVERLAY_CAPABILITY.source,
+      proofDigest: 'd'.repeat(64),
+    });
+    const mailboxOverlay = await loadRealPhoto(
+      join(smbRoot!, 'mailboxes', '03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg'),
+      'mailbox-03',
+    );
+    const redRes = await runLocalMethod(mk1000([redOverlayBinding]), mailboxOverlay, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(redRes.status).toBe('needs-check');
+    expect(redRes.receipt.failures).toEqual(['capability-mask-touched-product']);
+
+    // 3. Room scene 59-High_School_3_Tier.jpg: any non-empty exclusion mask over a room scene is refused as not-on-plain-background.
+    const room59 = await loadRealPhoto(join(lockersOrig, '59-High_School_3_Tier.jpg'), '59-High_School_3_Tier.jpg');
+    const boxCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-room-patch',
+      name: 'Patch Room Corner',
+      sentence: 'Masks a corner patch.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'corners', maxChangedFraction: 0.05 },
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 16 * 1024 * 1024, maxFuel: 5_000_000, maxMilliseconds: 500 },
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        for (let y = 10; y < 40; y++) {
+          for (let x = 10; x < 40; x++) { out[y * w + x] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: 'e'.repeat(64),
+    });
+    const roomRes = await runLocalMethod(mk1000([boxCap]), room59, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(roomRes.status).toBe('needs-check');
+    expect(roomRes.receipt.failures).toEqual(['capability-mask-not-on-plain-background']);
+
+    // 4. Designer locker 80-designer-single-tier + 95-vented-double-tier: valid plain-margin exclusion promotes to checks-passed with untouched source.rgba.
+    const locker80 = await loadRealPhoto(pickLocker('80-designer-single-tier-3wide-31365gry_f.jpg'), '80-designer-single-tier');
+    const locker80Orig = locker80.rgba.slice();
+    const locker82 = await loadRealPhoto(pickLocker('82-designer-double-tier-3wide-32365gry_f.jpg'), '82-designer-double-tier');
+    const locker85 = await loadRealPhoto(pickLocker('85-designer-double-tier-s-style-3wide-37355gry_f.jpg'), '85-designer-double-tier-s');
+    const locker95 = await loadRealPhoto(pickLocker('95-vented-double-tier-3wide-72358tn-u_f.jpg'), '95-vented-double-tier');
+    const locker95Orig = locker95.rgba.slice();
+    const lockerMarkSet = learnBrandMarks([l01, l06, l10, locker80, locker82, locker85, locker95]);
+    const ev80 = await buildLocalMethodMarkEvidence(locker80, lockerMarkSet);
+    const ev95 = await buildLocalMethodMarkEvidence(locker95, lockerMarkSet);
+
+    // Without exclusion mask, 80 is held for margin-text and 95 is held for edge-text-or-marks.
+    const base1000 = {
+      ...base,
+      artifact: {
+        ...base.artifact,
+        targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+        helpers: base.artifact.helpers.map(h => h.op === 'frame-subject' ? { ...h, margin: 0.05 } : h),
+        checks: [
+          ...base.artifact.checks.map(c =>
+            c.metric === 'subject-position' || c.metric === 'subject-fill' ? { ...c, tolerance: 0.05 }
+              : c.metric === 'background-evenness' ? { ...c, maximum: 6 } : c),
+        ],
+        maxEnlargement: 1.25,
+        whenTooSmall: 'keep-size' as const,
+      },
+    };
+    expect((await runLocalMethod(base1000, { ...locker80, markEvidence: ev80 })).status).toBe('needs-check');
+    expect((await runLocalMethod(base1000, { ...locker95, markEvidence: ev95 })).status).toBe('needs-check');
+
+    const marginCaptionCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-exclude-margin-captions',
+      name: 'Ignore Margin Captions',
+      sentence: 'Ignores grey caption lines on the plain white margin beside the product.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'full-frame', maxChangedFraction: 0.12 },
+      limits: { maxCodeBytes: 16_384, maxMemoryBytes: 64 * 1024 * 1024, maxFuel: 45_000_000, maxMilliseconds: 500 },
+      source: `function run(photo, std, summary) {
+        const W = photo.width; const H = photo.height; const rgba = photo.rgba; const N = W * H;
+        const out = std.u8(N);
+        if (W < 200 || H < 200) { return out; }
+        const ink = std.u8(N);
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          const minC = std.min(rgba[p], std.min(rgba[p + 1], rgba[p + 2]));
+          const maxC = std.max(rgba[p], std.max(rgba[p + 1], rgba[p + 2]));
+          if (255 - minC > 24 && (maxC - minC) <= 35) { ink[i] = 255; }
+        }
+        const openR = std.max(2, std.min(6, std.round(std.min(W, H) * 0.005)));
+        const thickCore = std.erode(ink, W, H, openR);
+        const cc = std.labelComponents(ink, W, H);
+        if (cc.count < 6) { return out; }
+        const allFg = std.u8(N);
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          if (255 - std.min(rgba[p], std.min(rgba[p + 1], rgba[p + 2])) > 16) { allFg[i] = 255; }
+        }
+        const allCc = std.labelComponents(allFg, W, H);
+        let mainId = 0; let mainPx = 0;
+        for (let id = 1; id <= allCc.count; id++) {
+          if (allCc.pixels[id] > mainPx) { mainPx = allCc.pixels[id]; mainId = id; }
+        }
+        if (mainId === 0 || mainPx < std.floor(N * 0.04)) { return out; }
+        const mx0 = allCc.minX[mainId]; const my0 = allCc.minY[mainId];
+        const mx1 = allCc.maxX[mainId]; const my1 = allCc.maxY[mainId];
+        const pad = std.max(12, std.round(std.min(W, H) * 0.025));
+        const coreHits = std.i32(cc.count + 1);
+        for (let i = 0; i < N; i++) {
+          if (thickCore[i] > 0) { const cid = cc.labels[i]; if (cid > 0) { coreHits[cid]++; } }
+        }
+        const maxGlyphH = std.ceil(H * 0.055); const maxGlyphW = std.ceil(W * 0.055);
+        const cand = std.u8(cc.count + 1);
+        for (let id = 1; id <= cc.count; id++) {
+          if (cc.touchesFrame[id] !== 0) { continue; }
+          const x0 = cc.minX[id]; const y0 = cc.minY[id]; const x1 = cc.maxX[id]; const y1 = cc.maxY[id];
+          if (!(x1 < mx0 - pad || x0 > mx1 + pad || y1 < my0 - pad || y0 > my1 + pad)) { continue; }
+          if (y0 >= std.floor(H * 0.85) && (x1 < std.ceil(W * 0.36) || x0 >= std.floor(W * 0.64))) { continue; }
+          if (x1 - x0 + 1 > maxGlyphW || y1 - y0 + 1 > maxGlyphH || coreHits[id] > 0) { continue; }
+          cand[id] = 1;
+        }
+        for (let i = 0; i < N; i++) {
+          const cid = cc.labels[i];
+          if (cid > 0 && cand[cid] === 1 && allCc.labels[i] !== mainId) { out[i] = 255; }
+        }
+        return out;
+      }`,
+      proofDigest: '0'.repeat(64),
+    });
+    const res80 = await runLocalMethod(mk1000([marginCaptionCap]), { ...locker80, markEvidence: ev80 }, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(res80.status, JSON.stringify(res80.receipt.failures)).toBe('checks-passed');
+    expect(locker80.rgba).toEqual(locker80Orig);
+    if (res80.status === 'checks-passed') {
+      expect(res80.candidate.source.rgba).toEqual(locker80Orig);
+      expect(res80.receipt.checks.find(c => c.metric === 'source-preservation')?.status).toBe('pass');
+    }
+
+    const speckCap = await buildMethodCapabilityBinding({
+      capabilityId: 'cap-clean-specks-95',
+      name: 'Clean Bottom Crop Specks',
+      sentence: 'Ignores stray 1 px crop specks near the bottom margin.',
+      runtime: 'capability-js-v1',
+      stdRevision: 'capability-std-v2',
+      runtimeDigest: CAPABILITY_RUNTIME_DIGEST,
+      stage: 'pre-subject',
+      inputKind: 'photo-rgba8',
+      outputKind: 'exclusion-mask',
+      regionBound: { scope: 'border-band', maxChangedFraction: 0.02 },
+      limits: { maxCodeBytes: 4096, maxMemoryBytes: 16 * 1024 * 1024, maxFuel: 10_000_000, maxMilliseconds: 500 },
+      source: `function run(photo, std, summary) {
+        const w = photo.width; const h = photo.height;
+        const out = std.u8(w * h);
+        const rgba = photo.rgba;
+        for (let y = h - 24; y < h - 4; y++) {
+          for (let x = 250; x < 600; x++) {
+            const p = (y * w + x) * 4;
+            if (rgba[p] < 245 || rgba[p + 1] < 245 || rgba[p + 2] < 245) {
+              out[y * w + x] = 255;
+            }
+          }
+        }
+        return out;
+      }`,
+      proofDigest: 'f'.repeat(64),
+    });
+    const res95 = await runLocalMethod(mk1000([speckCap]), { ...locker95, markEvidence: ev95 }, {}, undefined, { openCapabilitySandbox: openNode });
+    expect(res95.status, JSON.stringify(res95.receipt.failures)).toBe('checks-passed');
+    expect(locker95.rgba).toEqual(locker95Orig);
+    if (res95.status === 'checks-passed') {
+      expect(res95.candidate.source.rgba).toEqual(locker95Orig);
+      expect(res95.receipt.checks.find(c => c.metric === 'source-preservation')?.status).toBe('pass');
+    }
+  }, 60_000);
 });

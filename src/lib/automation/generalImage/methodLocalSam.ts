@@ -7,11 +7,16 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from './pixels';
 import {
-  admittedMatteConfidence, applyApprovedMarginMarks, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
+  admittedMatteConfidence, applyApprovedMarginMarks, applyCapabilityExclusionMask, assessSubjectMatte, clearMarkFromAlpha, consolidateSubjectMatte, decodeApprovedMarginMarkSpecs, decodeReplacementMarkSpec,
   deriveClassicalSubject, LOCAL_OBJECT_ROUTE, localObjectModelMayAnswer, resampleAlphaArea, subjectMaskOverlap,
   SUBJECT_MATTE_ADMISSION, validateLocalMethodMarkEvidence, type SubjectMatteMeasures,
 } from './methodLocalSubject';
-import type { LocalMethodSource } from './methodLocalRunner';
+import {
+  buildCapabilityDefinitionFromBinding,
+  type LocalMethodCapabilitySessionHandle,
+  type LocalMethodSource,
+} from './methodLocalRunner';
+import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { GeneralImageMethodRecipeArtifact } from './methodRecipeTypes';
 
 export interface MethodSamPort {
@@ -23,6 +28,8 @@ interface MethodSubjectOptions {
   readonly getObjectModel?: () => LocalObjectModelPorts | Promise<LocalObjectModelPorts>;
   readonly subjectOverride?: string;
   readonly signal?: AbortSignal;
+  readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
@@ -96,9 +103,63 @@ export async function refineSamSubjectByBox(top: Detection, size: { width: numbe
 /** Resolves pixel-bound subject evidence in the same order for samples, jobs and the CLI. */
 export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArtifact, source: Source,
   options: MethodSubjectOptions = {}): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord }> {
-  const { segmenter, getObjectModel, subjectOverride, signal: runSignal } = options;
+  const { segmenter, getObjectModel, subjectOverride, signal: runSignal, capabilitySessions, openCapabilitySandbox } = options;
   options.signal?.throwIfAborted();
   const bound = { width: source.width, height: source.height, pixelDigest: await sha256Bytes(source.rgba) };
+  let workingIntakeSource = source;
+  const preSubjectCap = artifact.capabilities?.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+  if (preSubjectCap && (capabilitySessions?.has(preSubjectCap.capabilityId) || openCapabilitySandbox)) {
+    let ownedSession: CapabilitySandboxSession | null = null;
+    try {
+      let handle = capabilitySessions?.get(preSubjectCap.capabilityId);
+      if (!handle && openCapabilitySandbox) {
+        const def = await buildCapabilityDefinitionFromBinding(preSubjectCap);
+        ownedSession = await openCapabilitySandbox(def);
+        handle = { session: ownedSession };
+      }
+      if (handle) {
+        if (preSubjectCap.inputKind === 'photo-and-set-summary' && !handle.setSummary) {
+          return {
+            evidence: { ...bound, refusalReason: 'capability-invalid-set-summary', route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        const { result } = await handle.session.executePhoto(
+          { width: source.width, height: source.height, rgba: source.rgba },
+          handle.setSummary,
+        );
+        if (result.kind !== 'exclusion-mask') {
+          return {
+            evidence: { ...bound, refusalReason: 'capability-output-invalid', route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        const excluded = applyCapabilityExclusionMask(source, result.mask);
+        if (!excluded.ok) {
+          return {
+            evidence: { ...bound, refusalReason: excluded.reason, route: 'capability-exclusion-mask' },
+            record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+          };
+        }
+        if (excluded.applied) {
+          workingIntakeSource = { ...source, rgba: excluded.cleanedRgba };
+        }
+      }
+    } catch (error) {
+      runSignal?.throwIfAborted();
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'capability-execution-failed';
+      return {
+        evidence: { ...bound, refusalReason: code, route: 'capability-exclusion-mask' },
+        record: { route: 'capability-exclusion-mask', classicalReason: null, attempts: [] },
+      };
+    } finally {
+      if (ownedSession) {
+        try { await ownedSession.close(); } catch { /* ignore */ }
+      }
+    }
+  }
   const decodedReplacementMark = artifact.logos?.policy === 'replace'
     ? await decodeReplacementMarkSpec(artifact.logos.mark)
     : null;
@@ -109,10 +170,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       record: { route: 'mark-evidence', classicalReason: null, attempts: [] },
     };
   }
+  const intakeMarkEvidence = workingIntakeSource !== source && source.markEvidence?.overlayText?.kinds?.length
+    && source.markEvidence.overlayText.kinds.every(k => k === 'margin-text')
+    ? { ...source.markEvidence, overlayText: null }
+    : source.markEvidence;
   const validatedMark = validateLocalMethodMarkEvidence(
-    source,
+    workingIntakeSource,
     bound.pixelDigest,
-    source.markEvidence,
+    intakeMarkEvidence,
     decodedReplacementMark,
   );
   if (!validatedMark.ok) {
@@ -122,7 +187,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     };
   }
   const marginTextOutcome = applyApprovedMarginMarks(
-    source,
+    workingIntakeSource,
     validatedMark,
     approvedMarginMarks.status === 'approved' ? approvedMarginMarks.marks : [],
   );
@@ -162,7 +227,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   }
   const cleanSource = marginTextOutcome.cleanedRgba
     ? { width: source.width, height: source.height, rgba: marginTextOutcome.cleanedRgba }
-    : source;
+    : workingIntakeSource;
   const attempts: Attempt[] = [];
   const classical = deriveClassicalSubject(cleanSource, anchorClipped);
   const { evidence: initial, working } = classical;
