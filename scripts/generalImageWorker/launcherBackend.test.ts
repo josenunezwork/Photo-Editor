@@ -156,11 +156,38 @@ describe('General Image launcher recipient configuration', () => {
     expect(agyStatus.modelRouting).toMatchObject({
       plannerProvider: 'agy-cli',
       plannerAdapterRevision: 'agy-cli-acp-v1',
-      routine: { model: 'gemini-4-carbon-high' },
-      repair: { model: 'gemini-4-carbon-high' },
-      critic: { model: 'gemini-4-carbon-high' },
-      'expert-critic': { model: 'gemini-4-carbon-high' },
+      routine: { model: 'gemini-4-carbon-low' },
+      repair: { model: 'gemini-4-carbon-low' },
+      critic: { model: 'gemini-4-carbon-low' },
+      'expert-critic': { model: 'gemini-4-carbon-medium' },
     });
+
+    const agyExplicit = generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-carbon-high',
+      '--critic-reasoning-effort', 'high',
+    ]);
+    const agyExplicitStatus = await createGeneralImageLauncherBackend({ ...agyExplicit, plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher).status(new AbortController().signal);
+    expect(agyExplicitStatus.modelRouting).toMatchObject({
+      routine: { model: 'gemini-4-carbon-low' },
+      repair: { model: 'gemini-4-carbon-low' },
+      critic: { model: 'gemini-4-carbon-high' },
+      'expert-critic': { model: 'gemini-4-carbon-medium' },
+    });
+
+    // Per-route effort flags work across all three CLI providers and reject unsupported efforts.
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'medium', '--critic-reasoning-effort', 'high',
+    ]).reasoningEffort).toEqual({ routine: 'medium', critic: 'high' });
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--repair-reasoning-effort', 'high',
+    ]).reasoningEffort).toEqual({ repair: 'high' });
+    expect(generalImageLauncherBackendConfiguration([
+      '--planner-provider', 'agy-cli', '--expert-critic-reasoning-effort', 'xhigh',
+    ]).reasoningEffort).toEqual({ 'expert-critic': 'xhigh' });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'xhigh'])).toThrow();
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/nonexistent/claude', '--routine-reasoning-effort', 'none'])).toThrow();
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--routine-reasoning-effort', 'none'])).toThrow();
 
     const sha = 'cd'.repeat(32);
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `227120336:${sha}:1.5.13`]).plannerExecutableProfile).toEqual({

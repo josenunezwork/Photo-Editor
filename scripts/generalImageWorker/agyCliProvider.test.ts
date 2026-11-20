@@ -38,7 +38,8 @@ vi.mock('./agyCliProcess', async importOriginal => ({
   runAgyCliProcess: vi.fn(),
 }));
 
-const MODEL = 'gemini-4-neon-high';
+const MODEL = 'gemini-4-neon-low';
+const EXPERT_MODEL = 'gemini-4-neon-medium';
 const policy = createAgyCliRoutingPolicy();
 const identity: VerifiedClaudeExecutable = { path: '/fixture/agy', requestedPath: '/fixture/agy', identity: 'fixture' };
 const request: GeneralImageModelRequest = {
@@ -99,20 +100,65 @@ beforeEach(() => {
 afterEach(() => { vi.resetAllMocks(); });
 
 describe('Agy CLI routing policy', () => {
-  it('is admitted by the shared policy parser with nominal ceilings and derives effort from model suffix', () => {
+  it('defaults to low/low/low/medium, applies family per-route efforts over model suffix unless explicit, and clamps models lacking low', () => {
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
     expect(policy).toMatchObject({ plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1', maxInputTokens: 64_000, maxOutputTokens: 8192 });
-    for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
-      expect(policy[route]).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
-    }
-    const routes = resolveAgyCliRoutes({
-      routine: { model: 'gemini-4-carbon-low' },
-      critic: { model: 'claude-opus-5-5-high' },
+    expect(policy.routine).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
+    expect(policy.repair).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
+    expect(policy.critic).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
+    expect(policy['expert-critic']).toEqual({ model: EXPERT_MODEL, maxCostMicrosPerCall: 1000 });
+
+    const defaults = resolveAgyCliRoutes();
+    expect(defaults).toEqual({
+      routine: { model: 'gemini-4-neon-low', effort: 'low' },
+      repair: { model: 'gemini-4-neon-low', effort: 'low' },
+      critic: { model: 'gemini-4-neon-low', effort: 'low' },
+      'expert-critic': { model: 'gemini-4-neon-medium', effort: 'medium' },
+    });
+
+    // A suffixed --planner-model applies the family with per-route default efforts unless a route sets effort explicitly.
+    const suffixed = resolveAgyCliRoutes({
+      routine: { model: 'gemini-4-carbon-high' },
+      repair: { model: 'gemini-4-carbon-high' },
+      critic: { model: 'gemini-4-carbon-high', effort: 'high' },
+      'expert-critic': { model: 'gemini-4-carbon-high' },
+    });
+    expect(suffixed).toEqual({
+      routine: { model: 'gemini-4-carbon-low', effort: 'low' },
+      repair: { model: 'gemini-4-carbon-low', effort: 'low' },
+      critic: { model: 'gemini-4-carbon-high', effort: 'high' },
+      'expert-critic': { model: 'gemini-4-carbon-medium', effort: 'medium' },
+    });
+
+    // Models lacking a low variant clamp to the lowest supported variant.
+    const argon = resolveAgyCliRoutes({
+      routine: { model: 'gemini-4-argon-high' },
+      repair: { model: 'gemini-4-argon' },
+      critic: { model: 'gemini-4-argon', effort: 'low' },
+      'expert-critic': { model: 'gemini-4-argon', effort: 'high' },
+    });
+    expect(argon).toEqual({
+      routine: { model: 'gemini-4-argon-medium', effort: 'medium' },
+      repair: { model: 'gemini-4-argon-medium', effort: 'medium' },
+      critic: { model: 'gemini-4-argon-medium', effort: 'medium' },
+      'expert-critic': { model: 'gemini-4-argon-high', effort: 'high' },
+    });
+
+    const fixedMedium = resolveAgyCliRoutes({
+      routine: { model: 'gpt-oss-120b-medium' },
+      'expert-critic': { model: 'gpt-oss-120b', effort: 'high' },
+    });
+    expect(fixedMedium.routine).toEqual({ model: 'gpt-oss-120b-medium', effort: 'medium' });
+    expect(fixedMedium['expert-critic']).toEqual({ model: 'gpt-oss-120b-medium', effort: 'medium' });
+
+    const fixedOrchestrator = resolveAgyCliRoutes({ routine: { model: 'gemini-pro-orchestrator' } });
+    expect(fixedOrchestrator.routine).toEqual({ model: 'gemini-pro-orchestrator', effort: 'low' });
+
+    const explicitXhigh = resolveAgyCliRoutes({
       'expert-critic': { model: 'gemini-4-neon-high', effort: 'xhigh' },
     });
-    expect(routes.routine).toEqual({ model: 'gemini-4-carbon-low', effort: 'low' });
-    expect(routes.critic).toEqual({ model: 'claude-opus-5-5-high', effort: 'high' });
-    expect(routes['expert-critic']).toEqual({ model: 'gemini-4-neon-high', effort: 'xhigh' });
+    expect(explicitXhigh['expert-critic']).toEqual({ model: 'gemini-4-neon-xhigh', effort: 'xhigh' });
+
     expect(() => createAgyCliRoutingPolicy({ routes: { routine: { model: 'INVALID MODEL' } } })).toThrow();
     expect(() => createAgyCliRoutingPolicy({ routes: { routine: { effort: 'turbo' as never } } })).toThrow();
     expect(() => backend({ executablePath: 'agy' })).toThrow('absolute');
@@ -136,7 +182,7 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       usage: { inputTokens: 360, outputTokens: 10, cachedInputTokens: 300, cacheWriteTokens: 0, estimatedCostMicros: 0 },
     });
     expect(parseGeneralImageModelReceipt(result.receipt)).toEqual(result.receipt);
-    expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'high', chargedMicros: 0 });
+    expect(observer.mock.calls[0]![0]).toMatchObject({ stage: 'validated', delivery: 'pending', route: 'routine', effort: 'low', chargedMicros: 0 });
     expect(vi.mocked(projectAgyRequest).mock.calls.at(-1)![0]).toBe(request);
     expect(vi.mocked(admitAgyStream).mock.calls.at(-1)![1]).toBe(request);
   });

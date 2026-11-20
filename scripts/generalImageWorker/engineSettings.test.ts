@@ -181,7 +181,22 @@ describe('engine startup check', () => {
     )).find(check => check.name === 'Planner');
     expect(agy).toMatchObject({ ok: true });
     expect(agy?.detail).toContain('agy-cli at /opt/agy.');
-    expect(agy?.detail).toContain('gemini-4-carbon-high');
+    expect(agy?.detail).toContain('routine=gemini-4-carbon-low/low');
+    expect(agy?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+
+    const agyOverride = (await engineDoctor(
+      ['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high', '--critic-reasoning-effort', 'high'],
+      ports({ defaultAgyExecutable: '/opt/agy' }),
+    )).find(check => check.name === 'Planner');
+    expect(agyOverride).toMatchObject({ ok: true });
+    expect(agyOverride?.detail).toContain('critic=gemini-4-carbon-high/high');
+
+    const badEffort = (await engineDoctor(
+      ['--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'xhigh'],
+      ports(),
+    )).find(check => check.name === 'Planner');
+    expect(badEffort).toMatchObject({ ok: false });
+    expect(badEffort?.detail).toContain('--routine-reasoning-effort');
 
     const claudeOpus = (await engineDoctor(
       ['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-model', 'claude-opus-5-5'],

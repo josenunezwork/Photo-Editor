@@ -5,7 +5,7 @@ import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } f
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-neon-high';
+export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-neon-low';
 
 /** Fixed JSON-RPC request IDs used by the single-turn ACP driver so admission can bind each step unambiguously. */
 export const AGY_ACP_ID_INITIALIZE = 1;

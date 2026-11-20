@@ -39,9 +39,9 @@ export const DEFAULT_MATRIX_CONFIGS: readonly MatrixPlannerConfig[] = Object.fre
   Object.freeze({ id: 'codex-default', label: 'codex-cli (default)', plannerProvider: 'codex-cli' }),
   Object.freeze({ id: 'claude-fable-5-2', label: 'claude-cli / claude-fable-5-2', plannerProvider: 'claude-cli', plannerModel: 'claude-fable-5-2' }),
   Object.freeze({ id: 'claude-opus-5-5', label: 'claude-cli / claude-opus-5-5', plannerProvider: 'claude-cli', plannerModel: 'claude-opus-5-5' }),
-  Object.freeze({ id: 'agy-gemini-4-neon-high', label: 'agy-cli / gemini-4-neon-high', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon-high' }),
-  Object.freeze({ id: 'agy-gemini-4-carbon-high', label: 'agy-cli / gemini-4-carbon-high', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-carbon-high' }),
-  Object.freeze({ id: 'agy-claude-opus-5-5-high', label: 'agy-cli / claude-opus-5-5-high', plannerProvider: 'agy-cli', plannerModel: 'claude-opus-5-5-high' }),
+  Object.freeze({ id: 'agy-gemini-4-neon', label: 'agy-cli / gemini-4-neon', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon' }),
+  Object.freeze({ id: 'agy-gemini-4-carbon', label: 'agy-cli / gemini-4-carbon', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-carbon' }),
+  Object.freeze({ id: 'agy-claude-opus-5-5', label: 'agy-cli / claude-opus-5-5', plannerProvider: 'agy-cli', plannerModel: 'claude-opus-5-5' }),
 ]);
 
 function sanitizeId(raw: string): string {

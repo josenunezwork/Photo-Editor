@@ -45,11 +45,24 @@ export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 
+/** Planner and routine critic routes use low effort; only expert-critic uses medium effort, matching Codex and Claude. */
 export const AGY_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>> = Object.freeze({
-  routine: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
-  repair: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
-  critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
-  'expert-critic': Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'high' }),
+  routine: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
+  repair: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
+  critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
+  'expert-critic': Object.freeze({ model: 'gemini-4-neon-medium', effort: 'medium' }),
+});
+
+/** Known effort-variant model families ordered from lowest to highest supported effort. */
+const AGY_FAMILY_EFFORTS: Readonly<Record<string, readonly AgyCliEffort[]>> = Object.freeze({
+  'gemini-4-neon': Object.freeze(['low', 'medium', 'high', 'xhigh'] as const),
+  'gemini-4-carbon': Object.freeze(['low', 'medium', 'high'] as const),
+  'gemini-4-argon': Object.freeze(['medium', 'high'] as const),
+  'gemini-4-hydrogen': Object.freeze(['low', 'medium', 'high', 'xhigh'] as const),
+  'gemini-3.8-flash': Object.freeze(['low', 'medium', 'high'] as const),
+  'claude-opus-5-5': Object.freeze(['low', 'medium', 'high', 'xhigh', 'max'] as const),
+  'claude-sonnet-5-5': Object.freeze(['low', 'medium', 'high'] as const),
+  'gpt-oss-120b': Object.freeze(['medium'] as const),
 });
 
 export type AgyCliRouteConfiguration = Readonly<Partial<Record<GeneralImageModelRoute, Readonly<{ model?: string; effort?: AgyCliEffort }>>>>;
@@ -93,17 +106,41 @@ function bounded(value: number | undefined, fallback: number, min: number, max: 
   return value;
 }
 
-function effortFromModelSlug(model: string): AgyCliEffort | null {
-  const match = /-(low|medium|high|xhigh|max)$/.exec(model);
-  return match ? (match[1] as AgyCliEffort) : null;
+function splitModelFamily(model: string): Readonly<{ family: string; hasEffortVariant: boolean }> {
+  const match = /^([a-z0-9][a-z0-9.-]*)-(low|medium|high|xhigh|max)$/.exec(model);
+  if (match) return { family: match[1]!, hasEffortVariant: true };
+  if (Object.prototype.hasOwnProperty.call(AGY_FAMILY_EFFORTS, model)) {
+    return { family: model, hasEffortVariant: true };
+  }
+  return { family: model, hasEffortVariant: false };
+}
+
+function clampEffortForFamily(family: string, requested: AgyCliEffort): AgyCliEffort {
+  const supported = AGY_FAMILY_EFFORTS[family];
+  if (!supported || supported.length === 0 || supported.includes(requested)) return requested;
+  const requestedRank = AGY_CLI_EFFORTS.indexOf(requested);
+  for (const candidate of supported) {
+    if (AGY_CLI_EFFORTS.indexOf(candidate) >= requestedRank) return candidate;
+  }
+  return supported[supported.length - 1]!;
 }
 
 export function resolveAgyCliRoutes(
   routes: AgyCliRouteConfiguration = {},
 ): Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>> {
   return Object.freeze(Object.fromEntries(ROUTES.map(route => {
-    const model = routes[route]?.model?.trim() || AGY_CLI_ROUTE_DEFAULTS[route].model;
-    const effort = routes[route]?.effort ?? effortFromModelSlug(model) ?? AGY_CLI_ROUTE_DEFAULTS[route].effort;
+    const explicitEffort = routes[route]?.effort;
+    if (explicitEffort !== undefined && !AGY_CLI_EFFORTS.includes(explicitEffort)) {
+      throw new Error('Invalid Antigravity CLI routing configuration.');
+    }
+    const rawModel = routes[route]?.model?.trim() || AGY_CLI_ROUTE_DEFAULTS[route].model;
+    if (!MODEL_PATTERN.test(rawModel)) {
+      throw new Error('Invalid Antigravity CLI routing configuration.');
+    }
+    const { family, hasEffortVariant } = splitModelFamily(rawModel);
+    const targetEffort = explicitEffort ?? AGY_CLI_ROUTE_DEFAULTS[route].effort;
+    const effort = clampEffortForFamily(family, targetEffort);
+    const model = hasEffortVariant ? `${family}-${effort}` : rawModel;
     if (!MODEL_PATTERN.test(model) || !AGY_CLI_EFFORTS.includes(effort)) {
       throw new Error('Invalid Antigravity CLI routing configuration.');
     }

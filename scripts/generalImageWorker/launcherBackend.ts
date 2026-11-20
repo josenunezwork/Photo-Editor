@@ -6,7 +6,9 @@ import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 import { createClaudeCliGeneralImageProviderBackend, type ClaudeCliRouteConfiguration } from './claudeCliProvider';
 import { createCodexCliGeneralImageProviderBackend, type CodexCliRouteConfiguration } from './codexCliProvider';
 import { createAgyCliGeneralImageProviderBackend, type AgyCliRouteConfiguration } from './agyCliProvider';
-import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
+import { AGY_CLI_EFFORTS } from './agyCliProcess';
+import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
+import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
@@ -82,11 +84,22 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageBestOf = rawBestOf === null ? null : Number(rawBestOf);
   if (imageBestOf !== null && (!Number.isSafeInteger(imageBestOf) || imageBestOf < 1 || imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS)) throw new Error('Invalid --image-best-of value.');
   if (imageBestOf !== null && imageBestOf >= 2 && (imageProvider !== 'gemini' || imageCost === null || originalReference === 'enabled')) throw new Error('Best-of image edit requires an admitted Gemini image service.');
+  const allowedEfforts: readonly string[] | null = plannerProvider === 'openai'
+    ? ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max']
+    : plannerProvider === 'codex-cli'
+      ? CODEX_CLI_EFFORTS
+      : plannerProvider === 'claude-cli'
+        ? CLAUDE_CLI_EFFORTS
+        : plannerProvider === 'agy-cli'
+          ? AGY_CLI_EFFORTS
+          : null;
   const reasoningEffort: Record<string, string> = {};
   for (const route of ['routine', 'repair', 'critic', 'expert-critic']) {
     const value = stringArgument(`--${route}-reasoning-effort`);
     if (value === null) continue;
-    if (plannerProvider !== 'openai' || !['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error('Invalid OpenAI reasoning effort.');
+    if (allowedEfforts === null || !allowedEfforts.includes(value)) {
+      throw new Error(`Invalid --${route}-reasoning-effort value for ${plannerProvider}.`);
+    }
     reasoningEffort[route] = value;
   }
   const rawTurnTimeoutSec = stringArgument('--planner-turn-timeout-sec');
@@ -113,8 +126,17 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const common = { workerId, fetcher, model: configuration.model, reasoningEffort: configuration.reasoningEffort, maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls };
-  // One --planner-model / --routine-model value names the model for every CLI route while leaving route efforts unchanged.
-  const cliRoutes = configuration.model === undefined ? undefined : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).map(route => [route, { model: configuration.model }])) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration;
+  // Apply --planner-model / --routine-model and any explicit per-route --<route>-reasoning-effort overrides to CLI routes.
+  const effortConfig = configuration.reasoningEffort;
+  const cliRoutes = configuration.model === undefined && effortConfig === undefined
+    ? undefined
+    : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
+        const entry: { model?: string; effort?: string } = {};
+        if (configuration.model !== undefined) entry.model = configuration.model;
+        const routeEffort = effortConfig?.[route];
+        if (routeEffort !== undefined) entry.effort = routeEffort;
+        return Object.keys(entry).length > 0 ? [[route, entry]] : [];
+      })) as ClaudeCliRouteConfiguration & CodexCliRouteConfiguration & AgyCliRouteConfiguration;
   const approved = configuration.plannerExecutableProfile;
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const cli = { workerId, ...(cliRoutes ? { routes: cliRoutes } : {}), ...(turnTimeoutMs === undefined ? {} : { turnTimeoutMs }), maxRepairCallsPerTask: configuration.maxRepairCallsPerTask, maxConcurrentModelCalls: configuration.maxConcurrentModelCalls, onUnavailable: (reason: string) => { process.stderr.write(reason + '\n'); } };

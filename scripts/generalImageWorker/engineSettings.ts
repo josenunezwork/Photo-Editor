@@ -13,10 +13,11 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { AGY_CLI_DEFAULT_EXECUTABLE } from './agyCliProcess';
+import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_EFFORTS } from './agyCliProcess';
 import { resolveAgyCliRoutes } from './agyCliProvider';
+import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { resolveClaudeCliRoutes } from './claudeCliProvider';
-import { CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
+import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
@@ -39,7 +40,9 @@ const run = promisify(execFile);
 /** Every flag a settings file may carry: the worker's own value flags, by name. */
 export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'docker-socket', 'docker-image', 'qualified-python-tools', 'origin', 'credential-source',
-  'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model', 'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
+  'planner-provider', 'planner-executable', 'planner-executable-profile', 'planner-model', 'routine-model',
+  'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
+  'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
@@ -83,7 +86,15 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
     if (value === undefined || args.includes('--' + flag)) continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile' || flag === 'planner-turn-timeout-sec')) continue;
     if (cliSpecifiedModel && (flag === 'planner-model' || flag === 'routine-model')) continue;
-    if (providerOverridden && (flag === 'planner-executable' || flag === 'planner-model' || flag === 'routine-model')) continue;
+    if (providerOverridden && (
+      flag === 'planner-executable'
+      || flag === 'planner-model'
+      || flag === 'routine-model'
+      || flag === 'routine-reasoning-effort'
+      || flag === 'repair-reasoning-effort'
+      || flag === 'critic-reasoning-effort'
+      || flag === 'expert-critic-reasoning-effort'
+    )) continue;
     merged.push('--' + flag, value);
   }
   return merged;
@@ -332,22 +343,52 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
       checks.push({ name: 'Planner', ok: false, detail: executable === null ? 'claude-cli needs planner-executable.' : `${executable} was not found.`, fix: 'Set planner-executable to the absolute path of the installed CLI.' });
     } else {
       const selectedModel = plannerModel ?? routineModel ?? undefined;
-      const routeOverride = selectedModel === undefined
-        ? undefined
-        : { routine: { model: selectedModel }, repair: { model: selectedModel }, critic: { model: selectedModel }, 'expert-critic': { model: selectedModel } };
-      try {
-        const resolved = planner === 'claude-cli'
-          ? resolveClaudeCliRoutes(routeOverride)
-          : planner === 'codex-cli'
-            ? resolveCodexCliRoutes(routeOverride)
-            : resolveAgyCliRoutes(routeOverride);
-        const uniqueModels = new Set([resolved.routine.model, resolved.repair.model, resolved.critic.model, resolved['expert-critic'].model]);
-        const modelNote = uniqueModels.size === 1
-          ? ` Model: ${resolved.routine.model} (routine/${resolved.routine.effort}, repair/${resolved.repair.effort}, critic/${resolved.critic.effort}, expert-critic/${resolved['expert-critic'].effort}).`
-          : ` Models: routine=${resolved.routine.model}/${resolved.routine.effort}, repair=${resolved.repair.model}/${resolved.repair.effort}, critic=${resolved.critic.model}/${resolved.critic.effort}, expert-critic=${resolved['expert-critic'].model}/${resolved['expert-critic'].effort}.`;
-        checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
-      } catch {
-        checks.push({ name: 'Planner', ok: false, detail: `Invalid model (${selectedModel ?? ''}) for ${planner}.`, fix: `Choose a valid model slug for ${planner} with --planner-model.` });
+      const allowedEfforts: readonly string[] = planner === 'claude-cli'
+        ? CLAUDE_CLI_EFFORTS
+        : planner === 'codex-cli'
+          ? CODEX_CLI_EFFORTS
+          : AGY_CLI_EFFORTS;
+      const routeEfforts: Partial<Record<'routine' | 'repair' | 'critic' | 'expert-critic', string>> = {};
+      let invalidEffort: { route: string; value: string } | null = null;
+      for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
+        const value = flag(args, `${route}-reasoning-effort`);
+        if (value === null) continue;
+        if (!allowedEfforts.includes(value)) {
+          invalidEffort = { route, value };
+          break;
+        }
+        routeEfforts[route] = value;
+      }
+      if (invalidEffort !== null) {
+        checks.push({
+          name: 'Planner',
+          ok: false,
+          detail: `Invalid --${invalidEffort.route}-reasoning-effort value (${invalidEffort.value}) for ${planner}.`,
+          fix: `Set ${invalidEffort.route}-reasoning-effort to one of: ${allowedEfforts.join(', ')}.`,
+        });
+      } else {
+        const routeOverride = selectedModel === undefined && Object.keys(routeEfforts).length === 0
+          ? undefined
+          : Object.fromEntries((['routine', 'repair', 'critic', 'expert-critic'] as const).flatMap(route => {
+              const entry: { model?: string; effort?: string } = {};
+              if (selectedModel !== undefined) entry.model = selectedModel;
+              if (routeEfforts[route] !== undefined) entry.effort = routeEfforts[route];
+              return Object.keys(entry).length > 0 ? [[route, entry]] : [];
+            }));
+        try {
+          const resolved = planner === 'claude-cli'
+            ? resolveClaudeCliRoutes(routeOverride as Parameters<typeof resolveClaudeCliRoutes>[0])
+            : planner === 'codex-cli'
+              ? resolveCodexCliRoutes(routeOverride as Parameters<typeof resolveCodexCliRoutes>[0])
+              : resolveAgyCliRoutes(routeOverride as Parameters<typeof resolveAgyCliRoutes>[0]);
+          const uniqueModels = new Set([resolved.routine.model, resolved.repair.model, resolved.critic.model, resolved['expert-critic'].model]);
+          const modelNote = uniqueModels.size === 1
+            ? ` Model: ${resolved.routine.model} (routine/${resolved.routine.effort}, repair/${resolved.repair.effort}, critic/${resolved.critic.effort}, expert-critic/${resolved['expert-critic'].effort}).`
+            : ` Models: routine=${resolved.routine.model}/${resolved.routine.effort}, repair=${resolved.repair.model}/${resolved.repair.effort}, critic=${resolved.critic.model}/${resolved.critic.effort}, expert-critic=${resolved['expert-critic'].model}/${resolved['expert-critic'].effort}.`;
+          checks.push({ name: 'Planner', ok: true, detail: `${planner} at ${executable}.${modelNote}${serviceTierNote}${turnTimeoutNote} Sign-in and usage limits are checked by the first request, which names them if they fail.` });
+        } catch {
+          checks.push({ name: 'Planner', ok: false, detail: `Invalid model (${selectedModel ?? ''}) for ${planner}.`, fix: `Choose a valid model slug for ${planner} with --planner-model.` });
+        }
       }
     }
   } else if (credentials.failure !== null) {
