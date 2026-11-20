@@ -60,13 +60,27 @@ export interface BudgetLedgerSnapshot {
   readonly entries: readonly BudgetLedgerEntry[];
 }
 
+export interface RecordedModelUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly estimatedCostMicros: number;
+}
+
+export interface RecordedProviderUsageSummary extends RecordedModelUsage {
+  readonly turns: number;
+}
+
 export interface RecordedPlannerTurn {
   readonly turnIndex: number;
   readonly role: 'planner' | 'critic';
   readonly route: string;
   readonly startedAtMs: number;
   readonly durationMs: number;
+  readonly provider?: string | null;
   readonly model: string | null;
+  readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
   readonly explanation: string | null;
   readonly summary: string | null;
@@ -227,6 +241,9 @@ export interface EvalTaskRunRecord {
   readonly imageHoldMicrosPerCall: number;
   readonly plannerProvider: string | null;
   readonly plannerModel: string | null;
+  readonly criticProvider?: string | null;
+  readonly criticModel?: string | null;
+  readonly modelUsageByProvider?: Readonly<Record<string, RecordedProviderUsageSummary>>;
   readonly modelServiceTier?: 'default' | 'fast' | null;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly imageProvider: string | null;

@@ -345,6 +345,8 @@ export interface SummaryRow {
   readonly category: string;
   readonly plannerProvider: string | null;
   readonly plannerModel: string | null;
+  readonly criticProvider?: string | null;
+  readonly criticModel?: string | null;
   readonly modelServiceTier: string | null;
   readonly phase: string;
   readonly firstResultSec: number | null;
@@ -401,6 +403,8 @@ export async function buildAllSheetsAndSummary(options: {
       category: record.category,
       plannerProvider: record.plannerProvider,
       plannerModel: record.plannerModel,
+      ...(record.criticProvider ? { criticProvider: record.criticProvider } : {}),
+      ...(record.criticModel ? { criticModel: record.criticModel } : {}),
       modelServiceTier: record.modelServiceTier ?? null,
       phase: record.finalPhase,
       firstResultSec: record.firstResultMs === null ? null : Number((record.firstResultMs / 1000).toFixed(1)),
@@ -424,7 +428,9 @@ export async function buildAllSheetsAndSummary(options: {
     '| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- | --- |',
   ];
   for (const r of rows) {
-    const plannerCol = `${r.plannerProvider ?? '?'}/${r.plannerModel ?? '?'}${r.modelServiceTier ? ` (${r.modelServiceTier})` : ''}`;
+    const plannerBase = `${r.plannerProvider ?? '?'}/${r.plannerModel ?? '?'}${r.modelServiceTier ? ` (${r.modelServiceTier})` : ''}`;
+    const distinctCritic = r.criticProvider && (r.criticProvider !== r.plannerProvider || (r.criticModel && r.criticModel !== r.plannerModel));
+    const plannerCol = distinctCritic ? `${plannerBase} + critic:${r.criticProvider}/${r.criticModel ?? '?'}` : plannerBase;
     const timeCol = `${r.firstResultSec === null ? '—' : `${r.firstResultSec}s`} / ${r.totalSec}s`;
     const spendCol = `$${r.totalSpendUsd.toFixed(4)} ($${r.imageSpendUsd.toFixed(4)} + $${r.judgeSpendUsd.toFixed(4)})`;
     lines.push(

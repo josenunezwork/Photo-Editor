@@ -55,6 +55,7 @@ import type {
   RecordedImageEditCall,
   RecordedImagePricingBasis,
   RecordedPlannerTurn,
+  RecordedProviderUsageSummary,
   RecordedRegionCall,
   RecordedRegionItem,
 } from './types';
@@ -96,6 +97,9 @@ export interface CliOptions {
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
+  readonly criticProvider: GeneralImagePlannerProvider | null;
+  readonly criticModel: string | null;
+  readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
 }
 
@@ -107,7 +111,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -138,6 +142,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const plannerExecutable = val('--planner-executable');
   if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
     throw new Error('Invalid --planner-executable value; path must be absolute.');
+  }
+  const rawCriticProvider = val('--critic-provider');
+  if (rawCriticProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawCriticProvider)) {
+    throw new Error(`Invalid --critic-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
+  const criticModel = val('--critic-model');
+  const criticExecutable = val('--critic-executable');
+  if (criticExecutable !== null && !isAbsolute(criticExecutable)) {
+    throw new Error('Invalid --critic-executable value; path must be absolute.');
   }
   const rawServiceTier = val('--model-service-tier');
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
@@ -177,6 +190,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
     plannerModel,
     plannerExecutable,
+    criticProvider: rawCriticProvider as GeneralImagePlannerProvider | null,
+    criticModel,
+    criticExecutable,
     modelServiceTier: rawServiceTier,
   });
 }
@@ -204,6 +220,9 @@ export function buildManagedEngineArgs(options: {
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
+  readonly criticProvider?: GeneralImagePlannerProvider | null;
+  readonly criticModel?: string | null;
+  readonly criticExecutable?: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly plannerTurnTimeoutSec?: number | null;
   readonly taskTimeoutSec?: number | null;
@@ -222,6 +241,9 @@ export function buildManagedEngineArgs(options: {
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
+    ...(options.criticProvider ? ['--critic-provider', options.criticProvider] : []),
+    ...(options.criticModel ? ['--critic-model', options.criticModel] : []),
+    ...(options.criticExecutable ? ['--critic-executable', options.criticExecutable] : []),
     ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
     ...(options.plannerTurnTimeoutSec ? ['--planner-turn-timeout-sec', String(options.plannerTurnTimeoutSec)] : []),
     ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
@@ -250,13 +272,18 @@ async function startManagedEngine(options: {
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
+  readonly criticProvider: GeneralImagePlannerProvider | null;
+  readonly criticModel: string | null;
+  readonly criticExecutable: string | null;
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly taskTimeoutSec: number;
 }): Promise<ManagedEngine> {
   const plannerExecutable = options.plannerExecutable
     ?? (options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
-  const args = buildManagedEngineArgs({ ...options, plannerExecutable });
+  const criticExecutable = options.criticExecutable
+    ?? (options.criticProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
+  const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable });
 
   const child: ChildProcess = spawn('npx', args, {
     cwd: process.cwd(),
@@ -644,13 +671,18 @@ async function runSingleTask(input: {
           try {
             const turn = await target.propose(...callArgs);
             const p = turn.proposal;
+            const routeProvider = turn.receipt.provider
+              ?? status.modelRouting[request.routing.route].provider
+              ?? status.provider;
             plannerTurns.push({
               turnIndex,
               role: request.role,
               route: request.routing.route,
               startedAtMs: t0,
               durationMs: relMs() - t0,
+              provider: routeProvider,
               model: turn.receipt.model ?? null,
+              usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
               explanation: 'explanation' in p && typeof p.explanation === 'string' ? p.explanation : null,
               summary: 'summary' in p && typeof p.summary === 'string' ? p.summary : null,
@@ -673,7 +705,9 @@ async function runSingleTask(input: {
               route: request.routing.route,
               startedAtMs: t0,
               durationMs: relMs() - t0,
+              provider: status.modelRouting[request.routing.route].provider ?? status.provider,
               model: null,
+              usage: null,
               proposalKind: null,
               explanation: null,
               summary: null,
@@ -1249,6 +1283,37 @@ async function runSingleTask(input: {
 
   controller.dispose();
 
+  const usageByProvider: Record<string, {
+    turns: number;
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    cacheWriteTokens: number;
+    estimatedCostMicros: number;
+  }> = {};
+  for (const turn of plannerTurns) {
+    const providerKey = turn.provider ?? status.provider;
+    const bucket = (usageByProvider[providerKey] ??= {
+      turns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      estimatedCostMicros: 0,
+    });
+    bucket.turns += 1;
+    if (turn.usage) {
+      bucket.inputTokens += turn.usage.inputTokens;
+      bucket.outputTokens += turn.usage.outputTokens;
+      bucket.cachedInputTokens += turn.usage.cachedInputTokens;
+      bucket.cacheWriteTokens += turn.usage.cacheWriteTokens;
+      bucket.estimatedCostMicros += turn.usage.estimatedCostMicros;
+    }
+  }
+  const modelUsageByProvider: Readonly<Record<string, RecordedProviderUsageSummary>> = Object.freeze(
+    Object.fromEntries(Object.entries(usageByProvider).map(([providerKey, summary]) => [providerKey, Object.freeze({ ...summary })])),
+  );
+
   const record: EvalTaskRunRecord = {
     schemaVersion: 1,
     runKey,
@@ -1269,6 +1334,9 @@ async function runSingleTask(input: {
     imageHoldMicrosPerCall: input.imageCostMicros,
     plannerProvider: status.provider,
     plannerModel: status.model,
+    criticProvider: status.modelRouting.critic.provider ?? status.provider,
+    criticModel: status.modelRouting.critic.model,
+    modelUsageByProvider,
     modelServiceTier: input.modelServiceTier,
     plannerTurnTimeoutSec: input.plannerTurnTimeoutSec,
     imageProvider: status.imageService?.provider ?? null,
@@ -1353,6 +1421,9 @@ async function main(): Promise<void> {
           plannerProvider: options.plannerProvider,
           plannerModel: options.plannerModel,
           plannerExecutable: options.plannerExecutable,
+          criticProvider: options.criticProvider,
+          criticModel: options.criticModel,
+          criticExecutable: options.criticExecutable,
           modelServiceTier: options.modelServiceTier,
           plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
           taskTimeoutSec: options.taskTimeoutSec,
@@ -1364,8 +1435,13 @@ async function main(): Promise<void> {
       const baseWorker = createGeneralImageWorkerClient(canonical);
       process.stdout.write('[eval] Waiting for image engine and SAM 3.1 readiness...\n');
       const status = await waitForEngineReady(baseWorker);
+      const criticProvider = status.modelRouting.critic.provider ?? status.provider;
+      const criticModel = status.modelRouting.critic.model;
+      const criticSummary = criticProvider !== status.provider || criticModel !== status.model
+        ? ` critic=${criticProvider}/${criticModel}`
+        : '';
       process.stdout.write(
-        `[eval] Engine ready: planner=${status.provider}/${status.model} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
+        `[eval] Engine ready: planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
       );
 
       for (const { task, runKey } of pendingTasks) {

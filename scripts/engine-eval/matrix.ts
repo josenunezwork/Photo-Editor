@@ -29,6 +29,9 @@ export interface MatrixPlannerConfig {
   readonly label: string;
   readonly plannerProvider: GeneralImagePlannerProvider;
   readonly plannerModel?: string;
+  readonly criticProvider?: GeneralImagePlannerProvider;
+  readonly criticModel?: string;
+  readonly criticExecutable?: string;
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly plannerExecutable?: string;
   readonly blockedReason?: string;
@@ -50,33 +53,116 @@ function sanitizeId(raw: string): string {
   return cleaned;
 }
 
-/**
- * Parses `[id=]<provider>[:<model>[:<default|fast>]]` into a matrix config.
- * Example: `agy-cli:gemini-4-neon-high` or `codex-std=codex-cli:gpt-6.2-sol:default`.
- */
-export function parseMatrixConfigSpec(spec: string): MatrixPlannerConfig {
-  const trimmed = spec.trim();
-  const eq = trimmed.indexOf('=');
-  const explicitId = eq > 0 ? trimmed.slice(0, eq).trim() : null;
-  const rest = eq > 0 ? trimmed.slice(eq + 1).trim() : trimmed;
-  const parts = rest.split(':').map(part => part.trim());
+function parseRoleSpec(
+  raw: string,
+  roleName: 'planner' | 'critic',
+  fullSpec: string,
+): Readonly<{
+  readonly provider: GeneralImagePlannerProvider;
+  readonly model?: string;
+  readonly tier?: GeneralImageModelServiceTier;
+}> {
+  const parts = raw.split(':').map(part => part.trim());
+  if (parts.length > 3) {
+    throw new Error(`Invalid ${roleName} spec "${raw}" in --config "${fullSpec}".`);
+  }
   const provider = parts[0] as GeneralImagePlannerProvider;
   if (!(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(provider)) {
-    throw new Error(`Invalid planner provider in --config "${spec}"; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+    throw new Error(`Invalid ${roleName} provider in --config "${fullSpec}"; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
   }
   const model = parts[1] ? parts[1] : undefined;
   const tierRaw = parts[2] ? parts[2] : undefined;
   if (tierRaw !== undefined && tierRaw !== 'default' && tierRaw !== 'fast') {
-    throw new Error(`Invalid model service tier "${tierRaw}" in --config "${spec}"; select default or fast.`);
+    throw new Error(`Invalid model service tier "${tierRaw}" in --config "${fullSpec}"; select default or fast.`);
   }
-  const id = sanitizeId(explicitId ?? [provider, model ?? 'default', ...(tierRaw ? [tierRaw] : [])].join('-'));
-  const label = `${provider}${model ? ` / ${model}` : ' (default)'}${tierRaw ? ` (${tierRaw})` : ''}`;
+  return {
+    provider,
+    ...(model ? { model } : {}),
+    ...(tierRaw ? { tier: tierRaw } : {}),
+  };
+}
+
+/**
+ * Parses either `[id=]<provider>[:<model>[:<default|fast>]]` or
+ * `[id=]planner=<provider>[:<model>[:<tier>]][,critic=<provider>[:<model>[:<tier>]]]` into a matrix config.
+ * Examples:
+ * - `agy-cli:gemini-4-neon-high`
+ * - `codex-std=codex-cli:gpt-6.2-sol:default`
+ * - `planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon`
+ * - `hybrid-fast-carbon=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon`
+ */
+export function parseMatrixConfigSpec(spec: string): MatrixPlannerConfig {
+  const trimmed = spec.trim();
+  const isKeyedSpec = trimmed.includes(',')
+    || /^(?:id|planner|critic)=/.test(trimmed)
+    || /^[^=,]+=(?:id|planner|critic)=/.test(trimmed);
+  if (isKeyedSpec) {
+    let explicitId: string | null = null;
+    let body = trimmed;
+    const prefixMatch = /^([^=,]+)=((?:id|planner|critic)=.+)$/.exec(trimmed);
+    if (prefixMatch && !['id', 'planner', 'critic'].includes(prefixMatch[1]!.trim())) {
+      explicitId = prefixMatch[1]!.trim();
+      body = prefixMatch[2]!.trim();
+    }
+    const entries = new Map<string, string>();
+    for (const segment of body.split(',')) {
+      const part = segment.trim();
+      const eq = part.indexOf('=');
+      if (eq <= 0) throw new Error(`Invalid key=value segment "${part}" in --config "${spec}".`);
+      const key = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      if (!['id', 'planner', 'critic'].includes(key) || !value || entries.has(key)) {
+        throw new Error(`Invalid or duplicate key "${key}" in --config "${spec}".`);
+      }
+      entries.set(key, value);
+    }
+    if (entries.has('id')) {
+      if (explicitId !== null) throw new Error(`Duplicate id in --config "${spec}".`);
+      explicitId = entries.get('id')!;
+    }
+    const plannerRaw = entries.get('planner');
+    if (!plannerRaw) {
+      throw new Error(`Missing planner=... in --config "${spec}".`);
+    }
+    const planner = parseRoleSpec(plannerRaw, 'planner', spec);
+    const criticRaw = entries.get('critic');
+    const critic = criticRaw ? parseRoleSpec(criticRaw, 'critic', spec) : null;
+    if (planner.tier && critic?.tier && planner.tier !== critic.tier) {
+      throw new Error(`Conflicting model service tiers (${planner.tier} vs ${critic.tier}) in --config "${spec}".`);
+    }
+    const tier = planner.tier ?? critic?.tier;
+    const id = sanitizeId(explicitId ?? [
+      planner.provider,
+      planner.model ?? 'default',
+      ...(tier ? [tier] : []),
+      ...(critic ? ['critic', critic.provider, critic.model ?? 'default'] : []),
+    ].join('-'));
+    const plannerLabel = `${planner.provider}${planner.model ? ` / ${planner.model}` : ' (default)'}${tier ? ` (${tier})` : ''}`;
+    const label = critic
+      ? `${plannerLabel} | critic: ${critic.provider}${critic.model ? ` / ${critic.model}` : ' (default)'}`
+      : plannerLabel;
+    return Object.freeze({
+      id,
+      label,
+      plannerProvider: planner.provider,
+      ...(planner.model ? { plannerModel: planner.model } : {}),
+      ...(critic ? { criticProvider: critic.provider } : {}),
+      ...(critic?.model ? { criticModel: critic.model } : {}),
+      ...(tier ? { modelServiceTier: tier } : {}),
+    });
+  }
+  const eq = trimmed.indexOf('=');
+  const explicitId = eq > 0 ? trimmed.slice(0, eq).trim() : null;
+  const rest = eq > 0 ? trimmed.slice(eq + 1).trim() : trimmed;
+  const planner = parseRoleSpec(rest, 'planner', spec);
+  const id = sanitizeId(explicitId ?? [planner.provider, planner.model ?? 'default', ...(planner.tier ? [planner.tier] : [])].join('-'));
+  const label = `${planner.provider}${planner.model ? ` / ${planner.model}` : ' (default)'}${planner.tier ? ` (${planner.tier})` : ''}`;
   return Object.freeze({
     id,
     label,
-    plannerProvider: provider,
-    ...(model ? { plannerModel: model } : {}),
-    ...(tierRaw ? { modelServiceTier: tierRaw } : {}),
+    plannerProvider: planner.provider,
+    ...(planner.model ? { plannerModel: planner.model } : {}),
+    ...(planner.tier ? { modelServiceTier: planner.tier } : {}),
   });
 }
 
@@ -85,6 +171,8 @@ export interface MatrixConfigSummary {
   readonly label: string;
   readonly plannerProvider: GeneralImagePlannerProvider;
   readonly observedPlannerModel: string | null;
+  readonly criticProvider: GeneralImagePlannerProvider | null;
+  readonly observedCriticModel: string | null;
   readonly modelServiceTier: string | null;
   readonly subDir: string;
   readonly blockedReason: string | null;
@@ -212,10 +300,16 @@ export function aggregateConfigMetrics(input: {
   let longestTurnRole: 'planner' | 'critic' | null = null;
   let longestTurnRunKey: string | null = null;
   let observedModel: string | null = config.plannerModel ?? null;
+  let observedCriticProvider: GeneralImagePlannerProvider | null = config.criticProvider ?? null;
+  let observedCriticModel: string | null = config.criticModel ?? null;
   let observedTier: string | null = config.modelServiceTier ?? null;
 
   for (const record of records) {
     if (record.plannerModel) observedModel = record.plannerModel;
+    if (record.criticProvider && (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(record.criticProvider)) {
+      observedCriticProvider = record.criticProvider as GeneralImagePlannerProvider;
+    }
+    if (record.criticModel) observedCriticModel = record.criticModel;
     if (record.modelServiceTier) observedTier = record.modelServiceTier;
     const isBaseline = !record.runTag && !record.runKey.includes('__');
     phaseCounts[record.finalPhase] = (phaseCounts[record.finalPhase] ?? 0) + 1;
@@ -298,6 +392,8 @@ export function aggregateConfigMetrics(input: {
     label: config.label,
     plannerProvider: config.plannerProvider,
     observedPlannerModel: observedModel,
+    criticProvider: observedCriticProvider,
+    observedCriticModel,
     modelServiceTier: observedTier,
     subDir,
     blockedReason: config.blockedReason ?? null,
@@ -349,7 +445,12 @@ export function formatMatrixMarkdown(report: MatrixComparisonReport): string {
   ];
 
   for (const row of report.configs) {
-    const modelLabel = `${row.plannerProvider}/${row.observedPlannerModel ?? '?'}${row.modelServiceTier ? ` (${row.modelServiceTier})` : ''}`;
+    const plannerLabel = `${row.plannerProvider}/${row.observedPlannerModel ?? '?'}${row.modelServiceTier ? ` (${row.modelServiceTier})` : ''}`;
+    const hasDistinctCritic = row.criticProvider !== null
+      && (row.criticProvider !== row.plannerProvider || (row.observedCriticModel !== null && row.observedCriticModel !== row.observedPlannerModel));
+    const modelLabel = hasDistinctCritic
+      ? `${plannerLabel} + critic:${row.criticProvider}/${row.observedCriticModel ?? '?'}`
+      : plannerLabel;
     if (row.blockedReason && row.tasksRun === 0) {
       lines.push(
         `| ${row.id} | ${modelLabel} | — | — | — | — | 0 | $0.0000 | — | — | — | — | ${row.blockedReason.replace(/\|/g, '/')} |`,
@@ -492,7 +593,7 @@ async function main(): Promise<void> {
   const outRootRaw = val('--out');
   if (!outRootRaw) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/matrix.ts -- --out <dir> [--preset default | --configs <file.json> | --config <provider[:model[:tier]]>] [--tasks <tasks.json>] [--only id1,id2] [--run-tag <tag>] [--dry-run] [--force] [--skip-judge] [--report-only] [--port 48750] [--budget-micros 8000000] [--image-cost-micros 1500000] [--task-timeout-sec 300]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/matrix.ts -- --out <dir> [--preset default | --configs <file.json> | --config <provider[:model[:tier]]|planner=...,critic=...>] [--tasks <tasks.json>] [--only id1,id2] [--run-tag <tag>] [--dry-run] [--force] [--skip-judge] [--report-only] [--port 48750] [--budget-micros 8000000] [--image-cost-micros 1500000] [--task-timeout-sec 300]',
     );
   }
   const outRoot = resolve(outRootRaw);
@@ -515,15 +616,30 @@ async function main(): Promise<void> {
       }
       const id = sanitizeId(typeof obj.id === 'string' ? obj.id : `${provider}-${typeof obj.plannerModel === 'string' ? obj.plannerModel : 'default'}`);
       const plannerModel = typeof obj.plannerModel === 'string' ? obj.plannerModel : undefined;
+      const criticProviderRaw = typeof obj.criticProvider === 'string' ? obj.criticProvider : undefined;
+      if (criticProviderRaw !== undefined && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(criticProviderRaw)) {
+        throw new Error(`Invalid criticProvider in --configs file: ${criticProviderRaw}`);
+      }
+      const criticProvider = criticProviderRaw as GeneralImagePlannerProvider | undefined;
+      const criticModel = typeof obj.criticModel === 'string' ? obj.criticModel : undefined;
+      const criticExecutable = typeof obj.criticExecutable === 'string' ? obj.criticExecutable : undefined;
       const modelServiceTier = obj.modelServiceTier === 'default' || obj.modelServiceTier === 'fast' ? obj.modelServiceTier : undefined;
       const plannerExecutable = typeof obj.plannerExecutable === 'string' ? obj.plannerExecutable : undefined;
       const blockedReason = typeof obj.blockedReason === 'string' ? obj.blockedReason : undefined;
-      const label = typeof obj.label === 'string' ? obj.label : `${provider}${plannerModel ? ` / ${plannerModel}` : ' (default)'}`;
+      const plannerLabel = `${provider}${plannerModel ? ` / ${plannerModel}` : ' (default)'}`;
+      const label = typeof obj.label === 'string'
+        ? obj.label
+        : criticProvider
+          ? `${plannerLabel} | critic: ${criticProvider}${criticModel ? ` / ${criticModel}` : ' (default)'}`
+          : plannerLabel;
       return Object.freeze({
         id,
         label,
         plannerProvider: provider,
         ...(plannerModel ? { plannerModel } : {}),
+        ...(criticProvider ? { criticProvider } : {}),
+        ...(criticModel ? { criticModel } : {}),
+        ...(criticExecutable ? { criticExecutable } : {}),
         ...(modelServiceTier ? { modelServiceTier } : {}),
         ...(plannerExecutable ? { plannerExecutable } : {}),
         ...(blockedReason ? { blockedReason } : {}),
@@ -569,6 +685,9 @@ async function main(): Promise<void> {
         '--budget-scope', config.id,
         '--planner-provider', config.plannerProvider,
         ...(config.plannerModel ? ['--planner-model', config.plannerModel] : []),
+        ...(config.criticProvider ? ['--critic-provider', config.criticProvider] : []),
+        ...(config.criticModel ? ['--critic-model', config.criticModel] : []),
+        ...(config.criticExecutable ? ['--critic-executable', config.criticExecutable] : []),
         ...(config.modelServiceTier ? ['--model-service-tier', config.modelServiceTier] : []),
         ...(config.plannerExecutable ? ['--planner-executable', config.plannerExecutable] : []),
       ];

@@ -1089,4 +1089,94 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(classifyImagePricingBasis(null, 'notSent')).toBe('not-sent');
     expect(classifyImagePricingBasis(null, 'sent')).toBe('fail-closed');
   });
+
+  it('passes --critic-provider, --critic-model, and --critic-executable through bench CLI and parses planner=…,critic=… matrix specs', async () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/eval-hybrid',
+      '--planner-provider', 'codex-cli',
+      '--planner-model', 'gpt-6.2-sol',
+      '--model-service-tier', 'fast',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-carbon',
+      '--critic-executable', '/opt/agy',
+      '--dry-run',
+    ]);
+    expect(parsed).toMatchObject({
+      plannerProvider: 'codex-cli',
+      plannerModel: 'gpt-6.2-sol',
+      modelServiceTier: 'fast',
+      criticProvider: 'agy-cli',
+      criticModel: 'gemini-4-carbon',
+      criticExecutable: '/opt/agy',
+      dryRun: true,
+    });
+    const managed = buildManagedEngineArgs({
+      port: 48752,
+      dryRun: true,
+      imageCostMicros: 1_500_000,
+      plannerProvider: parsed.plannerProvider,
+      plannerModel: parsed.plannerModel,
+      plannerExecutable: null,
+      criticProvider: parsed.criticProvider,
+      criticModel: parsed.criticModel,
+      criticExecutable: parsed.criticExecutable,
+      modelServiceTier: parsed.modelServiceTier,
+    });
+    expect(managed).toEqual(expect.arrayContaining([
+      '--planner-provider', 'codex-cli',
+      '--planner-model', 'gpt-6.2-sol',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-carbon',
+      '--critic-executable', '/opt/agy',
+      '--model-service-tier', 'fast',
+    ]));
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--critic-provider', 'unknown'])).toThrow('--critic-provider');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--critic-executable', 'relative/agy'])).toThrow('--critic-executable');
+
+    expect(parseMatrixConfigSpec('planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon')).toEqual({
+      id: 'codex-cli-gpt-6.2-sol-fast-critic-agy-cli-gemini-4-carbon',
+      label: 'codex-cli / gpt-6.2-sol (fast) | critic: agy-cli / gemini-4-carbon',
+      plannerProvider: 'codex-cli',
+      plannerModel: 'gpt-6.2-sol',
+      modelServiceTier: 'fast',
+      criticProvider: 'agy-cli',
+      criticModel: 'gemini-4-carbon',
+    });
+    expect(parseMatrixConfigSpec('hybrid-sol-carbon=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon')).toMatchObject({
+      id: 'hybrid-sol-carbon',
+      plannerProvider: 'codex-cli',
+      plannerModel: 'gpt-6.2-sol',
+      modelServiceTier: 'fast',
+      criticProvider: 'agy-cli',
+      criticModel: 'gemini-4-carbon',
+    });
+    expect(parseMatrixConfigSpec('id=my-hybrid,planner=codex-cli,critic=agy-cli:gemini-4-carbon')).toMatchObject({
+      id: 'my-hybrid',
+      plannerProvider: 'codex-cli',
+      criticProvider: 'agy-cli',
+      criticModel: 'gemini-4-carbon',
+    });
+    for (const bad of [
+      'critic=agy-cli:gemini-4-carbon',
+      'planner=codex-cli,critic=bad-provider:m',
+      'planner=codex-cli,other=foo',
+      'planner=codex-cli:gpt-6.2-sol:fast,critic=codex-cli:gpt-6.1-sol:default',
+    ]) {
+      expect(() => parseMatrixConfigSpec(bad), bad).toThrow();
+    }
+
+    const hybridCfg = parseMatrixConfigSpec('hybrid=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-carbon');
+    const summary = aggregateConfigMetrics({
+      config: hybridCfg,
+      subDir: '/tmp/hybrid',
+      records: [],
+    });
+    expect(summary).toMatchObject({
+      plannerProvider: 'codex-cli',
+      criticProvider: 'agy-cli',
+      observedCriticModel: 'gemini-4-carbon',
+    });
+    const md = formatMatrixMarkdown({ generatedAt: '2026-11-20T00:00:00.000Z', configs: [summary], tasks: [] });
+    expect(md).toContain('codex-cli/gpt-6.2-sol (fast) + critic:agy-cli/gemini-4-carbon');
+  });
 });
