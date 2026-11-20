@@ -27,6 +27,9 @@ export const GENERAL_IMAGE_BEST_EFFORT_COPY: Readonly<Record<GeneralImageBestEff
   'variants-partial': 'Best effort: no rendering in the batch was accepted, so the best result that passed the host checks is delivered without an accepted review.',
 });
 
+/** Summary/unmet reason when every candidate failed the host delivery gate and nothing can be delivered. */
+export const GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY = 'No candidate passed the host identity check.';
+
 /** The gate result recorded when no gate is configured. */
 export const GENERAL_IMAGE_DELIVERY_NO_GATE: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze([]) });
 /** A gate that throws or rejects fails the candidate; it never passes one. */
@@ -296,6 +299,93 @@ export function generalImageBestEffortDelivery(
   options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
 ): GeneralImageCandidate | null {
   return generalImageBestEffortPick(candidates, intentRevision, options)?.candidate ?? null;
+}
+
+/**
+ * Ranking key for gate-passing candidates across a task (including when strict best-effort returns null because every
+ * candidate carries an introduced severe finding). Returns null if hard checks, verified facts, or the delivery gate fail.
+ * Deliberately omits review order so a later candidate replaces an earlier running best only when strictly better on
+ * critic severity, measured scope, and finding count.
+ */
+export function generalImageGatePassingRank(
+  candidate: GeneralImageCandidate,
+  intentRevision: number,
+  gate?: GeneralImageDeliveryGate | null,
+  options?: Pick<GeneralImageDeliveryRankOptions, 'streakFlagged'>,
+): GeneralImageDeliveryRank | null {
+  if (candidate.hardChecks !== 'passed' || failedFact(candidate)) return null;
+  if (!generalImageDeliveryGateResult(candidate, gate).pass) return null;
+  const open = openFindings(candidate);
+  const streakFlagged = options?.streakFlagged === true;
+  const count = (predicate: (finding: GeneralImageQualityFinding) => boolean) => open.filter(predicate).length;
+  const hasSevereIntroduced = open.some(finding => finding.origin === 'introduced' && severe(finding));
+  const onlyLocalRim = hasOnlyLocalEdgeOrRimFindings(candidate, { streakFlagged });
+  const baseTier = verdictTier(candidate, intentRevision, open);
+  const effectiveTier = streakFlagged
+    ? 6
+    : baseTier < 3
+      ? baseTier
+      : baseTier === 3
+        ? (!hasSevereIntroduced || onlyLocalRim ? 3 : 4)
+        : 5;
+  const globalMajor = count(finding => finding.severity === 'major' && isGlobalScopeFinding(finding, { streakFlagged }));
+  const scopeCoverage = Math.round(generalImageFindingsUnionCoverage(open) * 10_000) / 10_000;
+  return Object.freeze([
+    effectiveTier,
+    count(finding => finding.severity === 'critical'),
+    globalMajor,
+    count(finding => finding.severity === 'major'),
+    count(finding => finding.origin === 'introduced' && severe(finding)),
+    onlyLocalRim ? 0 : 1,
+    regressedFromParent(candidate) ? 1 : 0,
+    parseGeneralImageCollateralBoxes(candidate.summary, 'strong').length,
+    open.length,
+    scopeCoverage,
+    count(finding => finding.origin === 'introduced'),
+  ]);
+}
+
+/**
+ * Updates a running best with `candidate` only when `candidate` passes hard checks, verified facts, and the delivery
+ * gate AND is strictly better than `currentBest` on critic severity, measured scope, and count.
+ */
+export function generalImageUpdateRunningBest(
+  currentBest: GeneralImageBestEffortPick | null,
+  candidate: GeneralImageCandidate,
+  intentRevision: number,
+  options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
+): GeneralImageBestEffortPick | null {
+  if (candidate.hardChecks !== 'passed' || failedFact(candidate)) return currentBest;
+  const gate = generalImageDeliveryGateResult(candidate, options.gate);
+  const rank = generalImageGatePassingRank(candidate, intentRevision, gate, {
+    streakFlagged: options.streakFlagged?.(candidate) === true,
+  });
+  if (rank === null) return currentBest;
+  if (currentBest === null || compareRanks(rank, currentBest.rank) < 0) {
+    return Object.freeze({ candidate, rank, gate });
+  }
+  return currentBest;
+}
+
+/**
+ * Deterministic best gate-passing candidate folded in chronological review order (`candidate-1`, `candidate-2`, …),
+ * replacing the running best only on strict improvement. Returns null when no candidate passes hard checks, verified
+ * facts, and the delivery gate.
+ */
+export function generalImageBestGatePassingPick(
+  candidates: readonly GeneralImageCandidate[],
+  intentRevision: number,
+  options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
+): GeneralImageBestEffortPick | null {
+  const ordered = [...candidates].sort((left, right) => {
+    const diff = reviewOrder(left) - reviewOrder(right);
+    return diff !== 0 ? diff : left.id.localeCompare(right.id);
+  });
+  let best: GeneralImageBestEffortPick | null = null;
+  for (const candidate of ordered) {
+    best = generalImageUpdateRunningBest(best, candidate, intentRevision, options);
+  }
+  return best;
 }
 
 // ── Relaxed accept ──────────────────────────────────────────────────

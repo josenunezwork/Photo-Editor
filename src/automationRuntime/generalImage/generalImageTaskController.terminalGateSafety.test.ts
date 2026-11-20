@@ -1,0 +1,370 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import {
+  GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCandidate,
+  type GeneralImageDeliveryGateResult,
+  type GeneralImageModelRequest,
+  type GeneralImageProposal,
+  type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { createGeneralImageTaskController as createRawGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
+import { GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY } from './generalImageBestEffortDelivery';
+import { GENERAL_IMAGE_DEADLINE_RESERVE_MS } from './generalImageDeadlineReserve';
+
+const createGeneralImageTaskController: typeof createRawGeneralImageTaskController = (...args) => withSimulatedWholePhotoClick(createRawGeneralImageTaskController(...args));
+
+const source: GeneralImageAsset = {
+  id: 'source',
+  name: 'warehouse-lockers-composite.webp',
+  role: 'source',
+  ...encodeGeneralImagePixels(4, 2, new Uint8Array([
+    40, 44, 48, 255, 50, 54, 58, 255, 60, 64, 68, 255, 70, 74, 78, 255,
+    80, 84, 88, 255, 90, 94, 98, 255, 100, 104, 108, 255, 110, 114, 118, 255,
+  ]))!,
+};
+
+const PASS: GeneralImageDeliveryGateResult = { pass: true, failures: [], measured: ['person-identity'] };
+const FAIL_PERSON: GeneralImageDeliveryGateResult = { pass: false, failures: ['person-identity'], measured: ['person-identity'] };
+
+const editProposal = (step: number): GeneralImageProposal => ({
+  kind: 'experiment',
+  program: `def edit(images, context):\n    return images  # step ${step}`,
+  explanation: `Local attempt ${step}`,
+  requirementIds: ['req-1'],
+});
+
+const finishPartial: GeneralImageProposal = {
+  kind: 'finish',
+  outcome: 'partial',
+  summary: 'Stopping with best partial result.',
+  unmet: ['Floor contact remains weak.'],
+};
+
+function introducedMajorRevise(request: GeneralImageModelRequest, summary = 'Border artifacts remain.'): GeneralImageProposal {
+  const views = request.qualityEvidence!.views.filter(v => v.kind === 'individual-full').map(v => v.viewId).slice(0, 2);
+  const findings: GeneralImageQualityFinding[] = [{
+    requirementId: 'req-1',
+    viewIds: views,
+    bbox: { x: 0.0, y: 0.0, width: 0.8, height: 0.8 },
+    category: 'contact',
+    sourceObservation: 'Source scene.',
+    candidateObservation: summary,
+    origin: 'introduced',
+    disposition: 'defect',
+    severity: 'major',
+    confidence: 'high',
+    suggestedIntervention: 'bounded-image-repair',
+  }];
+  return {
+    kind: 'critique',
+    verdict: 'revise',
+    summary,
+    issues: [summary],
+    metRequirementIds: [],
+    unmetRequirementIds: ['req-1'],
+    qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings },
+  };
+}
+
+function stepPixels(step: number) {
+  const bytes = new Uint8Array(4 * 2 * 4);
+  for (let i = 0; i < 8; i += 1) {
+    bytes.set([Math.min(255, 40 + step * 17 + i), 50, 60, 255], i * 4);
+  }
+  return encodeGeneralImagePixels(4, 2, bytes)!;
+}
+
+interface FixtureConfig {
+  readonly planner: (request: GeneralImageModelRequest, index: number, signal: AbortSignal) => Promise<GeneralImageProposal> | GeneralImageProposal;
+  readonly critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+  readonly gate: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult;
+  readonly onEdit?: (index: number) => void;
+  readonly repairCalls?: number;
+  readonly bestEffort?: boolean;
+  readonly clock?: { at: number };
+  readonly options?: Partial<GeneralImageTaskControllerOptions>;
+}
+
+function buildFixture(cfg: FixtureConfig) {
+  let plannerIndex = 0;
+  let criticIndex = 0;
+  let editIndex = 0;
+  const policy = { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: cfg.repairCalls ?? 10 };
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({
+      version: GENERAL_IMAGE_PROTOCOL,
+      workerId: 'worker-gate-safety',
+      runtime: 'ready' as const,
+      provider: 'openai',
+      model: 'planner',
+      providerReady: true,
+      modelRouting: policy,
+      imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' },
+      generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+      qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+    })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async (request, signal) => {
+      if (request.role === 'planner') {
+        const proposal = await cfg.planner(request, ++plannerIndex, signal);
+        return generalImageTestTurn(request, proposal);
+      }
+      const proposal = (cfg.critic ?? (req => introducedMajorRevise(req)))(request, ++criticIndex);
+      return generalImageTestTurn(request, proposal);
+    }),
+    experiment: vi.fn(async () => {
+      editIndex += 1;
+      cfg.onEdit?.(editIndex);
+      return { kind: 'candidate' as const, pixels: stepPixels(editIndex), report: { summary: `Edit ${editIndex}`, measurements: {} } };
+    }),
+    imageEdit: vi.fn(async () => {
+      editIndex += 1;
+      cfg.onEdit?.(editIndex);
+      return { pixels: stepPixels(editIndex), summary: `Paid edit ${editIndex}`, measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
+    }),
+    cancel: vi.fn(async () => undefined),
+  };
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    now: () => cfg.clock?.at ?? 0,
+    createTaskId: () => 'task-gate-safety',
+    deliveryPolicy: {
+      bestEffort: cfg.bestEffort ?? true,
+      gateVetoesAccept: true,
+      gate: cfg.gate,
+    },
+    ...cfg.options,
+  });
+  const start = () => controller.start({
+    goal: 'Match warehouse lighting and ground the lockers without altering the people.',
+    assets: [source],
+    binding: { documentId: 'doc-gate', revision: 1, generation: 1 },
+    sourceKey: null,
+    sharePreviews: true,
+    maxImageCostMicros: 100,
+    maxModelCostMicros: 10_000_000,
+  });
+  return { controller, worker, start };
+}
+
+describe('terminal delivery gate safety by construction', () => {
+  it('stalled-no-progress (T2 pattern, basis: null): selects best gate-passing candidate instead of gate-failed latest', async () => {
+    // Candidates 1..2 pass gate (with introduced major findings so bestEffortPick is null); candidate 3 fails person-identity and triggers stall.
+    const f = buildFixture({
+      planner: (_req, idx) => editProposal(idx),
+      gate: candidate => candidate.id === 'candidate-3' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.candidates.map(c => c.id)).toEqual(['candidate-1', 'candidate-2', 'candidate-3']);
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.selectedCandidateId).not.toBe('candidate-3');
+    expect(view.delivery).toBeNull();
+  });
+
+  it('stalled-no-progress (2 repair-turn deadlines): never leaves a gate-failed latest candidate selected', async () => {
+    const f = buildFixture({
+      planner: (_req, idx) => {
+        if (idx <= 2) return editProposal(idx);
+        throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+      },
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+  });
+
+  it('paid-draft stop: never leaves a gate-failed paid candidate selected', async () => {
+    const f = buildFixture({
+      planner: (_req, idx) => idx === 1
+        ? editProposal(idx)
+        : {
+            kind: 'image-edit',
+            sourceAssetId: 'source',
+            maskAssetId: null,
+            prompt: 'LOCAL EDIT: Match warehouse lighting.',
+            explanation: 'Paid image edit attempt.',
+            requirementIds: ['req-1'],
+          },
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('planner-complete');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+    expect(view.delivery).toBeNull();
+  });
+
+  it('deadline-stop: never leaves a gate-failed latest candidate selected when reserve triggers', async () => {
+    const clock = { at: 0 };
+    const f = buildFixture({
+      clock,
+      planner: (_req, idx) => editProposal(idx),
+      onEdit: idx => {
+        if (idx === 2) clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1;
+      },
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('deadline-none');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+  });
+
+  it('planner-complete (finish partial): selects best gate-passing candidate instead of gate-failed latest', async () => {
+    const f = buildFixture({
+      planner: (_req, idx) => idx <= 2 ? editProposal(idx) : finishPartial,
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('planner-complete');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+  });
+
+  it('cancelled (stop): never leaves a gate-failed latest candidate selected even when bestEffort is off', async () => {
+    let releaseTurn3!: () => void;
+    const turn3Started = new Promise<void>(resolve => { releaseTurn3 = resolve; });
+    const f = buildFixture({
+      bestEffort: false,
+      planner: (_req, idx, signal) => {
+        if (idx <= 2) return editProposal(idx);
+        releaseTurn3();
+        return new Promise<GeneralImageProposal>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+        });
+      },
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    const running = f.start();
+    await turn3Started;
+    f.controller.stop();
+    await running;
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('stopped');
+    expect(view.terminalReason).toBe('stopped');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+  });
+
+  it('budget (repair-limit): selects best gate-passing candidate instead of gate-failed latest', async () => {
+    const f = buildFixture({
+      repairCalls: 1,
+      planner: (_req, idx) => editProposal(idx),
+      gate: candidate => candidate.id === 'candidate-2' ? FAIL_PERSON : PASS,
+    });
+    await f.start();
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('repair-limit');
+    expect(view.selectedCandidateId).toBe('candidate-1');
+  });
+
+  it('delivers nothing with a plain reason when every candidate fails the delivery gate across every terminal path', async () => {
+    // 1. Stalled
+    {
+      const f = buildFixture({ planner: (_req, idx) => editProposal(idx), gate: () => FAIL_PERSON });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('stalled-no-progress');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+    // 2. Planner-complete
+    {
+      const f = buildFixture({ planner: (_req, idx) => idx === 1 ? editProposal(idx) : finishPartial, gate: () => FAIL_PERSON });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('planner-complete');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+    // 3. Budget (repair-limit)
+    {
+      const f = buildFixture({ repairCalls: 1, planner: (_req, idx) => editProposal(idx), gate: () => FAIL_PERSON });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('repair-limit');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+    // 4. Deadline-stop
+    {
+      const clock = { at: 0 };
+      const f = buildFixture({
+        clock,
+        planner: (_req, idx) => editProposal(idx),
+        onEdit: () => { clock.at = GENERAL_IMAGE_LIMITS.taskTimeoutMs - GENERAL_IMAGE_DEADLINE_RESERVE_MS + 1; },
+        gate: () => FAIL_PERSON,
+      });
+      await f.start();
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('partial');
+      expect(view.terminalReason).toBe('deadline-none');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+    // 5. Cancelled (stop)
+    {
+      let releaseTurn2!: () => void;
+      const turn2Started = new Promise<void>(resolve => { releaseTurn2 = resolve; });
+      const f = buildFixture({
+        planner: (_req, idx, signal) => {
+          if (idx === 1) return editProposal(idx);
+          releaseTurn2();
+          return new Promise<GeneralImageProposal>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true });
+          });
+        },
+        gate: () => FAIL_PERSON,
+      });
+      const running = f.start();
+      await turn2Started;
+      f.controller.stop();
+      await running;
+      const view = f.controller.getSnapshot();
+      f.controller.dispose();
+      expect(view.phase).toBe('stopped');
+      expect(view.selectedCandidateId).toBeNull();
+      expect(view.delivery).toBeNull();
+      expect(view.unmet).toContain(GENERAL_IMAGE_NO_GATE_PASSING_CANDIDATE_COPY);
+    }
+  });
+});
