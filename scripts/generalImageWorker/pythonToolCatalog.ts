@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
+import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, generalImageProgramCharacterBudget } from './pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 
 /**
@@ -34,9 +34,16 @@ export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPyth
     },
   };
   if (tools.toolkitRevision !== GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION) return base;
+  const programBudget = generalImageProgramCharacterBudget();
   return {
     ...base,
     toolkitRevision: tools.toolkitRevision,
+    programCharacterBudget: {
+      maxProgramCharacters: programBudget.maxProgramCharacters,
+      remainingProgramCharactersByHelper: programBudget.remainingProgramCharactersByHelper,
+      preludeCharactersByHelper: programBudget.preludeCharactersByHelper,
+      rule: 'Your Python program plus the packed preludes of any shipped helpers called in code must stay within maxProgramCharacters (32,768). Check remainingProgramCharactersByHelper for your exact character budget when calling a helper; calling multiple helpers shares one compressed prelude (~sum of preludeCharactersByHelper). Comments and non-f-string literals never inject helper preludes.',
+    },
     combinations: 'Choose only the operations needed by the visible goal. Localization identifies candidate support; matting estimates boundary mixture; perspective maps an existing planar image; recoloring changes diffuse color; composition combines supplied fields. These solve different subproblems and may be combined when their grids, color domains, source identities and bounds agree. A later stage cannot establish missing correspondence, recover absent geometry or validate an earlier stage. Inspect the actual combined result and retained structure, not only intermediate masks or numeric measurements.',
     defringeSubjectEdges: {
       revision: GENERAL_IMAGE_DEFRINGE_HELPER_REVISION,

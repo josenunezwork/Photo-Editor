@@ -163,11 +163,159 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
 
 export interface GeneralImagePreparedProgram { readonly program: string; readonly lineOffset: number }
 
+/**
+ * Replaces Python comments and non-f-string literals with spaces while keeping executable code (and `{...}`
+ * expressions inside f-strings) intact. Prevents a comment like `# do NOT run defringe_subject_edges` or a
+ * summary string from injecting an unused multi-kilobyte helper prelude.
+ */
+export function stripPythonCommentsAndStrings(program: string): string {
+  const out: string[] = [];
+  const len = program.length;
+  let i = 0;
+  while (i < len) {
+    const ch = program[i]!;
+    if (ch === '#') {
+      while (i < len && program[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '\'' || ch === '"') {
+      // Check optional string prefix (r, u, b, f, rb, br, rf, fr) immediately preceding the opening quote.
+      let pStart = i;
+      while (pStart > 0 && i - pStart < 2 && /[rRuUbBfF]/.test(program[pStart - 1]!)) pStart -= 1;
+      const validPrefix = pStart < i && (pStart === 0 || !/[A-Za-z0-9_]/.test(program[pStart - 1]!));
+      const prefix = validPrefix ? program.slice(pStart, i) : '';
+      const isFString = /[fF]/.test(prefix);
+      const triple = program.slice(i, i + 3) === ch.repeat(3);
+      const quote = triple ? ch.repeat(3) : ch;
+      i += quote.length;
+      out.push(' ');
+      let braceDepth = 0;
+      while (i < len) {
+        if (isFString) {
+          if (braceDepth === 0 && program.startsWith(quote, i)) {
+            i += quote.length;
+            break;
+          }
+          if (program[i] === '{') {
+            if (braceDepth === 0 && program[i + 1] === '{') {
+              i += 2;
+              continue;
+            }
+            braceDepth += 1;
+            out.push(' ');
+            i += 1;
+            continue;
+          }
+          if (program[i] === '}') {
+            if (braceDepth === 0 && program[i + 1] === '}') {
+              i += 2;
+              continue;
+            }
+            if (braceDepth > 0) braceDepth -= 1;
+            out.push(' ');
+            i += 1;
+            continue;
+          }
+          if (braceDepth > 0) {
+            out.push(program[i]!);
+            i += 1;
+            continue;
+          }
+          if (program[i] === '\\' && i + 1 < len) {
+            i += 2;
+            continue;
+          }
+          if (program[i] === '\n') out.push('\n');
+          i += 1;
+        } else {
+          if (program[i] === '\\' && i + 1 < len) {
+            if (program[i + 1] === '\n') out.push('\n');
+            i += 2;
+            continue;
+          }
+          if (program.startsWith(quote, i)) {
+            i += quote.length;
+            break;
+          }
+          if (program[i] === '\n') out.push('\n');
+          i += 1;
+        }
+      }
+      out.push(' ');
+      continue;
+    }
+    out.push(ch);
+    i += 1;
+  }
+  return out.join('');
+}
+
+/** Shipped helpers referenced in executable code of `program` (plus their declared dependencies), in registry order. */
+export function generalImageReferencedPythonHelpers(program: string): readonly GeneralImagePythonHelperName[] {
+  const code = stripPythonCommentsAndStrings(program);
+  const named = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => USES.get(name)!.test(code));
+  const needed = new Set([...named, ...named.flatMap(name => HELPER_DEPENDENCIES[name] ?? [])]);
+  return GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => needed.has(name));
+}
+
+/** Exact packed prelude length in characters for the given helper set (including declared dependencies). */
+export function generalImagePythonHelperPreludeLength(helpers: readonly GeneralImagePythonHelperName[]): number {
+  const needed = new Set([...helpers, ...helpers.flatMap(name => HELPER_DEPENDENCIES[name] ?? [])]);
+  const used = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => needed.has(name));
+  return used.length === 0 ? 0 : jointHelperPrelude(used).length;
+}
+
+export interface GeneralImageProgramCharacterBudget {
+  readonly maxProgramCharacters: number;
+  readonly preludeCharactersByHelper: Readonly<Record<GeneralImagePythonHelperName, number>>;
+  readonly remainingProgramCharactersByHelper: Readonly<Record<GeneralImagePythonHelperName, number>>;
+  readonly previousProgramCharacters?: number;
+  readonly previousProgramHelpers?: readonly GeneralImagePythonHelperName[];
+  readonly previousProgramPreludeCharacters?: number;
+  readonly previousProgramRemainingCharacters?: number;
+}
+
+let cachedHelperBudgets: Readonly<{
+  preludeCharactersByHelper: Readonly<Record<GeneralImagePythonHelperName, number>>;
+  remainingProgramCharactersByHelper: Readonly<Record<GeneralImagePythonHelperName, number>>;
+}> | null = null;
+
+/** Character budget exposed to the planner before writing a program so scripts stay inside the 32,768-char worker cap. */
+export function generalImageProgramCharacterBudget(previousProgram?: string | null): GeneralImageProgramCharacterBudget {
+  if (cachedHelperBudgets === null) {
+    const prelude = {} as Record<GeneralImagePythonHelperName, number>;
+    const remaining = {} as Record<GeneralImagePythonHelperName, number>;
+    for (const name of GENERAL_IMAGE_PYTHON_HELPER_NAMES) {
+      const len = generalImagePythonHelperPreludeLength([name]);
+      prelude[name] = len;
+      remaining[name] = Math.max(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters - len);
+    }
+    cachedHelperBudgets = Object.freeze({
+      preludeCharactersByHelper: Object.freeze(prelude),
+      remainingProgramCharactersByHelper: Object.freeze(remaining),
+    });
+  }
+  if (typeof previousProgram === 'string' && previousProgram.length > 0) {
+    const helpers = generalImageReferencedPythonHelpers(previousProgram);
+    const preludeChars = helpers.length === 0 ? 0 : jointHelperPrelude(helpers).length;
+    return Object.freeze({
+      maxProgramCharacters: GENERAL_IMAGE_LIMITS.maxProgramCharacters,
+      ...cachedHelperBudgets,
+      previousProgramCharacters: previousProgram.length,
+      previousProgramHelpers: Object.freeze([...helpers]),
+      previousProgramPreludeCharacters: preludeChars,
+      previousProgramRemainingCharacters: GENERAL_IMAGE_LIMITS.maxProgramCharacters - preludeChars - previousProgram.length,
+    });
+  }
+  return Object.freeze({
+    maxProgramCharacters: GENERAL_IMAGE_LIMITS.maxProgramCharacters,
+    ...cachedHelperBudgets,
+  });
+}
+
 /** Returns null when the referenced helper prelude together with `program` would push past the worker's character limit. */
 export function prepareGeneralImageProgram(program: string): GeneralImagePreparedProgram | null {
-  const named = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => USES.get(name)!.test(program));
-  const needed = new Set([...named, ...named.flatMap(name => HELPER_DEPENDENCIES[name] ?? [])]);
-  const used = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => needed.has(name));
+  const used = generalImageReferencedPythonHelpers(program);
   if (used.length === 0) return { program, lineOffset: 0 };
   const prelude = jointHelperPrelude(used);
   const combined = prelude + program;

@@ -169,6 +169,30 @@ describe('qualified Python helper model discovery', () => {
     expect(Object.keys(JSON.parse(critic.metadata) as Record<string, unknown>)).toEqual(['role', 'regionCapabilities', 'taskId', 'goal', 'assets', 'requirements', 'journal', 'observations', 'previousProgram']);
     expect(Object.keys(modelMetadata(critic))).toEqual(expect.arrayContaining(['step', 'remainingInspections', 'inspectionAssetIds']));
   });
+
+  it('gives the planner the remaining character budget in both pythonTools and turnMetadata before writing a program', () => {
+    const toolkit = qualifiedGeneralImagePythonTools({ imageId: tools.imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+    const prev = 'def edit(images, context):\n    return unmix_overlay_text(images["source"], images["mask"][..., 3] > 0)\n';
+    const input = { ...request(), previousProgram: prev };
+    bindGeneralImagePythonToolContext(input, toolkit, () => true);
+    const contract = prepareGeneralImageModelContract(input);
+    const stable = JSON.parse(contract.metadata) as { pythonTools: { programCharacterBudget: { maxProgramCharacters: number; remainingProgramCharactersByHelper: Record<string, number>; preludeCharactersByHelper: Record<string, number> } } };
+    const turn = JSON.parse(contract.turnMetadata) as { programCharacterBudget: { maxProgramCharacters: number; remainingProgramCharacters: number; previousProgramCharacters: number; previousProgramHelpers: string[]; previousProgramPreludeCharacters: number; previousProgramRemainingCharacters: number } };
+
+    expect(stable.pythonTools.programCharacterBudget.maxProgramCharacters).toBe(32_768);
+    expect(stable.pythonTools.programCharacterBudget.remainingProgramCharactersByHelper.unmix_overlay_text).toBe(
+      32_768 - stable.pythonTools.programCharacterBudget.preludeCharactersByHelper.unmix_overlay_text!,
+    );
+    expect(turn.programCharacterBudget.maxProgramCharacters).toBe(32_768);
+    expect(turn.programCharacterBudget.previousProgramCharacters).toBe(prev.length);
+    expect(turn.programCharacterBudget.previousProgramHelpers).toEqual(['unmix_overlay_text']);
+    expect(turn.programCharacterBudget.remainingProgramCharacters).toBe(
+      32_768 - turn.programCharacterBudget.previousProgramPreludeCharacters,
+    );
+    expect(turn.programCharacterBudget.previousProgramRemainingCharacters).toBe(
+      32_768 - turn.programCharacterBudget.previousProgramPreludeCharacters - prev.length,
+    );
+  });
 });
 
 /** wave34-001 s02-04-multi-unit-mailboxes model-request-1.json (the turn that chose a full-frame shadow image-edit), previews stripped. */
