@@ -1,11 +1,30 @@
+import { execFileSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
+import { GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_PYTHON_HELPER_NAMES, encodePythonBase85, generalImageDefringeHelperSource, generalImagePythonHelperSource, generalImageShippedHelperSource, prepareGeneralImageProgram, programLineWithoutPrelude } from './pythonPreludes';
 
-function shipped(prelude: string): { name: string; source: string } {
-  const packed = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(prelude)![1]!;
-  return { name: /'<([a-z_]+)>'/.exec(prelude)![1]!, source: inflateSync(Buffer.from(packed, 'base64')).toString('utf8') };
+const B85_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~';
+function decodePythonBase85(text: string): Buffer {
+  const out: number[] = [];
+  for (let offset = 0; offset < text.length; offset += 5) {
+    const chunk = text.slice(offset, offset + 5);
+    const pad = 5 - chunk.length;
+    const padded = chunk + '~'.repeat(pad);
+    let value = 0;
+    for (let i = 0; i < 5; i += 1) value = value * 85 + B85_ALPHABET.indexOf(padded[i]!);
+    const bytes = [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+    for (let i = 0; i < 4 - pad; i += 1) out.push(bytes[i]!);
+  }
+  return Buffer.from(out);
+}
+
+function shippedEntries(prelude: string): Array<{ name: string; source: string }> {
+  const packed = /b85decode\('([^']+)'\)/.exec(prelude)![1]!;
+  const parts = inflateSync(decodePythonBase85(packed)).toString('utf8').split('\0');
+  const entries: Array<{ name: string; source: string }> = [];
+  for (let i = 0; i < parts.length; i += 2) entries.push({ name: parts[i]!, source: parts[i + 1]! });
+  return entries;
 }
 const uses = 'def edit(images, context):\n    return defringe_subject_edges(images["source"], images["mask"][..., 3] > 0)\n';
 
@@ -20,8 +39,10 @@ describe('host-shipped Python helper preludes', () => {
     expect(prepared.lineOffset).toBe(1);
     const [prelude, ...rest] = prepared.program.split('\n');
     expect(rest.join('\n')).toBe(uses);
-    const packed = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(prelude!)?.[1];
-    const source = inflateSync(Buffer.from(packed!, 'base64')).toString('utf8');
+    const entries = shippedEntries(prelude!);
+    expect(entries).toHaveLength(1);
+    const { name, source } = entries[0]!;
+    expect(name).toBe(GENERAL_IMAGE_DEFRINGE_HELPER_NAME);
     expect(source).toBe(generalImageShippedHelperSource(generalImageDefringeHelperSource()));
     expect(source).toContain(`DEFRINGE_REVISION = "${GENERAL_IMAGE_DEFRINGE_HELPER_REVISION}"`);
     expect(source).toContain('def defringe_subject_edges(image_rgba, subject_mask, *, band_px="auto",');
@@ -49,45 +70,65 @@ describe('host-shipped Python helper preludes', () => {
   it('ships the product-frame file once for both of its helpers, and the recolour helper with its edge refiner', () => {
     const both = prepareGeneralImageProgram('def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    before = measure_product_frame(images["source"], m)\n    return fit_product_to_frame(images["source"], m)\n')!;
     expect(both.lineOffset).toBe(1);
-    expect(shipped(both.program.split('\n')[0]!)).toEqual({ name: 'measure_product_frame', source: generalImageShippedHelperSource(generalImagePythonHelperSource('fit_product_to_frame')) });
+    expect(shippedEntries(both.program.split('\n')[0]!)).toEqual([{ name: 'measure_product_frame', source: generalImageShippedHelperSource(generalImagePythonHelperSource('fit_product_to_frame')) }]);
     const fitOnly = prepareGeneralImageProgram('def edit(images, context):\n    return fit_product_to_frame(images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(fitOnly.program.split('\n')[0]).toBe(both.program.split('\n')[0]);
     const recolor = prepareGeneralImageProgram('def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"][..., 3] > 0, (1, 2, 3))\n')!;
-    // recolor_to_target calls refine_mask_edges, so both ship, in registry order, though the program names one.
-    expect(recolor.lineOffset).toBe(2);
-    expect(recolor.program.split('\n').slice(0, 2).map(shipped)).toEqual([
+    // recolor_to_target calls refine_mask_edges, so both ship in registry order inside the single joint prelude line.
+    expect(recolor.lineOffset).toBe(1);
+    expect(shippedEntries(recolor.program.split('\n')[0]!)).toEqual([
       { name: GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, source: generalImageShippedHelperSource(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)) },
       { name: GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, source: generalImageShippedHelperSource(generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME)) },
     ]);
     expect(generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME)).toContain('refine_mask_edges(image, weight, radius_px=3)');
     const refineOnly = prepareGeneralImageProgram('def edit(images, context):\n    a = refine_mask_edges(images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(refineOnly.lineOffset).toBe(1);
-    expect(shipped(refineOnly.program.split('\n')[0]!).name).toBe(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
-    expect(prepareGeneralImageProgram('# recolor_to_target refine_mask_edges\n')!.lineOffset).toBe(2);
-    // The four product helpers together leave most of the program budget.
+    expect(shippedEntries(refineOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME]);
+    expect(shippedEntries(prepareGeneralImageProgram('# recolor_to_target refine_mask_edges\n')!.program.split('\n')[0]!).map(entry => entry.name)).toEqual([
+      GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME,
+      GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME,
+    ]);
+    // The four product helpers together leave well over 10k characters for the caller program.
     const three = prepareGeneralImageProgram('# measure_product_frame fit_product_to_frame recolor_to_target\n')!;
-    expect(three.lineOffset).toBe(3);
-    // refine_mask_edges (about 2.7k characters packed) rides with recolor_to_target, whose kept-detail unmixing (v6) added
-    // about 4.3k, whose outer-contour unmixing and edge counts (v7) added about 6.9k and whose texture term (v8) adds
-    // about 2k; the longest live program in the 2026-11-12 receipts was 3.8k characters, so 5.5k left still keeps it.
-    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(5_500);
+    expect(three.lineOffset).toBe(1);
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - three.program.length).toBeGreaterThan(10_000);
   });
-  it('ships each named helper once, in registry order, one line per helper', () => {
-    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME]);
+  it('ships each named helper once, in registry order, packed into one line with >10k room for 4-helper composites', () => {
+    expect(GENERAL_IMAGE_PYTHON_HELPER_NAMES).toEqual([GENERAL_IMAGE_DEFRINGE_HELPER_NAME, GENERAL_IMAGE_HARMONIZE_HELPER_NAME, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, 'measure_product_frame', 'fit_product_to_frame', 'recolor_to_target', 'refine_mask_edges', GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
     const program = 'def edit(images, context):\n    m = images["mask"][..., 3] > 0\n    r = add_contact_shadow(images["source"], m)\n    r = harmonize_subject_to_scene(r["pixels"], m)\n    r = add_contact_shadow(r["pixels"], m)\n    return r\n';
     const prepared = prepareGeneralImageProgram(program)!;
-    expect(prepared.lineOffset).toBe(2);
+    expect(prepared.lineOffset).toBe(1);
     const lines = prepared.program.split('\n');
-    expect(lines.slice(2).join('\n')).toBe(program);
-    expect(lines.slice(0, 2).map(shipped)).toEqual([
+    expect(lines.slice(1).join('\n')).toBe(program);
+    expect(shippedEntries(lines[0]!)).toEqual([
       { name: GENERAL_IMAGE_HARMONIZE_HELPER_NAME, source: generalImageShippedHelperSource(generalImagePythonHelperSource(GENERAL_IMAGE_HARMONIZE_HELPER_NAME)) },
       { name: GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, source: generalImageShippedHelperSource(generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME)) },
     ]);
-    const all = prepareGeneralImageProgram(`${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME} ${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME}\n`)!;
-    expect(all.lineOffset).toBe(3);
-    expect(all.program.split('\n').slice(0, 3).map(line => shipped(line).name)).toEqual(GENERAL_IMAGE_PYTHON_HELPER_NAMES.slice(0, 3));
-    // Every composite helper together (defringe + harmonize + contactShadow) still leaves over 4k characters for the caller program.
-    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - all.program.length).toBeGreaterThan(4_000);
+    // The 4-helper composite stack (defringe + harmonize + contactShadow + refineMask) that hit compile:resource-limit on T2
+    // must leave at least 10,000 characters for the caller's Python program inside the 32,768-character worker limit.
+    const composite4Caller = `${uses}# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME} ${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME} ${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME}\n`;
+    const composite4 = prepareGeneralImageProgram(composite4Caller)!;
+    expect(composite4.lineOffset).toBe(1);
+    expect(shippedEntries(composite4.program.split('\n')[0]!).map(entry => entry.name)).toEqual([
+      GENERAL_IMAGE_DEFRINGE_HELPER_NAME,
+      GENERAL_IMAGE_HARMONIZE_HELPER_NAME,
+      GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME,
+      GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME,
+    ]);
+    const composite4PreludeLen = composite4.program.length - composite4Caller.length;
+    expect(GENERAL_IMAGE_LIMITS.maxProgramCharacters - composite4PreludeLen).toBeGreaterThan(10_000);
+    // An 8,700-character caller program using all 4 composite helpers fits cleanly without compile:resource-limit.
+    const largeCaller = composite4Caller + '#'.repeat(8_700) + '\n';
+    expect(prepareGeneralImageProgram(largeCaller)).not.toBeNull();
+  });
+
+  it('round-trips base85 encoding and executes the packed 4-helper prelude cleanly in Python 3', () => {
+    for (const sample of [Buffer.from([]), Buffer.from([1]), Buffer.from([1, 2]), Buffer.from([1, 2, 3]), Buffer.from('hello world 12345')]) {
+      expect(decodePythonBase85(encodePythonBase85(sample))).toEqual(sample);
+    }
+    const prog = prepareGeneralImageProgram('def edit(images, context):\n    return (defringe_subject_edges, harmonize_subject_to_scene, add_contact_shadow, refine_mask_edges, composite_floor_shadow)\n')!;
+    const out = execFileSync('python3', ['-I', '-c', `${prog.program}\nassert callable(defringe_subject_edges) and callable(harmonize_subject_to_scene) and callable(add_contact_shadow) and callable(refine_mask_edges) and callable(composite_floor_shadow)\nassert not any(k.startswith("_gp_") for k in globals())\nprint("OK")\n`], { encoding: 'utf8' });
+    expect(out.trim()).toBe('OK');
   });
 
   it('ships the new helpers only on a whole-word reference and pins their revisions to the Python sources', () => {
@@ -96,7 +137,7 @@ describe('host-shipped Python helper preludes', () => {
       expect(prepareGeneralImageProgram(near)).toEqual({ program: near, lineOffset: 0 });
       const single = prepareGeneralImageProgram(`def edit(images, context):\n    return ${name}(images["source"], images["mask"][..., 3] > 0)\n`)!;
       expect(single.lineOffset).toBe(1);
-      expect(shipped(single.program.split('\n')[0]!).name).toBe(name);
+      expect(shippedEntries(single.program.split('\n')[0]!).map(entry => entry.name)).toEqual([name]);
     }
     const harmonize = generalImagePythonHelperSource(GENERAL_IMAGE_HARMONIZE_HELPER_NAME);
     expect(harmonize).toContain(`HARMONIZE_REVISION = "${GENERAL_IMAGE_HARMONIZE_HELPER_REVISION}"`);
@@ -125,21 +166,28 @@ describe('host-shipped Python helper preludes', () => {
     expect(glassSource).toContain('def glass_recess(');
     const glassOnly = prepareGeneralImageProgram('def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(glassOnly.lineOffset).toBe(1);
-    expect(shipped(glassOnly.program.split('\n')[0]!).name).toBe(GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME);
-    for (const source of [harmonize, shadow, refine, recolorSource, unmixSource, glassSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
+    expect(shippedEntries(glassOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME]);
+    const floorShadowSource = generalImagePythonHelperSource(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME);
+    expect(floorShadowSource).toContain(`FLOOR_SHADOW_COMPOSITE_REVISION = "${GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION}"`);
+    expect(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION).toBe('composite-floor-shadow-v1');
+    expect(floorShadowSource).toContain('def composite_floor_shadow(');
+    const floorShadowOnly = prepareGeneralImageProgram('def edit(images, context):\n    return composite_floor_shadow(images["source"], images["previous-candidate"], images["region_2_1"][..., 3] > 0)\n')!;
+    expect(floorShadowOnly.lineOffset).toBe(1);
+    expect(shippedEntries(floorShadowOnly.program.split('\n')[0]!).map(entry => entry.name)).toEqual([GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]);
+    for (const source of [harmonize, shadow, refine, recolorSource, unmixSource, glassSource, floorShadowSource]) expect(source).not.toMatch(/^(?:import|from) (?!numpy|scipy|math)/m);
   });
 
-  it('ships each helper with its comment-only lines blanked and nothing else changed', () => {
+  it('ships each helper with comment-only lines and standalone docstrings blanked while keeping line numbers intact', () => {
     for (const name of GENERAL_IMAGE_PYTHON_HELPER_NAMES) {
       const source = generalImagePythonHelperSource(name), lines = source.split('\n'), sent = generalImageShippedHelperSource(source).split('\n');
       expect(sent).toHaveLength(lines.length);
       const changed = lines.filter((line, index) => line !== sent[index]);
       expect(changed.length).toBeGreaterThan(0);
-      for (const [index, line] of lines.entries()) if (line !== sent[index]) { expect(line).toMatch(/^\s*#/); expect(sent[index]).toBe(''); }
+      for (const [index, line] of lines.entries()) if (line !== sent[index]) expect(sent[index]).toBe('');
     }
-    // A comment-looking line inside a docstring is text, not a comment, and is kept.
-    const docstring = 'def f():\n    """Usage:\n    # not a comment\n    """\n    # a comment\n    return 1\n';
-    expect(generalImageShippedHelperSource(docstring)).toBe('def f():\n    """Usage:\n    # not a comment\n    """\n\n    return 1\n');
+    // A standalone docstring is blanked while preserving line count; a triple-quoted string assigned to a variable is kept.
+    const sample = 'def f():\n    """Usage:\n    # docstring line\n    """\n    s = """keep\n    # inside value\n    """\n    # a comment\n    return s\n';
+    expect(generalImageShippedHelperSource(sample)).toBe('def f():\n\n\n\n    s = """keep\n    # inside value\n    """\n\n    return s\n');
   });
 
   it('checks the combined length of every shipped prelude, not each one alone', () => {
@@ -154,7 +202,7 @@ describe('host-shipped Python helper preludes', () => {
     expect(prepareGeneralImageProgram(padded.replace(`# ${GENERAL_IMAGE_HARMONIZE_HELPER_NAME}`, '#'))).not.toBeNull();
   });
 
-  it('maps worker lines back past several preludes', () => {
+  it('maps worker lines back past the prelude', () => {
     expect(programLineWithoutPrelude(5, 3)).toBe(2);
     expect(programLineWithoutPrelude(3, 3)).toBeNull();
     expect(programLineWithoutPrelude(2, 2)).toBeNull();

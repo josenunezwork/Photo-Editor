@@ -533,7 +533,7 @@ describe('opt-in relaxed accept', () => {
                 bbox: { x: 0.05, y: 0.05, width: 0.4, height: 0.4 },
                 category: 'matte-edge',
                 sourceObservation: 'Clean painted door frame.',
-                candidateObservation: 'Inset grey border rim along the pane edge.',
+                candidateObservation: 'Added interior darkening, but introduced repetitive per-pane vertical edge smudges and bright frosty border rims inside the glass openings.',
                 origin: 'introduced',
                 disposition: 'defect',
                 severity: 'major',

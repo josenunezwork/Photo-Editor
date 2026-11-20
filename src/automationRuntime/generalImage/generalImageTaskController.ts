@@ -1726,7 +1726,9 @@ export function createGeneralImageTaskController(
   const diagnosticText = (diagnostic: GeneralImageExperimentDiagnostic): string =>
     diagnostic.code === 'post-edit-unmix-requires-plates'
       ? `The local program was refused (${diagnostic.code}): ${POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK}`
-      : `The local program was refused during ${diagnostic.stage}: ${diagnostic.code}.`;
+      : diagnostic.stage === 'compile' && diagnostic.code === 'resource-limit'
+        ? 'The local program was refused during compile: resource-limit. The program plus its shipped Python helper preludes exceeded the 32,768-character worker limit; shorten the script or omit helpers not needed for this step.'
+        : `The local program was refused during ${diagnostic.stage}: ${diagnostic.code}.`;
 
   const endDeadline = () => { if (deadlineTimer !== null) { clearTimeout(deadlineTimer); deadlineTimer = null; } };
 

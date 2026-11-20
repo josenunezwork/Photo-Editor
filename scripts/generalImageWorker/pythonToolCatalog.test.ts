@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
+import { generalImageDefringeHelperSource, generalImagePythonHelperSource, GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION } from './pythonPreludes';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -160,7 +160,7 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     const glass = catalog.glassRecess!;
     expect(glass).toBeDefined();
     expect(glass.revision).toBe(GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION);
-    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.66, contact_strength=0.62, glass_attenuation=0.38, reflection_strength=0.50, seed=0, min_pane_px=48, erode_px=2, feather_px=2.0, edit_mask=None)');
+    expect(glass.call).toContain('glass_recess(image_rgba, pane_mask, light_dir="top-right", *, depth_strength=0.78, contact_strength=0.72, glass_attenuation=0.42, reflection_strength=0.20, seed=0, min_pane_px=48, erode_px=1, feather_px=1.5, edit_mask=None)');
     expect(glass.useWhen).toContain('First-line route');
     expect(glass.useWhen).toContain('connected pane');
     expect(glass.useWhen).toContain('darker back cavity');
@@ -175,5 +175,23 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }))).toHaveProperty('glassRecess');
     const source = generalImagePythonHelperSource(GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME);
     for (const key of ['paneCount', 'panesEdited', 'meanAbsRgbDelta', 'meanSignedLumaDelta', 'meanPositiveBrightening', 'contactPanes', 'featherPx']) expect(source).toContain(`"${key}":`);
+  });
+
+  it('advertises composite_floor_shadow for transferring a floor-only shadow from one candidate onto another inside the approved area', () => {
+    const helper = catalog.compositeFloorShadow!;
+    expect(helper).toBeDefined();
+    expect(helper.revision).toBe(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION);
+    expect(helper.call).toContain('composite_floor_shadow(base_rgba, shadow_rgba, floor_mask, *, source_rgba=None, subject_mask=None, edit_mask=None, strength=1.0, feather_px=2.0, darken_only=True, neutral=True)');
+    expect(helper.useWhen).toContain('floor contact/cast shadow');
+    expect(helper.useWhen).toContain('images["previous-candidate"]');
+    expect(helper.useWhen).toContain('ADR 0163');
+    expect(helper.inputs).toContain('subject_mask');
+    expect(helper.inputs).toContain('edit_mask');
+    const overview = describeGeneralImagePythonToolOverview(qualifiedGeneralImagePythonTools({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
+    expect(overview).toHaveProperty('compositeFloorShadow');
+    expect(overview.compositeFloorShadow).not.toHaveProperty('returns');
+    expect(overview.compositeFloorShadow).not.toHaveProperty('handoff');
+    const source = generalImagePythonHelperSource(GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME);
+    for (const key of ['floorPixels', 'changedPixels', 'shadowPixels', 'meanDarkening', 'maxDarkening', 'meanLumaDelta', 'maxChannelDelta']) expect(source).toContain(`"${key}":`);
   });
 });

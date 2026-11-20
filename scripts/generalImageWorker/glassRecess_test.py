@@ -417,15 +417,21 @@ class GlassRecessTests(unittest.TestCase):
         src, mask, boxes = make_pane_bank(rows=2, cols=2)
         res = glass_recess(src, mask, light_dir="top-right")
         out = res["pixels"]
-        self.assertEqual(res["measurements"]["erodePx"], 2)
-        # Outer 2 px perimeter of every interior pane stays bit-exact so loose SAM masks never spill onto frames/keypads.
+        self.assertEqual(res["measurements"]["erodePx"], 1)
+        self.assertEqual(res["measurements"]["reflectionStrength"], 0.2)
+        self.assertEqual(res["measurements"]["depthStrength"], 0.78)
+        self.assertEqual(res["measurements"]["contactStrength"], 0.72)
+        self.assertEqual(res["measurements"]["glassAttenuation"], 0.42)
+        self.assertEqual(res["measurements"]["featherPx"], 1.5)
+        # Outer 1 px perimeter of every interior pane stays bit-exact so loose SAM masks never spill onto frames/keypads
+        # without leaving a wide frosty border ring inside the window opening.
         for x0, y0, x1, y1 in boxes:
-            self.assertTrue(np.array_equal(out[y0:y0 + 2, x0:x1], src[y0:y0 + 2, x0:x1]))
-            self.assertTrue(np.array_equal(out[y1 - 2:y1, x0:x1], src[y1 - 2:y1, x0:x1]))
-            self.assertTrue(np.array_equal(out[y0:y1, x0:x0 + 2], src[y0:y1, x0:x0 + 2]))
-            self.assertTrue(np.array_equal(out[y0:y1, x1 - 2:x1], src[y0:y1, x1 - 2:x1]))
+            self.assertTrue(np.array_equal(out[y0:y0 + 1, x0:x1], src[y0:y0 + 1, x0:x1]))
+            self.assertTrue(np.array_equal(out[y1 - 1:y1, x0:x1], src[y1 - 1:y1, x0:x1]))
+            self.assertTrue(np.array_equal(out[y0:y1, x0:x0 + 1], src[y0:y1, x0:x0 + 1]))
+            self.assertTrue(np.array_equal(out[y0:y1, x1 - 1:x1], src[y0:y1, x1 - 1:x1]))
             # Interior stays visibly recessed.
-            self.assertFalse(np.array_equal(out[y0 + 4:y1 - 4, x0 + 4:x1 - 4], src[y0 + 4:y1 - 4, x0 + 4:x1 - 4]))
+            self.assertFalse(np.array_equal(out[y0 + 3:y1 - 3, x0 + 3:x1 - 3], src[y0 + 3:y1 - 3, x0 + 3:x1 - 3]))
 
 
 if __name__ == "__main__":
