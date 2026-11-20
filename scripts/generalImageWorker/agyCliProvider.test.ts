@@ -4,6 +4,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import {
+  AGY_CLI_INACTIVITY_TIMEOUT_MS,
   AGY_CLI_NOT_SIGNED_IN,
   AGY_CLI_USAGE_LIMIT,
   createAgyCliGeneralImageProviderBackend,
@@ -265,5 +266,61 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     });
     await mixed.close?.();
     expect(warmCloseSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries once on invalid-proposal with the exact validation error appended and skips retry when no deadline room remains', async () => {
+    const invalidFinish = { proposal: { ...finish.proposal, summary: '' } };
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce(success(stream(invalidFinish)))
+      .mockResolvedValueOnce(success(stream(finish)));
+    const recovered = await backend().propose(request, signal());
+    expect(recovered.proposal).toEqual(finish.proposal);
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    const firstBlocks = vi.mocked(runAgyCliProcess).mock.calls[0]![0].promptBlocks;
+    const retryBlocks = vi.mocked(runAgyCliProcess).mock.calls[1]![0].promptBlocks;
+    expect(retryBlocks.slice(0, firstBlocks.length)).toEqual(firstBlocks);
+    const feedbackBlock = retryBlocks.at(-1);
+    expect(feedbackBlock?.type).toBe('text');
+    expect((feedbackBlock as { text: string }).text).toContain('finish proposal does not parse');
+
+    // Second consecutive invalid-proposal returns the repairable refusal with the receipt.
+    vi.mocked(runAgyCliProcess).mockClear();
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce(success(stream(invalidFinish)))
+      .mockResolvedValueOnce(success(stream(invalidFinish)));
+    const err = await backend().propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    expect(err.reason).toBe('invalid-proposal');
+    expect(err.receipt?.usage?.inputTokens).toBe(360);
+    expect(parseGeneralImageModelReceipt(err.receipt)).not.toBeNull();
+
+    // Feeds back capability-refusal details and skips retry when < 5s remains before deadline.
+    vi.mocked(runAgyCliProcess).mockClear();
+    const disallowed = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(success(stream(disallowed)));
+    await expect(backend().propose(request, signal(), Date.now() + 4_500)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the 120 s inactivity watchdog without lowering turnTimeoutMs and retries once on inactivity', async () => {
+    expect(AGY_CLI_INACTIVITY_TIMEOUT_MS).toBe(120_000);
+    const inactive: AgyProcessResult = { stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, failure: 'inactivity' } };
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(inactive).mockResolvedValueOnce(success());
+    const before = performance.now();
+    const recovered = await backend({ turnTimeoutMs: 600_000 }).propose(request, signal());
+    expect(recovered.proposal).toEqual(finish.proposal);
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    const firstCall = vi.mocked(runAgyCliProcess).mock.calls[0]![0];
+    expect(firstCall.inactivityTimeoutMs).toBe(120_000);
+    expect(firstCall.deadline - before).toBeGreaterThan(590_000);
+
+    vi.mocked(runAgyCliProcess).mockClear();
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(inactive).mockResolvedValueOnce(inactive);
+    await expect(backend({ inactivityTimeoutMs: 60_000 }).propose(request, signal())).rejects.toMatchObject({
+      reason: 'provider-refused',
+      detail: 'agy-cli:process:inactivity',
+    });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runAgyCliProcess).mock.calls[0]![0].inactivityTimeoutMs).toBe(60_000);
   });
 });

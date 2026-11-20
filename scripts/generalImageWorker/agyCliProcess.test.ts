@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  AGY_CLI_INACTIVITY_TIMEOUT_MS,
   agyCliArguments,
   createAgyAcpWarmRunner,
   runAgyCliProcess,
@@ -500,6 +501,76 @@ describe('Agy warm ACP server runner', () => {
       }, new AbortController().signal);
       expect(fresh.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
       expect(fresh.receipt.pid).not.toBe(hungPid);
+    } finally {
+      await runner.close();
+    }
+  }, 15_000);
+
+  it('defaults the inactivity watchdog to 120 s, aborts a silent hung turn, and lets a slow-streaming turn finish', async () => {
+    expect(AGY_CLI_INACTIVITY_TIMEOUT_MS).toBe(120_000);
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let nextSess = 0;
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }));
+        } else if (msg.method === 'session/new') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's-' + (++nextSess), configOptions: [] } }));
+        } else if (msg.method === 'session/set_model' || msg.method === 'session/close') {
+          console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} }));
+        } else if (msg.method === 'session/prompt') {
+          const text = msg.params.prompt[0].text;
+          const sid = msg.params.sessionId;
+          if (text === 'silent-hang') {
+            // Stay silent without responding to prompt.
+            return;
+          }
+          // Slow-streaming thinking + message chunks every 100 ms across 600 ms (> 350 ms inactivity window).
+          const payload = JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Streamed.', unmet: ['none'] } });
+          let tick = 0;
+          const timer = setInterval(() => {
+            tick += 1;
+            if (tick <= 5) {
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '.' } } } }));
+            } else {
+              clearInterval(timer);
+              console.log(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload } } } }));
+              console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 20, outputTokens: 15, thoughtTokens: 5 } } }));
+            }
+          }, 100);
+        }
+      });
+    `);
+
+    const runner = createAgyAcpWarmRunner();
+    try {
+      const hung = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'silent-hang' }],
+        deadline: performance.now() + 8000,
+        inactivityTimeoutMs: 350,
+      }, new AbortController().signal);
+      expect(hung.receipt).toMatchObject({ failure: 'inactivity', groupAbsent: true, workspaceRemoved: true });
+      expect(hung.receipt.seconds).toBeLessThan(3);
+
+      const streamed = await runner.runTurn({
+        executable,
+        model: 'gemini-4-neon-low',
+        effort: 'low',
+        systemAppend: 'no tools',
+        promptBlocks: [{ type: 'text', text: 'slow-stream' }],
+        deadline: performance.now() + 8000,
+        inactivityTimeoutMs: 350,
+      }, new AbortController().signal);
+      expect(streamed.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
+      expect(streamed.receipt.seconds).toBeGreaterThanOrEqual(0.5);
+      const admitted = admitAgyStream(streamed.stdout, sampleRequest, 64_000, 8192, streamed.expectedIds);
+      expect(admitted.error).toBeNull();
+      expect(admitted.diagnostic.thoughtChunks).toBe(5);
     } finally {
       await runner.close();
     }

@@ -15,15 +15,18 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
+import { formatInvalidProposalRetryMessage } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
   projectAgyRequest,
   type AgyCliStreamDiagnostic,
+  type AgyPromptBlock,
 } from './agyCliProtocol';
 import {
   AGY_CLI_DEFAULT_EXECUTABLE,
   AGY_CLI_EFFORTS,
+  AGY_CLI_INACTIVITY_TIMEOUT_MS,
   AGY_CLI_PROFILE,
   AgyCliCleanupUncertainError,
   createAgyAcpWarmRunner,
@@ -34,6 +37,7 @@ import {
   type AgyProcessResult,
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
+export { AGY_CLI_INACTIVITY_TIMEOUT_MS } from './agyCliProcess';
 
 export const AGY_CLI_PLANNER_PROVIDER = 'agy-cli' as const;
 export const AGY_CLI_NOT_SIGNED_IN = 'The Antigravity CLI (agy) is not signed in, so every planner and critic turn is refused. Run agy once, sign in, then start the task again.';
@@ -93,6 +97,8 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly nominalCeilingMicros?: number;
   /** Upper bound on one CLI turn, further capped by the caller's deadlineAt (default 300 s). */
   readonly turnTimeoutMs?: number;
+  /** Maximum silence on the ACP output stream before retrying a hung turn once (default 120 s). */
+  readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: AgyCliExecutableProfile;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
@@ -180,6 +186,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const routes = resolveAgyCliRoutes(options.routes);
   const policy = createAgyCliRoutingPolicy(options);
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
+  const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
   let halted = false;
@@ -259,54 +266,75 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           verified = null;
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
-        stage = 'process';
-        let result: AgyProcessResult;
-        try {
-          result = await warmRunner.runTurn({
-            executable: admitted,
-            model,
-            effort,
-            systemAppend: projected.systemAppend,
-            promptBlocks: projected.promptBlocks,
-            deadline,
-            onStart,
-            beforeDispatch,
-          }, signal);
-        } catch (error) {
-          if (signal.aborted) throw aborted();
-          if (error instanceof GeneralImageModelTurnError) throw error;
-          throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
-        }
-        processReceipt = result.receipt;
-        if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halted = true;
-        if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
-        if (signal.aborted) throw aborted();
-        if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
-          if (result.notSignedIn && reported !== AGY_CLI_NOT_SIGNED_IN) {
-            reported = AGY_CLI_NOT_SIGNED_IN;
-            options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
-          } else if (result.usageLimited && reported !== AGY_CLI_USAGE_LIMIT) {
-            reported = AGY_CLI_USAGE_LIMIT;
-            options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
+        let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
+        let invalidProposalRetries = 0;
+        let inactivityRetries = 0;
+        for (;;) {
+          stage = 'process';
+          let result: AgyProcessResult;
+          try {
+            result = await warmRunner.runTurn({
+              executable: admitted,
+              model,
+              effort,
+              systemAppend: projected.systemAppend,
+              promptBlocks: currentPromptBlocks,
+              deadline,
+              inactivityTimeoutMs,
+              onStart,
+              beforeDispatch,
+            }, signal);
+          } catch (error) {
+            if (signal.aborted) throw aborted();
+            if (error instanceof GeneralImageModelTurnError) throw error;
+            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
           }
-          const refusalCause = result.notSignedIn ? 'provider-auth' : result.usageLimited ? 'provider-rate-limited' : null;
-          throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
+          processReceipt = result.receipt;
+          if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halted = true;
+          if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
+          if (signal.aborted) throw aborted();
+          if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
+            // A silent ACP hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
+            if (processReceipt.failure === 'inactivity' && inactivityRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              inactivityRetries += 1;
+              continue;
+            }
+            if (result.notSignedIn && reported !== AGY_CLI_NOT_SIGNED_IN) {
+              reported = AGY_CLI_NOT_SIGNED_IN;
+              options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
+            } else if (result.usageLimited && reported !== AGY_CLI_USAGE_LIMIT) {
+              reported = AGY_CLI_USAGE_LIMIT;
+              options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
+            }
+            const refusalCause = result.notSignedIn ? 'provider-auth' : result.usageLimited ? 'provider-rate-limited' : null;
+            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
+          }
+          stage = 'admission';
+          const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
+          stream = admission.diagnostic;
+          usage = admission.usage;
+          const receipt: GeneralImageModelReceipt = { ...hold, usage };
+          if (admission.error || admission.proposal === null) {
+            const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+            // Feed the validator's exact structural or capability refusal back once on invalid-proposal so a repairable mismatch can recover in this turn.
+            if (error.reason === 'invalid-proposal' && invalidProposalRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              invalidProposalRetries += 1;
+              currentPromptBlocks = Object.freeze([
+                ...projected.promptBlocks,
+                Object.freeze({ type: 'text' as const, text: formatInvalidProposalRetryMessage(request.role, error.detail) }),
+              ]);
+              continue;
+            }
+            throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
+          }
+          if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
+          if (signal.aborted) throw aborted();
+          if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline');
+          delivered = true;
+          stage = 'validated';
+          turnResult = { proposal: admission.proposal, receipt };
+          break;
         }
-        stage = 'admission';
-        const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
-        stream = admission.diagnostic;
-        usage = admission.usage;
-        const receipt: GeneralImageModelReceipt = { ...hold, usage };
-        if (admission.error || admission.proposal === null) {
-          const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
-        }
-        if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
-        if (signal.aborted) throw aborted();
-        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline');
-        delivered = true;
-        stage = 'validated';
-        turnResult = { proposal: admission.proposal, receipt };
       } finally {
         inFlight -= 1;
         const diagnostic: AgyCliTurnDiagnostic = Object.freeze({

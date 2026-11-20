@@ -10,6 +10,7 @@ import {
   verifyClaudeExecutable,
   type VerifiedClaudeExecutable,
 } from './claudeCliProcess';
+import { CLI_PLANNER_INACTIVITY_TIMEOUT_MS } from './cliPlannerRetry';
 import {
   AGY_ACP_ID_INITIALIZE,
   AGY_ACP_ID_PROMPT,
@@ -21,6 +22,9 @@ import {
 } from './agyCliProtocol';
 
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
+
+/** Abort a silent Antigravity CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming turns are never cut short. */
+export const AGY_CLI_INACTIVITY_TIMEOUT_MS = CLI_PLANNER_INACTIVITY_TIMEOUT_MS;
 
 export interface AgyCliExecutableProfile {
   readonly version: string;
@@ -140,7 +144,7 @@ export interface AgyProcessReceipt {
   readonly workspaceRemoved: boolean;
   readonly retainedWorkspace: string | null;
   readonly permissionDenials: number;
-  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'protocol-error' | 'cleanup-uncertain' | null;
+  readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | null;
 }
 
 export interface AgyProcessResult {
@@ -164,6 +168,8 @@ export interface AgyProcessInput {
   readonly promptBlocks: readonly AgyPromptBlock[];
   /** performance.now() clock; work stops 4 s early so TERM/KILL collection and workspace removal fit inside it. */
   readonly deadline: number;
+  /** Maximum silence on the ACP output stream before treating the turn as hung (default AGY_CLI_INACTIVITY_TIMEOUT_MS). */
+  readonly inactivityTimeoutMs?: number;
   readonly onStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
 }
@@ -236,6 +242,10 @@ function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedI
 /** Runs one closed ACP turn against an empty read-only workspace, denying any tool permission request immediately. */
 export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
   active(signal, input.deadline);
+  const inactivityTimeoutMs = input.inactivityTimeoutMs ?? AGY_CLI_INACTIVITY_TIMEOUT_MS;
+  if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) {
+    throw new Error('Invalid planner process configuration.');
+  }
   const args = agyCliArguments({ model: input.model, effort: input.effort });
   const start = performance.now();
   const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-'));
@@ -251,6 +261,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   let permissionDenials = 0;
   let failure: AgyProcessReceipt['failure'] = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
   let promptDone = false;
   let protocolErrored = false;
   let sessionId: string | null = null;
@@ -268,8 +279,12 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
   const stop = (reason: NonNullable<AgyProcessReceipt['failure']>) => {
     failure ??= reason;
-    if (reason === 'aborted' || reason === 'deadline') sendCancelIfActive();
+    if (reason === 'aborted' || reason === 'deadline' || reason === 'inactivity') sendCancelIfActive();
     if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
+  };
+  const armInactivity = () => {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => stop('inactivity'), inactivityTimeoutMs);
   };
   const abort = () => stop('aborted');
   const workEnd = input.deadline - 4000;
@@ -410,10 +425,11 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
     };
 
-    child.once('close', code => { exitCode = code; closed = true; });
+    child.once('close', code => { exitCode = code; closed = true; if (inactivityTimer) { clearTimeout(inactivityTimer); inactivityTimer = null; } });
     child.once('error', () => stop('spawn-error'));
     child.stdin!.on('error', () => { if (!promptDone && !protocolErrored) stop('stdin-error'); });
     child.stdout!.on('data', (chunk: Buffer) => {
+      if (chunk.length > 0 && failure === null && !promptDone) armInactivity();
       stdoutBytes += chunk.length;
       if (stdoutBytes > MAX_STDOUT) { stop('output-limit'); return; }
       stdoutChunks.push(Buffer.from(chunk));
@@ -430,6 +446,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
     signal.addEventListener('abort', abort, { once: true });
     timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
+    armInactivity();
 
     if (signal.aborted) {
       abort();
@@ -455,6 +472,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     failure ??= signal.aborted ? 'aborted' : performance.now() >= workEnd ? 'deadline' : 'spawn-error';
   } finally {
     if (timer) clearTimeout(timer);
+    if (inactivityTimer) clearTimeout(inactivityTimer);
     signal.removeEventListener('abort', abort);
     if (child) {
       if (pid !== null && !groupAbsent(pid)) {
@@ -879,6 +897,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
   return {
     async runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
       active(signal, input.deadline);
+      const inactivityTimeoutMs = input.inactivityTimeoutMs ?? AGY_CLI_INACTIVITY_TIMEOUT_MS;
+      if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) {
+        throw new Error('Invalid planner process configuration.');
+      }
       const args = agyCliArguments({ model: input.model, effort: input.effort });
       const start = performance.now();
       const workEnd = input.deadline - 4000;
@@ -890,6 +912,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       let signalFailures = 0;
       let expectedIds: AgyAcpExpectedIds | undefined;
       let turnTimer: ReturnType<typeof setTimeout> | null = null;
+      let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
       const turnAbort = new AbortController();
       const turn: WarmTurnState = {
         frames: [],
@@ -902,14 +925,29 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         errorText: '',
       };
 
+      const clearInactivity = () => {
+        if (inactivityTimer !== null) {
+          clearTimeout(inactivityTimer);
+          inactivityTimer = null;
+        }
+      };
+
       const cancelTurn = (reason: NonNullable<AgyProcessReceipt['failure']>) => {
+        clearInactivity();
         if (turn.failure === null) turn.failure = reason;
         if (turn.sessionId !== null && server && !server.broken && !server.closed) {
           sendRaw(server, JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: turn.sessionId } }) + '\n');
         }
         if (!turnAbort.signal.aborted) turnAbort.abort();
       };
+      const armInactivity = () => {
+        clearInactivity();
+        if (turn.failure === null && !turn.promptDone && !turnAbort.signal.aborted) {
+          inactivityTimer = setTimeout(() => cancelTurn('inactivity'), inactivityTimeoutMs);
+        }
+      };
       turn.failTurn = cancelTurn;
+      turn.onActivity = armInactivity;
       const onSignalAbort = () => cancelTurn('aborted');
 
       try {
@@ -920,6 +958,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
         signal.addEventListener('abort', onSignalAbort, { once: true });
         turnTimer = setTimeout(() => cancelTurn('deadline'), Math.max(0, workEnd - performance.now()));
+        armInactivity();
 
         try {
           server = await ensureServer(input.executable, args, input.deadline, turnAbort.signal);
@@ -952,6 +991,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             return false;
           }
           turn.frames.push(rawLine);
+          if (!turn.promptDone) armInactivity();
           return true;
         };
 
@@ -1043,6 +1083,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             timeoutMs: Math.max(1, workEnd - performance.now()),
             onSync: (msg, rawLine) => {
               turn.promptDone = true;
+              clearInactivity();
               recordFrame(rawLine);
               if (msg.error !== undefined) {
                 turn.errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
@@ -1072,6 +1113,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         }
       } finally {
         if (turnTimer !== null) clearTimeout(turnTimer);
+        clearInactivity();
         signal.removeEventListener('abort', onSignalAbort);
 
         if (server) {
