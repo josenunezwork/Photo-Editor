@@ -274,12 +274,18 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
         expect(result.alpha[y * WIDTH + x]).toBe(0);
       }
     }
-    // Zero overlap with keypad protrusion.
-    for (let y = 290; y < 322; y += 1) {
-      for (let x = 389; x < 400; x += 1) {
+    // Zero overlap with keypad protrusion AND 3 px clearance around the keypad bezel.
+    for (let y = 287; y < 325; y += 1) {
+      for (let x = 386; x < 403; x += 1) {
         expect(result.alpha[y * WIDTH + x]).toBe(0);
       }
     }
+    // Outer 2 px frame border of interior panes (e.g. Col 5 Row 1: x=395..438, y=261..355) is eroded clear of frames.
+    const col5Row1 = RECORDED_CLOSED_PANES.find(p => p.col === 5 && p.row === 1)!;
+    expect(result.alpha[col5Row1.y * WIDTH + (col5Row1.x + 20)]).toBe(0);
+    expect(result.alpha[(col5Row1.y + 1) * WIDTH + (col5Row1.x + 20)]).toBe(0);
+    expect(result.alpha[(col5Row1.y + col5Row1.height - 1) * WIDTH + (col5Row1.x + 20)]).toBe(0);
+    expect(result.alpha[(col5Row1.y + 40) * WIDTH + (col5Row1.x + col5Row1.width - 1)]).toBe(0);
     // Unoccluded right interior of Col 5 Row 1 stays editable.
     expect(result.alpha[305 * WIDTH + 420]).toBe(255);
   });

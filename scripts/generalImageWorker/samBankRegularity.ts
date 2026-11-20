@@ -7,7 +7,7 @@
  * frame signature matches the closed panes (rejecting open doorless cubbies), and subtracts
  * overlapping person masks (dilated) and protruding hardware masks (keypads, handles).
  */
-import { samMaskSubtract } from './samMaskCleanup';
+import { erodeBinaryMask, samMaskSubtract } from './samMaskCleanup';
 
 export interface SamBankRect {
   readonly x: number;
@@ -40,8 +40,10 @@ export interface SamBankFilterInput {
   readonly hardwareMasks?: readonly Uint8Array[];
   /** Pixels to dilate person masks before subtracting from editable panes (default 2). */
   readonly personDilatePx?: number;
-  /** Pixels to dilate hardware masks before subtracting from editable panes (default 1). */
+  /** Pixels to dilate hardware masks (keypads, handles) before subtracting from editable panes (default 3). */
   readonly hardwareDilatePx?: number;
+  /** Pixels to erode each pane mask inward clear of surrounding frames/rails (default adaptive: 2 px for panes >= 24 px, 1 px for >= 12 px, 0 below). */
+  readonly paneErodePx?: number;
 }
 
 export interface SamBankFilterResult {
@@ -417,7 +419,8 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   const personMasks = input.personMasks ?? [];
   const hardwareMasks = input.hardwareMasks ?? [];
   const personDilatePx = input.personDilatePx ?? 2;
-  const hardwareDilatePx = input.hardwareDilatePx ?? 1;
+  const hardwareDilatePx = input.hardwareDilatePx ?? 3;
+  const requestedPaneErodePx = input.paneErodePx;
 
   const fallback = (): SamBankFilterResult => {
     const cleaned = applyOccluders(unionAlpha, width, height, personMasks, hardwareMasks, personDilatePx, hardwareDilatePx);
@@ -920,7 +923,21 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     }
   }
 
-  const finalAlpha = applyOccluders(rebuilt, width, height, personMasks, hardwareMasks, personDilatePx, hardwareDilatePx);
+  // Erode each kept pane inward clear of surrounding frames and keypad bezels before subtracting occluders.
+  const medianMinDim = keptPanes.length > 0
+    ? median(keptPanes.map(pane => Math.min(pane.bbox.width, pane.bbox.height)))
+    : 0;
+  const adaptiveErode = medianMinDim >= 24 ? 2 : medianMinDim >= 12 ? 1 : 0;
+  const paneErodePx = requestedPaneErodePx !== undefined ? Math.max(0, Math.floor(requestedPaneErodePx)) : adaptiveErode;
+  let erodedRebuilt: Uint8Array = rebuilt;
+  for (let r = paneErodePx; r >= 1; r -= 1) {
+    const candidate = erodeBinaryMask(rebuilt, width, height, r);
+    if (candidate.some(value => value > 0)) {
+      erodedRebuilt = candidate;
+      break;
+    }
+  }
+  const finalAlpha = applyOccluders(erodedRebuilt, width, height, personMasks, hardwareMasks, personDilatePx, hardwareDilatePx);
   const excludedOutliers = acceptedBoxes.filter((_, index) => excludedSet.has(index));
   return {
     applied: true,

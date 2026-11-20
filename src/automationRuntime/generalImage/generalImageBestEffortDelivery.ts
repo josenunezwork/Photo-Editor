@@ -88,11 +88,21 @@ function verdictTier(candidate: GeneralImageCandidate, intentRevision: number, o
   return 4;
 }
 
+export interface GeneralImageDeliveryRankOptions {
+  /** True when the multi-pane glass streak check flags repeated diagonal streaks or uniform haze on this candidate. */
+  readonly streakFlagged?: boolean;
+}
+
 /**
  * The delivery key, or null when the candidate is ineligible. The gate runs only once the static checks pass.
- * Key: [verdictTier, critical, major, introduced, regressed, strong collateral boxes, open findings, finding area, -review order].
+ * Key: [verdictTier, critical, major, introduced, regressed, streakFlagged, strong collateral boxes, open findings, finding area, -review order].
  */
-export function generalImageDeliveryRank(candidate: GeneralImageCandidate, intentRevision: number, gate?: GeneralImageDeliveryGate | null): GeneralImageDeliveryRank | null {
+export function generalImageDeliveryRank(
+  candidate: GeneralImageCandidate,
+  intentRevision: number,
+  gate?: GeneralImageDeliveryGate | null,
+  options?: GeneralImageDeliveryRankOptions,
+): GeneralImageDeliveryRank | null {
   if (generalImageDeliveryStaticIneligibility(candidate) !== null) return null;
   if (!generalImageDeliveryGateResult(candidate, gate).pass) return null;
   const open = openFindings(candidate);
@@ -104,6 +114,7 @@ export function generalImageDeliveryRank(candidate: GeneralImageCandidate, inten
     count(finding => finding.severity === 'major'),
     count(finding => finding.origin === 'introduced'),
     regressedFromParent(candidate) ? 1 : 0,
+    options?.streakFlagged === true ? 1 : 0,
     parseGeneralImageCollateralBoxes(candidate.summary, 'strong').length,
     open.length,
     area,
@@ -120,12 +131,18 @@ const compareRanks = (left: GeneralImageDeliveryRank, right: GeneralImageDeliver
 
 export type GeneralImageBestEffortPick = Readonly<{ candidate: GeneralImageCandidate; rank: GeneralImageDeliveryRank; gate: GeneralImageDeliveryGateResult }>;
 /** The minimum-key eligible candidate with its key and gate result; a full tie falls to the smaller id, so input order never matters. */
-export function generalImageBestEffortPick(candidates: readonly GeneralImageCandidate[], intentRevision: number, options: Readonly<{ gate?: GeneralImageDeliveryGate | null }> = {}): GeneralImageBestEffortPick | null {
+export function generalImageBestEffortPick(
+  candidates: readonly GeneralImageCandidate[],
+  intentRevision: number,
+  options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
+): GeneralImageBestEffortPick | null {
   let best: GeneralImageBestEffortPick | null = null;
   for (const candidate of candidates) {
     if (generalImageDeliveryStaticIneligibility(candidate) !== null) continue;
     const gate = generalImageDeliveryGateResult(candidate, options.gate);
-    const rank = generalImageDeliveryRank(candidate, intentRevision, gate);
+    const rank = generalImageDeliveryRank(candidate, intentRevision, gate, {
+      streakFlagged: options.streakFlagged?.(candidate) === true,
+    });
     if (rank === null) continue;
     const order = best === null ? -1 : compareRanks(rank, best.rank);
     if (best === null || order < 0 || order === 0 && candidate.id < best.candidate.id) best = Object.freeze({ candidate, rank, gate });
@@ -133,7 +150,11 @@ export function generalImageBestEffortPick(candidates: readonly GeneralImageCand
   return best;
 }
 /** The best deliverable candidate, or null only when every candidate is ineligible. */
-export function generalImageBestEffortDelivery(candidates: readonly GeneralImageCandidate[], intentRevision: number, options: Readonly<{ gate?: GeneralImageDeliveryGate | null }> = {}): GeneralImageCandidate | null {
+export function generalImageBestEffortDelivery(
+  candidates: readonly GeneralImageCandidate[],
+  intentRevision: number,
+  options: Readonly<{ gate?: GeneralImageDeliveryGate | null; streakFlagged?: (candidate: GeneralImageCandidate) => boolean }> = {},
+): GeneralImageCandidate | null {
   return generalImageBestEffortPick(candidates, intentRevision, options)?.candidate ?? null;
 }
 
@@ -216,6 +237,10 @@ export interface GeneralImageRelaxedAcceptOptions {
   readonly repairAttempts?: number;
   /** True when time or the repair budget is exhausted so no free on-device repair turn can run. */
   readonly repairBudgetExhausted?: boolean;
+  /** True when the multi-pane glass streak check flags repeated streaks or uniform haze on this candidate. */
+  readonly streakFlagged?: boolean;
+  /** True when an earlier deliverable on-device candidate in the current intent is clean of repeated streaks/haze. */
+  readonly hasCleanerOnDeviceIncumbent?: boolean;
 }
 
 /**
@@ -223,7 +248,7 @@ export interface GeneralImageRelaxedAcceptOptions {
  * best-effort checks, that visibly CHANGED the cited area against its parent (or the source for a first candidate). The cited area is
  * the previous review's finding boxes, else the permission or target region, else the frame (an empty `citedBoxes`).
  * On a revise verdict, at least one free on-device repair turn must be attempted before relaxed acceptance unless time or the repair
- * budget is exhausted.
+ * budget is exhausted. Never replaces a cleaner on-device incumbent with a later candidate flagged as repeated/hazy.
  */
 export function generalImageRelaxedAccept(
   candidate: GeneralImageCandidate,
@@ -234,6 +259,7 @@ export function generalImageRelaxedAccept(
   options?: GeneralImageRelaxedAcceptOptions,
 ): boolean {
   if ((candidate.review !== 'revise' && candidate.review !== 'rejected') || candidate.reviewRevision !== intentRevision) return false;
+  if (options?.streakFlagged === true && options?.hasCleanerOnDeviceIncumbent === true) return false;
   if (
     candidate.review === 'revise'
     && options?.repairAttempts !== undefined
@@ -241,6 +267,6 @@ export function generalImageRelaxedAccept(
     && options.repairBudgetExhausted !== true
   ) return false;
   if (openFindings(candidate).some(severe)) return false;
-  if (generalImageDeliveryRank(candidate, intentRevision, gate) === null) return false;
+  if (generalImageDeliveryRank(candidate, intentRevision, gate, { streakFlagged: options?.streakFlagged === true }) === null) return false;
   return generalImageCitedAreaChange(parent, candidate.pixels, citedBoxes)?.changed === true;
 }

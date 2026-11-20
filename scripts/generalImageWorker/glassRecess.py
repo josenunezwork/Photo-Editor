@@ -154,17 +154,18 @@ def _glr_edge_reflection(u, v, dist_edge, m, ph, pw, pane_idx, y0, x0, seed, ref
     st, r_tint = _glr_rng_next(st)
     # ~18% of panes catch almost no room specular highlight; the rest vary across perimeter sectors.
     amp_scale = (0.08 + 0.10 * r_amp) if r_skip < 0.18 else (0.42 + 0.65 * r_amp)
-    # Golden-ratio angular stratification keeps adjacent panes on distinct edges/corners.
+    # Golden-ratio angular stratification keeps adjacent panes on distinct edges/corners with compact arcs
+    # so even with inward mask erosion, cross-pane reflection correlation stays well below streak thresholds.
     phi = ((pane_idx * 0.6180339887498949 + 0.17 * r_jitter + (seed % 97) * 0.0103) % 1.0) * (2.0 * _glr_math.pi)
     ang = _glr_np.arctan2(v - 0.5, u - 0.5)
     d_ang = _glr_np.arctan2(_glr_np.sin(ang - phi), _glr_np.cos(ang - phi))
-    arc_w = 0.36 + 0.56 * r_span
+    arc_w = 0.24 + 0.34 * r_span
     ang_env = _glr_np.exp(-0.5 * (d_ang / arc_w) ** 2)
     # Optional faint secondary edge lobe for skylight/window breakups rather than one smooth stripe.
-    if r_lobe > 0.48:
-        phi2 = phi + (0.45 + 0.55 * r_lobe_pos) * (1.0 if r_lobe > 0.74 else -1.0)
+    if r_lobe > 0.62:
+        phi2 = phi + (0.65 + 0.55 * r_lobe_pos) * (1.0 if r_lobe > 0.81 else -1.0)
         d_ang2 = _glr_np.arctan2(_glr_np.sin(ang - phi2), _glr_np.cos(ang - phi2))
-        ang_env = _glr_np.maximum(ang_env, 0.55 * _glr_np.exp(-0.5 * (d_ang2 / (0.28 + 0.25 * r_span)) ** 2))
+        ang_env = _glr_np.maximum(ang_env, 0.45 * _glr_np.exp(-0.5 * (d_ang2 / (0.22 + 0.20 * r_span)) ** 2))
     # Strict edge-only radial falloff hugging the pane border so centers stay clear.
     min_dim = float(min(pw, ph))
     edge_thick = max(2.0, min_dim * (0.075 + 0.095 * r_thick))
@@ -190,6 +191,7 @@ def glass_recess(
     reflection_strength=0.50,
     seed=0,
     min_pane_px=48,
+    erode_px=2,
     edit_mask=None,
 ):
     """Shade each glass pane component as a recessed interior behind real glass in one call.
@@ -228,6 +230,9 @@ def glass_recess(
     reflection_strength = float(reflection_strength)
     seed_i = int(seed)
     min_px = max(1, int(min_pane_px))
+    erode_i = int(erode_px)
+    if erode_i < 0 or erode_i > 8:
+        raise ValueError("erode_px must be an integer in 0..8")
 
     lbl, n_comp = _glr_ndi.label(inside)
     slices = _glr_ndi.find_objects(lbl)
@@ -261,6 +266,23 @@ def glass_recess(
         x0, x1 = sl[1].start, sl[1].stop
         ph, pw = y1 - y0, x1 - x0
         m = lbl[sl] == comp_id
+        # Erode each pane inward clear of frames and keypad bezels while keeping canvas-clipped edges intact.
+        eff_erode = min(erode_i, max(0, (min(ph, pw) - 8) // 4))
+        if eff_erode > 0:
+            padded = _glr_np.zeros((ph + 2 * eff_erode, pw + 2 * eff_erode), dtype=bool)
+            padded[eff_erode:eff_erode + ph, eff_erode:eff_erode + pw] = m
+            if y0 == 0:
+                padded[:eff_erode, eff_erode:eff_erode + pw] = m[0:1, :]
+            if y1 == h:
+                padded[eff_erode + ph:, eff_erode:eff_erode + pw] = m[-1:, :]
+            if x0 == 0:
+                padded[eff_erode:eff_erode + ph, :eff_erode] = m[:, 0:1]
+            if x1 == w:
+                padded[eff_erode:eff_erode + ph, eff_erode + pw:] = m[:, -1:]
+            eroded = _glr_ndi.binary_erosion(padded, structure=_glr_np.ones((3, 3), dtype=bool), iterations=eff_erode)
+            m_inner = eroded[eff_erode:eff_erode + ph, eff_erode:eff_erode + pw]
+            if m_inner.any():
+                m = m_inner
         blend = pane_cov[sl] * allow_cov[sl]
         active = m & (blend > 0.0)
         if not active.any():
@@ -370,6 +392,7 @@ def glass_recess(
         "contactStrength": round(float(contact_strength), 3),
         "glassAttenuation": round(float(glass_attenuation), 3),
         "reflectionStrength": round(float(reflection_strength), 3),
+        "erodePx": int(erode_i),
     }
     return {
         "revision": GLASS_RECESS_REVISION,

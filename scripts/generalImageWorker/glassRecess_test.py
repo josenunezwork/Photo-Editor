@@ -259,6 +259,21 @@ class GlassRecessTests(unittest.TestCase):
             tracemalloc.stop()
         self.assertLess(peak, 64 * 1024 * 1024)
 
+    def test_erodes_pane_masks_clear_of_frames_and_keypads_by_default(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=2)
+        res = glass_recess(src, mask, light_dir="top-right")
+        out = res["pixels"]
+        self.assertEqual(res["measurements"]["erodePx"], 2)
+        # Outer 2 px perimeter of every interior pane stays bit-exact so loose SAM masks never spill onto frames/keypads.
+        for x0, y0, x1, y1 in boxes:
+            self.assertTrue(np.array_equal(out[y0:y0 + 2, x0:x1], src[y0:y0 + 2, x0:x1]))
+            self.assertTrue(np.array_equal(out[y1 - 2:y1, x0:x1], src[y1 - 2:y1, x0:x1]))
+            self.assertTrue(np.array_equal(out[y0:y1, x0:x0 + 2], src[y0:y1, x0:x0 + 2]))
+            self.assertTrue(np.array_equal(out[y0:y1, x1 - 2:x1], src[y0:y1, x1 - 2:x1]))
+            # Interior stays visibly recessed.
+            self.assertFalse(np.array_equal(out[y0 + 4:y1 - 4, x0 + 4:x1 - 4], src[y0 + 4:y1 - 4, x0 + 4:x1 - 4]))
+
 
 if __name__ == "__main__":
     unittest.main()

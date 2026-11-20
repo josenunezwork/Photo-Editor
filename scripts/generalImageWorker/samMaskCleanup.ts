@@ -132,6 +132,87 @@ export function dilateBinaryMask(alpha: Uint8Array, width: number, height: numbe
 }
 
 /**
+ * Erodes a binary alpha8 mask (foreground >= 128) inward by `radius` pixels using an integral image in O(W*H).
+ * Pixels touching the canvas edge only test in-bounds neighbours so edge-clipped panes stay flush with the canvas border
+ * while interior boundaries pull cleanly back from surrounding frames and hardware.
+ */
+export function erodeBinaryMask(alpha: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  const count = width * height;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || alpha.length !== count || !Number.isSafeInteger(radius) || radius < 0) {
+    throw new RangeError('erosion inputs do not match their declared dimensions');
+  }
+  if (radius === 0) {
+    const copy = new Uint8Array(count);
+    for (let i = 0; i < count; i += 1) copy[i] = alpha[i]! >= 128 ? 255 : 0;
+    return copy;
+  }
+  const stride = width + 1;
+  const integral = new Uint32Array((height + 1) * stride);
+  for (let y = 1; y <= height; y += 1) {
+    let rowSum = 0;
+    const srcRow = (y - 1) * width;
+    const dstRow = y * stride;
+    const prevRow = (y - 1) * stride;
+    for (let x = 1; x <= width; x += 1) {
+      rowSum += alpha[srcRow + x - 1]! >= 128 ? 1 : 0;
+      integral[dstRow + x] = integral[prevRow + x]! + rowSum;
+    }
+  }
+  const output = new Uint8Array(count);
+  for (let y = 0; y < height; y += 1) {
+    const top = Math.max(0, y - radius);
+    const bottom = Math.min(height - 1, y + radius);
+    const outRow = y * width;
+    const topRow = top * stride;
+    const bottomRow = (bottom + 1) * stride;
+    const windowH = bottom - top + 1;
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[outRow + x]! < 128) continue;
+      const left = Math.max(0, x - radius);
+      const right = Math.min(width - 1, x + radius);
+      const windowArea = windowH * (right - left + 1);
+      const sum = integral[bottomRow + right + 1]! - integral[topRow + right + 1]! - integral[bottomRow + left]! + integral[topRow + left]!;
+      output[outRow + x] = sum === windowArea ? 255 : 0;
+    }
+  }
+  return output;
+}
+
+/**
+ * Erodes a pane mask inward by up to `maxRadius` px (default 2) based on its bounding box,
+ * never emptying small panes. Used to pull SAM pane masks clear of surrounding frames and keypads.
+ */
+export function erodePaneMaskClearOfFrames(
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+  maxRadius = 2,
+): Uint8Array {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[row + x]! < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX || maxY < minY) return alpha;
+  const minDim = Math.min(maxX - minX + 1, maxY - minY + 1);
+  const targetRadius = Math.min(maxRadius, minDim >= 24 ? 2 : minDim >= 12 ? 1 : 0);
+  for (let r = targetRadius; r >= 1; r -= 1) {
+    const eroded = erodeBinaryMask(alpha, width, height, r);
+    if (eroded.some(v => v > 0)) return eroded;
+  }
+  return alpha;
+}
+
+/**
  * Geometry threshold for classifying an engine-derived region as a person region:
  * at least 80% of the region's own foreground pixels must lie on detected people.
  * No label or request text decides this; derived regions are always recomputed from their own pixels.

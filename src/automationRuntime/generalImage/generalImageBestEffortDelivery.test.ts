@@ -153,4 +153,21 @@ describe('relaxed accept', () => {
     expect(generalImageMaskBounds(raster((x, y) => x >= 2 && x < 5 && y === 3 ? [255, 255, 255, 255] : [0, 0, 0, 0]))).toEqual({ x: 2, y: 3, width: 3, height: 1 });
     expect(generalImageMaskBounds(raster(() => [0, 0, 0, 0]))).toBeNull();
   });
+  it('refuses relaxed-accept and prefers the cleaner incumbent when a later candidate is flagged by the glass streak check', () => {
+    const clean = candidate(1, { pixels: changedInBox, findings: [finding('minor')] });
+    const streaky = candidate(2, { pixels: changedInBox, findings: [finding('minor')] });
+    expect(generalImageRelaxedAccept(streaky, BASE, [box], 1, pass, {
+      repairAttempts: 1,
+      streakFlagged: true,
+      hasCleanerOnDeviceIncumbent: true,
+    })).toBe(false);
+    // Without a cleaner on-device incumbent, or when not streak-flagged, normal relaxed-accept still applies.
+    expect(generalImageRelaxedAccept(streaky, BASE, [box], 1, pass, {
+      repairAttempts: 1,
+      streakFlagged: false,
+      hasCleanerOnDeviceIncumbent: true,
+    })).toBe(true);
+    // Best-effort ranking also prefers the clean earlier candidate over the later streak-flagged candidate.
+    expect(pickId([clean, streaky], { streakFlagged: entry => entry.id === 'candidate-2' })).toBe('candidate-1');
+  });
 });

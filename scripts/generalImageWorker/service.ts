@@ -96,7 +96,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
-import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
@@ -1441,16 +1441,30 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
                   };
                 }
               } else if (panePersonMasks.length > 0 || hardwareMasks.length > 0) {
-                const subtracted = samMaskSubtract(unionAlpha, [...panePersonMasks, ...hardwareMasks], source.width, source.height, 2);
+                const erodedUnion = isPaneQuery
+                  ? erodePaneMaskClearOfFrames(unionAlpha, source.width, source.height, 2)
+                  : unionAlpha;
+                const subtractedPeople = panePersonMasks.length > 0
+                  ? samMaskSubtract(erodedUnion, panePersonMasks, source.width, source.height, 2)
+                  : erodedUnion;
+                const subtracted = hardwareMasks.length > 0
+                  ? samMaskSubtract(subtractedPeople, hardwareMasks, source.width, source.height, 3)
+                  : subtractedPeople;
                 if (subtracted.some(value => value > 0)) {
                   unionAlpha = subtracted;
                 }
+              } else if (isPaneQuery) {
+                unionAlpha = erodePaneMaskClearOfFrames(unionAlpha, source.width, source.height, 2);
               }
+            } else if (isPaneQuery) {
+              unionAlpha = erodePaneMaskClearOfFrames(unionAlpha, source.width, source.height, 2);
             }
           } else {
             const union = samDetectionUnion(decoded, source.width, source.height);
             if (!union) return null;
-            unionAlpha = union.alpha;
+            unionAlpha = isPaneQuery
+              ? erodePaneMaskClearOfFrames(union.alpha, source.width, source.height, 2)
+              : union.alpha;
             unionInstances = union.instances;
             unionScore = union.score;
           }
@@ -1459,6 +1473,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             answers = [unionEntry, ...decoded.slice(0, maxNativeInstances - 1)];
             matchedCount = Math.max(matchedCount, unionInstances, answers.length);
           }
+        }
+        if (isPaneQuery && request.operation.kind === 'segment' && answers === decoded && decoded.length > 0) {
+          // Even when a glass-pane query has fewer instances than the bank threshold, erode each pane mask clear of frames.
+          answers = decoded.map(entry => ({
+            ...entry,
+            alpha: erodePaneMaskClearOfFrames(entry.alpha, source.width, source.height, 2),
+          }));
         }
         const fromDecoded = answers === decoded;
         if (

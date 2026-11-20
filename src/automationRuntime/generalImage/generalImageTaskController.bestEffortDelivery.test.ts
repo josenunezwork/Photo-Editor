@@ -335,4 +335,108 @@ describe('opt-in relaxed accept', () => {
     expect(await snapshot({ deliveryPolicy: { relaxedAccept: true } })).toBe(baseline);
     expect(JSON.parse(baseline)).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-1', delivery: { candidateId: 'candidate-1', basis: 'accepted' } });
   });
+  it('never replaces a cleaner on-device glass candidate with a later streaky/hazy image-service candidate under relaxedAccept', async () => {
+    const W = 160;
+    const H = 80;
+    const panes = [
+      { x: 8, y: 12, w: 28, h: 52 },
+      { x: 46, y: 12, w: 28, h: 52 },
+      { x: 84, y: 12, w: 28, h: 52 },
+      { x: 122, y: 12, w: 28, h: 52 },
+    ] as const;
+    const srcBytes = new Uint8Array(W * H * 4);
+    const maskBytes = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) srcBytes.set([110, 112, 116, 255], i * 4);
+    for (const p of panes) {
+      for (let y = p.y; y < p.y + p.h; y += 1) {
+        for (let x = p.x; x < p.x + p.w; x += 1) {
+          const off = (y * W + x) * 4;
+          srcBytes.set([140, 144, 150, 255], off);
+          maskBytes.set([255, 255, 255, 255], off);
+        }
+      }
+    }
+    // Candidate 1 (on-device glass_recess): cleanly darkens all 4 panes with no repeated bright streaks.
+    const cleanBytes = new Uint8Array(srcBytes);
+    // Candidate 2 (image-service): paints an identical bright diagonal white streak across all 4 panes.
+    const streakyBytes = new Uint8Array(srcBytes);
+    for (const p of panes) {
+      for (let y = p.y; y < p.y + p.h; y += 1) {
+        for (let x = p.x; x < p.x + p.w; x += 1) {
+          const off = (y * W + x) * 4;
+          cleanBytes.set([112, 116, 122, 255], off);
+          const u = (x - p.x) / p.w;
+          const v = (y - p.y) / p.h;
+          const onDiag = Math.abs(u - v) < 0.22;
+          streakyBytes.set(onDiag ? [225, 228, 232, 255] : [140, 144, 150, 255], off);
+        }
+      }
+    }
+    const glassSource: GeneralImageAsset = { id: 'source', name: 'lockers.png', role: 'source', ...encodeGeneralImagePixels(W, H, srcBytes)! };
+    const glassMask: GeneralImageAsset = { id: 'mask', name: 'Panes', role: 'mask', ...encodeGeneralImagePixels(W, H, maskBytes)! };
+    const cleanPixels = encodeGeneralImagePixels(W, H, cleanBytes)!;
+    const streakyPixels = encodeGeneralImagePixels(W, H, streakyBytes)!;
+
+    let plannerTurn = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'w-glass',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'routine',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 10, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context): return {"pixels": images["source"], "summary": "glass_recess", "measurements": {}}',
+              explanation: 'Run deterministic glass_recess first.',
+              requirementIds: ['req-1'],
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'image-edit',
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            prompt: 'LOCAL EDIT: Make locker glass look realistic.',
+            explanation: 'Try image service after revise.',
+            requirementIds: ['req-1'],
+          });
+        }
+        return generalImageTestTurn(request, review(request, 'revise', ['minor']));
+      }),
+      experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: cleanPixels, report: { summary: 'Recessed panes cleanly on device.', measurements: {} } })),
+      imageEdit: vi.fn(async () => ({ pixels: streakyPixels, summary: 'Image edit with diagonal glare.', measurements: {}, chargedMicros: 10, costStatus: 'actual' as const })),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      now: () => 0,
+      createTaskId: () => 'task-glass-streak',
+      deliveryPolicy: { relaxedAccept: true },
+    });
+    await controller.start({
+      goal: 'Make what you see through the locker glass look real.',
+      assets: [glassSource, glassMask],
+      areaEdit: true,
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 100,
+      maxModelCostMicros: 10_000_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(snap.terminalReason).not.toBe('relaxed-accepted');
+    expect(snap.selectedCandidateId).toBe('candidate-1');
+    expect(snap.delivery?.candidateId).toBe('candidate-1');
+    controller.dispose();
+  });
 });

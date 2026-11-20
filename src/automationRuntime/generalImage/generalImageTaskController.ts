@@ -34,7 +34,7 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -625,6 +625,7 @@ export function createGeneralImageTaskController(
   // Coverage and per-target crop measurements per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
   const candidateTargetCropNotes = new WeakMap<GeneralImagePixels, string>();
+  const candidatePaneStreakFlags = new WeakMap<GeneralImagePixels, boolean>();
   let coverageDowngradeTask: string | null = null;
   const bestEffortOn = options.deliveryPolicy?.bestEffort !== false;
   const relaxedAcceptOn = options.deliveryPolicy?.relaxedAccept === true;
@@ -2269,8 +2270,13 @@ export function createGeneralImageTaskController(
             ? generalImageTargetCropEvidence(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, Math.min(3, maxAutoRects))
             : null;
           const targetComponentRects = targetCropEvidence?.rects ?? [];
-          if (targetCropEvidence && targetComponentRects.length > 0) {
-            candidateTargetCropNotes.set(candidate.pixels, formatGeneralImageTargetCropEvidence(targetCropEvidence));
+          if (targetCropEvidence) {
+            if (targetCropEvidence.paneStreakRepetition !== null) {
+              candidatePaneStreakFlags.set(candidate.pixels, targetCropEvidence.paneStreakRepetition.repeated);
+            }
+            if (targetComponentRects.length > 0) {
+              candidateTargetCropNotes.set(candidate.pixels, formatGeneralImageTargetCropEvidence(targetCropEvidence));
+            }
           }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
           // Put tight 2x-zoomed flat-panel crops ahead of wider 512 px target rects so deduplication never drops a flat-panel zoom.
@@ -2709,16 +2715,63 @@ export function createGeneralImageTaskController(
     return selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? deliveryOf(selected, 'accepted', stopReason) : null;
   };
   const bestEffortCause = (reason: string | null): GeneralImageBestEffortCause => reason !== null && Object.hasOwn(GENERAL_IMAGE_BEST_EFFORT_COPY, reason) ? reason as GeneralImageBestEffortCause : 'planner-complete';
+  /** True when the multi-pane glass streak check flags repeated streaks or uniform haze on `candidate`. */
+  const isCandidateStreakFlagged = (candidate: GeneralImageCandidate): boolean => {
+    const cached = candidatePaneStreakFlags.get(candidate.pixels);
+    if (cached === true) return true;
+    const source = input ? sourceAsset(input.assets) : null;
+    if (!source || !input) return false;
+    const ownMask = candidateTargetMask(candidate, maskAsset(input.assets));
+    const checkWithMask = (base: GeneralImagePixels, mask: GeneralImagePixels | null): boolean =>
+      mask !== null && measureGeneralImagePaneStreakRepetition(base, candidate.pixels, mask)?.repeated === true;
+    let flagged = cached === false ? false : checkWithMask(source, ownMask);
+    if (!flagged && paidImageCandidateIds.has(candidate.id)) {
+      const priorOnDevice = view.candidates.find(entry =>
+        entry.id !== candidate.id
+        && entry.reviewRevision === view.intentRevision
+        && !paidImageCandidateIds.has(entry.id)
+        && !workingInputs.generativeDerived(entry));
+      if (priorOnDevice) {
+        const priorMask = candidateTargetMask(priorOnDevice, maskAsset(input.assets));
+        flagged = checkWithMask(priorOnDevice.pixels, ownMask)
+          || (priorMask !== null && priorMask !== ownMask && (checkWithMask(source, priorMask) || checkWithMask(priorOnDevice.pixels, priorMask)));
+      }
+    }
+    candidatePaneStreakFlags.set(candidate.pixels, flagged);
+    return flagged;
+  };
+  /** Returns the best earlier deliverable on-device candidate in `revision` that is clean of repeated glass streaks/haze. */
+  const cleanerOnDeviceIncumbentFor = (candidate: GeneralImageCandidate, revision: number): GeneralImageCandidate | null => {
+    const eligible = view.candidates.filter(entry =>
+      entry.id !== candidate.id
+      && entry.reviewRevision === revision
+      && !paidImageCandidateIds.has(entry.id)
+      && !workingInputs.generativeDerived(entry)
+      && generalImageDeliveryStaticIneligibility(entry) === null
+      && !(entry.qualityEvidence?.findings.some(finding =>
+        finding.disposition !== 'nonissue'
+        && (finding.severity === 'critical' || finding.severity === 'major')) ?? false)
+      && !isCandidateStreakFlagged(entry)
+      && deliveryGateDisposition(entry, settledGate(entry)) !== 'fail');
+    if (eligible.length === 0) return null;
+    return generalImageBestEffortPick(eligible, revision, {
+      gate: deliveryGate ? entry => settledGate(entry) : null,
+      streakFlagged: isCandidateStreakFlagged,
+    })?.candidate ?? null;
+  };
   /** The best-effort pick now, with the gate promises still unsettled; null when best effort is off or a best-of batch owns the outcome. */
   const bestEffortNow = () => {
     if (!bestEffortOn || variantBatch.active) return null;
     const pending: Promise<unknown>[] = [];
-    const pick = generalImageBestEffortPick(view.candidates, view.intentRevision, { gate: deliveryGate ? candidate => settledGate(candidate, pending) : null });
+    const pick = generalImageBestEffortPick(view.candidates, view.intentRevision, {
+      gate: deliveryGate ? candidate => settledGate(candidate, pending) : null,
+      streakFlagged: isCandidateStreakFlagged,
+    });
     if (pick !== null || !deliveryGate) return { pick, pending };
     const uncheckedPick = generalImageBestEffortPick(
       view.candidates.filter(candidate => deliveryGateDisposition(candidate, settledGate(candidate)) === 'hold-people-unchecked'),
       view.intentRevision,
-      { gate: GENERAL_IMAGE_DELIVERY_NO_GATE },
+      { gate: GENERAL_IMAGE_DELIVERY_NO_GATE, streakFlagged: isCandidateStreakFlagged },
     );
     return {
       pick: uncheckedPick ? Object.freeze({ ...uncheckedPick, gate: settledGate(uncheckedPick.candidate) }) : null,
@@ -2817,13 +2870,20 @@ export function createGeneralImageTaskController(
     const gate = settledGate(candidate);
     const disposition = deliveryGateDisposition(candidate, gate);
     if (disposition === 'fail') return false;
+    const streakFlagged = isCandidateStreakFlagged(candidate);
+    const hasCleanerOnDeviceIncumbent = streakFlagged && cleanerOnDeviceIncumbentFor(candidate, revision) !== null;
     return generalImageRelaxedAccept(
       candidate,
       prior?.pixels ?? source,
       boxes,
       view.intentRevision,
       disposition === 'hold-people-unchecked' ? GENERAL_IMAGE_DELIVERY_NO_GATE : gate,
-      { repairAttempts: reviseRepairAttempts, repairBudgetExhausted: repairTurnBudgetExhausted(candidate) },
+      {
+        repairAttempts: reviseRepairAttempts,
+        repairBudgetExhausted: repairTurnBudgetExhausted(candidate),
+        streakFlagged,
+        hasCleanerOnDeviceIncumbent,
+      },
     );
   };
   /** Delivery reads the gate synchronously, so an asynchronous gate is awaited first; false when the run went stale meanwhile. */
@@ -2975,22 +3035,24 @@ export function createGeneralImageTaskController(
       if (paidImageDraft && !localRepairParent() && !paidAutoRetryRemaining) {
         // Default interactive mode stops after one paid draft; when auto-retry is enabled, cap strictly at 1 retry (2 calls max).
         const reviewedPaid = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
-        const settled = settledGate(reviewedPaid);
-        if (deliveryGateDisposition(reviewedPaid, settled) === 'hold-people-unchecked') {
-          holdUncheckedPeople(reviewedPaid);
+        const cleanerIncumbent = isCandidateStreakFlagged(reviewedPaid) ? cleanerOnDeviceIncumbentFor(reviewedPaid, revision) : null;
+        const chosen = cleanerIncumbent ?? reviewedPaid;
+        const settled = settledGate(chosen);
+        if (deliveryGateDisposition(chosen, settled) === 'hold-people-unchecked') {
+          holdUncheckedPeople(chosen);
           return 'ready';
         }
         running = false;
         set({
-          selectedCandidateId: reviewedPaid.id,
+          selectedCandidateId: chosen.id,
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: verdict.summary,
+          summary: cleanerIncumbent ? cleanerIncumbent.reviewSummary : verdict.summary,
           unmet: Object.freeze([...new Set([...view.unmet, ...verdict.issues.filter(Boolean)])]),
           question: null,
-          delivery: deliveryOf(reviewedPaid, 'best-effort', null, {
+          delivery: deliveryOf(chosen, 'best-effort', null, {
             gate: settled,
-            rank: generalImageDeliveryRank(reviewedPaid, view.intentRevision, settled) ?? [],
+            rank: generalImageDeliveryRank(chosen, view.intentRevision, settled, { streakFlagged: isCandidateStreakFlagged(chosen) }) ?? [],
           }),
         });
         recordTask('partial');
