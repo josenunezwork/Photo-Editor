@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract } from './modelContract';
@@ -196,6 +197,46 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(admit(acpFrames([badProposal]))).toMatchObject({
       diagnostic: { admission: 'proposal-refused' },
       error: { reason: 'invalid-proposal' },
+    });
+  });
+
+  it('replays redacted real agy 1.5.13 ACP transcripts for accepted, high-thinking, tool-refused, and quota-exceeded turns', () => {
+    const readFixture = (name: string) => readFileSync(new URL(`./__fixtures__/agy-cli/${name}.jsonl`, import.meta.url));
+
+    const accepted = admitAgyStream(readFixture('accepted-text'), request);
+    expect(accepted).toMatchObject({
+      proposal: { kind: 'finish', outcome: 'partial', summary: 'Need more evidence.', unmet: ['chair detail'] },
+      error: null,
+      diagnostic: { admission: 'accepted', toolCalls: 0, permissionRequests: 0, thoughtTokens: 50 },
+      usage: { inputTokens: 9749, outputTokens: 75, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+
+    const highThinking = admitAgyStream(readFixture('high-thinking-accepted'), request);
+    expect(highThinking).toMatchObject({
+      proposal: { kind: 'finish', outcome: 'partial' },
+      error: null,
+      diagnostic: { admission: 'accepted', thoughtChunks: 1, thoughtTokens: 9900 },
+      usage: { inputTokens: 17462, outputTokens: 600, cachedInputTokens: 7713, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+    });
+
+    const toolRefused = admitAgyStream(readFixture('tool-refused'), request, 64_000, 8192, {
+      initializeId: 1,
+      sessionNewId: 7,
+      setModelId: 8,
+      setEffortId: 9,
+      promptId: 10,
+    });
+    expect(toolRefused).toMatchObject({
+      proposal: null,
+      diagnostic: { admission: 'tool-refused', toolCalls: 2 },
+      error: { reason: 'provider-refused', detail: 'agy-cli:tool-refused' },
+    });
+
+    const quotaExceeded = admitAgyStream(readFixture('quota-exceeded'), request);
+    expect(quotaExceeded).toMatchObject({
+      proposal: null,
+      diagnostic: { admission: 'turn-failed' },
+      error: { reason: 'provider-refused', detail: 'agy-cli:turn-failed' },
     });
   });
 });

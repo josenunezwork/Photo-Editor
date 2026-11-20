@@ -226,6 +226,31 @@ describe('Agy process owner', () => {
     expect(authRes.receipt).toMatchObject({ failure: 'protocol-error', workspaceRemoved: true });
     expect(authRes.notSignedIn).toBe(true);
     expect(authRes.stdout.length).toBe(0);
+
+    // Unrelated stderr mentioning bare "oauth" (such as authMethods metadata) is not misclassified as notSignedIn,
+    // while explicit "oauth token" / "re-authenticate" failures still map to notSignedIn.
+    const benignOauth = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        process.stderr.write('debug: authMethods includes oauth-personal\\n');
+        console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'internal server error' } }));
+      });
+    `);
+    const benignRes = await invoke(benignOauth);
+    expect(benignRes.receipt.failure).toBe('protocol-error');
+    expect(benignRes.notSignedIn).toBeUndefined();
+
+    const expiredToken = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'OAuth token expired, please re-authenticate' } }));
+      });
+    `);
+    const expiredRes = await invoke(expiredToken);
+    expect(expiredRes.receipt.failure).toBe('protocol-error');
+    expect(expiredRes.notSignedIn).toBe(true);
   });
 });
 

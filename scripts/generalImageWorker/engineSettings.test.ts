@@ -183,6 +183,8 @@ describe('engine startup check', () => {
     expect(agy?.detail).toContain('agy-cli at /opt/agy.');
     expect(agy?.detail).toContain('routine=gemini-4-carbon-low/low');
     expect(agy?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+    expect(agy?.detail).toContain('Service tier: standard (not configurable for agy-cli).');
+    expect(agy?.detail).not.toContain('Service tier: fast');
 
     const agyOverride = (await engineDoctor(
       ['--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-carbon-high', '--critic-reasoning-effort', 'high'],

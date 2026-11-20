@@ -300,7 +300,9 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     ? ''
     : planner === 'codex-cli'
       ? ` Service tier: ${serviceTier}${serviceTier === 'fast' ? ` (codex ${CODEX_CLI_FAST_SERVICE_TIER})` : ''}.`
-      : ` Service tier: ${serviceTier}.`;
+      : planner === 'agy-cli' || planner === 'claude-cli'
+        ? ` Service tier: standard (not configurable for ${planner}).`
+        : ` Service tier: ${serviceTier}.`;
   const rawTurnTimeoutSec = flag(args, 'planner-turn-timeout-sec');
   const parsedTurnTimeoutSec = rawTurnTimeoutSec === null ? null : Number(rawTurnTimeoutSec);
   const turnTimeoutValid = rawTurnTimeoutSec === null

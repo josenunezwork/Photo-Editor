@@ -234,7 +234,8 @@ async function removeWorkspaceBounded(workspace: string, deadline: number): Prom
 }
 
 function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean }> {
-  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth/i.test(combinedDiag);
+  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
+  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
   const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
   return { notSignedIn, usageLimited };
 }
