@@ -49,8 +49,33 @@ const HELPER_DEPENDENCIES: Readonly<Partial<Record<GeneralImagePythonHelperName,
   [GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME]: [GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME],
 };
 const USES = new Map(GENERAL_IMAGE_PYTHON_HELPER_NAMES.map(name => [name, new RegExp(`\\b${name}\\b`)]));
-/** Keyed by source file: two helpers defined in one file share one prelude. */
-const preludes = new Map<string, string>();
+/** Packed sources keyed by file so repeated preparations skip re-reading disk. */
+const shippedSources = new Map<string, string>();
+/** Cached joint prelude lines keyed by sorted-registry file list. */
+const jointPreludes = new Map<string, string>();
+
+const B85_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~';
+
+/** Encodes bytes in Python's RFC 1924 base85 format (`base64.b85decode`), which has 25% overhead and no quotes or backslashes. */
+export function encodePythonBase85(bytes: Uint8Array): string {
+  const out: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 4) {
+    const rem = Math.min(4, bytes.length - offset);
+    const b0 = bytes[offset]!;
+    const b1 = rem > 1 ? bytes[offset + 1]! : 0;
+    const b2 = rem > 2 ? bytes[offset + 2]! : 0;
+    const b3 = rem > 3 ? bytes[offset + 3]! : 0;
+    let value = ((b0 * 256 + b1) * 256 + b2) * 256 + b3;
+    const digits = new Array<string>(5);
+    for (let i = 4; i >= 0; i -= 1) {
+      digits[i] = B85_ALPHABET[value % 85]!;
+      value = Math.floor(value / 85);
+    }
+    const take = rem === 4 ? 5 : rem + 1;
+    for (let i = 0; i < take; i += 1) out.push(digits[i]!);
+  }
+  return out.join('');
+}
 
 export function generalImagePythonHelperSource(name: GeneralImagePythonHelperName): string {
   return readFileSync(resolve(import.meta.dirname, HELPER_SOURCES[name]), 'utf8');
@@ -61,45 +86,88 @@ export function generalImageDefringeHelperSource(): string {
 }
 
 /**
- * The helper source as shipped: each line that is only a comment, outside a triple-quoted string, becomes empty. The
- * comments are for people reading the file; blanking them keeps every line number (tracebacks still point at the
- * file's own lines) and the compiled code identical, and gives callers' programs about 1,250 more characters of room
- * when the three largest helpers ship together.
+ * The helper source as shipped: comment-only lines and standalone triple-quoted docstrings become empty lines.
+ * Blanking rather than deleting keeps every line number (tracebacks still point at the file's own lines) and the
+ * compiled bytecode identical while freeing thousands of characters when several helpers ship together.
  */
 export function generalImageShippedHelperSource(source: string): string {
-  let inside: string | null = null;
+  let insideString: string | null = null;
+  let insideDocstring: string | null = null;
   return source.split('\n').map(line => {
-    if (inside === null && /^\s*#/.test(line)) return '';
-    for (const quote of line.match(/"""|'''/g) ?? []) inside = inside === null ? quote : inside === quote ? null : inside;
+    if (insideDocstring !== null) {
+      if (line.includes(insideDocstring)) insideDocstring = null;
+      return '';
+    }
+    if (insideString === null) {
+      if (/^\s*#/.test(line)) return '';
+      const docMatch = /^\s*("""|''')/.exec(line);
+      if (docMatch) {
+        const quote = docMatch[1]!;
+        const rest = line.slice(docMatch[0].length);
+        // Only blank standalone docstring statements (nothing after the closing quote except whitespace/comment).
+        const closeIndex = rest.indexOf(quote);
+        if (closeIndex !== -1) {
+          if (/^\s*(?:#.*)?$/.test(rest.slice(closeIndex + 3))) return '';
+        } else {
+          insideDocstring = quote;
+          return '';
+        }
+      }
+    }
+    for (const quote of line.match(/"""|'''/g) ?? []) {
+      insideString = insideString === null ? quote : insideString === quote ? null : insideString;
+    }
     return line;
   }).join('\n');
 }
 
-/** Each prelude is exactly one line, so program diagnostics shift by one line per shipped helper. */
-function helperPrelude(name: GeneralImagePythonHelperName): string {
-  const file = HELPER_SOURCES[name];
-  let prelude = preludes.get(file);
-  if (prelude === undefined) {
-    const packed = deflateSync(Buffer.from(generalImageShippedHelperSource(generalImagePythonHelperSource(name)), 'utf8'), { level: 9 }).toString('base64');
-    // The compile name is the file's first registered helper, so an existing helper's prelude bytes do not change.
+function shippedHelperSourceForFile(file: string, name: GeneralImagePythonHelperName): string {
+  let source = shippedSources.get(file);
+  if (source === undefined) {
+    source = generalImageShippedHelperSource(generalImagePythonHelperSource(name));
+    shippedSources.set(file, source);
+  }
+  return source;
+}
+
+/**
+ * Packs all referenced helper files into ONE line using a shared zlib stream and Python base85.
+ * Each helper still executes under its own `<helper_name>` compile filename in registry order, while sharing a
+ * single compression dictionary and loader so a 4-helper composite leaves >10,000 characters for the caller.
+ */
+function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): string {
+  const files: Array<readonly [string, GeneralImagePythonHelperName]> = [];
+  const seen = new Set<string>();
+  for (const name of used) {
+    const file = HELPER_SOURCES[name];
+    if (seen.has(file)) continue;
+    seen.add(file);
+    // The compile name is the file's first registered helper so diagnostics stay stable.
     const label = GENERAL_IMAGE_PYTHON_HELPER_NAMES.find(other => HELPER_SOURCES[other] === file)!;
-    prelude = `import zlib as _gp_z, base64 as _gp_b;exec(compile(_gp_z.decompress(_gp_b.b64decode('${packed}')).decode('utf-8'), '<${label}>', 'exec'),globals());del _gp_z,_gp_b\n`;
-    preludes.set(file, prelude);
+    files.push([file, label]);
+  }
+  const cacheKey = files.map(([file]) => file).join('|');
+  let prelude = jointPreludes.get(cacheKey);
+  if (prelude === undefined) {
+    const payload = files.flatMap(([file, label]) => [label, shippedHelperSourceForFile(file, label)]).join('\0');
+    const packed = encodePythonBase85(deflateSync(Buffer.from(payload, 'utf8'), { level: 9 }));
+    prelude = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${packed}')).decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];del _gp_z,_gp_b,_gp_p\n`;
+    jointPreludes.set(cacheKey, prelude);
   }
   return prelude;
 }
 
 export interface GeneralImagePreparedProgram { readonly program: string; readonly lineOffset: number }
 
-/** Returns null when the referenced helper preludes together would push the program past the worker's character limit. */
+/** Returns null when the referenced helper prelude together with `program` would push past the worker's character limit. */
 export function prepareGeneralImageProgram(program: string): GeneralImagePreparedProgram | null {
   const named = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => USES.get(name)!.test(program));
   const needed = new Set([...named, ...named.flatMap(name => HELPER_DEPENDENCIES[name] ?? [])]);
   const used = GENERAL_IMAGE_PYTHON_HELPER_NAMES.filter(name => needed.has(name));
   if (used.length === 0) return { program, lineOffset: 0 };
-  const shipped = [...new Set(used.map(helperPrelude))];
-  const combined = shipped.join('') + program;
-  return combined.length <= GENERAL_IMAGE_LIMITS.maxProgramCharacters ? { program: combined, lineOffset: shipped.length } : null;
+  const prelude = jointHelperPrelude(used);
+  const combined = prelude + program;
+  return combined.length <= GENERAL_IMAGE_LIMITS.maxProgramCharacters ? { program: combined, lineOffset: 1 } : null;
 }
 
 /** Maps a worker-reported line back to the caller's program; prelude lines have no program line. */

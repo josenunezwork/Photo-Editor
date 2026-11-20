@@ -104,19 +104,18 @@ describe('isolated Docker lifecycle', () => {
     await expect(runner.experiment({ ...input, program }, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { ...refusal.diagnostic, programLine: 2 } });
     const sent = JSON.parse(fake.inputs.join('')) as { program: string };
     expect(sent.program.endsWith(`\n${program}`)).toBe(true);
-    expect(sent.program.split('\n')[0]).toContain("'<defringe_subject_edges>'");
+    expect(sent.program.split('\n')[0]).toContain('b85decode(');
     const plain = fakeDocker(); await new GeneralImageDockerRunner({ spawn: plain.spawn }).experiment(input, new AbortController().signal);
     expect((JSON.parse(plain.inputs.join('')) as { program: string }).program).toBe(input.program);
   });
-  it('ships every named helper and maps refusal lines back past all of their preludes', async () => {
+  it('ships every named helper in one joint prelude line and maps refusal lines back past it', async () => {
     const program = 'def edit(images, context):\n    m = images["source"][..., 3] > 0\n    r = harmonize_subject_to_scene(images["source"], m)\n    return add_contact_shadow(r["pixels"], m)';
-    const refusal = { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 5 } };
+    const refusal = { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 4 } };
     const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     await expect(runner.experiment({ ...input, program }, new AbortController().signal)).resolves.toEqual({ kind: 'refused', diagnostic: { ...refusal.diagnostic, programLine: 3 } });
     const sent = (JSON.parse(fake.inputs.join('')) as { program: string }).program.split('\n');
-    expect(sent[0]).toContain("'<harmonize_subject_to_scene>'");
-    expect(sent[1]).toContain("'<add_contact_shadow>'");
-    expect(sent.slice(2).join('\n')).toBe(program);
+    expect(sent[0]).toContain('b85decode(');
+    expect(sent.slice(1).join('\n')).toBe(program);
   });
   it('reports a program that crashes the interpreter as a program error, not an unavailable runtime', async () => {
     for (const startCode of [139, 134]) {
