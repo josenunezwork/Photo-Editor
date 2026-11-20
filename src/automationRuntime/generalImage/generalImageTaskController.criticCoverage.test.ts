@@ -90,7 +90,7 @@ describe('critic coverage for generative candidates', () => {
     atlas.unreadable = true;
     try {
       const on = await run(summary, { criticCoverage: 'atlas+rim' }), off = await run(summary, { criticCoverage: 'off' });
-      expect(crops(on.critics[0]!).length).toBeGreaterThan(0);
+      expect(crops(on.critics[0]!).length).toBe(0);
       expect(JSON.stringify(on.critics[0])).toBe(JSON.stringify(off.critics[0]));
       on.controller.dispose(); off.controller.dispose();
     } finally { atlas.unreadable = false; }

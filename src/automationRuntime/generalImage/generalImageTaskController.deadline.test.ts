@@ -232,10 +232,10 @@ describe('delivering the best result near the deadline', () => {
   });
 });
 
-describe('front-loaded evidence', () => {
-  it('gives a first critic review with no prior findings native crops of the actual change', async () => {
+describe('overview-first evidence', () => {
+  it('starts a first critic review with no prior findings from the overview without unrequested change crops', async () => {
     const f = await run({ planner: (_request, index) => index === 1 ? edit : { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, critic: request => revise(request, ['major']) });
-    expect(f.critics[0]!.previews.filter(preview => preview.crop).map(preview => [preview.role, preview.crop!.x, preview.crop!.width])).toEqual([['source', 0, 2], ['candidate', 0, 2]]);
+    expect(f.critics[0]!.previews.filter(preview => preview.crop)).toEqual([]);
     expect(f.controller.getSnapshot().inspections).toBe(0);
     f.controller.dispose();
   });

@@ -45,7 +45,7 @@ describe('bounded close-ups per review and per post-critique planner turn', () =
   });
 });
 describe('prior critique findings as automatic evidence', () => {
-  it('attaches the prior finding as source/candidate crops to the repair planner and the next critic without an inspection', async () => {
+  it('attaches the prior finding as source/candidate crops to the next critic while keeping the repair planner overview-first', async () => {
     const f = await run({ quality: true, planner: () => edit, critic: (request, index) => {
       if (index > 1) return { ...critique('accept'), qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } };
       const views = request.qualityEvidence!.views.filter(view => view.kind === 'individual-full').map(view => view.viewId);
@@ -53,7 +53,7 @@ describe('prior critique findings as automatic evidence', () => {
     } });
     const crops = (request: GeneralImageModelRequest) => request.previews.filter(preview => preview.crop).map(preview => [preview.role, preview.crop!.x, preview.crop!.width]);
     expect(crops(f.planners[0]!)).toEqual([]); expect(crops(f.critics[0]!)).toEqual([]);
-    expect(crops(f.planners[1]!)).toEqual([['source', 0, 2], ['candidate', 0, 2]]);
+    expect(crops(f.planners[1]!)).toEqual([]);
     expect(crops(f.critics[1]!)).toEqual([['source', 0, 2], ['candidate', 0, 2]]);
     expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', inspections: 0 }); f.controller.dispose();
   });

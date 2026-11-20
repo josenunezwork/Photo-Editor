@@ -39,7 +39,6 @@ import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGener
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
-import { generalImageCandidateChangeRects } from '@/lib/automation/generalImage/candidateChangeRects';
 import { GeneralImageContinuationReviews, type GeneralImageContinuationParent } from './generalImageContinuationReview';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_COPY as CONTINUATION_COPY } from './generalImageContinuationReviewCopy';
 import { parseGeneralImageContinuationReviewCapability } from '@/lib/automation/generalImage/continuationReviewProtocol';
@@ -1946,13 +1945,13 @@ export function createGeneralImageTaskController(
     return null;
   };
 
-  const previews = async (run: number, revision: number, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate', repair: GeneralImageCandidate | null = null): Promise<readonly GeneralImagePreview[] | null> => {
+  const previews = async (run: number, revision: number, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate', repair: GeneralImageCandidate | null = null, includeOverlays = true): Promise<readonly GeneralImagePreview[] | null> => {
     if (input === null || !input.sharePreviews) return [];
     const selected = input.assets.filter((asset) => asset.role === 'source' || asset.role === 'reference');
     const source = selected.filter(asset => asset.role === 'source');
     const boundReference = pendingMethod?.execution.definition.schema === 'general-image-method-v4' ? pendingMethod.execution.invocation.referenceBindings[0]?.assetId : undefined;
     const references = selected.filter(asset => asset.role === 'reference').sort((left, right) => Number(right.id === boundReference) - Number(left.id === boundReference));
-    const overlays = regionPreviews.slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews);
+    const overlays = includeOverlays ? regionPreviews.slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews) : [];
     const fixed = source.length + (candidate === null ? 0 : 1) + (repair === null ? 0 : 1) + overlays.length;
     const result = await Promise.all([
       ...source.map(asset => makePreview(asset, asset.id, 'source')),
@@ -2035,13 +2034,9 @@ export function createGeneralImageTaskController(
     const partialRepairDiag = input.sharePreviews && partialRepairTarget ? await partialApplicationFor(partialRepairTarget) : null;
     if (!live(run) || revision !== view.intentRevision) return null;
     const partialRepairText = partialRepairTarget && partialRepairDiag ? formatPartialApplicationPlannerFeedback(partialRepairDiag, partialRepairTarget.id) : '';
-    // After a critique, its localized findings arrive as source/candidate crop pairs so the planner need not re-inspect them.
-    const findingAlias = !input.sharePreviews || !partialRepairTarget?.qualityEvidence ? null : partialRepairTarget === repair ? GENERAL_IMAGE_REPAIR_ASSET_ID : partialRepairTarget === reference ? PREVIOUS_CANDIDATE_ID : null;
-    const findingCrops = findingAlias && partialRepairTarget ? await Promise.all(generalImagePriorFindingRects(partialRepairTarget.qualityEvidence, partialRepairTarget.pixels.width, partialRepairTarget.pixels.height, 2).flatMap(rect => [
-      createGeneralImagePreviewCrop(sourceAsset(input!.assets)!, sourceAsset(input!.assets)!.id, 'source', rect),
-      createGeneralImagePreviewCrop(partialRepairTarget.pixels, findingAlias, 'candidate', rect),
-    ])).catch(() => []) : [];
-    if (!live(run) || revision !== view.intentRevision) return null;
+    // Overview first: repair turns rely on the overview preview and localized finding coordinates in qualityFeedback;
+    // the planner requests 100% or 200% inspect crops only when it needs pixel-level detail.
+    const findingCrops: readonly GeneralImagePreview[] = [];
     const verifiedFactsTarget = input.sharePreviews && partialRepairTarget?.verifiedFacts ? partialRepairTarget.verifiedFacts : null;
     const verifiedFactsText = verifiedFactsTarget ? formatGeneralImageVerifiedFactsFeedback(verifiedFactsTarget) : '';
     const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
@@ -2049,9 +2044,8 @@ export function createGeneralImageTaskController(
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const fixedPreviews = [...shared, ...(currentPreview ? [currentPreview] : []), ...(parentPreview ? [parentPreview] : [])];
     // Batched captures stay retained, newest first, only within the request preview bound the worker admits.
-    const sameCrop = (left: GeneralImagePreview, right: GeneralImagePreview) => left.assetId === right.assetId && left.crop?.x === right.crop?.x && left.crop?.y === right.crop?.y && left.crop?.width === right.crop?.width && left.crop?.height === right.crop?.height;
-    const retainedAll = (evidenceBinding ? plannerEvidence.read(evidenceBinding) : []).filter(retained => !findingCrops.some(finding => sameCrop(finding, retained)));
-    const retainedCrops = retainedAll.slice(Math.max(0, retainedAll.length - Math.max(0, maxPlannerRequestPreviews() - fixedPreviews.length - findingCrops.length - crops.length)));
+    const retainedAll = evidenceBinding ? plannerEvidence.read(evidenceBinding) : [];
+    const retainedCrops = retainedAll.slice(Math.max(0, retainedAll.length - Math.max(0, maxPlannerRequestPreviews() - fixedPreviews.length - crops.length)));
     const basePreviews = Object.freeze([...fixedPreviews, ...findingCrops, ...retainedCrops, ...crops]);
     const observationTool = observedRead ? candidateDiagnosticCapability() : null;
     // An observed turn still shows the candidate it revises (full view and finding pairs); retained OBSERVED triplets must fit beside it.
@@ -2119,7 +2113,7 @@ export function createGeneralImageTaskController(
 
   const criticRequest = async (run: number, revision: number, candidate: GeneralImageCandidate, crops: readonly GeneralImagePreview[] = [], expert: 'none' | 'qualification' | 'uncertain' | 'generative' = 'none'): Promise<GeneralImageModelRequest | null> => {
     if (input === null || criteriaReconciliation.hasPending()) return null;
-    const shared = await previews(run, revision, candidate.pixels, candidate.id);
+    const shared = await previews(run, revision, candidate.pixels, candidate.id, null, pendingMethod !== null);
     if (shared === null || !live(run)) return null;
     if (pendingMethod && !generalImagePreparedReferenceReviewIsComplete(pendingMethod.execution.definition, pendingMethod.execution.invocation, shared, sourceAsset(input.assets)!.id, candidate.id)) {
       methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods();
@@ -2322,52 +2316,32 @@ export function createGeneralImageTaskController(
           if (!live(run)) return null;
           if (reviewRevision !== view.intentRevision) return 'stale';
           const maxAutoRects = parent ? GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS : GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS;
-          // Every open prior finding box comes first (merged into rects of at most 512 px), then the boxes the edit targeted, then
-          // partial-application crops, then where the candidate actually changed, so even a first review with none of these starts with
-          // native crops of the edit. A continuation review instead maps its close-ups onto the parent. None of them spends an inspection.
+          // Overview first: compute target-change measurements and exact target crop coordinates for feedback,
+          // and auto-attach only open prior finding boxes (so priorUndisposed can be re-checked without an inspect),
+          // host-surfaced partial-application crops, or opt-in criticCoverage atlas/rim pairs. Fresh turns start
+          // from the overview sheet and let the critic request 100% or 200% inspect crops on demand.
           const { width, height } = candidate.pixels;
           const coverageSlots = parent ? CRITIC_COVERAGE_CONTINUATION_RECTS : CRITIC_COVERAGE_FRESH_RECTS;
           const coverage = criticCoverageOn && requiresGenerative && expert !== 'none';
           const effectiveMaskForRects = candidateTargetMask(candidate, maskAsset(input.assets));
-          const targets = generalImageCoveringRects(candidateTargetRects.get(candidate.id) ?? [], width, height, maxAutoRects);
-          // Full-frame previews downsample only above 512 px; attach 100% target crops (even on continuation/repair reviews) whenever downsampled.
           const targetCropEvidence = Math.max(width, height) > 512
             ? generalImageTargetCropEvidence(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, Math.min(3, maxAutoRects))
             : null;
-          const targetComponentRects = targetCropEvidence?.rects ?? [];
           if (targetCropEvidence) {
             if (targetCropEvidence.paneStreakRepetition !== null) {
               candidatePaneStreakFlags.set(candidate.pixels, targetCropEvidence.paneStreakRepetition.repeated);
             }
-            if (targetComponentRects.length > 0) {
+            if (targetCropEvidence.rects.length > 0) {
               candidateTargetCropNotes.set(candidate.pixels, formatGeneralImageTargetCropEvidence(targetCropEvidence));
             }
           }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
-          // Put tight 2x-zoomed flat-panel crops ahead of wider 512 px target rects so deduplication never drops a flat-panel zoom.
-          const flatPanelZoomRects = targetCropEvidence && Math.max(width, height) >= 800 && Math.min(width, height) >= 512
-            ? targetComponentRects.filter(r => r.width <= Math.floor(width / 2) && r.height <= Math.floor(height / 2))
-            : [];
-          const generic = [...flatPanelZoomRects, ...targets, ...targetComponentRects, ...partial?.recommendedCropRects ?? []];
-          // With coverage on, the change atlas and rim sweep take the measured-change slots, one fewer on a fresh review so the
-          // critic keeps an inspection for the listed tiles; every changed region outside the views is still named in feedback. When the
-          // pixels cannot be read for coverage, the review falls back to exactly the crops it gets with coverage off.
-          const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, generic, coverageSlots) : null;
+          const partialCrops = partial && partial.surfacedFindings.length > 0 ? partial.recommendedCropRects : [];
+          const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, partialCrops, coverageSlots) : null;
           const covered = coverageViews ? await criticCoverageFor(evidenceBinding.source, candidate, coverageViews, coverageSlots - coverageViews.length) : null;
-          const changes = parent || covered
-            ? []
-            : (canPreparePixelsInWorker()
-              ? await preparePixelsInWorker({
-                  kind: 'changeRects',
-                  source: { width: evidenceBinding.source.width, height: evidenceBinding.source.height, rgbaBase64: evidenceBinding.source.rgbaBase64 },
-                  candidate: { width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 },
-                  mask: effectiveMaskForRects ? { width: effectiveMaskForRects.width, height: effectiveMaskForRects.height, rgbaBase64: effectiveMaskForRects.rgbaBase64 } : null,
-                  k: maxAutoRects,
-                })
-              : generalImageCandidateChangeRects(evidenceBinding.source, candidate.pixels, effectiveMaskForRects, maxAutoRects));
           if (!live(run)) return null;
           if (reviewRevision !== view.intentRevision) return 'stale';
-          const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, generic, maxAutoRects, changes);
+          const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, partialCrops, maxAutoRects);
           if (covered) criticCoverageNotes.set(candidate.pixels, criticCoverageFeedback(covered, candidate.summary));
           const autoRects = covered ? generalImageAutoEvidenceRects(ordinary, [], coverageSlots, [...covered.atlasPairs, ...covered.sweepPairs]) : ordinary;
           if (autoRects.length > 0) {
@@ -2481,7 +2455,9 @@ export function createGeneralImageTaskController(
       const crops = await Promise.all(proposal.views.map(({ assetId, rect, zoom }) => {
         const asset = assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID && parent && candidate ? { pixels: candidate.pixels, role: 'candidate' as const } : admitted.get(assetId);
         if (asset === undefined) throw new Error('unadmitted inspection asset');
-        return createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect, zoom);
+        return zoom === 2
+          ? createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect, zoom)
+          : createGeneralImagePreviewCrop(asset.pixels, assetId === GENERAL_IMAGE_CONTINUATION_PARENT_ID ? candidate!.id : assetId, asset.role, rect as GeneralImageInspectionRect);
       }));
       if (!live(run) || revision !== view.intentRevision || current && currentRegionCandidate()?.pixels !== current.pixels) return null;
       if (proposal.views.some(item => item.assetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID) && localParent !== localRepairParent()) return null;
@@ -4225,14 +4201,9 @@ export function createGeneralImageTaskController(
           }
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
-          // Native source/overlay pairs of the first two new regions ride along as host crops, costing no inspection.
-          const closeUps = await Promise.all(rendered.slice(0, 2).flatMap(({ region, pixels }) => generalImageRegionCloseUpRects(region.bounds, regionSource.width, regionSource.height).map(rect => ({ region, pixels, rect }))).slice(0, 2)
-            .flatMap(({ region, pixels, rect }) => [createGeneralImagePreviewCrop(regionSource, regionSource.id, 'source', rect), createGeneralImagePreviewCrop(pixels, region.overlayPreviewId!, 'region', rect)])).catch(() => []);
-          if (!live(runEpoch)) return;
-          const closeUpBinding = requestRevision === view.intentRevision ? plannerEvidenceBinding() : null;
-          if (closeUpBinding && closeUps.length) plannerEvidence.retainHost(closeUpBinding, closeUps);
+          // Overview first: overlays arrive in the compact overview sheet; request inspect (100% or 200% zoom) only when boundary detail is uncertain.
           setNote(`${outcomeSummary} They are available for inspection or a bounded edit.`, 'result', requestRevision);
-          feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote + (closeUpBinding && closeUps.length ? ' Native close-ups of the new region (source and overlay at matching coordinates) are attached.' : '');
+          feedback = (input!.sharePreviews ? outcomeSummary : '') + evictionNote + (input!.sharePreviews && rendered.length > 0 ? ' Request inspect on a region overlay and source at matching coordinates (100% or 200% zoom) if boundary detail is uncertain.' : '');
           continue;
         } catch (error) {
           if (live(runEpoch) && error instanceof GeneralImageImageServiceError && error.reason === 'people-check-failed') {
