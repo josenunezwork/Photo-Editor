@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { KEEP_SIZE_MIN_FILL, resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -42,12 +42,18 @@ import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+
+const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
+  ? lazy(() => import('./ProjectMethodTeachStep'))
+  : null;
 import { ProjectMethodMixedSizesPrompt, ProjectMethodUncoveredSizeGroups } from './ProjectMethodSizeGroups';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
 import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, projectMethodDefaults, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
@@ -79,7 +85,7 @@ export interface ProjectMethodsDialogProps {
   readonly onReviewJob?: (jobId: string | null, nextTargetPhotoIds?: readonly string[] | null) => void;
   readonly onClose: () => void;
 }
-type View = 'list' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review';
+type View = 'list' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
 type RunScope = 'new' | 'group' | 'selection' | 'project';
 type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all' }
@@ -271,6 +277,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [trials, setTrials] = useState<readonly ProjectSampleTrial[]>([]);
   const [previousTrials, setPreviousTrials] = useState<readonly string[]>([]);
   const [engineBusy, setEngineBusy] = useState(false);
+  const [teachStepContext, setTeachStepContext] = useState<{
+    readonly savedMethod: SavedProjectMethod;
+    readonly group: ProjectMethodNeedCheckGroup;
+    readonly readyPhotoIds: readonly string[];
+  } | null>(null);
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
@@ -1193,7 +1204,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const backToSizeGroups = view === 'samples' && !choosingSizeGroup && sizeChoice !== null
     && !(sizeChoice.kind === 'group' && sizeChoice.fromSavedList) && hasMixedSizes;
-  const back = view === 'other-projects' ? 'list'
+  const back = view === 'teach-step' ? 'review'
+    : view === 'other-projects' ? 'list'
     : backToSizeGroups ? 'samples'
     : view === 'request' ? 'samples'
     : view === 'proof' ? reproof?.next || (importedLook && !importedLook.editedSettings) ? 'samples' : 'request'
@@ -1608,8 +1620,37 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         savedMethod={reviewedMethod ?? null}
         staleLookUnavailable={saved !== null && !reviewedVersion}
         onSelectInProject={selectSmaller}
+        onTeachStep={__AGENTIC_PROVIDERS__ && !newPhotos && reviewedMethod ? ({ group, readyPhotoIds }) => {
+          setTeachStepContext({ savedMethod: reviewedMethod, group, readyPhotoIds });
+          setView('teach-step');
+        } : undefined}
         onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
         onChangeSettings={!newPhotos && !scopedRunIds && (!scoped || reviewedVersion?.version.provenance.model === 'on-device') && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} /> : null}
+
+      {__AGENTIC_PROVIDERS__ && view === 'teach-step' && teachStepContext && LazyProjectMethodTeachStep ? (
+        <Suspense fallback={<p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p>}>
+          <LazyProjectMethodTeachStep
+            group={teachStepContext.group}
+            onBusyChange={setEngineBusy}
+            onCancel={() => {
+              setTeachStepContext(null);
+              setView('review');
+            }}
+            onSaved={({ name, version: savedVersion }) => {
+              setTeachStepContext(null);
+              onLooksChanged?.();
+              void rereadSaved(true);
+              setMessage(TEACH_COPY.stepAddedNotice(name, COPY.version(savedVersion)));
+              setView('review');
+            }}
+            project={project}
+            readSource={readSource}
+            readyPhotoIds={teachStepContext.readyPhotoIds}
+            savedMethod={teachStepContext.savedMethod}
+            subjectEvidence={browserProjectMethodSubjectEvidence}
+          />
+        </Suspense>
+      ) : null}
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>
