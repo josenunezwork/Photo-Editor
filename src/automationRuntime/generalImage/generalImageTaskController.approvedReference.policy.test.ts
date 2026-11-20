@@ -1,0 +1,295 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
+import { createGeneralImageWorkerClient, GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from '@/lib/automation/generalImage/client';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImageModelRequest,
+  type GeneralImageModelTurnResult,
+  type GeneralImageServiceRequest,
+  type GeneralImageWorkerPort,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+
+function solidAsset(
+  id: string,
+  name: string,
+  role: 'source' | 'mask' | 'reference',
+  width: number,
+  height: number,
+  rgba: readonly [number, number, number, number],
+): GeneralImageAsset {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let offset = 0; offset < bytes.length; offset += 4) {
+    bytes[offset] = rgba[0];
+    bytes[offset + 1] = rgba[1];
+    bytes[offset + 2] = rgba[2];
+    bytes[offset + 3] = rgba[3];
+  }
+  return { id, name, role, ...encodeGeneralImagePixels(width, height, bytes)! };
+}
+
+function partialMask(width: number, height: number): GeneralImageAsset {
+  const bytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < Math.max(1, Math.floor(width / 2)); x += 1) {
+      const off = (y * width + x) * 4;
+      bytes[off] = 255;
+      bytes[off + 1] = 255;
+      bytes[off + 2] = 255;
+      bytes[off + 3] = 255;
+    }
+  }
+  return { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(width, height, bytes)! };
+}
+
+function geminiStatus(): GeneralImageWorkerStatus {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    workerId: 'worker-approved-ref',
+    runtime: 'ready',
+    provider: 'codex-cli',
+    model: 'gpt-6.2-sol',
+    providerReady: true,
+    modelRouting: {
+      ...GENERAL_IMAGE_TEST_POLICY,
+      plannerProvider: 'codex-cli',
+      plannerAdapterRevision: 'codex-cli-exec-json-v1',
+    },
+    imageService: {
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      maxCostMicrosPerCall: 1_500_000,
+      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
+    },
+  };
+}
+
+function makeHarness(status: GeneralImageWorkerStatus = geminiStatus()) {
+  const source = solidAsset('source', 'warehouse.png', 'source', 8, 8, [100, 100, 100, 255]);
+  const mask = partialMask(8, 8);
+  const edited = solidAsset('edited', 'edited.png', 'source', 8, 8, [140, 130, 120, 255]);
+  const plannerRequests: GeneralImageModelRequest[] = [];
+  const imageRequests: GeneralImageServiceRequest[] = [];
+  let plannerTurns = 0;
+
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => status),
+    propose: vi.fn(async (request: GeneralImageModelRequest): Promise<GeneralImageModelTurnResult> => {
+      plannerRequests.push(request);
+      if (request.role === 'critic') {
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'The locker interior matches the lighting and material.',
+          issues: [],
+          metRequirementIds: request.requirements.map(r => r.id),
+          unmetRequirementIds: [],
+        });
+      }
+      plannerTurns += 1;
+      if (plannerTurns === 1) {
+        return generalImageTestTurn(request, {
+          kind: 'image-edit',
+          prompt: 'Make the locker glass interior look real using the reference interior look, lighting, and materials.',
+          sourceAssetId: 'source',
+          maskAssetId: 'mask',
+          explanation: 'Edit the marked locker glass area.',
+        });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'finish',
+        outcome: 'complete',
+        summary: 'Done.',
+        unmet: [],
+      });
+    }),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(async request => {
+      imageRequests.push(request);
+      return {
+        pixels: { width: edited.width, height: edited.height, rgbaBase64: edited.rgbaBase64 },
+        summary: 'Updated the marked locker glass.',
+        measurements: {},
+        chargedMicros: 50_000,
+        costStatus: 'actual' as const,
+      };
+    }),
+    cancel: vi.fn(async () => undefined),
+  };
+
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(async () => null),
+    publish: vi.fn(async () => ({ status: 'cancelled' as const })),
+  };
+
+  const controller = createGeneralImageTaskController(worker, canvas);
+  return { controller, worker, source, mask, plannerRequests, imageRequests };
+}
+
+describe('GeneralImageTaskController approved reference photo consent & digest recording (ADR 0164)', () => {
+  it('sends ZERO reference bytes to the image service when an attached reference is unticked, and ZERO reference previews to the planner when sharePreviews is off', async () => {
+    const { controller, source, mask, plannerRequests, imageRequests } = makeHarness();
+    const refA = solidAsset('ref-locker', 'lockers-see-through.png', 'reference', 4, 4, [20, 40, 80, 255]);
+
+    await controller.start({
+      goal: 'Make the locker glass look real',
+      assets: [source, mask, refA],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'doc-1',
+      areaOrigin: 'person',
+      sharePreviews: false,
+      maxImageCostMicros: 2_000_000,
+      maxModelCostMicros: 1_500_000,
+      // Intentionally omitted approvedImageReferences (unticked on Send card).
+    });
+
+    expect(imageRequests).toHaveLength(1);
+    const sent = imageRequests[0]!;
+    expect(sent.approvedReference).toBeUndefined();
+    expect(sent.approvedReferences).toBeUndefined();
+    expect(sent.approvedReferenceDigests).toBeUndefined();
+    expect(JSON.stringify(sent)).not.toContain(refA.rgbaBase64);
+
+    // Planner previews must contain zero reference previews when sharePreviews is off.
+    expect(plannerRequests.length).toBeGreaterThan(0);
+    expect(plannerRequests.every(req => req.previews.length === 0)).toBe(true);
+
+    const view = controller.getSnapshot();
+    expect(view.sentApprovedReferenceDigests).toBeUndefined();
+    expect(view.attempts.every(attempt => attempt.approvedReferenceDigests === undefined)).toBe(true);
+    controller.dispose();
+  });
+
+  it('wires 1 ticked reference to approvedReference with disclosed: true and records its exact SHA-256 digest on the request, view, and attempt', async () => {
+    const { controller, source, mask, imageRequests } = makeHarness();
+    const refA = solidAsset('ref-locker', 'lockers-see-through.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    const expectedDigest = await digestGeneralImagePixels(refA);
+
+    await controller.start({
+      goal: 'Make the locker glass look real',
+      assets: [source, mask, refA],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'doc-1',
+      areaOrigin: 'person',
+      sharePreviews: false,
+      maxImageCostMicros: 2_000_000,
+      maxModelCostMicros: 1_500_000,
+      approvedImageReferences: [
+        { assetId: refA.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true },
+      ],
+    });
+
+    expect(imageRequests).toHaveLength(1);
+    const sent = imageRequests[0]!;
+    expect(sent.approvedReference).toMatchObject({
+      disclosed: true,
+      purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+      pixelSha256: expectedDigest,
+      asset: { id: refA.id, name: refA.name, role: 'reference', width: 4, height: 4, rgbaBase64: refA.rgbaBase64 },
+    });
+    expect(sent.approvedReferences).toBeUndefined();
+    expect(sent.approvedReferenceDigests).toEqual([expectedDigest]);
+    // Wire protocol admits the exact request produced by the controller.
+    expect(parseGeneralImageServiceRequest(sent)).not.toBeNull();
+
+    const view = controller.getSnapshot();
+    expect(view.sentApprovedReferenceDigests).toEqual([expectedDigest]);
+    expect(view.attempts.some(attempt => attempt.approvedReferenceDigests?.includes(expectedDigest))).toBe(true);
+    controller.dispose();
+  });
+
+  it('wires multiple ticked references to approvedReferences with disclosed: true and records every digest', async () => {
+    const { controller, source, mask, imageRequests } = makeHarness();
+    const refA = solidAsset('ref-locker-a', 'locker-a.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    const refB = solidAsset('ref-locker-b', 'locker-b.png', 'reference', 4, 4, [90, 60, 30, 255]);
+    const refUnticked = solidAsset('ref-unticked', 'unticked.png', 'reference', 4, 4, [200, 10, 200, 255]);
+    const digestA = await digestGeneralImagePixels(refA);
+    const digestB = await digestGeneralImagePixels(refB);
+
+    await controller.start({
+      goal: 'Make the locker glass look real',
+      assets: [source, mask, refA, refB, refUnticked],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'doc-1',
+      areaOrigin: 'person',
+      sharePreviews: false,
+      maxImageCostMicros: 2_000_000,
+      maxModelCostMicros: 1_500_000,
+      approvedImageReferences: [
+        { assetId: refA.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true },
+        { assetId: refB.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true },
+      ],
+    });
+
+    expect(imageRequests).toHaveLength(1);
+    const sent = imageRequests[0]!;
+    expect(sent.approvedReference).toBeUndefined();
+    expect(sent.approvedReferences).toHaveLength(2);
+    expect(sent.approvedReferences?.every(entry => entry.disclosed === true)).toBe(true);
+    expect(sent.approvedReferenceDigests).toEqual([digestA, digestB]);
+    expect(JSON.stringify(sent)).not.toContain(refUnticked.rgbaBase64);
+    expect(parseGeneralImageServiceRequest(sent)).not.toBeNull();
+
+    const view = controller.getSnapshot();
+    expect(view.sentApprovedReferenceDigests).toEqual([digestA, digestB]);
+    controller.dispose();
+  });
+
+  it('fails closed at start when approvedImageReferences has disclosed !== true or unknown assetId, with zero worker calls', async () => {
+    const { controller, worker, source, mask } = makeHarness();
+    const refA = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);
+
+    await controller.start({
+      goal: 'Make the locker glass look real',
+      assets: [source, mask, refA],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'doc-1',
+      areaOrigin: 'person',
+      sharePreviews: false,
+      maxImageCostMicros: 2_000_000,
+      maxModelCostMicros: 1_500_000,
+      approvedImageReferences: [
+        { assetId: refA.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: false as unknown as true },
+      ],
+    });
+
+    expect(controller.getSnapshot().phase).toBe('failed');
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it('refuses an undisclosed approvedReference at the worker client boundary before fetch is called', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const source = solidAsset('source', 'warehouse.png', 'source', 4, 4, [100, 100, 100, 255]);
+    const refA = solidAsset('ref-locker', 'lockers.png', 'reference', 4, 4, [20, 40, 80, 255]);
+    const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${'a'.repeat(64)}`);
+
+    try {
+      await expect(client.imageEdit({
+        version: GENERAL_IMAGE_PROTOCOL,
+        taskId: 'task-1',
+        intentEpoch: 0,
+        prompt: 'Make the locker glass look real.',
+        source,
+        mask: null,
+        maxCostMicros: 1_500_000,
+        approvedReference: {
+          asset: refA,
+          purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+          disclosed: false as unknown as true,
+        },
+      }, new AbortController().signal)).rejects.toThrow(GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

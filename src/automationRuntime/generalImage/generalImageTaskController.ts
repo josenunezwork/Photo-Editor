@@ -74,6 +74,7 @@ import {
   GENERAL_IMAGE_PROTOCOL,
   GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS,
   GENERAL_IMAGE_TASK_TERMINAL_REASONS,
+  type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
   type GeneralImageCanvasPort,
@@ -131,6 +132,11 @@ import {
   type PreparedGeneralImageKeep,
 } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import {
+  boundGeneralImageReferenceAsset,
+  GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS,
+  imageServiceSupportsApprovedReferences,
+} from '@/lib/automation/generalImage/approvedReferences';
 import { releaseGeneralImagePixelStringCache } from '@/lib/automation/generalImage/pixelStringCache';
 import {
   createGeneralImageLocalProgramKeepScope,
@@ -301,7 +307,8 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
     ...(view.methods === undefined ? {} : { methods: Object.freeze(view.methods.map(method => Object.freeze({ ...method, ...(method.latestTrial ? { latestTrial: Object.freeze({ ...method.latestTrial, requirementIds: Object.freeze([...method.latestTrial.requirementIds]) }) } : {}) }))) }),
     modelReceipts: Object.freeze(view.modelReceipts.map(receipt => Object.freeze({ ...receipt, usage: receipt.usage === null ? null : Object.freeze({ ...receipt.usage }) }))),
     candidates: Object.freeze([...view.candidates]),
-    attempts: Object.freeze(view.attempts.map(attempt => Object.freeze({ ...attempt, requirementIds: Object.freeze([...attempt.requirementIds]) }))),
+    attempts: Object.freeze(view.attempts.map(attempt => Object.freeze({ ...attempt, requirementIds: Object.freeze([...attempt.requirementIds]), ...(attempt.approvedReferenceDigests === undefined ? {} : { approvedReferenceDigests: Object.freeze([...attempt.approvedReferenceDigests]) }) }))),
+    ...(view.sentApprovedReferenceDigests === undefined ? {} : { sentApprovedReferenceDigests: Object.freeze([...view.sentApprovedReferenceDigests]) }),
     observations: Object.freeze(view.observations.map(observation => Object.freeze('report' in observation
       ? { sequence: observation.sequence, report: Object.freeze({ summary: observation.report.summary, measurements: Object.freeze({ ...observation.report.measurements }) }) }
       : { sequence: observation.sequence, diagnostic: Object.freeze({ ...observation.diagnostic }) }))),
@@ -1121,6 +1128,7 @@ export function createGeneralImageTaskController(
   };
   let originalReferenceSharing: GeneralImageOriginalReferenceSharing | null = null;
   let originalReferenceTask: string | null = null;
+  let taskApprovedReferences: readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
   let imageServiceBlocked: GeneralImageImageServiceError['kind'] | null = null;
   let taskImageCeilings = 0;
   let taskImageCalls = 0;
@@ -1674,6 +1682,7 @@ export function createGeneralImageTaskController(
     kind: 'experiment' | 'image-edit', outcome: GeneralImageTaskView['attempts'][number]['outcome'],
     requirementIdsForAttempt: readonly string[], candidate: GeneralImageCandidate | null, note: string,
     repeatOf: string | null = null, revision = view.intentRevision,
+    approvedReferenceDigests?: readonly string[],
   ) => {
     if (revision === view.intentRevision && ['failed', 'refused', 'invalid'].includes(outcome)) routingReason = 'execution-failure';
     if (revision === view.intentRevision && (outcome === 'no-change' || outcome === 'repeat')) routingReason = 'no-progress';
@@ -1686,6 +1695,9 @@ export function createGeneralImageTaskController(
       changedPixels: candidate?.measurement.changedPixels ?? null,
       outsideMaskDelta: candidate?.measurement.maxOutsideMaskDelta ?? null,
       verdict: candidate?.review ?? null, note: boundedNote,
+      ...(approvedReferenceDigests && approvedReferenceDigests.length > 0
+        ? { approvedReferenceDigests: Object.freeze([...approvedReferenceDigests]) }
+        : {}),
     });
     const attempts = [...view.attempts, attempt].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
     setAttempts(attempts, false, true);
@@ -4463,6 +4475,7 @@ export function createGeneralImageTaskController(
       let activeParentCandidate: GeneralImageCandidate | null = null;
       let editTargetRects: readonly GeneralImageInspectionRect[] | null = null;
       let dispatchedEditScope: GeneralImageEditScope | undefined = undefined;
+      let dispatchedApprovedReferenceDigests: readonly string[] | undefined = undefined;
       let localSelection: GeneralImageLocalRepairSelection | null = null;
       let regionSelection: GeneralImageCurrentRegionSelection | null = null;
       let localRepairCandidate: GeneralImageCandidate | null = null;
@@ -4684,7 +4697,27 @@ export function createGeneralImageTaskController(
             };
             activeImageCall = inFlight;
             openImageCalls.add(inFlight);
-            const editPromise = worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, inFlight.callAbort.signal, onPartial);
+            const sendApprovedRefs = taskApprovedReferences.length > 0 && !proposal.reference && !pendingMethod && !currentWorking && !repairSelection
+              ? taskApprovedReferences
+              : [];
+            if (sendApprovedRefs.length > 0 && !imageServiceSupportsApprovedReferences(pairedStatus?.imageService)) {
+              releasePreDispatch();
+              feedback = 'The paired image service does not accept reference photos.';
+              continueOuter = true;
+              break;
+            }
+            const sendApprovedDigests = sendApprovedRefs.length > 0
+              ? Object.freeze(sendApprovedRefs.map(entry => entry.pixelSha256))
+              : undefined;
+            dispatchedApprovedReferenceDigests = sendApprovedDigests;
+            if (sendApprovedDigests && sendApprovedDigests.length > 0) {
+              const mergedDigests = Array.from(new Set([...(view.sentApprovedReferenceDigests ?? []), ...sendApprovedDigests]));
+              set({ sentApprovedReferenceDigests: Object.freeze(mergedDigests) });
+              if (imageAttempt === 0) {
+                journal('plan', `Included ${countNoun(sendApprovedDigests.length, 'approved reference photo')} (${sendApprovedDigests.map(digest => digest.slice(0, 12)).join(', ')}).`);
+              }
+            }
+            const editPromise = worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(sendApprovedRefs.length === 1 ? { approvedReference: sendApprovedRefs[0]! } : {}), ...(sendApprovedRefs.length > 1 ? { approvedReferences: sendApprovedRefs } : {}), ...(sendApprovedDigests ? { approvedReferenceDigests: sendApprovedDigests } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, inFlight.callAbort.signal, onPartial);
             let detachedOnStop = false;
             const raceSignal = abort!.signal;
             const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
@@ -5030,7 +5063,7 @@ export function createGeneralImageTaskController(
         if (rejectLocalCandidate(candidate, requestRevision, false, undefined, attemptKind, claimed)) return;
         feedback = ''; continue;
       }
-      recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary);
+      recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary, null, view.intentRevision, dispatchedApprovedReferenceDigests);
       const repeated = view.candidates.find(entry => entry.id !== candidate.id
         && modelRejectedCandidates.has(entry.id)
         && entry.reviewRevision === view.intentRevision
@@ -5298,6 +5331,21 @@ export function createGeneralImageTaskController(
       if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.has(PREVIOUS_CANDIDATE_ID) || ids.has(GENERAL_IMAGE_CURRENT_ASSET_ID) || ids.has(GENERAL_IMAGE_REPAIR_ASSET_ID) || ids.has(GENERAL_IMAGE_CONTINUATION_PARENT_ID) || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1 || totalPixels + (source?.width ?? 0) * (source?.height ?? 0) > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000 || !Number.isSafeInteger(nextInput.maxModelCostMicros) || nextInput.maxModelCostMicros < 0 || nextInput.maxModelCostMicros > 100_000_000) {
         set({ phase: 'failed', terminalReason: 'internal', error: 'The submitted task has invalid assets, source binding, or limits.' }); return;
       }
+      if (nextInput.approvedImageReferences !== undefined) {
+        const rawApproved = nextInput.approvedImageReferences;
+        const seenApproved = new Set<string>();
+        const validApproved = Array.isArray(rawApproved)
+          && rawApproved.length <= GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount
+          && rawApproved.every(entry => {
+            if (!entry || entry.disclosed !== true || typeof entry.assetId !== 'string' || typeof entry.purpose !== 'string' || !entry.purpose.trim() || entry.purpose.length > GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxPurposeCharacters || seenApproved.has(entry.assetId)) return false;
+            seenApproved.add(entry.assetId);
+            return nextInput.assets.some(asset => asset.id === entry.assetId && asset.role === 'reference');
+          });
+        if (!validApproved) {
+          set({ phase: 'failed', terminalReason: 'internal', error: 'The submitted reference photo disclosure is invalid.' });
+          return;
+        }
+      }
       const originalReferenceConsent = parseGeneralImageOriginalReferenceAdmission(nextInput.originalReferenceSharing);
       const startEpoch = ++epoch; const startAbort = new AbortController();
       const starting = { epoch: startEpoch, abort: startAbort, kind: 'start' as const };
@@ -5327,7 +5375,25 @@ export function createGeneralImageTaskController(
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
       humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      const preparedApprovedRefs: (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
+      for (const entry of nextInput.approvedImageReferences ?? []) {
+        const refAsset = nextInput.assets.find(asset => asset.id === entry.assetId && asset.role === 'reference');
+        const bounded = refAsset ? boundGeneralImageReferenceAsset(refAsset) : null;
+        if (!bounded) {
+          set({ phase: 'failed', terminalReason: 'internal', error: 'A reference photo could not be bounded for the image service.' });
+          return;
+        }
+        const pixelSha256 = await digestGeneralImagePixels(bounded);
+        if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
+        preparedApprovedRefs.push(Object.freeze({
+          asset: detachAsset(bounded),
+          purpose: entry.purpose.trim(),
+          disclosed: true as const,
+          pixelSha256,
+        }));
+      }
       originalReferenceTask = null; originalReferenceSharing = null;
+      taskApprovedReferences = Object.freeze(preparedApprovedRefs);
       const nextTaskId = makeTaskId();
       const nextAssignmentId = input.assignmentId ?? makeTaskId();
       const reusingCurrentAssignment = input.assignmentId !== undefined && view.assignmentId === input.assignmentId;

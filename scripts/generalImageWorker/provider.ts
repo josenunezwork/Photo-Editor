@@ -420,7 +420,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
 
   async function editImages(request: GeneralImageServiceRequest, count: 1 | 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]> {
     if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
-    if (request.approvedReference !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
+    if (request.approvedReference !== undefined || request.approvedReferences !== undefined) throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
     if (overCapTasks.has(request.taskId)) throw new ImageServiceFailure('billing', 'notSent', 'The provider charged more than your cap. Further paid images are stopped for this run.', undefined, 'allowance-insufficient');
     const configuredCap = imageService.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');

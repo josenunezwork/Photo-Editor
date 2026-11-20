@@ -827,6 +827,11 @@ describe('general image provider backend', () => {
       source, mask: null, maxCostMicros: 250_000,
       approvedReference: { asset: refAsset, purpose: 'Match finish.', disclosed: true },
     }, signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    await expect(provider(fetcher, true).imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Edit.',
+      source, mask: null, maxCostMicros: 250_000,
+      approvedReferences: [{ asset: refAsset, purpose: 'Match finish.', disclosed: true }],
+    }, signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

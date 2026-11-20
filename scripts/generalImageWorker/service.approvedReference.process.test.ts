@@ -1,0 +1,242 @@
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageServiceRequest,
+} from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+
+const ORIGIN = 'http://127.0.0.1:38481';
+const TOKEN = 'a'.repeat(64);
+const descriptor = {
+  provider: 'gemini',
+  model: 'gemini-nano-banana-2.1',
+  maxCostMicrosPerCall: 1_500_000,
+  executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
+} as const;
+
+function solid(id: string, role: 'source' | 'mask' | 'reference', rgba: readonly [number, number, number, number]): GeneralImageAsset {
+  const bytes = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < bytes.length; i += 4) {
+    bytes[i] = rgba[0];
+    bytes[i + 1] = rgba[1];
+    bytes[i + 2] = rgba[2];
+    bytes[i + 3] = rgba[3];
+  }
+  return { id, name: `${id}.png`, role, ...encodeGeneralImagePixels(4, 4, bytes)! };
+}
+
+function sha256OfSolid(rgba: readonly [number, number, number, number]): string {
+  const bytes = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < bytes.length; i += 4) {
+    bytes[i] = rgba[0];
+    bytes[i + 1] = rgba[1];
+    bytes[i + 2] = rgba[2];
+    bytes[i + 3] = rgba[3];
+  }
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+const services: GeneralImageWorkerService[] = [];
+afterEach(async () => {
+  while (services.length) {
+    await services.pop()!.close();
+  }
+});
+
+describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 0164)', () => {
+  it('forwards disclosed approvedReference with verified digest through service -> backend and refuses undisclosed or tampered digests fail-closed', async () => {
+    const source = solid('source', 'source', [80, 80, 80, 255]);
+    const maskBytes = new Uint8Array(4 * 4 * 4);
+    for (let i = 0; i < 8; i += 1) {
+      maskBytes[i * 4] = 255;
+      maskBytes[i * 4 + 1] = 255;
+      maskBytes[i * 4 + 2] = 255;
+      maskBytes[i * 4 + 3] = 255;
+    }
+    const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(4, 4, maskBytes)! };
+    const refRgba: readonly [number, number, number, number] = [25, 50, 75, 255];
+    const refAsset = solid('ref-locker', 'reference', refRgba);
+    const refDigest = sha256OfSolid(refRgba);
+    const edited = solid('edited', 'source', [120, 120, 120, 255]);
+    const received: GeneralImageServiceRequest[] = [];
+
+    const backend: GeneralImageWorkerBackend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-approved-ref-svc',
+        runtime: 'ready',
+        provider: 'openai',
+        model: GENERAL_IMAGE_TEST_POLICY.routine.model,
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: descriptor,
+      })),
+      propose: vi.fn(async req => ({
+        ...generalImageTestTurn(req, {
+          kind: 'image-edit',
+          prompt: 'Make glass look real.',
+          sourceAssetId: 'source',
+          maskAssetId: 'mask',
+          explanation: 'Edit glass.',
+        }),
+        receipt: {
+          taskId: req.taskId,
+          intentEpoch: req.intentEpoch,
+          policyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+          route: req.routing.route,
+          model: GENERAL_IMAGE_TEST_POLICY[req.routing.route].model,
+          reservedMicros: GENERAL_IMAGE_TEST_POLICY[req.routing.route].maxCostMicrosPerCall,
+          usage: { inputTokens: 10, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 },
+        },
+      })),
+      imageEdit: vi.fn(async req => {
+        received.push(req);
+        return {
+          pixels: { width: edited.width, height: edited.height, rgbaBase64: edited.rgbaBase64 },
+          summary: 'Updated glass.',
+          measurements: {},
+          chargedMicros: descriptor.maxCostMicrosPerCall,
+          costStatus: 'upper-bound' as const,
+        };
+      }),
+    };
+    const runner: GeneralImageComputeRunner = {
+      available: async () => true,
+      experiment: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer();
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        if (!address || typeof address === 'string') return reject(new Error('Port unavailable.'));
+        probe.close(() => resolve(address.port));
+      });
+    });
+    const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: TOKEN, port });
+    services.push(service);
+    await service.listen();
+
+    const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: body === null ? 'GET' : 'POST',
+      headers: {
+        Origin: ORIGIN,
+        Authorization: `Bearer ${TOKEN}`,
+        ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === null ? null : JSON.stringify(body),
+    });
+
+    // Open a task grant via /v1/turn first.
+    const turnRes = await call('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-ref-1',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 1_500_000,
+      planAllowed: false,
+      goal: 'Make glass look real',
+      assets: [
+        { id: 'source', name: 'source.png', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+        { id: refAsset.id, name: refAsset.name, role: 'reference', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: false,
+      remainingExperiments: 4,
+      remainingInspections: 2,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService: descriptor,
+      maxImageCostMicros: 4_500_000,
+      requirements: [{ id: 'req-1', text: 'Make glass look real', status: 'open' }],
+      step: 1,
+    });
+    expect(turnRes.status).toBe(200);
+
+    // 1. Disclosed approvedReference with matching digest succeeds and reaches backend intact.
+    const okRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-ref-1',
+      intentEpoch: 0,
+      prompt: 'Make glass look real.',
+      source,
+      mask,
+      maskOrigin: 'person',
+      imageService: descriptor,
+      maxCostMicros: 1_500_000,
+      approvedReference: {
+        asset: refAsset,
+        purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+        disclosed: true,
+        pixelSha256: refDigest,
+      },
+      approvedReferenceDigests: [refDigest],
+    });
+    expect(okRes.status).toBe(200);
+    expect(received).toHaveLength(1);
+    expect(received[0]!.approvedReference?.disclosed).toBe(true);
+    expect(received[0]!.approvedReference?.asset.id).toBe(refAsset.id);
+    expect(received[0]!.approvedReferenceDigests).toEqual([refDigest]);
+
+    // 2. Undisclosed approvedReference (disclosed: false) fails closed before backend.imageEdit.
+    const undisclosedRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-ref-1',
+      intentEpoch: 0,
+      prompt: 'Make glass look real.',
+      source,
+      mask,
+      maskOrigin: 'person',
+      imageService: descriptor,
+      maxCostMicros: 1_500_000,
+      approvedReference: {
+        asset: refAsset,
+        purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+        disclosed: false,
+        pixelSha256: refDigest,
+      },
+      approvedReferenceDigests: [refDigest],
+    });
+    expect(undisclosedRes.status).toBe(409);
+    expect(received).toHaveLength(1);
+
+    // 3. Tampered digest fails closed on the worker before backend.imageEdit is called.
+    const wrongDigest = 'f'.repeat(64);
+    const tamperedRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-ref-1',
+      intentEpoch: 0,
+      prompt: 'Make glass look real.',
+      source,
+      mask,
+      maskOrigin: 'person',
+      imageService: descriptor,
+      maxCostMicros: 1_500_000,
+      approvedReference: {
+        asset: refAsset,
+        purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+        disclosed: true,
+        pixelSha256: wrongDigest,
+      },
+      approvedReferenceDigests: [wrongDigest],
+    });
+    expect(tamperedRes.status).toBe(422);
+    expect(await tamperedRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(received).toHaveLength(1);
+  });
+});

@@ -5,6 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
+import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';
 import { generalImageFlatFillIntentOf } from '@/lib/automation/generalImage/flatFillIntent';
 import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
@@ -2911,6 +2912,38 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || !grant.images || grant.imageBlocked || grant.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (child && (!await child.allowImage(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if(parsed.reference&&(!requestsOriginalReference||child||!grant.originalReferenceAdmission||parsed.method||(!parsed.workingInput&&!parsed.repairInput)||!options.backend.imageEditWithOriginalReference)){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent'},origin);return;}
+      const approvedRefs = approvedReferencesOf(parsed);
+      if (approvedRefs.length > 0) {
+        if (child || parsed.reference || parsed.method || parsed.workingInput || parsed.repairInput) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+          return;
+        }
+        for (let index = 0; index < approvedRefs.length; index += 1) {
+          const entry = approvedRefs[index]!;
+          if (entry.disclosed !== true || entry.asset.role !== 'reference') {
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+            return;
+          }
+          const refPixels = decodeGeneralImagePixels(entry.asset);
+          if (!refPixels) {
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+            return;
+          }
+          let actualDigest: string;
+          try {
+            actualDigest = createHash('sha256').update(refPixels).digest('hex');
+          } finally {
+            refPixels.fill(0);
+          }
+          if (
+            (entry.pixelSha256 !== undefined && entry.pixelSha256 !== actualDigest)
+            || (parsed.approvedReferenceDigests !== undefined && parsed.approvedReferenceDigests[index] !== actualDigest)
+          ) {
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+            return;
+          }
+        }
+      }
       if (!regionChainAllowsImage(grant.regionChain, parsed)) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin); return; }
       const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(parsed.mask ? [parsed.mask] : [])]);
       if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }

@@ -244,5 +244,34 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(bodyWithRef.input.some(item => item.text?.includes('read-only selected-reference evidence'))).toBe(true);
     const sentRef = await decodePngPixels(Buffer.from(bodyWithRef.input.filter(item => item.type === 'image')[2]!.data!, 'base64'));
     expect(Array.from(sentRef.data)).toEqual(Array.from(refBytes));
+
+    // 4. Multiple disclosed approvedReferences + matching digests attach every reference PNG; tampered digest fails closed before fetch.
+    const refBytes2 = Uint8Array.from([200, 180, 160, 255, 140, 120, 100, 255, 80, 60, 40, 255, 20, 10, 0, 255]);
+    const refAsset2: GeneralImageAsset = { ...encodeGeneralImagePixels(2, 2, refBytes2)!, id: 'ref-interior', name: 'Interior', role: 'reference' };
+    sent.length = 0;
+    await expect(adapter.imageEdit({
+      ...base,
+      imageService: identity,
+      approvedReferences: [
+        { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
+        { asset: refAsset2, purpose: 'Match locker interior lighting.', disclosed: true },
+      ],
+      approvedReferenceDigests: ['0'.repeat(64), '1'.repeat(64)],
+    }, signal())).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(sent).toHaveLength(0);
+
+    await adapter.imageEdit({
+      ...base,
+      imageService: identity,
+      approvedReferences: [
+        { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
+        { asset: refAsset2, purpose: 'Match locker interior lighting.', disclosed: true },
+      ],
+    }, signal());
+    expect(sent).toHaveLength(1);
+    const bodyWithTwoRefs = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
+    expect(bodyWithTwoRefs.input.filter(item => item.type === 'image')).toHaveLength(4);
+    const sentRef2 = await decodePngPixels(Buffer.from(bodyWithTwoRefs.input.filter(item => item.type === 'image')[3]!.data!, 'base64'));
+    expect(Array.from(sentRef2.data)).toEqual(Array.from(refBytes2));
   }, 20000);
 });

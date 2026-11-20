@@ -73,6 +73,7 @@ import {
 } from './generalImageProjectReferences';
 import {
   GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS,
+  GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
@@ -886,10 +887,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         : importedMask
           ? 'person'
           : undefined;
+      const approvedImageReferences = allowImageServices && imageServiceSupportsApprovedReferences(state.worker?.imageService)
+        ? taskAssets
+            .filter(asset => asset.role === 'reference' && approvedImageReferenceIds.has(asset.id))
+            .map(asset => Object.freeze({
+              assetId: asset.id,
+              purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+              disclosed: true as const,
+            }))
+        : [];
       const taskInput: GeneralImageTaskInput = {
         ...(retryAssignmentId ? { assignmentId: retryAssignmentId, assignmentAllowanceMicros: nextAllowance } : {}),
         candidateCount: requestedCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
+        ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
         ...(sourceCapture.canonicalRegionKey ? { canonicalRegionKey: sourceCapture.canonicalRegionKey } : {}),
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
         ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
