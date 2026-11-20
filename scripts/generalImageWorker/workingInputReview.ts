@@ -89,6 +89,40 @@ interface VerifiedPartialApplicationRecord {
   readonly current: () => boolean;
 }
 const verifiedPartialApplications = new WeakMap<GeneralImageModelRequest, VerifiedPartialApplicationRecord>();
+export interface OverlayPlateEvidence {
+  readonly platesRecovered: number;
+  readonly restoreApplied: boolean;
+  readonly hasDropShadow: boolean;
+  readonly plateRects: readonly GeneralImageInspectionRect[];
+}
+export interface RegisteredOutputOverlayPlates {
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly outputId: string | null;
+  readonly sourceSha256: string;
+  readonly candidatePixelDigest: string;
+  readonly width: number;
+  readonly height: number;
+  readonly evidence: OverlayPlateEvidence;
+}
+export interface VerifiedOverlayPlateReview {
+  readonly schema: 'overlay-plate-review-v1';
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly outputId: string | null;
+  readonly width: number;
+  readonly height: number;
+  readonly platesRecovered: number;
+  readonly restoreApplied: boolean;
+  readonly hasDropShadow: boolean;
+  readonly plateRects: readonly GeneralImageInspectionRect[];
+}
+interface VerifiedOverlayPlateRecord {
+  readonly context: VerifiedOverlayPlateReview;
+  readonly snapshot: ReadonlyMap<PropertyKey, ReviewProperty>;
+  readonly current: () => boolean;
+}
+const verifiedOverlayPlates = new WeakMap<GeneralImageModelRequest, VerifiedOverlayPlateRecord>();
 
 function resolvePartialApplicationFindings(
   diagnostics: PartialApplicationDiagnostics,
@@ -197,6 +231,35 @@ export function bindVerifiedPartialApplicationReview(request: GeneralImageModelR
 
 export function getVerifiedPartialApplicationReview(request: GeneralImageModelRequest): VerifiedPartialApplicationReview | null {
   const record = verifiedPartialApplications.get(request);
+  return record && record.current() && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
+}
+export function bindVerifiedOverlayPlateReview(request: GeneralImageModelRequest, record: RegisteredOutputOverlayPlates, isCurrent: () => boolean): boolean {
+  try {
+    if (!isCurrent() || request.role !== 'critic' || !request.shareEvidence
+      || record.taskId !== request.taskId || record.intentEpoch !== request.intentEpoch
+      || record.width < 1 || record.height < 1 || record.evidence.plateRects.length === 0) return false;
+    if (request.qualityEvidence && (request.qualityEvidence.sourceWidth !== record.width || request.qualityEvidence.sourceHeight !== record.height || request.qualityEvidence.candidateSha256 !== record.candidatePixelDigest)) return false;
+    const context: VerifiedOverlayPlateReview = JSON.parse(canonicalStableJson({
+      schema: 'overlay-plate-review-v1',
+      taskId: record.taskId,
+      intentEpoch: record.intentEpoch,
+      outputId: record.outputId,
+      width: record.width,
+      height: record.height,
+      platesRecovered: record.evidence.platesRecovered,
+      restoreApplied: record.evidence.restoreApplied,
+      hasDropShadow: record.evidence.hasDropShadow,
+      plateRects: record.evidence.plateRects,
+    }, { maxDepth: 8, maxNodes: 500, maxStringCodeUnits: 16_384, maxUtf8Bytes: 16_384 }));
+    freezeReviewGraph(context);
+    freezeReviewGraph(request);
+    if (!isCurrent()) return false;
+    verifiedOverlayPlates.set(request, { context, snapshot: reviewSnapshot(request), current: isCurrent });
+    return true;
+  } catch { return false; }
+}
+export function getVerifiedOverlayPlateReview(request: GeneralImageModelRequest): VerifiedOverlayPlateReview | null {
+  const record = verifiedOverlayPlates.get(request);
   return record && record.current() && matchesReviewSnapshot(request, record.snapshot, false) ? record.context : null;
 }
 /** Only retained output observations matching reconstructed native pixels enter critic metadata. */
@@ -319,6 +382,11 @@ export function copyVerifiedContinuationReview(from: GeneralImageModelRequest, t
   if (partial && getVerifiedPartialApplicationReview(from) && matchesReviewSnapshot(to, partial.snapshot, true)) {
     freezeReviewGraph(to);
     verifiedPartialApplications.set(to, { context: partial.context, snapshot: reviewSnapshot(to), current: partial.current });
+  }
+  const overlayPlates = verifiedOverlayPlates.get(from);
+  if (overlayPlates && getVerifiedOverlayPlateReview(from) && matchesReviewSnapshot(to, overlayPlates.snapshot, true)) {
+    freezeReviewGraph(to);
+    verifiedOverlayPlates.set(to, { context: overlayPlates.context, snapshot: reviewSnapshot(to), current: overlayPlates.current });
   }
 }
 
