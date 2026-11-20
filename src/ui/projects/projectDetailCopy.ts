@@ -4,12 +4,17 @@ import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
-  check: 'Check',
+  check: 'Check Set…',
+  checkTooltip: 'Spot photos whose background, size, or framing stand out',
   catalogueCheck: 'Catalogue Check',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  addFiles: 'Add Files…',
+  addFilesName: 'Add Files',
+  addFolder: 'Add Folder…',
+  addFolderName: 'Add Folder',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
   backupProject: 'Back Up Project (.gimpshop)…',

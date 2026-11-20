@@ -38,7 +38,7 @@ const CAPTURE_OPTIONS = [
   { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
   { value: 'unknown', label: COPY.unknownCapture },
 ];
-const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-control bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const BUTTON_CLASS = 'focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 interface ProjectPhotoFilterBarProps {
@@ -69,6 +69,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   const dateErrorId = useId();
   const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
+  const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
+    || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
@@ -150,7 +152,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             </div>
             <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
             <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
-            <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} />
+            {showSourceFields ? <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} /> : null}
           </div>
         </div>
       </div>

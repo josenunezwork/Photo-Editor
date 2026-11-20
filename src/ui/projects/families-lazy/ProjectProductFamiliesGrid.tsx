@@ -584,7 +584,7 @@ export function ProjectProductFamiliesGrid({
                   className={MENU_ITEM_CLASS}
                   onSelect={() => { renameTargetRef.current = photo; }}
                 >
-                  {PROJECT_GRID_COPY.rename}
+                  {PROJECT_GRID_COPY.renameOne}
                 </DropdownMenu.Item>
                 {hasGroupingItems ? (
                   <>

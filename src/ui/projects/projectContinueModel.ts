@@ -1,6 +1,17 @@
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectOpenSessionTarget } from './projectOpenSessionModel';
 
+export function hasProjectContinueHistory(
+  project: LibraryProject,
+  sessions: ReadonlyMap<string, readonly ProjectOpenSessionTarget[]>,
+): boolean {
+  return Boolean(
+    project.editingSession?.documentIds.length
+    || sessions.size > 0
+    || project.documents.some(ref => typeof ref.lastOpenedAt === 'number'),
+  );
+}
+
 export function projectContinueTarget(project: LibraryProject, sessions: ReadonlyMap<string, readonly ProjectOpenSessionTarget[]>): ProjectOpenSessionTarget | undefined {
   const targets = [...sessions.values()].flat();
   return targets.find(target => target.current)
