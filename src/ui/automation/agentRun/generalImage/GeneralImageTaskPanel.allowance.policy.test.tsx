@@ -8,6 +8,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCapture, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { ENGINE_IMAGE_RECEIPT_STORAGE_KEY, recordImageServiceReceipts } from './generalImageEstimate';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -116,6 +117,7 @@ describe('image-service allowance and hold policy', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }));
     const input = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
     expect(input.value).toBe('2');
+    expect(input.min).toBe('1.5');
     expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports\./)).toBeTruthy();
     expect(screen.queryByText(/so far/)).toBeNull();
     expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false);
@@ -179,5 +181,49 @@ describe('image-service allowance and hold policy', () => {
     expect(screen.getByText('$0.218 left of $2.00; one image needs $1.50 held.')).toBeTruthy();
     const continueButton = screen.getByRole('button', { name: COPY.continueAssignment });
     expect(continueButton).toHaveProperty('disabled', true);
+  });
+
+  it('blocks Send on the Send card when a remembered allowance is below the service hold and offers a one-click raise fix', async () => {
+    generalImageSessionSetup.set({
+      pairingAddress: 'http://127.0.0.1:48732#token',
+      sharePreviews: true,
+      maxModelCostMicros: 1_500_000,
+      pace: 'until-accepted',
+      allowImageServices: true,
+      maxImageCostMicros: 1_000_000,
+      imageServiceName: 'gemini / gemini-nano-banana-2.1',
+    });
+    const task = makeController();
+    render(
+      <GeneralImageTaskPanel
+        initialGoal="Make what you see through the locker glass look real."
+        express
+        onClose={vi.fn()}
+        pairWorker={vi.fn(async () => ({ controller: task.controller, status: geminiWorker }))}
+        readAsset={vi.fn(async () => null)}
+        captureCurrentPhoto={vi.fn(async () => captureFixture)}
+      />,
+    );
+
+    const input = await screen.findByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
+    expect(input.value).toBe('1');
+    expect(input.min).toBe('1.5');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    const sendWithPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
+    const sendWithoutPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithoutPhoto }) as HTMLButtonElement;
+    expect(sendWithPhoto.disabled).toBe(true);
+    expect(sendWithoutPhoto.disabled).toBe(true);
+    expect(screen.getByText(SEND_COPY.rememberedAllowanceTooLow('$1.00', '$1.50'))).toBeTruthy();
+
+    fireEvent.click(sendWithPhoto);
+    expect(task.controller.start).not.toHaveBeenCalled();
+
+    // Clicking the card's fix button raises the allowance to the $1.50 hold and unblocks both Send buttons.
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.raiseLimitTo('$1.50') }));
+    expect(input.value).toBe('1.5');
+    expect(sendWithPhoto.disabled).toBe(false);
+    expect(sendWithoutPhoto.disabled).toBe(false);
+    expect(screen.queryByText(SEND_COPY.rememberedAllowanceTooLow('$1.00', '$1.50'))).toBeNull();
   });
 });

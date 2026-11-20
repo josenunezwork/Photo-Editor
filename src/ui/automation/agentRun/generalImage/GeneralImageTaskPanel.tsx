@@ -861,7 +861,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
-    if (launching || loadingAsset || starting || pairing || !state.controller) return;
+    if (launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(candidateCount) !== null) return;
     setSharePreviews(share);
     setError(null);
     launchStep.current = 'capture';
@@ -1098,8 +1098,21 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     return () => window.clearTimeout(timer);
   }, [cardActive, previewPhoto]);
   const settingUp = !state.view?.taskId && !expressActive;
-  // The card's send buttons capture the photo themselves, so only other reasons hold them back.
-  const cardBlockedReason = startDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startDisabledReason === COPY.noSource || startDisabledReason === COPY.preparingTask || startDisabledReason === COPY.unavailable ? null : startDisabledReason;
+  // The card's send buttons capture the photo themselves, so only other reasons hold them back; image-allowance
+  // shortfalls are rendered inside the card's own fix section so the reason is not repeated twice.
+  const cardNonImageAllowanceBlockedReason = allowImageServices && ledgerUnreadableReason
+    ? ledgerUnreadableReason
+    : startNonAllowanceDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startNonAllowanceDisabledReason === COPY.noSource || startNonAllowanceDisabledReason === COPY.preparingTask || startNonAllowanceDisabledReason === COPY.unavailable
+      ? null
+      : startNonAllowanceDisabledReason;
+  const cardRequiredImageHoldMicros = allowImageServices && imageService ? candidateCount * imageService.maxCostMicrosPerCall : 0;
+  const cardRememberedAllowanceBelowHold = Boolean(
+    expressSetup?.allowImageServices
+    && allowImageServices
+    && imageService
+    && maxCostMicros === expressSetup.maxImageCostMicros
+    && maxCostMicros < cardRequiredImageHoldMicros,
+  );
   function changePairingAddress(text: string) {
     pairingRequest.current?.abort();
     revokeCapture();
@@ -1217,8 +1230,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const taskError = state.error ?? view?.error ?? null;
   function changeAllowImageServices(allowed: boolean) {
     setAllowImageServices(allowed);
-    if (allowed && maxCostMicros === 0) {
-      setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, state.worker?.imageService?.maxCostMicrosPerCall ?? 0));
+    if (allowed) {
+      const minHold = state.worker?.imageService?.maxCostMicrosPerCall ?? 0;
+      if (maxCostMicros === 0 || (minHold > 0 && maxCostMicros < minHold)) {
+        setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, minHold));
+      }
     }
   }
   const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
@@ -1334,7 +1350,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               id={`${id}-assignment-allowance`}
               className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
               type="number"
-              min="0"
+              min={imageService ? String(imageService.maxCostMicrosPerCall / 1_000_000) : '0'}
               max="100"
               step="0.01"
               value={assignmentAllowanceInput ?? String((effectiveAllowance ?? maxCostMicros) / 1_000_000)}
@@ -1382,6 +1398,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}
             onMaxImageCostMicrosChange={setMaxCostMicros}
+            requiredImageHoldMicros={cardRequiredImageHoldMicros}
+            rememberedAllowance={cardRememberedAllowanceBelowHold}
             typicalImageMicros={typicalImageMicros}
             imageCostDisclosure={costDisclosure}
             paidHoldSummary={sendCardHoldSummary}
@@ -1391,7 +1409,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               beginAskAreaPendingRequest({ key: 'engine-send-area', text: goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
               setAskAreaToolMode(mode);
             }) : undefined}
-            sending={launching || starting || loadingAsset} blockedReason={cardBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
+            sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive ? <GeneralImageSetup {...setupProps} mode="edit" requestFromAsk={requestFromAskShown && !collectionHandoff && initialGoal.trim() !== ''} addressOpen={revealAddress || initialPairingAddress !== ''} pace={pace} locked={starting} /> : null}
           {settingUp && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {/* The one closed disclosure for the other routes; it does not follow the remembered task Details choice. */}

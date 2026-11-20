@@ -70,6 +70,10 @@ export interface GeneralImageSendCardProps {
   readonly onAllowImageServicesChange?: (allowed: boolean) => void;
   readonly maxImageCostMicros?: number;
   readonly onMaxImageCostMicrosChange?: (micros: number) => void;
+  /** Minimum image hold required before sending (per-image hold × selected options); defaults to the worker's per-image hold. */
+  readonly requiredImageHoldMicros?: number;
+  /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
+  readonly rememberedAllowance?: boolean;
   /** Median settled per-image charge from this device's own receipts for the paired service, or null when none exist yet. */
   readonly typicalImageMicros?: number | null;
   readonly imageCostDisclosure?: string | null;
@@ -95,7 +99,7 @@ export interface GeneralImageSendCardProps {
  * press that captures the photo shown here (ADR 0091). What Start discloses (ADR 0092) is in the card or under its
  * What Is Shared, in the form's own sentences; the full form is one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, typicalImageMicros = null, imageCostDisclosure = null, imageServiceDisclosure = null, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, onAdjustArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, imageCostDisclosure = null, imageServiceDisclosure = null, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, onAdjustArea, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
   const modelMissing = worker !== null && !worker.providerReady;
@@ -105,7 +109,12 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const typicalAmount = typicalImageMicros !== null && Number.isSafeInteger(typicalImageMicros) && typicalImageMicros > 0
     ? generalImageMoney(typicalImageMicros)
     : null;
-  const disabled = !connected || sending || blockedReason !== null;
+  const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
+  const effectiveRequiredHoldMicros = allowImageServices && service
+    ? Math.max(minSingleImageHoldMicros, requiredImageHoldMicros ?? minSingleImageHoldMicros)
+    : 0;
+  const allowanceTooLow = Boolean(allowImageServices && service && effectiveRequiredHoldMicros > 0 && maxImageCostMicros < effectiveRequiredHoldMicros);
+  const disabled = !connected || sending || blockedReason !== null || allowanceTooLow;
   const estimate = engineEstimate(worker);
   const routing = generalImageRoutingSummary(worker);
   const resolvedRegionSummary = regionData?.summary ?? regionSummary;
@@ -150,9 +159,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <input
             id={`${id}-image-cost`}
             aria-describedby={imageCostDisclosure ? `${id}-image-cost-disclosure` : undefined}
+            aria-invalid={allowanceTooLow || undefined}
             className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary"
             type="number"
-            min={String(service.maxCostMicrosPerCall / 1_000_000)}
+            min={String(minSingleImageHoldMicros / 1_000_000)}
             max="100"
             step="0.01"
             value={maxImageCostMicros / 1_000_000}
@@ -161,6 +171,12 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           />
         </label>
         {imageCostDisclosure ? <span id={`${id}-image-cost-disclosure`} className="text-[11px] leading-4 text-secondary">{imageCostDisclosure}</span> : null}
+        {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+          <p>{rememberedAllowance
+            ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
+            : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
+          {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{SETUP_COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
+        </div> : null}
       </div> : null}
     </div> : null}
     {imageServiceDisclosure && !service ? <p className="text-[12px] leading-5 text-primary">{imageServiceDisclosure}</p> : null}

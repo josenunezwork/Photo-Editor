@@ -61,6 +61,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   imageServiceConsent: 'Let the Image Service Edit This Photo',
   imageServiceConsentMeaning: (service: string) => `The photo itself is sent to the image service ${service}, and image requests reserve part of the limit below. The provider’s final charge could exceed the reservation; you’ll be told.`,
   maximumCost: 'Image-service reservation limit',
+  raiseLimitTo: (minimum: string) => `Raise Limit to ${minimum}`,
   maximumModelCost: 'Spending limit (USD)',
   modelCostMeaning: 'Shared by planning, review and repair across this request and its follow-ups. Amounts set aside are upper estimates; your provider determines the final charge.',
   modelAllowance: (amount: string) => `Spending limit: ${amount}`,

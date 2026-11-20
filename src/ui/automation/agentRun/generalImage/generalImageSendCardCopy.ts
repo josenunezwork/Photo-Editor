@@ -21,6 +21,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     typicalAmount
       ? `Sends the marked area of this photo to ${service}. Usually about ${typicalAmount} an image; up to ${holdAmount} is held per image until the service reports the cost.`
       : `Sends the marked area of this photo to ${service}. Up to ${holdAmount} is held per image until the service reports the cost.`,
+  rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
+  allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send, and Let It See the Photo',
   sendWithPhotoMeaning: (provider: string) => `Results are much better when the model can see the photo. This also sends previews of it to ${provider}.`,
   providerFallback: 'the model provider',
