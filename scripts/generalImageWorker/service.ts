@@ -94,6 +94,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
+import { GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
@@ -2951,8 +2952,27 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       const inputRegistry=grant.working;
+      // ADR 0163 Rule 3: any engine-derived repair mask/rects must have dilated people (default 4 px) subtracted before dispatch.
+      const repairNeedsPersonCheck = parsed.repairInput !== undefined
+        && !child
+        && inputRegistry !== null
+        && (parsed.mask === null || maskOrigin !== 'person')
+        && (parsed.repairInput.footprint.kind !== 'task-permission' || parsed.mask !== null);
+      let repairPersonMasks: readonly Uint8Array[] | null = null;
+      if (repairNeedsPersonCheck) {
+        const repairSource = registry.sourceAsset();
+        const repairSourceSha = sourceDigest(repairSource);
+        const detection: PersonDetectionOutcome = repairSourceSha
+          ? await queryTaskPersonMasks(grant, repairSource, repairSourceSha, controller.signal)
+          : { ok: false, reason: 'invalid-response' };
+        if (!detection.ok) {
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'people-check-failed' }, origin);
+          return;
+        }
+        repairPersonMasks = detection.masks;
+      }
       const currentInput=parsed.workingInput&&!child&&inputRegistry?await inputRegistry.consume(parsed,controller.signal):null;
-      const repairInput=parsed.repairInput&&!child&&inputRegistry?await inputRegistry.consumeRepair(parsed,controller.signal):null;
+      const repairInput=parsed.repairInput&&!child&&inputRegistry?await inputRegistry.consumeRepair(parsed,controller.signal, repairPersonMasks ? { masks: repairPersonMasks, marginPx: GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX } : undefined):null;
       const consumedInput=repairInput??currentInput,currentPixels=consumedInput?.pixels??null;
       let effectiveMask: GeneralImagePixels | null = repairInput ? repairInput.effectiveMask : preDispatchMask;
       if (repairInput && effectiveMask !== null && finalizedMask !== null && finalizedMask !== parsed.mask) {
@@ -2971,7 +2991,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
       const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null};
+      const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
+      const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
+        ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
+        : imageRequest.targetRects;
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;

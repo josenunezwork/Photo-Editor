@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope } from './findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
@@ -201,5 +201,137 @@ describe('finding-scoped repair footprint', () => {
       height: H,
     });
     expect(nonComposite).toEqual([partialBox]);
+  });
+
+  it('warehouse-lockers-composite: expanded seam rects and finding-scoped repair mask never overlap a detected person plus default 4 px margin', () => {
+    // Recorded 1376x695 working geometry from warehouse-lockers-composite:
+    // locker bank spans x=0..836 with sloped base from y=694 (left) up to y=568 (x=836);
+    // left worker's trousers and shoe occupy x=832..966, y=460..658 immediately to the right of the bank.
+    const W = 1376, H = 695;
+    expect(GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX).toBe(4);
+
+    const lockersAlpha = new Uint8Array(W * H);
+    const floorAlpha = new Uint8Array(W * H);
+    const personAlpha = new Uint8Array(W * H);
+
+    // Worker silhouette: trousers x=834..961 (y=460..579), legs/shoe x=855..966 (y=580..625), shoe toe x=837..965 (y=620..658).
+    for (let y = 460; y <= 658; y += 1) {
+      const xStart = y < 580 ? 833 : y < 616 ? 855 : y <= 638 ? 837 : 920;
+      const xEnd = y < 580 ? 961 : 966;
+      const row = y * W;
+      for (let x = xStart; x <= xEnd; x += 1) personAlpha[row + x] = 255;
+    }
+
+    // Locker bank (people subtracted as SAM region_1_3 does) + floor (region_2_4, people subtracted).
+    for (let x = 0; x <= 836; x += 1) {
+      const top = Math.round(63 + (x / 836) * 45);
+      const bot = Math.min(H - 1, Math.round(702 - 0.16 * x));
+      for (let y = top; y <= bot; y += 1) {
+        if (!personAlpha[y * W + x]) lockersAlpha[y * W + x] = 255;
+      }
+      if (bot + 2 < H) {
+        for (let y = bot + 2; y < H; y += 1) {
+          if (!personAlpha[y * W + x]) floorAlpha[y * W + x] = 255;
+        }
+      }
+    }
+    for (let x = 837; x < W; x += 1) {
+      for (let y = 555; y < H; y += 1) {
+        if (!personAlpha[y * W + x]) floorAlpha[y * W + x] = 255;
+      }
+    }
+
+    // Dilated person mask at default 4 px margin (the forbidden zone).
+    const full = new Uint8Array(W * H).fill(255);
+    const allowedMask = subtractDilatedPersonMasks(full, [personAlpha], W, H);
+    const dilatedPerson = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i += 1) if (!allowedMask[i]) dilatedPerson[i] = 255;
+
+    const toRegion = (id: string, alphaBytes: Uint8Array, bounds: GeneralImageInspectionRect): GeneralImageRegionResource => ({
+      id, taskId: 't2-real', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
+      width: W, height: H, version: 1, bounds, coverage: alphaBytes.filter(Boolean).length / (W * H),
+      parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64),
+      score: 0.85, scoreKind: 'predicted-iou', alpha8Base64: Buffer.from(alphaBytes).toString('base64'),
+    });
+    const lockersRegion = toRegion('region_1_3', lockersAlpha, { x: 0, y: 63, width: 837, height: 632 });
+    const floorRegion = toRegion('region_2_4', floorAlpha, { x: 0, y: 555, width: W, height: H - 555 });
+
+    // Partial seam finding on the right half of the locker base (triggers 3-slice composite seam expansion).
+    const partialBox: GeneralImageInspectionRect = { x: 560, y: 540, width: 270, height: 90 };
+    const contactFinding: GeneralImageQualityFinding = {
+      requirementId: 'req-1', viewIds: ['quality-view-0', 'quality-view-1'],
+      bbox: { x: partialBox.x / W, y: partialBox.y / H, width: partialBox.width / W, height: partialBox.height / H },
+      category: 'contact', sourceObservation: 'Base meets floor', candidateObservation: 'Base still lacks floor contact shadow',
+      origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
+    };
+
+    // Without personMasks, the raw rightmost expanded seam rect overflows onto x=837..861 (worker's trousers/shoe).
+    const rawExpanded = expandCompositeGroundingFindingBoxes({
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.',
+      findings: [contactFinding],
+      citedBoxes: [partialBox],
+      regions: [floorRegion, lockersRegion],
+      width: W,
+      height: H,
+    });
+    expect(Math.max(...rawExpanded.map(box => box.x + box.width))).toBeGreaterThan(840);
+
+    // With personMasks (default 4 px margin), zero pixels of any expanded seam rect overlap the dilated person mask.
+    const safeExpanded = expandCompositeGroundingFindingBoxes({
+      goal: 'The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.',
+      findings: [contactFinding],
+      citedBoxes: [partialBox],
+      regions: [floorRegion, lockersRegion],
+      personMasks: [personAlpha],
+      width: W,
+      height: H,
+    });
+    expect(safeExpanded.length).toBeGreaterThanOrEqual(2);
+    for (const box of safeExpanded) {
+      let rectOverlap = 0;
+      for (let y = box.y; y < box.y + box.height; y += 1) {
+        const row = y * W;
+        for (let x = box.x; x < box.x + box.width; x += 1) {
+          if (dilatedPerson[row + x]) rectOverlap += 1;
+        }
+      }
+      expect(rectOverlap, `expanded seam rect ${JSON.stringify(box)} must not overlap dilated person`).toBe(0);
+    }
+    // Full left-to-right seam up to 4 px clear of the worker stays covered.
+    expect(Math.min(...safeExpanded.map(box => box.x))).toBe(0);
+    expect(Math.max(...safeExpanded.map(box => box.x + box.width))).toBeGreaterThanOrEqual(820);
+
+    // Even when passed unclipped rects (e.g. from a client without person masks), deriveGeneralImageFindingScopedMask
+    // with personMasks subtracts person ⊕ 4 px from the dilated base so 0 person/margin pixels are editable.
+    const baseRgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i += 1) if (lockersAlpha[i] || floorAlpha[i]) baseRgba[i * 4 + 3] = 255;
+    const basePixels = encodeGeneralImagePixels(W, H, baseRgba)!;
+    const derivedSafe = deriveGeneralImageFindingScopedMask({
+      base: basePixels,
+      permission: null,
+      citedBoxes: rawExpanded,
+      outwardPx: 12,
+      width: W,
+      height: H,
+      personMasks: [personAlpha],
+    })!;
+    expect(derivedSafe).not.toBeNull();
+    const derivedRgba = decodeGeneralImagePixels(derivedSafe)!;
+    let maskPersonOverlap = 0;
+    let editableSeamPixels = 0;
+    for (let i = 0; i < W * H; i += 1) {
+      const a = derivedRgba[i * 4 + 3]!;
+      if (a > 0) {
+        editableSeamPixels += 1;
+        if (dilatedPerson[i]) maskPersonOverlap += 1;
+      }
+    }
+    expect(editableSeamPixels).toBeGreaterThan(20_000);
+    expect(maskPersonOverlap).toBe(0);
+
+    // trimRectsOutsidePersonMasks also trims arbitrary expanded rects cleanly at a custom margin (6 px).
+    const trimmed6 = trimRectsOutsidePersonMasks([{ x: 550, y: 479, width: 311, height: 200 }], [personAlpha], W, H, 6);
+    expect(trimmed6.length).toBe(1);
+    expect(trimmed6[0]!.x + trimmed6[0]!.width).toBeLessThanOrEqual(827);
   });
 });

@@ -15,7 +15,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
-import { createGeneralImagePreview, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageAsset, parseGeneralImageAssets, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePixels } from '@/lib/automation/generalImage/protocol';
 import { digestGeneralImageWorkingScope, parseGeneralImageWorkingActivationRequest, parseGeneralImageWorkingReviewBinding, parseGeneralImageWorkingServiceInput } from '@/lib/automation/generalImage/workingInputProtocol';
 import { parseGeneralImageNativeAdjustmentBaseRequest, parseGeneralImageNativeAdjustmentBaseConsumeRequest } from '@/lib/automation/generalImage/nativeAdjustmentStepProtocol';
@@ -29,7 +29,12 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, generalImageModelCallCap,
 import { prepareGeneralImageModelContract } from './modelContract';
 import { reconstructWorkingInputReview, getVerifiedContinuationReview, bindVerifiedMaskCoverageReview, bindVerifiedPartialApplicationReview, bindVerifiedOverlayPlateReview, type OverlayPlateEvidence, type RegisteredOutputOverlayPlates, type RegisteredOutputPartialApplication, type VerifiedWorkingInputParent } from './workingInputReview';
 import { verifyWorkingImagePreservation } from './workingImagePreservation';
-import { deriveGeneralImageFindingScopedMask } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, subtractDilatedPersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
+
+export interface WorkingInputRepairPersonExclusion {
+  readonly masks: readonly Uint8Array[];
+  readonly marginPx?: number;
+}
 
 export interface WorkingInputRegistryOptions {
   /** The task's effective model-call cap; absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
@@ -485,7 +490,7 @@ export class WorkingInputRegistry {
     this.#repairActivations.set(activation.activationId, activation); this.#activeRepair = activation; return activation;
   }
 
-  async consumeRepair(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<ConsumedRepairInput | null> {
+  async consumeRepair(request: GeneralImageServiceRequest, signal: AbortSignal, personExclusion?: WorkingInputRepairPersonExclusion): Promise<ConsumedRepairInput | null> {
     const input = request.repairInput ? parseGeneralImageRepairServiceInput(request.repairInput) : null;
     const activation = input ? this.#repairActivations.get(input.activationId) : null;
     const scope = this.#scope, generation = this.#generation;
@@ -496,13 +501,15 @@ export class WorkingInputRegistry {
     const inheritedBase = parentOutput && this.#repairBase.has(parentOutput) ? { sha256: this.#repairBase.get(parentOutput) as string | null } : null;
     let effectiveMask: GeneralImagePixels | null, scopedBase: GeneralImagePixels | null = null, expectedBase: string | null = null;
     const footprint = input.footprint, scoped = footprint.kind === 'finding-scoped' ? footprint : null;
+    const excludePeople = personExclusion && personExclusion.masks.length > 0 ? personExclusion : null;
+    const personMarginPx = excludePeople?.marginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
     if (footprint.kind === 'finding-scoped') {
-      // The client names the base and boxes; the narrowed mask is always recomputed here.
+      // The client names the base and boxes; the narrowed mask is always recomputed here with dilated people subtracted.
       expectedBase = inheritedBase ? inheritedBase.sha256 : activation.effectiveMaskSha256;
       if (!parentOutput || scope.width * scope.height * (2 + (this.#mask ? 1 : 0) + (footprint.base.kind === 'retained-mask' ? 1 : 0)) > GENERAL_IMAGE_LIMITS.maxTotalPixels) return null;
       if (footprint.base.kind === 'task-permission') { if (expectedBase !== scope.protectionMaskSha256) return null; }
       else { scopedBase = footprint.base.pixels; if (!this.#withinPermission(scopedBase)) return null; }
-      effectiveMask = deriveGeneralImageFindingScopedMask({ base: scopedBase, permission: this.#mask, citedBoxes: footprint.boxes, outwardPx: footprint.outwardPx, width: this.#source.width, height: this.#source.height });
+      effectiveMask = deriveGeneralImageFindingScopedMask({ base: scopedBase, permission: this.#mask, citedBoxes: footprint.boxes, outwardPx: footprint.outwardPx, width: this.#source.width, height: this.#source.height, ...(excludePeople ? { personMasks: excludePeople.masks, personMarginPx } : {}) });
       if (!effectiveMask) return null;
     } else if (footprint.kind === 'task-permission') {
       if (activation.effectiveMaskSha256 !== scope.protectionMaskSha256) return null;
@@ -514,12 +521,39 @@ export class WorkingInputRegistry {
     if (!verifyWorkingImagePreservation(this.#source, input.pixels, input.pixels, this.#mask, effectiveMask)) return null;
     const [identity, maskIdentity, baseIdentity] = await Promise.all([identities(input.pixels), effectiveMask ? identities(effectiveMask) : null, scopedBase ? identities(scopedBase) : null]);
     if (scoped && (!maskIdentity || scopedBase && baseIdentity?.pixels !== expectedBase) || !scoped && (maskIdentity?.pixels ?? null) !== activation.effectiveMaskSha256) return null;
+    let finalMask = effectiveMask;
+    let finalMaskSha256 = scoped ? maskIdentity!.pixels : activation.effectiveMaskSha256;
+    if (!scoped && finalMask && excludePeople) {
+      const decoded = decodeGeneralImagePixels(finalMask);
+      if (!decoded) return null;
+      const pixelCount = finalMask.width * finalMask.height;
+      const rawAlpha = new Uint8Array(pixelCount);
+      for (let i = 0; i < pixelCount; i += 1) rawAlpha[i] = decoded[i * 4 + 3]!;
+      const subtracted = subtractDilatedPersonMasks(rawAlpha, excludePeople.masks, finalMask.width, finalMask.height, personMarginPx, true);
+      let any = false;
+      let changed = false;
+      for (let i = 0; i < pixelCount; i += 1) {
+        if (subtracted[i]! > 0) any = true;
+        if (subtracted[i]! !== rawAlpha[i]!) changed = true;
+      }
+      if (!any) { decoded.fill(0); rawAlpha.fill(0); subtracted.fill(0); return null; }
+      if (changed) {
+        for (let i = 0; i < pixelCount; i += 1) decoded[i * 4 + 3] = subtracted[i]!;
+        const encoded = encodeGeneralImagePixels(finalMask.width, finalMask.height, decoded);
+        if (!encoded) { decoded.fill(0); rawAlpha.fill(0); subtracted.fill(0); return null; }
+        finalMask = encoded;
+        const nextIdentity = await identities(finalMask);
+        if (!nextIdentity) { decoded.fill(0); rawAlpha.fill(0); subtracted.fill(0); return null; }
+        finalMaskSha256 = nextIdentity.pixels;
+      }
+      decoded.fill(0); rawAlpha.fill(0); subtracted.fill(0);
+    }
     if (!identity || identity.pixels !== activation.candidatePixelDigest || identity.png !== activation.candidatePngDigest || input.pixels.width !== scope.width || input.pixels.height !== scope.height || !this.#live(scope.intentEpoch, generation, signal) || this.#repairActivations.get(activation.activationId) !== activation || this.#activeRepair !== activation || this.#repairReviews.get(activation.reviseReviewId) !== entry || !this.#currentRepair(entry.review)) return null;
     this.#repairActivations.delete(activation.activationId);
     const token = Object.freeze({ executionId: unique('execution') });
     const repairBase = scoped ? { repairBaseSha256: expectedBase } : inheritedBase ? { repairBaseSha256: inheritedBase.sha256 } : {};
-    this.#executions.set(token, Object.freeze({ purpose: 'reviewed-repair', outputId: activation.outputId, digest: activation.candidatePixelDigest, scopeDigest: activation.scopeDigest, selectionRevision: activation.selectionRevision, acceptedReviewId: null, reviseReviewId: activation.reviseReviewId, reviewSequence: activation.reviewSequence, effectiveMaskSha256: scoped ? maskIdentity!.pixels : activation.effectiveMaskSha256, ...repairBase }));
-    return Object.freeze({ pixels: Object.freeze(pixelData(input.pixels)), effectiveMask: effectiveMask ? Object.freeze(pixelData(effectiveMask)) : null, token });
+    this.#executions.set(token, Object.freeze({ purpose: 'reviewed-repair', outputId: activation.outputId, digest: activation.candidatePixelDigest, scopeDigest: activation.scopeDigest, selectionRevision: activation.selectionRevision, acceptedReviewId: null, reviseReviewId: activation.reviseReviewId, reviewSequence: activation.reviewSequence, effectiveMaskSha256: finalMaskSha256, ...repairBase }));
+    return Object.freeze({ pixels: Object.freeze(pixelData(input.pixels)), effectiveMask: finalMask ? Object.freeze(pixelData(finalMask)) : null, token });
   }
 
   /** Frame-sized support whose alpha never exceeds the original task permission. */

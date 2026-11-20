@@ -23,6 +23,9 @@ import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
 export const GENERAL_IMAGE_FINDING_SCOPE_LIMITS = /*#__PURE__*/ Object.freeze({ maxBoxes: 4, boxPadPx: 12, reachDilatePx: 6, minReach: 0.5, outwardPx: 6, maxOutwardPx: 20 });
 /** The wire bound for a payload radius; the policy itself never goes below `outwardPx`. */
 export const GENERAL_IMAGE_FINDING_SCOPE_MIN_OUTWARD_PX = 4;
+/** Default safety margin (px) dilated around detected people before subtracting them from expanded or derived repair areas. */
+export const GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX = 4;
+const PERSON_CLASS_OVERLAP_THRESHOLD = 0.8;
 
 export interface GeneralImageFindingScope {
   /** Source-pixel finding boxes in the order the payload carries them. */
@@ -84,6 +87,157 @@ function alphaOf(pixels: GeneralImagePixels, width: number, height: number): Uin
   return alpha;
 }
 
+function buildDilatedPersonMask(
+  personMasks: readonly Uint8Array[] | undefined,
+  width: number,
+  height: number,
+  marginPx = GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX,
+): Uint8Array | null {
+  if (!personMasks || personMasks.length === 0 || !int(width) || !int(height) || width < 1 || height < 1) return null;
+  const count = width * height;
+  const union = new Uint8Array(count);
+  let any = false;
+  for (const mask of personMasks) {
+    if (mask.length !== count) continue;
+    for (let i = 0; i < count; i += 1) {
+      if (mask[i]! > 0) { union[i] = 255; any = true; }
+    }
+  }
+  if (!any) return null;
+  const radius = Number.isFinite(marginPx) ? Math.max(0, Math.floor(marginPx)) : GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
+  if (radius === 0) return union;
+  const dilated = morph(union, width, height, radius, true);
+  union.fill(0);
+  return dilated;
+}
+
+function isMostlyPersonAlpha(alpha: Uint8Array, personMasks: readonly Uint8Array[]): boolean {
+  let total = 0;
+  let onPerson = 0;
+  for (let i = 0; i < alpha.length; i += 1) {
+    if (alpha[i]! === 0) continue;
+    total += 1;
+    for (let m = 0; m < personMasks.length; m += 1) {
+      if (personMasks[m]!.length === alpha.length && personMasks[m]![i]! > 0) {
+        onPerson += 1;
+        break;
+      }
+    }
+  }
+  return total > 0 && onPerson / total >= PERSON_CLASS_OVERLAP_THRESHOLD;
+}
+
+/**
+ * Subtracts dilated person masks (default 4 px margin) from a 1-byte-per-pixel alpha mask.
+ * When `allowPersonClassExemption` is true, honours ADR 0163 Rule 3: an area whose own pixels lie
+ * >= 80% on detected people is itself a person target and stands unsubtracted.
+ */
+export function subtractDilatedPersonMasks(
+  alpha: Uint8Array,
+  personMasks: readonly Uint8Array[] | undefined,
+  width: number,
+  height: number,
+  marginPx = GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX,
+  allowPersonClassExemption = false,
+): Uint8Array {
+  const out = alpha.slice();
+  if (!personMasks || personMasks.length === 0 || alpha.length !== width * height) return out;
+  if (allowPersonClassExemption && isMostlyPersonAlpha(alpha, personMasks)) return out;
+  const dilated = buildDilatedPersonMask(personMasks, width, height, marginPx);
+  if (!dilated) return out;
+  try {
+    for (let i = 0; i < out.length; i += 1) if (dilated[i]! > 0) out[i] = 0;
+    return out;
+  } finally {
+    dilated.fill(0);
+  }
+}
+
+/**
+ * Trims expanded or derived repair rectangles so zero pixels of any returned rect overlap a detected
+ * person mask dilated by `marginPx` (default 4 px). Drops rects completely covered by dilated people.
+ */
+export function trimRectsOutsidePersonMasks(
+  rects: readonly GeneralImageInspectionRect[],
+  personMasks: readonly Uint8Array[] | undefined,
+  width: number,
+  height: number,
+  marginPx = GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX,
+): GeneralImageInspectionRect[] {
+  if (rects.length === 0) return [];
+  const dilated = buildDilatedPersonMask(personMasks, width, height, marginPx);
+  if (!dilated) return rects.map(box => Object.freeze({ x: box.x, y: box.y, width: box.width, height: box.height }));
+  try {
+    const trimmed: GeneralImageInspectionRect[] = [];
+    for (const box of rects) {
+      const x0 = Math.max(0, Math.min(width, Math.floor(box.x)));
+      const y0 = Math.max(0, Math.min(height, Math.floor(box.y)));
+      const x1 = Math.max(x0, Math.min(width, Math.ceil(box.x + box.width)));
+      const y1 = Math.max(y0, Math.min(height, Math.ceil(box.y + box.height)));
+      if (x1 <= x0 || y1 <= y0) continue;
+
+      let overlaps = false;
+      for (let y = y0; y < y1 && !overlaps; y += 1) {
+        const row = y * width;
+        for (let x = x0; x < x1; x += 1) {
+          if (dilated[row + x]! > 0) { overlaps = true; break; }
+        }
+      }
+      if (!overlaps) {
+        trimmed.push(Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }));
+        continue;
+      }
+
+      // Candidate A: widest contiguous clean x-span across the full rect height (preserves horizontal floor seams).
+      let bestX0 = x0, bestX1 = x0, runStart = -1;
+      for (let x = x0; x <= x1; x += 1) {
+        let colClean = x < x1;
+        if (colClean) {
+          for (let y = y0; y < y1; y += 1) {
+            if (dilated[y * width + x]! > 0) { colClean = false; break; }
+          }
+        }
+        if (colClean) {
+          if (runStart < 0) runStart = x;
+        } else if (runStart >= 0) {
+          if (x - runStart > bestX1 - bestX0) { bestX0 = runStart; bestX1 = x; }
+          runStart = -1;
+        }
+      }
+      const areaA = (bestX1 - bestX0) * (y1 - y0);
+
+      // Candidate B: tallest contiguous clean y-span across the full rect width.
+      let bestY0 = y0, bestY1 = y0;
+      runStart = -1;
+      for (let y = y0; y <= y1; y += 1) {
+        let rowClean = y < y1;
+        if (rowClean) {
+          const row = y * width;
+          for (let x = x0; x < x1; x += 1) {
+            if (dilated[row + x]! > 0) { rowClean = false; break; }
+          }
+        }
+        if (rowClean) {
+          if (runStart < 0) runStart = y;
+        } else if (runStart >= 0) {
+          if (y - runStart > bestY1 - bestY0) { bestY0 = runStart; bestY1 = y; }
+          runStart = -1;
+        }
+      }
+      const areaB = (x1 - x0) * (bestY1 - bestY0);
+
+      if (areaA >= areaB && areaA > 0) {
+        trimmed.push(Object.freeze({ x: bestX0, y: y0, width: bestX1 - bestX0, height: y1 - y0 }));
+      } else if (areaB > 0) {
+        trimmed.push(Object.freeze({ x: x0, y: bestY0, width: x1 - x0, height: bestY1 - bestY0 }));
+      }
+    }
+    return trimmed;
+  } finally {
+    dilated.fill(0);
+  }
+}
+
 export interface GeneralImageFindingScopedMaskInput {
   /** RGBA retained footprint, or null for the task permission (the whole frame without a task mask). */
   readonly base: GeneralImagePixels | null;
@@ -92,6 +246,10 @@ export interface GeneralImageFindingScopedMaskInput {
   readonly outwardPx: number;
   readonly width: number;
   readonly height: number;
+  /** Detected person masks (1 byte/px); dilated by `personMarginPx` and subtracted before dispatch (ADR 0163 Rule 3). */
+  readonly personMasks?: readonly Uint8Array[];
+  /** Safety margin (px) around detected people; defaults to GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX (4). */
+  readonly personMarginPx?: number;
 }
 
 /** Returns the derived effective mask, or null when the inputs are invalid or the support is empty. */
@@ -111,6 +269,18 @@ export function deriveGeneralImageFindingScopedMask(input: GeneralImageFindingSc
         if (!grown[index] || allowed === 0) continue;
         rgba[index * 4 + 3] = allowed; any = true;
       }
+    }
+    if (any && input.personMasks && input.personMasks.length > 0) {
+      const preAlpha = new Uint8Array(width * height);
+      for (let i = 0; i < preAlpha.length; i += 1) preAlpha[i] = rgba[i * 4 + 3]!;
+      const cleaned = subtractDilatedPersonMasks(preAlpha, input.personMasks, width, height, input.personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, true);
+      any = false;
+      for (let i = 0; i < cleaned.length; i += 1) {
+        rgba[i * 4 + 3] = cleaned[i]!;
+        if (cleaned[i]! > 0) any = true;
+      }
+      preAlpha.fill(0);
+      cleaned.fill(0);
     }
     return any ? encodeGeneralImagePixels(width, height, rgba) : null;
   } finally { rgba.fill(0); grown.fill(0); base.fill(0); permission?.fill(0); }
@@ -197,11 +367,14 @@ export interface CompositeSubjectSeamBoxOptions {
   readonly padAbovePx?: number;
   readonly padBelowPx?: number;
   readonly padXPx?: number;
+  readonly personMasks?: readonly Uint8Array[];
+  readonly personMarginPx?: number;
 }
 
 /**
  * Derives 1–3 overlapping source-pixel boxes spanning the full width of a subject mask's lowest edge,
- * hugging diagonal/sloped bases without exposing upper interior structure.
+ * hugging diagonal/sloped bases without exposing upper interior structure. When `personMasks` are supplied,
+ * subtracts the dilated person mask (default 4 px) from both the subject edge and the returned boxes.
  */
 export function deriveCompositeSubjectSeamBoxes(
   subjectAlpha: Uint8Array,
@@ -210,6 +383,10 @@ export function deriveCompositeSubjectSeamBoxes(
   options: CompositeSubjectSeamBoxOptions = {},
 ): GeneralImageInspectionRect[] {
   if (!int(width) || !int(height) || width < 1 || height < 1 || subjectAlpha.length !== width * height) return [];
+  const marginPx = options.personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
+  const effectiveSubject = options.personMasks?.length
+    ? subtractDilatedPersonMasks(subjectAlpha, options.personMasks, width, height, marginPx, false)
+    : subjectAlpha;
   const maxSlices = Math.max(1, Math.min(LIMITS.maxBoxes, options.maxSlices ?? 3));
   const padAbove = Math.max(0, options.padAbovePx ?? Math.min(32, Math.max(4, Math.round(height * 0.035))));
   const padBelow = Math.max(0, options.padBelowPx ?? Math.min(48, Math.max(6, Math.round(height * 0.07))));
@@ -222,50 +399,56 @@ export function deriveCompositeSubjectSeamBoxes(
   let inFrameMaxY = -1;
   let inFrameCols = 0;
 
-  for (let x = 0; x < width; x += 1) {
-    for (let y = height - 1; y >= 0; y -= 1) {
-      if (subjectAlpha[y * width + x]! > 0) {
-        bot[x] = y;
-        if (x < xMin) xMin = x;
-        if (x > xMax) xMax = x;
-        if (y < height - 2) {
-          inFrameCols += 1;
-          if (y < inFrameMinY) inFrameMinY = y;
-          if (y > inFrameMaxY) inFrameMaxY = y;
+  try {
+    for (let x = 0; x < width; x += 1) {
+      for (let y = height - 1; y >= 0; y -= 1) {
+        if (effectiveSubject[y * width + x]! > 0) {
+          bot[x] = y;
+          if (x < xMin) xMin = x;
+          if (x > xMax) xMax = x;
+          if (y < height - 2) {
+            inFrameCols += 1;
+            if (y < inFrameMinY) inFrameMinY = y;
+            if (y > inFrameMaxY) inFrameMaxY = y;
+          }
+          break;
         }
-        break;
       }
     }
-  }
-  if (inFrameCols === 0 || xMax < xMin) return [];
+    if (inFrameCols === 0 || xMax < xMin) return [];
 
-  const ySpan = inFrameMaxY - inFrameMinY;
-  const slices = Math.min(maxSlices, ySpan > 24 ? 3 : 1);
-  const totalSpan = xMax - xMin + 1;
-  const seamOverlap = Math.min(8, Math.max(2, Math.round(totalSpan * 0.015)));
-  const boxes: GeneralImageInspectionRect[] = [];
+    const ySpan = inFrameMaxY - inFrameMinY;
+    const slices = Math.min(maxSlices, ySpan > 24 ? 3 : 1);
+    const totalSpan = xMax - xMin + 1;
+    const seamOverlap = Math.min(8, Math.max(2, Math.round(totalSpan * 0.015)));
+    const boxes: GeneralImageInspectionRect[] = [];
 
-  for (let i = 0; i < slices; i += 1) {
-    const sx0 = xMin + Math.floor((i * totalSpan) / slices);
-    const sx1 = xMin + Math.floor(((i + 1) * totalSpan) / slices) - 1;
-    let sliceMinY = height;
-    let sliceMaxY = -1;
-    for (let x = sx0; x <= sx1; x += 1) {
-      const by = bot[x]!;
-      if (by < 0) continue;
-      if (by < sliceMinY) sliceMinY = by;
-      if (by > sliceMaxY) sliceMaxY = by;
+    for (let i = 0; i < slices; i += 1) {
+      const sx0 = xMin + Math.floor((i * totalSpan) / slices);
+      const sx1 = xMin + Math.floor(((i + 1) * totalSpan) / slices) - 1;
+      let sliceMinY = height;
+      let sliceMaxY = -1;
+      for (let x = sx0; x <= sx1; x += 1) {
+        const by = bot[x]!;
+        if (by < 0) continue;
+        if (by < sliceMinY) sliceMinY = by;
+        if (by > sliceMaxY) sliceMaxY = by;
+      }
+      if (sliceMaxY < 0) continue;
+      const bx0 = Math.max(0, sx0 - (i === 0 ? padX : seamOverlap));
+      const bx1 = Math.min(width, sx1 + 1 + (i === slices - 1 ? padX : seamOverlap));
+      const by0 = Math.max(0, sliceMinY - padAbove);
+      const by1 = Math.min(height, sliceMaxY + 1 + padBelow);
+      if (bx1 > bx0 && by1 > by0) {
+        boxes.push(Object.freeze({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }));
+      }
     }
-    if (sliceMaxY < 0) continue;
-    const bx0 = Math.max(0, sx0 - (i === 0 ? padX : seamOverlap));
-    const bx1 = Math.min(width, sx1 + 1 + (i === slices - 1 ? padX : seamOverlap));
-    const by0 = Math.max(0, sliceMinY - padAbove);
-    const by1 = Math.min(height, sliceMaxY + 1 + padBelow);
-    if (bx1 > bx0 && by1 > by0) {
-      boxes.push(Object.freeze({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }));
-    }
+    return options.personMasks?.length
+      ? trimRectsOutsidePersonMasks(boxes, options.personMasks, width, height, marginPx)
+      : boxes;
+  } finally {
+    if (effectiveSubject !== subjectAlpha) effectiveSubject.fill(0);
   }
-  return boxes;
 }
 
 export interface CompositeGroundingRepairScopeInput {
@@ -276,6 +459,8 @@ export interface CompositeGroundingRepairScopeInput {
   readonly regions?: readonly GeneralImageRegionResource[];
   readonly width: number;
   readonly height: number;
+  readonly personMasks?: readonly Uint8Array[];
+  readonly personMarginPx?: number;
 }
 
 function boxesIntersect(left: GeneralImageInspectionRect, right: GeneralImageInspectionRect, pad = 0): boolean {
@@ -292,7 +477,10 @@ function boxesIntersect(left: GeneralImageInspectionRect, right: GeneralImageIns
  * with full-width seam boxes derived from that lowest edge while preserving distinct non-seam findings.
  */
 export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRepairScopeInput): readonly GeneralImageInspectionRect[] {
-  const { goal, userDirections, findings, citedBoxes, regions, width, height } = input;
+  const { goal, userDirections, findings, citedBoxes, regions, width, height, personMasks, personMarginPx } = input;
+  const marginPx = personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
+  const trimIfNeeded = (rects: readonly GeneralImageInspectionRect[]) =>
+    personMasks?.length ? trimRectsOutsidePersonMasks(rects, personMasks, width, height, marginPx) : rects;
   if (!isCompositeGroundingGoal(goal, userDirections) || citedBoxes.length === 0 || !regions?.length) return citedBoxes;
   const openFindings = (findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
   const hasSeamFinding = openFindings.some(finding =>
@@ -337,14 +525,15 @@ export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRe
     for (const alpha of matchedAlphas) {
       for (let i = 0; i < unionAlpha.length; i += 1) if (alpha[i]! > 0) unionAlpha[i] = 255;
     }
-    const probeSeam = deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, { maxSlices: 3 });
+    const seamOptions: CompositeSubjectSeamBoxOptions = { maxSlices: 3, ...(personMasks?.length ? { personMasks, personMarginPx: marginPx } : {}) };
+    const probeSeam = deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, seamOptions);
     if (probeSeam.length === 0) return citedBoxes;
-    const nonSeamBoxes = citedBoxes.filter(box => !probeSeam.some(seam => boxesIntersect(box, seam, 12)));
+    const nonSeamBoxes = trimIfNeeded(citedBoxes.filter(box => !probeSeam.some(seam => boxesIntersect(box, seam, 12))));
     const keptNonSeam = nonSeamBoxes.slice(0, Math.min(2, LIMITS.maxBoxes - 1));
     const maxSlices = Math.max(1, LIMITS.maxBoxes - keptNonSeam.length);
     const seamBoxes = maxSlices === 3
       ? probeSeam
-      : deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, { maxSlices });
+      : deriveCompositeSubjectSeamBoxes(unionAlpha, width, height, { ...seamOptions, maxSlices });
     return seamBoxes.length > 0 ? [...seamBoxes, ...keptNonSeam].slice(0, LIMITS.maxBoxes) : citedBoxes;
   } finally {
     unionAlpha.fill(0);

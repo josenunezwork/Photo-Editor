@@ -201,4 +201,34 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     const plain = await local.revise(output, generated, true);
     expect(await local.registry.consumeLocalRepair(request(plain, { kind: 'retained-mask', pixels: f.footprint! }), signal)).not.toBeNull();
   });
+
+  it('subtracts dilated person masks (default 4 px margin) from finding-scoped and retained-mask repairs while registering the post-subtraction digest', async () => {
+    const W = 48, H = 32;
+    const f = frame(W, H, { maskless: true, base: (x, y) => x >= 6 && x < 24 && y >= 6 && y < 26 });
+    const person = new Uint8Array(W * H);
+    for (let y = 10; y < 22; y += 1) for (let x = 26; x < 38; x += 1) person[y * W + x] = 255;
+
+    const r = await registryFor(f);
+    const activation = await r.revise(r.parent, f.parent);
+    const seamBox = { x: 18, y: 10, width: 14, height: 12 };
+    const consumed = (await r.registry.consumeRepair(
+      r.request(activation, f.parent, scoped([seamBox], { kind: 'retained-mask', pixels: f.footprint! }, 10)),
+      signal,
+      { masks: [person] },
+    ))!;
+    expect(consumed).not.toBeNull();
+    const m = bytes(consumed.effectiveMask!);
+    // Nothing inside person (x=26..37, y=10..21) or within 4 px of it (x=22..41, y=6..25) may remain editable.
+    for (let y = 6; y < 26; y += 1) {
+      for (let x = 22; x < 42; x += 1) {
+        expect(m[(y * W + x) * 4 + 3], `pixel (${x},${y}) within 4 px of person`).toBe(0);
+      }
+    }
+    // Editable pixels clear of the 4 px person margin (e.g. x=18, y=14) remain active.
+    expect(m[(14 * W + 18) * 4 + 3]).toBe(255);
+    const child = paste(f.parent, consumed.effectiveMask!, f.source, () => [12, 34, 56]);
+    const output = await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask }, signal);
+    expect(output).not.toBeNull();
+    expect(output!.effectiveMaskSha256).toBe(await digest(consumed.effectiveMask!));
+  });
 });
