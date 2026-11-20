@@ -888,6 +888,7 @@ export function createGeneralImageTaskController(
         reservedMicros: call.reservedMicros,
         ...(call.usage ? { usage: call.usage } : {}),
         ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
+        ...(call.upstreamFailure ? { upstreamFailure: call.upstreamFailure } : {}),
       }));
     const hadBillingOverage = ledger.calls.some(call => effectiveSpendCallOverageMicros(call) > 0);
     if (hadBillingOverage) imageServiceBlocked = 'billing';
@@ -4921,15 +4922,18 @@ export function createGeneralImageTaskController(
                 journal('failure', `${reason} ${accounting} Retrying once automatically.`);
                 retryPreImageFailure = true;
               } else {
+                const retryPromptHint = failureReceipt?.upstreamFailure
+                  ? ' Adjust the edit prompt or try an on-device method instead of resending the same prompt.'
+                  : '';
                 recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);
                 journal('failure', `${reason} ${accounting}`);
                 feedback = imageAttempt > 0
-                  ? `The image-service call failed upstream before producing an image again on automatic retry (${accounting}). ${generalImageServiceAvailabilityFeedback(serviceAvailability())}`
+                  ? `The image-service call failed upstream before producing an image again on automatic retry (${accounting}).${retryPromptHint} ${generalImageServiceAvailabilityFeedback(serviceAvailability())}`
                   : retryAvailability === 'allowance-exhausted'
-                    ? `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically because the remaining spending allowance cannot cover another call. ${generalImageServiceAvailabilityFeedback(retryAvailability)}`
+                    ? `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically because the remaining spending allowance cannot cover another call.${retryPromptHint} ${generalImageServiceAvailabilityFeedback(retryAvailability)}`
                     : retryAvailability === 'call-limit'
-                      ? `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically because this request has reached its paid image-call cap. ${generalImageServiceAvailabilityFeedback(retryAvailability)}`
-                      : `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically. ${generalImageServiceAvailabilityFeedback(retryAvailability)}`;
+                      ? `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically because this request has reached its paid image-call cap.${retryPromptHint} ${generalImageServiceAvailabilityFeedback(retryAvailability)}`
+                      : `The image-service call failed upstream before producing an image (${accounting}), and was not retried automatically.${retryPromptHint} ${generalImageServiceAvailabilityFeedback(retryAvailability)}`;
                 continueOuter = true;
               }
             } else {

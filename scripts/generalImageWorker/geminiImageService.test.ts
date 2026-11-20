@@ -712,3 +712,94 @@ it('settles the $0.041942 parsed usage receipt ($0 unconfirmed) when Stop arrive
     failDecodeSpy.mockRestore();
   }
 });
+
+it('records bounded, sanitized upstream reason (HTTP status, finishReason, blockReason, <=200-char message) on not-billed failures without leaking credentials or image bytes', async () => {
+  const secretKey = 'AIzaSyFakeSecretKey1234567890';
+  const jpegBase64 = `/9j/${'A'.repeat(120)}`;
+  const longMessage = `Request rejected for x-goog-api-key=${secretKey} Bearer tok_1234567890abcdef inline data:image/jpeg;base64,${jpegBase64} raw=${jpegBase64} because the prompt matched CUSTOM watermark policy. ${'extra detail '.repeat(30)}`;
+
+  // Recorded HTTP 400 fixture with finishReason "CUSTOM", promptFeedback blockReason, and sensitive payload in error.message.
+  const fetcher400Custom = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({
+      model,
+      finishReason: 'CUSTOM',
+      promptFeedback: { blockReason: 'IMAGE_SAFETY' },
+      error: { code: 400, status: 'INVALID_ARGUMENT', message: longMessage },
+    }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  });
+
+  const ledger = createInMemoryImageReservationLedger();
+  await ledger.checkOrCreateAssignment('asg-not-billed-reason', 3_000_000);
+  const runner = createPaidImageCallRunner(() => ledger, 5_000);
+  const reservationId = (await runner.reserveSingle({ assignmentId: 'asg-not-billed-reason', taskId: 'task-t4', reservedMicros: cap }))!;
+  const adapter = createGeminiImageService({ apiKey: secretKey, maxCostMicrosPerCall: cap, fetcher: fetcher400Custom });
+
+  const outcome = await runner.dispatchReserved({
+    reservationId,
+    assignmentId: 'asg-not-billed-reason',
+    reservedMicros: cap,
+    signal: signal(),
+    dispatch: adapterSignal => adapter.imageEdit({ ...request, mask: null }, adapterSignal),
+  });
+
+  expect(outcome.kind).toBe('failed-settled');
+  if (outcome.kind === 'failed-settled') {
+    expect(outcome.receipt).toMatchObject({
+      chargedMicros: 0,
+      costStatus: 'reported',
+      reservedMicros: cap,
+      usageStatus: 'not-billed-provider-docs',
+      upstreamFailure: {
+        httpStatus: 400,
+        finishReason: 'CUSTOM',
+        blockReason: 'IMAGE_SAFETY',
+      },
+    });
+    const recordedMsg = outcome.receipt.upstreamFailure?.message ?? '';
+    expect(recordedMsg.length).toBeGreaterThan(0);
+    expect(recordedMsg.length).toBeLessThanOrEqual(200);
+    expect(recordedMsg).not.toContain(secretKey);
+    expect(recordedMsg).not.toContain('tok_1234567890abcdef');
+    expect(recordedMsg).not.toContain(jpegBase64);
+    expect(recordedMsg).not.toContain('data:image/');
+  }
+
+  // Persisted ledger call entry retains the exact sanitized upstreamFailure across ledger syncs.
+  const snap = ledger.assignmentSnapshot('asg-not-billed-reason')!;
+  expect(snap.settledMicros).toBe(0);
+  expect(snap.calls[0]?.upstreamFailure).toMatchObject({
+    httpStatus: 400,
+    finishReason: 'CUSTOM',
+    blockReason: 'IMAGE_SAFETY',
+  });
+  expect(JSON.stringify(snap.calls[0])).not.toContain(secretKey);
+  expect(JSON.stringify(snap.calls[0])).not.toContain(jpegBase64);
+
+  // Recorded HTTP 503 fixture with candidate-level finishReason and safetyRatings blocked category.
+  const fetcher503Safety = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({
+      candidates: [{
+        finishReason: 'CUSTOM',
+        finishMessage: 'Generation blocked by custom safety filter.',
+        safetyRatings: [{ category: 'HARM_CATEGORY_DANGEROUS_CONTENT', blocked: true }],
+      }],
+    }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapter503 = createGeminiImageService({ apiKey: secretKey, maxCostMicrosPerCall: cap, fetcher: fetcher503Safety });
+  await expect(adapter503.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    receipt: {
+      chargedMicros: 0,
+      costStatus: 'reported',
+      usageStatus: 'not-billed-provider-docs',
+      upstreamFailure: {
+        httpStatus: 503,
+        finishReason: 'CUSTOM',
+        blockReason: 'HARM_CATEGORY_DANGEROUS_CONTENT',
+        message: 'Generation blocked by custom safety filter.',
+      },
+    },
+  });
+});

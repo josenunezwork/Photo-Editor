@@ -1,6 +1,16 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { formatGeneralImageMoney } from './money';
-import type { GeneralImageImageReceipt, GeneralImageStopSettlement } from './types';
+import type { GeneralImageImageReceipt, GeneralImageStopSettlement, GeneralImageUpstreamFailureReason } from './types';
+
+/** Formats a bounded upstream failure reason into one concise line for receipts, journals, and planner feedback. */
+export function formatGeneralImageUpstreamFailure(failure: GeneralImageUpstreamFailureReason): string {
+  const parts: string[] = [];
+  if (failure.httpStatus !== undefined) parts.push(`HTTP ${String(failure.httpStatus)}`);
+  if (failure.finishReason) parts.push(`finishReason=${failure.finishReason}`);
+  if (failure.blockReason) parts.push(`blockReason=${failure.blockReason}`);
+  if (failure.message) parts.push(`message="${failure.message}"`);
+  return parts.join(', ');
+}
 
 /** Single money formatter shared across receipts, stop summaries, and allowance disclosures. */
 export function generalImageSpendMoney(micros: number): string {
@@ -120,6 +130,9 @@ export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string
           : `${amount} estimated; the service did not report usage.`;
   const usage = receipt.usage;
   const counts = usage ? ` Provider request usage: ${usage.textInputTokens} text input, ${usage.imageInputTokens} image input, ${usage.cachedTextInputTokens} cached text, ${usage.cachedImageInputTokens} cached image, ${usage.imageOutputTokens} image output tokens.` : '';
+  const upstream = receipt.usageStatus === 'not-billed-provider-docs' && receipt.upstreamFailure
+    ? ` Upstream reason: ${formatGeneralImageUpstreamFailure(receipt.upstreamFailure)}.`
+    : '';
   const over = receipt.reservedMicros !== undefined ? receipt.chargedMicros - receipt.reservedMicros : 0;
-  return `${cost}${counts}${over > 0 ? ` ${generalImageOverageCopy(receipt.chargedMicros, receipt.reservedMicros!)} That is more than your ${generalImageSpendMoney(receipt.reservedMicros!)} limit; further paid images are stopped for this request.` : ''}`;
+  return `${cost}${upstream}${counts}${over > 0 ? ` ${generalImageOverageCopy(receipt.chargedMicros, receipt.reservedMicros!)} That is more than your ${generalImageSpendMoney(receipt.reservedMicros!)} limit; further paid images are stopped for this request.` : ''}`;
 }

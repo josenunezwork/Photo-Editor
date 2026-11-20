@@ -49,6 +49,22 @@ it('labels pricing-code figures as estimated when the service did not report usa
   // Non-zero charge with not-billed-provider-docs or attached usage must be rejected fail-closed.
   expect(parseGeneralImageImageReceipt({ ...notBilled, chargedMicros: 1 })).toBeNull();
   expect(parseGeneralImageImageReceipt({ ...notBilled, usage })).toBeNull();
+
+  // Bounded upstreamFailure is accepted on not-billed receipts, formatted in spend copy, and rejected when sensitive or over-long.
+  const withReason = {
+    ...notBilled,
+    upstreamFailure: { httpStatus: 400, finishReason: 'CUSTOM', blockReason: 'IMAGE_SAFETY', message: 'Blocked by safety filter.' },
+  };
+  expect(parseGeneralImageImageReceipt(withReason)).toEqual(withReason);
+  const formatted = generalImageSpendCopy(withReason);
+  expect(formatted).toContain('HTTP 400');
+  expect(formatted).toContain('finishReason=CUSTOM');
+  expect(formatted).toContain('blockReason=IMAGE_SAFETY');
+  expect(formatted).toContain('Blocked by safety filter.');
+  expect(parseGeneralImageImageReceipt({ ...failedEstimate, upstreamFailure: { httpStatus: 400 } })).toBeNull();
+  expect(parseGeneralImageImageReceipt({ ...notBilled, upstreamFailure: { httpStatus: 400, message: 'x'.repeat(201) } })).toBeNull();
+  expect(parseGeneralImageImageReceipt({ ...notBilled, upstreamFailure: { httpStatus: 400, message: 'key AIzaSyFakeSecretKey1234567890' } })).toBeNull();
+  expect(parseGeneralImageImageReceipt({ ...notBilled, upstreamFailure: { httpStatus: 400, message: `data:image/png;base64,${'A'.repeat(40)}` } })).toBeNull();
 });
 
 it('formats stopped settlement as one sentence without repeating Stopped, including earlier spend, estimated figures, unconfirmed holds, and overages', () => {
