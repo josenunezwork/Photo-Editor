@@ -1,7 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
-import { KEEP_SIZE_MIN_FILL, resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
+import {
+  buildCapabilitySetRasters,
+  openMethodCapabilitySessions,
+  resolveBrowserCapabilitySandboxFactory,
+} from '@/lib/automation/generalImage/methodCapabilitySessions';
+import { isMethodCapabilityBindingEnabled, KEEP_SIZE_MIN_FILL, resolveReplacementMarkInsets } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
@@ -12,6 +17,7 @@ import { readProjectMethodPlan, requireCurrentProjectLook } from '@/lib/automati
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { Size } from '@/lib/marketplace/types';
@@ -31,7 +37,12 @@ import { acceptProjectSample, consumeProjectMethodRunStart, localThumbnailDataUr
   type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial, type SavedProjectMethod, type ThumbnailPixels } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from './projectMethodBrandMarks';
-import { removeApprovedMarginMarkFromLook } from './projectMethodReviewResolve';
+import {
+  removeApprovedMarginMarkFromLook,
+  removeCapabilityFromLook,
+  saveToggledCapabilityToLook,
+} from './projectMethodReviewResolve';
+import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
 import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
@@ -40,7 +51,7 @@ import { browserProjectMethodSubjectEvidence } from './projectMethodBrowserSubje
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook, projectLookFileName, readOtherProjectMethods, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
-import { ProjectMethodSampleCard } from './ProjectMethodProof';
+import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
@@ -57,7 +68,7 @@ import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTea
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
-import { BUTTON, marginMarkPreviewStyle, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -489,8 +500,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [project.id]);
   const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
   const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
+  const [updatingStep, setUpdatingStep] = useState<{ readonly methodId: string; readonly key: string; readonly capabilityId: string } | null>(null);
+  const [stepUpdateError, setStepUpdateError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
   const removeSavedApprovedMarginMark = async (method: SavedProjectMethod, markSha256: string) => {
-    if (removingMarginMark) return;
+    if (removingMarginMark || updatingStep) return;
     setRemovingMarginMark({ methodId: method.methodId, sha256: markSha256 });
     setRemoveMarginMarkError(current => current?.methodId === method.methodId ? null : current);
     try {
@@ -513,6 +526,75 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       }
     } finally {
       if (live.current) setRemovingMarginMark(null);
+    }
+  };
+  const updateSavedCapability = async (
+    method: SavedProjectMethod,
+    capabilityId: string,
+    mode: { readonly kind: 'toggle'; readonly enabled: boolean } | { readonly kind: 'remove' },
+  ) => {
+    if (updatingStep || removingMarginMark) return;
+    const key = mode.kind === 'toggle' ? `toggle:${capabilityId}` : `remove-cap:${capabilityId}`;
+    setUpdatingStep({ methodId: method.methodId, key, capabilityId });
+    setStepUpdateError(current => current?.methodId === method.methodId ? null : current);
+    try {
+      const outcome = mode.kind === 'toggle'
+        ? await saveToggledCapabilityToLook({
+            project,
+            savedMethod: method,
+            capabilityId,
+            enabled: mode.enabled,
+            readSource,
+            subjectEvidence: browserProjectMethodSubjectEvidence,
+          })
+        : await removeCapabilityFromLook({
+            project,
+            savedMethod: method,
+            capabilityId,
+            readSource,
+            subjectEvidence: browserProjectMethodSubjectEvidence,
+          });
+      if (!live.current) return;
+      if (outcome.status === 'saved') {
+        onLooksChanged?.();
+        await rereadSaved(true);
+        if (!live.current) return;
+        setMessage(
+          mode.kind === 'remove'
+            ? COPY.stepRemovedNotice(outcome.stepName, outcome.name, outcome.version)
+            : mode.enabled
+              ? COPY.stepTurnedOnNotice(outcome.stepName, outcome.name, outcome.version)
+              : COPY.stepTurnedOffNotice(outcome.stepName, outcome.name, outcome.version),
+        );
+      } else if (outcome.status === 'needs-sample-check') {
+        // Never force-save an unproven look when disabling/removing a step causes a sample to fail checks.
+        resetProof();
+        setBase(method);
+        setReproof(null);
+        setImportedLook(null);
+        setVersion(outcome.nextVersion);
+        setLookName(outcome.nextVersion.definition.name);
+        setManualSamples(outcome.trials.map(t => t.refId));
+        setTrials([...outcome.trials]);
+        setMessage(
+          mode.kind === 'remove'
+            ? COPY.stepRemoveNeedsSampleCheck(outcome.stepName, outcome.failedCount)
+            : COPY.stepToggleNeedsSampleCheck(outcome.stepName, outcome.failedCount),
+        );
+        if (view === 'review') onReviewJob?.(null);
+        setView('proof');
+      } else if (outcome.status !== 'already-set') {
+        setStepUpdateError({
+          methodId: method.methodId,
+          message: outcome.status === 'quota' ? COPY.saveQuota : COPY.updateStepFailed,
+        });
+      }
+    } catch {
+      if (live.current) {
+        setStepUpdateError({ methodId: method.methodId, message: COPY.updateStepFailed });
+      }
+    } finally {
+      if (live.current) setUpdatingStep(null);
     }
   };
   const reload = async () => {
@@ -1400,7 +1482,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   <p className="truncate text-[12px] font-medium text-primary" id={titleId}>{method.name}</p>
                   {method.sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.fromProject(method.sourceProjectName)}</p> : null}
                   {savedSettings ? <p className="text-[11px] text-secondary" data-project-method-saved-summary="true">{projectMethodSettingsSummary(savedSettings)}</p> : null}
-                  <p className="text-[11px] text-secondary">{COPY.version(latest.version.version)} · {COPY.provenOn(latest.proof.trials.length)}</p>
+                  <p className="text-[11px] text-secondary">
+                    {COPY.version(latest.version.version)} · {COPY.provenOn(latest.proof.trials.length)}
+                    {typeof latest.savedAt === 'number' && Number.isFinite(latest.savedAt)
+                      ? ` · ${COPY.lookUpdatedRelative(formatRecentRelativeTime(latest.savedAt))}`
+                      : ''}
+                  </p>
                   {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0)}</p> : null}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1419,49 +1506,41 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
-              {latest.version.definition.schema === 'general-image-method-v6'
-                && typeof latest.version.definition.artifact.marginText === 'object'
-                && latest.version.definition.artifact.marginText.marks.length > 0 ? (
-                <div className="grid gap-1.5 border-t border-border pt-2 text-[11px] text-secondary" data-project-method-saved-margin-marks={method.methodId}>
-                  <p className="font-medium text-primary">
-                    {COPY.approvedMarginMarksSummary(latest.version.definition.artifact.marginText.marks.length)}
-                  </p>
-                  <ul className="flex flex-wrap gap-2">
-                    {latest.version.definition.artifact.marginText.marks.map((mark, index) => {
-                      const isRemoving = removingMarginMark?.methodId === method.methodId && removingMarginMark.sha256 === mark.sha256;
-                      return (
-                        <li
-                          className="flex items-center gap-2 rounded border border-border bg-panel px-2 py-1"
-                          data-project-method-approved-margin-mark={mark.sha256}
-                          key={mark.sha256}
-                        >
-                          <span className="flex h-12 max-w-52 min-w-12 items-center justify-center overflow-hidden rounded border border-border bg-[#f4f4f4] p-1">
-                            <img
-                              alt={COPY.approvedMarginMarkAlt(index, mark.width, mark.height)}
-                              className="max-h-full max-w-full object-contain"
-                              src={`data:image/png;base64,${mark.pngBase64}`}
-                              style={marginMarkPreviewStyle(mark.width, mark.height, 200, 40)}
-                            />
-                          </span>
-                          {!latest.stale ? (
-                            <button
-                              aria-label={COPY.removeApprovedMarginMarkLabel(index)}
-                              className={BUTTON}
-                              disabled={Boolean(removingMarginMark)}
-                              onClick={() => void removeSavedApprovedMarginMark(method, mark.sha256)}
-                              type="button"
-                            >
-                              {isRemoving ? COPY.removingApprovedMarginMark : COPY.removeApprovedMarginMark}
-                            </button>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {removeMarginMarkError?.methodId === method.methodId ? (
-                    <p className="text-secondary" role="status">{removeMarginMarkError.message}</p>
-                  ) : null}
-                </div>
+              {latest.version.definition.schema === 'general-image-method-v6' ? (
+                <ProjectMethodCapabilitySteps
+                  approvedMarginMarks={
+                    typeof latest.version.definition.artifact.marginText === 'object'
+                      ? latest.version.definition.artifact.marginText.marks
+                      : []
+                  }
+                  busyKey={
+                    updatingStep?.methodId === method.methodId
+                      ? updatingStep.key
+                      : removingMarginMark?.methodId === method.methodId
+                        ? `remove-mark:${removingMarginMark.sha256}`
+                        : updatingStep || removingMarginMark
+                          ? 'other'
+                          : null
+                  }
+                  capabilities={latest.version.definition.artifact.capabilities ?? []}
+                  capabilityProofs={latest.capabilityProofs}
+                  capabilityUpdatedAt={latest.capabilityUpdatedAt}
+                  error={
+                    stepUpdateError?.methodId === method.methodId
+                      ? stepUpdateError.message
+                      : removeMarginMarkError?.methodId === method.methodId
+                        ? removeMarginMarkError.message
+                        : null
+                  }
+                  lookVersion={latest.version.version}
+                  marginMarksScope="saved"
+                  methodId={method.methodId}
+                  onRemoveCapability={capabilityId => void updateSavedCapability(method, capabilityId, { kind: 'remove' })}
+                  onRemoveMarginMark={sha256 => void removeSavedApprovedMarginMark(method, sha256)}
+                  onToggleCapability={(capabilityId, enabled) => void updateSavedCapability(method, capabilityId, { kind: 'toggle', enabled })}
+                  proofSampleCount={latest.proof.trials.length}
+                  readOnly={latest.stale}
+                />
               ) : null}
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
               {expanded === method.methodId ? <ul className="grid gap-1">
@@ -1564,6 +1643,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'request' ? <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
         settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope)}
+        capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}
+        capabilityUpdatedAt={base?.versions.at(-1)?.capabilityUpdatedAt}
+        lookVersion={base?.versions.at(-1)?.version.version}
+        proofSampleCount={base?.versions.at(-1)?.proof.trials.length}
         photoSize={photoDefaults.size} exactPhotoSize={Boolean(photoDefaults.size && sourcePhotos.some(photo => sameProjectMethodSize(photo, photoDefaults.size!)))}
         measuredMargin={automaticSettings && !marginEdited && photoDefaults.measured && Boolean(photoDefaults.size && sameProjectMethodSize(size, photoDefaults.size))}
         measuringMargin={measuringMargin}
@@ -1600,14 +1683,56 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           onClick={() => void tryVersion(version, samples, readSource, engineSpend, trials.filter(t => !previousTrials.includes(t.refId)), [])}
           type="button">{COPY.tryOtherSamples}</button> : null}
         <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2 min-[1360px]:grid-cols-3">
-          {trials.map(trial => <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean(sizingFix && trialProgress !== null)} key={trial.refId}
-            onAccept={() => void acceptSamples([trial])} onReject={() => rejectSample(trial)}
-            onReplace={() => replaceSample(trial.refId)}
-            photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
-            fix={sizingFix && refused.includes(trial) ? {
-              label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
-              retry: () => retryWithSizingFix(sizingFix),
-            } : undefined} targetSize={methodSize(version)} trial={trial} />)}
+          {trials.map(trial => {
+            let maskInspector: ProjectMethodSampleMaskInspector | undefined;
+            const trialResult = trial.trial?.result;
+            if (trialResult?.status === 'needs-check' && version?.definition.schema === 'general-image-method-v6') {
+              const activeCaps = (version.definition.artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled);
+              const failedCap = trialResult.receipt.failedCapability;
+              const preSubjectMask = activeCaps.find(cap => cap.stage === 'pre-subject' && cap.outputKind === 'exclusion-mask');
+              const directMask = failedCap && (failedCap.outputKind === 'exclusion-mask' || failedCap.outputKind === 'subject-mask')
+                ? activeCaps.find(cap => cap.capabilityId === failedCap.capabilityId)
+                : undefined;
+              const targetBinding = directMask ?? (
+                (failedCap || trialResult.receipt.capabilityVerdicts?.some(v => !v.pass)) ? preSubjectMask : undefined
+              );
+              if (targetBinding) {
+                const includeProductOverlap = Boolean(directMask && failedCap?.code === 'capability-mask-touched-product');
+                maskInspector = {
+                  toggleLabel: directMask ? COPY.cardMaskViewStep : COPY.cardMaskViewMargin,
+                  includeProductOverlap,
+                  loadMask: async () => {
+                    const [openSandbox, { computeCapabilityMaskPreviewForPhoto }] = await Promise.all([
+                      resolveBrowserCapabilitySandboxFactory(),
+                      import('./projectMethodCapabilityMaskPreview'),
+                    ]);
+                    if (!openSandbox) return null;
+                    const setRasters = targetBinding.inputKind === 'photo-and-set-summary'
+                      ? await buildCapabilitySetRasters(projectMethodPhotos(project), doc => readSource(project, doc.id))
+                      : null;
+                    const opened = await openMethodCapabilitySessions([targetBinding], { openSandbox, setRasters });
+                    try {
+                      const session = opened.sessions.get(targetBinding.capabilityId);
+                      if (!session) return null;
+                      const source = await readSource(project, trial.refId);
+                      return await computeCapabilityMaskPreviewForPhoto({ source, session, includeProductOverlap });
+                    } finally {
+                      await opened.close();
+                    }
+                  },
+                };
+              }
+            }
+            return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean(sizingFix && trialProgress !== null)} key={trial.refId}
+              maskInspector={maskInspector}
+              onAccept={() => void acceptSamples([trial])} onReject={() => rejectSample(trial)}
+              onReplace={() => replaceSample(trial.refId)}
+              photo={documentById.get(trial.refId)} rejected={decisions.get(trial.refId) === 'rejected'} previousSettings={previousTrials.includes(trial.refId)}
+              fix={sizingFix && refused.includes(trial) ? {
+                label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
+                retry: () => retryWithSizingFix(sizingFix),
+              } : undefined} targetSize={methodSize(version)} trial={trial} />;
+          })}
         </ul>
       </section> : null}
 
@@ -1617,6 +1742,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {runTarget ? <>
           <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p>
           {(runTarget.sourceProjectName ?? runMethod?.sourceProjectName) ? <p className="text-[11px] text-secondary">{COPY.fromProject((runTarget.sourceProjectName ?? runMethod?.sourceProjectName)!)}</p> : null}
+          {runTarget.version.definition.schema === 'general-image-method-v6' ? (
+            <ProjectMethodCapabilitySteps
+              approvedMarginMarks={
+                typeof runTarget.version.definition.artifact.marginText === 'object'
+                  ? runTarget.version.definition.artifact.marginText.marks
+                  : []
+              }
+              capabilities={runTarget.version.definition.artifact.capabilities ?? []}
+              capabilityProofs={runEntry?.capabilityProofs}
+              capabilityUpdatedAt={runEntry?.capabilityUpdatedAt}
+              lookVersion={runTarget.version.version}
+              marginMarksScope="run"
+              proofSampleCount={runTarget.proof.trials.length}
+              readOnly
+            />
+          ) : null}
         </> : null}
         {runTarget?.stale ? <>
           <p className="text-[12px] text-secondary">{COPY.staleLook}</p>
@@ -1641,10 +1782,25 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'review' && jobId ? <ProjectMethodReview actions={actions} footerHost={reviewFooterHost} initialSection={jobId === reviewJobId ? reviewSection : undefined} jobId={jobId} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} project={project}
         onApplyAgain={reviewedPlan?.projectMethod ? (id, operationId) => void applyAgain(id, operationId) : undefined}
+        onApplyUpdatedLook={
+          !fixedScope && reviewedMethod && reviewedMethod.versions.at(-1) && !reviewedMethod.versions.at(-1)!.stale
+            ? () => {
+                const latestEntry = reviewedMethod.versions.at(-1)!;
+                onReviewJob?.(null);
+                openRun(reviewedMethod.methodId, latestEntry);
+              }
+            : undefined
+        }
         onLookSaved={() => { onLooksChanged?.(); void rereadSaved(true); }}
         onRetryStaleLook={!fixedScope && !reviewedPlan?.projectMethod?.offlineOnly && reviewedMethod && reviewedVersion ? () => void retryStale(reviewedMethod, reviewedVersion) : undefined}
+        onTurnOffStep={
+          reviewedMethod && !reviewedMethod.versions.at(-1)?.stale
+            ? capabilityId => void updateSavedCapability(reviewedMethod, capabilityId, { kind: 'toggle', enabled: false })
+            : undefined
+        }
         savedMethod={reviewedMethod ?? null}
         staleLookUnavailable={saved !== null && !reviewedVersion}
+        turningOffCapabilityId={updatingStep && reviewedMethod && updatingStep.methodId === reviewedMethod.methodId ? updatingStep.capabilityId : null}
         onSelectInProject={selectSmaller}
         onTeachStep={__AGENTIC_PROVIDERS__ && !newPhotos && reviewedMethod ? ({ group, readyPhotoIds }) => {
           setTeachStepContext({ savedMethod: reviewedMethod, group, readyPhotoIds });

@@ -939,7 +939,9 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
   const v2Def = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [v2Binding] } };
   const v2Version = { ...v1Version, version: 2, parentDigest: v1Version.contentDigest, definition: v2Def, contentDigest: await digestGeneralImageMethodDefinition(v2Def) };
   await capacityJob([0, 2], v1Version);
+  const onApplyUpdatedLook = vi.fn();
   const footer2 = renderReview({
+    onApplyUpdatedLook,
     savedMethod: {
       methodId: v1Version.methodId,
       name: v2Version.definition.name,
@@ -949,8 +951,65 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
       ],
     },
   });
-  expect(await screen.findByText(COPY.staleLook)).toBeTruthy();
+  expect(await screen.findByText(COPY.staleLookSteps)).toBeTruthy();
+  const applyUpdated = screen.getByRole('button', { name: COPY.applyUpdatedLook });
+  fireEvent.click(applyUpdated);
+  expect(onApplyUpdatedLook).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(footer2.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
   expect(keep).not.toHaveBeenCalled();
+});
+
+it('summarizes step activity across ready and held rows in Review Results', async () => {
+  items.value = [
+    item(0, 'succeeded', {
+      methodResult: {
+        executionJson: JSON.stringify({
+          appliedCapabilities: [
+            { capabilityId: 'clean-banner', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+            { capabilityId: 'hold-kits', name: 'Hold kits', outputKind: 'verdict', acted: true },
+          ],
+        }),
+      },
+    }),
+    item(1, 'succeeded', {
+      methodResult: {
+        executionJson: JSON.stringify({
+          appliedCapabilities: [
+            { capabilityId: 'clean-banner', name: 'Clear top heading text', outputKind: 'exclusion-mask', acted: true },
+          ],
+        }),
+      },
+    }),
+    item(2, 'skipped', {
+      methodFailureJson: JSON.stringify({
+        failures: ['capability-verdict:Hold kits'],
+        failedCapability: {
+          capabilityId: 'hold-kits',
+          name: 'Hold kits',
+          outputKind: 'verdict',
+          code: 'capability-verdict',
+          reasonCode: 2,
+          reasonText: 'Kit with several separate parts.',
+        },
+      }),
+    }),
+  ];
+  useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
+
+  renderReview();
+  const activity = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-step-activity="true"]');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+  expect(activity.textContent).toBe(
+    COPY.reviewStepActivity([
+      COPY.reviewStepCleaned('Clear top heading text', 2),
+      COPY.reviewStepHeld('Hold kits', 1),
+    ]),
+  );
+  expect(screen.getAllByText(COPY.cardCleanedByStep('Clear top heading text'))).toHaveLength(2);
+  expect(screen.getByText(COPY.heldByStepHeading('Hold kits', 1))).toBeTruthy();
+  expect(screen.getByText('Kit with several separate parts.')).toBeTruthy();
 });
