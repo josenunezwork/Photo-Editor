@@ -1,4 +1,4 @@
-import type { GeneralImageLocalRepairScope } from './types';
+import type { GeneralImageLocalRepairScope, GeneralImagePixels } from './types';
 import type { GeneralImageOriginalReferenceSelection } from './originalReferenceTypes';
 import type { GeneralImageQualityBox, GeneralImageQualityEvidence } from './qualityEvidenceTypes';
 
@@ -130,6 +130,15 @@ export interface GeneralImageBatchReviewContext {
   readonly candidates: readonly GeneralImageBatchReviewCandidateInfo[];
   readonly maxCropCandidates: 2;
   readonly inspectedCandidateIds?: readonly string[];
+}
+
+/** Browser-to-worker binding for batch review receipts; stripped before provider projection. */
+export interface GeneralImageBatchWorkingReviewBinding {
+  readonly label: GeneralImageMultiPlanLabel;
+  readonly candidateId: string;
+  readonly outputId: string;
+  readonly scopeDigest: string;
+  readonly candidate: GeneralImagePixels;
 }
 
 export interface GeneralImageBatchCandidateFinding {

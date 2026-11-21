@@ -2114,7 +2114,7 @@ export function createGeneralImageTaskController(
         if (current.role === 'critic') {
           workingInputs.beginRepairReview(current);
           const selected = repairCandidate();
-          if (selected && current.workingReview?.candidate === selected.pixels) selectRepairCandidate(null);
+          if (selected && (current.workingReview?.candidate === selected.pixels || current.batchWorkingReviews?.some(binding => binding.candidate === selected.pixels))) selectRepairCandidate(null);
         }
         const result = await worker.propose(current, abort!.signal);
         reconcileModelReceipt(result.receipt, current, reservation, run);
@@ -2768,6 +2768,25 @@ export function createGeneralImageTaskController(
     const viewSetDigest = await digestGeneralImagePixels(entries[0]!.candidate.pixels);
     if (!live(run) || revision !== view.intentRevision) return 'stale';
 
+    const batchWorkingContext = workingContext();
+    const batchWorkingReviews = batchWorkingContext
+      ? entries.flatMap(entry => {
+          const binding = workingInputs.reviewBinding(entry.candidate, batchWorkingContext);
+          return binding
+            ? [Object.freeze({
+                label: entry.label,
+                candidateId: entry.candidate.id,
+                outputId: binding.outputId,
+                scopeDigest: binding.scopeDigest,
+                candidate: binding.candidate,
+              })]
+            : [];
+        })
+      : [];
+    const batchRepairReviewEnabled = batchWorkingReviews.length > 0
+      && input.sharePreviews
+      && (isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input'));
+
     let extraFeedback = '';
     let rankingRepairUsed = false;
     for (let turn = 0; turn < 3; turn += 1) {
@@ -2802,6 +2821,8 @@ export function createGeneralImageTaskController(
           maxCropCandidates: 2 as const,
           ...(inspectedCandidateIds.size > 0 ? { inspectedCandidateIds: Object.freeze([...inspectedCandidateIds]) } : {}),
         }),
+        ...(batchWorkingReviews.length > 0 ? { batchWorkingReviews: Object.freeze(batchWorkingReviews) } : {}),
+        ...(batchRepairReviewEnabled ? { repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } : {}),
         observations: [],
         userDirections: directionsFor('critic'),
         requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
@@ -6015,11 +6036,13 @@ export function createGeneralImageTaskController(
 
         if (winnerReview.verdict === 'accept' && winnerGatePassed) {
           complementaryPair = null;
+          selectRepairCandidate(null);
           const incumbent = currentIncumbent();
           const nextCoverage = candidateRequirements(winner.metRequirementIds, winner.id).filter(req => req.status === 'met').map(req => req.id);
           const priorCoverage = incumbent ? candidateRequirements(incumbent.metRequirementIds, incumbent.id).filter(req => req.status === 'met').map(req => req.id) : [];
           if (incumbent === null || nextCoverage.length >= priorCoverage.length) {
             set({ incumbentCandidateId: winner.id, selectedCandidateId: winner.id, requirements: candidateRequirements(winner.metRequirementIds, winner.id), noProgressStreak: 0 });
+            workingInputs.selectionChanged();
           } else {
             set({ selectedCandidateId: winner.id, requirements: candidateRequirements(winner.metRequirementIds, winner.id) });
           }
@@ -6047,8 +6070,21 @@ export function createGeneralImageTaskController(
         const context = workingContext();
         const repairTargetId = detectedMerge ? detectedMerge.primaryCandidateId : winner.id;
         const repairTarget = view.candidates.find(item => item.id === repairTargetId) ?? winner;
-        if (context && winnerGatePassed && workingInputs.repairAvailable(repairTarget, context)) {
-          selectRepairCandidate(repairTarget.id);
+        if (context && winnerGatePassed) {
+          workingInputs.selectRepair(repairTarget.id);
+          const isGenerated = paidImageCandidateIds.has(repairTarget.id) || workingInputs.generativeDerived(repairTarget);
+          const localRepairReady = pendingDirection === null
+            && pendingMethod === null
+            && !view.requirements.some(requirement => requirement.proof !== undefined && requirement.proof.kind !== 'visual')
+            && continuationEnabled()
+            && workingInputs.localRepairParent(repairTarget, context, view.candidates) !== undefined;
+          if (workingInputs.repairAvailable(repairTarget, context) && (!isGenerated || localRepairReady)) {
+            selectRepairCandidate(repairTarget.id);
+          } else {
+            selectRepairCandidate(null);
+          }
+        } else {
+          selectRepairCandidate(null);
         }
         set({ selectedCandidateId: winner.id, requirements: candidateRequirements(winner.metRequirementIds, winner.id) });
         routingReason = 'candidate-revision';

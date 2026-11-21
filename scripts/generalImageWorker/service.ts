@@ -1676,6 +1676,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     let variantRecord: VariantRequestRecord | null = null; let releaseVariantPending: (() => void) | null = null;
     let workingExecution:{registry:WorkingInputRegistry;token:WorkingInputExecutionToken}|null=null;
     let pendingWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
+    let pendingBatchWorkingReview:{registry:WorkingInputRegistry;token:WorkingInputReviewToken}|null=null;
     let workingPythonReference:{registry:WorkingInputRegistry;token:WorkingInputPythonReferenceToken}|null=null;
     let requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
@@ -2607,6 +2608,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
+        let batchWorkingReview: WorkingInputReviewToken | null = null;
         let variantReviewRequest: GeneralImageModelRequest | null = null;
         const {originalReferenceAdmission:_submittedReferenceAdmission, assignmentId:_submittedAssignmentId, assignmentAllowanceMicros:_submittedAssignmentAllowance,...withoutSubmittedAdmission}=parsed;
         let providerRequest: GeneralImageModelRequest={...withoutSubmittedAdmission};
@@ -2620,8 +2622,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if (!checked || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'working-input-unavailable'},origin); return; }
             workingReview=checked.token;providerRequest=checked.request;
             variantReviewRequest={...checked.request,workingReview:parsed.workingReview};
+          } else if (parsed.batchWorkingReviews) {
+            const checked=scope&&grant.working?await grant.working.prepareBatchReview(parsed,opSignal):null;
+            if(checked&&grant.working)pendingBatchWorkingReview={registry:grant.working,token:checked.token};
+            if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
+            if (!checked || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'working-input-unavailable'},origin); return; }
+            batchWorkingReview=checked.token;providerRequest=checked.request;
           }
-        } else if (parsed.workingReview) { send(response,409,{code:'working-input-unavailable'},origin); return; }
+        } else if (parsed.workingReview || parsed.batchWorkingReviews) { send(response,409,{code:'working-input-unavailable'},origin); return; }
         if(parsed.continuationReview&&(!workingReview||!getVerifiedContinuationReview(providerRequest))){send(response,409,{code:'working-input-unavailable'},origin);return;}
         if(parsed.qualityEvidence&&(!providerRequest.qualityEvidence||JSON.stringify(providerRequest.qualityEvidence)!==JSON.stringify(parsed.qualityEvidence))){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
         if(providerRequest.qualityEvidence&&!workingReview&&!child){
@@ -2642,7 +2650,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         const continuationKind=getVerifiedContinuationReview(providerRequest)?.kind;
         const localContinuation=continuationKind==='reviewed-local-integration'||continuationKind==='accepted-current-region';
-        if (workingReview) {
+        if (workingReview || batchWorkingReview) {
           const dispatchPolicy=await routingPolicy(opSignal);
           if (variantRecord?.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || (!localContinuation||dispatchPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
@@ -2756,7 +2764,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(proposal.kind==='method-create'&&proposal.definition.schema==='general-image-method-v4'&&(!preparedReferenceCap?.ready||parsed.assets.filter(asset=>asset.role==='reference').length!==1)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
           if ((regionProposal && parsed.remainingRegionOperations === 0) || (regionProposal?.zeroMatchFallback && !parsed.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric')))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
-          if (workingReview) {
+          if (workingReview || batchWorkingReview) {
             const reviewedPolicy=await routingPolicy(opSignal);
             if(variantRecord?.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
@@ -2767,8 +2775,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           else grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;
           if(reviewOutcome)pendingWorkingReview=null;
+          const batchReviewOutcome=batchWorkingReview&&pendingBatchWorkingReview?pendingBatchWorkingReview.registry.settleBatchReviewOutcome(batchWorkingReview,{proposal,receipt},opSignal):null;
+          if(batchReviewOutcome)pendingBatchWorkingReview=null;
           const workingAcceptedReview=reviewOutcome?.workingAcceptedReview,workingRepairReview=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA?reviewOutcome?.workingRepairReview:null;
-          if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}) }, origin);
+          const batchWorkingAcceptedReviews=batchReviewOutcome?.batchWorkingAcceptedReviews.length?batchReviewOutcome.batchWorkingAcceptedReviews:null;
+          const batchWorkingRepairReviews=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA&&batchReviewOutcome?.batchWorkingRepairReviews.length?batchReviewOutcome.batchWorkingRepairReviews:null;
+          if(beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response, 200, { proposal, receipt, ...(workingAcceptedReview?{workingAcceptedReview}:{}),...(workingRepairReview?{workingRepairReview}:{}),...(batchWorkingAcceptedReviews?{batchWorkingAcceptedReviews}:{}),...(batchWorkingRepairReviews?{batchWorkingRepairReviews}:{}) }, origin);
         } catch (error) {
           const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,parsed,admittedPolicy,ceiling):ceiling;
           if (reservation) { await reservation.settle(observed).catch(() => undefined); if (child) child.finish(); }
@@ -3818,6 +3830,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     }
     finally {
       if(pendingWorkingReview)pendingWorkingReview.registry.abandonReview(pendingWorkingReview.token);
+      if(pendingBatchWorkingReview)pendingBatchWorkingReview.registry.abandonBatchReview(pendingBatchWorkingReview.token);
       if(workingExecution)workingExecution.registry.discardInput(workingExecution.token);
       if(workingPythonReference)workingPythonReference.registry.discardPythonReference(workingPythonReference.token);
       if (controller.signal.aborted) send(response, 409, { code: 'task-cancelled' }, origin);

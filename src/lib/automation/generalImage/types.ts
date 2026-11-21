@@ -1,5 +1,5 @@
 import type { GeneralImageImageVariantsCapability, GeneralImageImageVariantsCapacity, GeneralImageImageVariantsProposal, GeneralImageImageVariantsWorkerPort } from './imageVariantTypes';
-import type { GeneralImageBatchCritiqueProposal, GeneralImageBatchReviewContext, GeneralImageMultiPlanPlanningContext, GeneralImageMultiPlanProposal, GeneralImageTaskDifficulty } from './multiPlanTypes';
+import type { GeneralImageBatchCritiqueProposal, GeneralImageBatchReviewContext, GeneralImageBatchWorkingReviewBinding, GeneralImageMultiPlanPlanningContext, GeneralImageMultiPlanProposal, GeneralImageTaskDifficulty } from './multiPlanTypes';
 import type { GeneralImageOriginalReferenceSelection, GeneralImageOriginalReferenceCapability, GeneralImageOriginalReferenceAdmission } from './originalReferenceTypes';
 import type { GeneralImageDiagnosticCandidateCapability, GeneralImageDiagnosticCandidateProposal, GeneralImageDiagnosticCandidateSelection, GeneralImageDiagnosticCandidateTarget, GeneralImageDiagnosticCandidateRequest, GeneralImageDiagnosticCandidateDescriptor, GeneralImageDiagnosticCandidateRecord, GeneralImageDiagnosticCandidateResult, GeneralImageDiagnosticCandidatePreviewTriplet, GeneralImageDiagnosticCandidateRetireRequest, GeneralImageDiagnosticCandidateRetireResult } from './diagnosticCandidateTypes';
 import type { GeneralImageCriteriaRevisionContext, GeneralImageCriteriaRevisionProposal, GeneralImageCriteriaRevisionHistory } from './criteriaRevisionTypes';
@@ -185,7 +185,7 @@ export interface GeneralImageModelReceipt {
   readonly reservedMicros: number;
   readonly usage: GeneralImageModelUsage | null;
 }
-export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt }
+export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt; readonly batchWorkingAcceptedReviews?: readonly GeneralImageWorkingAcceptedReview[]; readonly batchWorkingRepairReviews?: readonly GeneralImageRepairReviewReceipt[] }
 export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number; readonly executionRevision: string }
 export const GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA = 'general-image-model-call-capacity-v1' as const;
 export interface GeneralImageModelCallCapacityCapability {
@@ -250,6 +250,8 @@ export interface GeneralImageModelRequest {
   readonly multiPlan?: GeneralImageMultiPlanPlanningContext;
   /** Critic-only: multi-candidate contact-sheet review context (one critic call for K candidates). */
   readonly batchReview?: GeneralImageBatchReviewContext;
+  /** Critic-only local broker binding for batch review working-input receipts; provider payloads omit this field. */
+  readonly batchWorkingReviews?: readonly GeneralImageBatchWorkingReviewBinding[];
   /** Critic-only: the open findings of this intent's latest prior review, normalized to the source, so the critic disposes of each one. */
   readonly priorOpenFindings?: readonly GeneralImagePriorOpenFinding[];
   readonly routingPolicyId: string;

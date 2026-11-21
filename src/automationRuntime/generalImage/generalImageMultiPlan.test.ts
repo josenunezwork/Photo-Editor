@@ -6,6 +6,13 @@ import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanBranc
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA } from '@/lib/automation/generalImage/featureCapabilities';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
+import { GENERAL_IMAGE_WORKING_INPUT_SCHEMA } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/localRepairInputTypes';
+import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/generalImage/continuationReviewTypes';
+import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -1357,6 +1364,234 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(seenImageEdits[0]!.approvedReferenceDigests).toHaveLength(1);
     expect(controller.getSnapshot().sentApprovedReferenceDigests).toEqual(seenImageEdits[0]!.approvedReferenceDigests);
     controller.dispose();
+  });
+
+  it('produces bound batch review and repair receipts for CURRENT/REPAIR continuation and never marks local Python branches generative', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const candA = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [80, 90, 100, 255]);
+    const candB = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [60, 110, 75, 255]);
+    const goal = 'Make what you see through the locker glass look real.';
+
+    const sourceSha256 = (await generalImageWorkingPixelDigest(source))!;
+    const maskSha256 = (await generalImageWorkingPixelDigest(mask))!;
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(IMAGE_SERVICE);
+    const candADigest = (await generalImageWorkingPixelDigest(candA))!;
+    const candBDigest = (await generalImageWorkingPixelDigest(candB))!;
+
+    const makeProof = async (outputId: string, pixelsDigest: string, taskId: string, intentEpoch: number, requirements: readonly { id: string; text: string; proof?: GeneralImageModelRequest['requirements'][number]['proof'] }[]) => {
+      const scopeDigest = await digestGeneralImageWorkingScope({
+        taskId,
+        intentEpoch,
+        width: 8,
+        height: 8,
+        sourceSha256,
+        protectionMaskSha256: maskSha256,
+        serviceContextDigest,
+        goal,
+        userDirections: [],
+        requirements,
+      });
+      return {
+        version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA,
+        taskId,
+        intentEpoch,
+        outputId,
+        kind: 'python' as const,
+        sourceSha256,
+        protectionMaskSha256: maskSha256,
+        scopeDigest,
+        serviceContextDigest,
+        width: 8,
+        height: 8,
+        candidatePixelDigest: pixelsDigest,
+        candidatePngDigest: 'a'.repeat(64),
+        effectiveMaskSha256: maskSha256,
+      };
+    };
+
+    const fullStatus = (): GeneralImageWorkerStatus => ({
+      ...makeStatus(true),
+      workingInput: { version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA, ready: true },
+      repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
+      localRepairInput: { version: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, ready: true },
+      continuationReview: { version: GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, ready: true },
+    });
+
+    const twoPlanProposal = {
+      kind: 'multi-plan' as const,
+      explanation: 'Run two distinct local Python glass strategies.',
+      plans: [
+        { id: 'a', strategy: 'glass-recess', base: 'source' as const, helpers: ['glass_recess'], action: { kind: 'experiment' as const, program: '# A\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)', explanation: 'A' } },
+        { id: 'b', strategy: 'harmonize', base: 'source' as const, helpers: ['harmonize_subject_to_scene'], action: { kind: 'experiment' as const, program: '# B\ndef edit(images, context):\n    return harmonize_subject_to_scene(images["source"], images["mask"][..., 3] > 0)', explanation: 'B' } },
+      ],
+    };
+
+    // Part A: Accepted batch winner with open requirement becomes CURRENT; local Python branches route to 'critic' (NOT 'expert-critic').
+    let plannerTurnA = 0;
+    const seenRequestsA: GeneralImageModelRequest[] = [];
+    let reqsA: readonly { id: string; text: string; proof?: GeneralImageModelRequest['requirements'][number]['proof'] }[] = [];
+    const workerA: GeneralImageWorkerPort = {
+      status: vi.fn(async () => fullStatus()),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        seenRequestsA.push(req);
+        if (req.role === 'planner') {
+          plannerTurnA += 1;
+          if (plannerTurnA === 1) {
+            return generalImageTestTurn(req, { kind: 'plan', requirements: ['Recess glass reflection.', 'Balance edge contrast.'], summary: 'Two-step glass plan.' });
+          }
+          reqsA = req.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) }));
+          if (plannerTurnA === 2) {
+            return generalImageTestTurn(req, twoPlanProposal);
+          }
+          return generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'CURRENT available for follow-up.', unmet: [reqsA[1]!.id] });
+        }
+        const boundA = req.batchWorkingReviews?.find(b => b.label === 'A');
+        const r1 = reqsA[0]!.id;
+        const r2 = reqsA[1]!.id;
+        const proposal = {
+          kind: 'batch-critique' as const,
+          ranking: ['A', 'B'] as const,
+          winnerLabel: 'A' as const,
+          summary: 'A satisfies first requirement; second remains open.',
+          candidates: [
+            { label: 'A' as const, verdict: 'accept' as const, summary: 'A met first requirement.', issues: [], metRequirementIds: [r1], unmetRequirementIds: [r2], findings: [] },
+            { label: 'B' as const, verdict: 'revise' as const, summary: 'B needs more work.', issues: ['Flat'], metRequirementIds: [], unmetRequirementIds: [r1, r2], findings: [] },
+          ],
+        };
+        const turn = generalImageTestTurn(req, proposal);
+        return boundA
+          ? {
+              ...turn,
+              batchWorkingAcceptedReviews: [{
+                version: GENERAL_IMAGE_WORKING_INPUT_SCHEMA,
+                taskId: req.taskId,
+                intentEpoch: req.intentEpoch,
+                outputId: boundA.outputId,
+                acceptedReviewId: 'accepted-batch-a',
+                scopeDigest: boundA.scopeDigest,
+                candidatePixelDigest: candADigest,
+                reviewInputDigest: 'b'.repeat(64),
+                routingPolicyId: req.routingPolicyId,
+                model: turn.receipt.model,
+                metRequirementIds: [r1],
+                unmetRequirementIds: [r2],
+              }],
+            }
+          : turn;
+      }),
+      experiment: vi.fn(async req => {
+        const isA = req.program.includes('# A');
+        const workingOutput = await makeProof(isA ? 'out-a' : 'out-b', isA ? candADigest : candBDigest, req.taskId, req.intentEpoch, reqsA);
+        return {
+          kind: 'candidate' as const,
+          pixels: isA ? candA : candB,
+          workingOutput,
+          report: { summary: 'Done.', measurements: {} },
+        };
+      }),
+      activateWorkingInput: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controllerA = makeController(workerA, makeCanvas(source, mask));
+    controllerA.setPace('until-complete');
+    await controllerA.start(makeTaskInput(goal, source, mask, { maxImageCostMicros: 100_000, assignmentAllowanceMicros: 100_000 }));
+    const criticReqA = seenRequestsA.find(r => r.role === 'critic')!;
+    expect(criticReqA).toBeDefined();
+    // Local Python branches MUST NOT be marked generative -> critic route stays 'critic', NOT 'expert-critic'!
+    expect(criticReqA.routing.route).toBe('critic');
+    expect(criticReqA.batchWorkingReviews).toHaveLength(2);
+    expect(criticReqA.repairReviewVersion).toBe(GENERAL_IMAGE_REPAIR_INPUT_SCHEMA);
+    // Next planner turn after partial accept MUST receive CURRENT workingInput!
+    const plannerAfterBatchA = seenRequestsA.filter(r => r.role === 'planner')[2]!;
+    expect(plannerAfterBatchA.workingInput?.ready).toBe(true);
+    expect(controllerA.followupCandidateLineage?.('candidate-1')).toEqual({ isPaidImageCandidate: false, isGenerativeDerived: false });
+    controllerA.dispose();
+
+    // Part B: Revised batch winner becomes REPAIR (both repairInput and localRepairInput offered on next planner turn).
+    let plannerTurnB = 0;
+    const seenRequestsB: GeneralImageModelRequest[] = [];
+    let reqsB: readonly { id: string; text: string; proof?: GeneralImageModelRequest['requirements'][number]['proof'] }[] = [];
+    const workerB: GeneralImageWorkerPort = {
+      status: vi.fn(async () => fullStatus()),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        seenRequestsB.push(req);
+        if (req.role === 'planner') {
+          plannerTurnB += 1;
+          if (plannerTurnB === 1) {
+            return generalImageTestTurn(req, { kind: 'plan', requirements: ['Recess glass reflection.'], summary: 'Glass plan.' });
+          }
+          reqsB = req.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) }));
+          if (plannerTurnB === 2) {
+            return generalImageTestTurn(req, twoPlanProposal);
+          }
+          return generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'REPAIR available for follow-up.', unmet: [reqsB[0]!.id] });
+        }
+        const boundA = req.batchWorkingReviews?.find(b => b.label === 'A');
+        const r1 = reqsB[0]!.id;
+        const proposal = {
+          kind: 'batch-critique' as const,
+          ranking: ['A', 'B'] as const,
+          winnerLabel: 'A' as const,
+          summary: 'A is closer but still has haze.',
+          candidates: [
+            { label: 'A' as const, verdict: 'revise' as const, summary: 'A still has haze.', issues: ['Residual haze on glass'], metRequirementIds: [], unmetRequirementIds: [r1], findings: [] },
+            { label: 'B' as const, verdict: 'revise' as const, summary: 'B is too dark.', issues: ['Too dark'], metRequirementIds: [], unmetRequirementIds: [r1], findings: [] },
+          ],
+        };
+        const turn = generalImageTestTurn(req, proposal);
+        return boundA
+          ? {
+              ...turn,
+              batchWorkingRepairReviews: [{
+                version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+                purpose: 'reviewed-repair' as const,
+                verdict: 'revise' as const,
+                taskId: req.taskId,
+                intentEpoch: req.intentEpoch,
+                outputId: boundA.outputId,
+                reviseReviewId: 'revise-batch-a',
+                reviewSequence: 1,
+                scopeDigest: boundA.scopeDigest,
+                candidatePixelDigest: candADigest,
+                candidatePngDigest: 'a'.repeat(64),
+                effectiveMaskSha256: maskSha256,
+                reviewInputDigest: 'c'.repeat(64),
+                routingPolicyId: req.routingPolicyId,
+                route: turn.receipt.route as 'critic' | 'expert-critic',
+                model: turn.receipt.model,
+                summary: 'A still has haze.',
+                issues: ['Residual haze on glass'],
+                metRequirementIds: [],
+                unmetRequirementIds: [r1],
+              }],
+            }
+          : turn;
+      }),
+      experiment: vi.fn(async req => {
+        const isA = req.program.includes('# A');
+        const workingOutput = await makeProof(isA ? 'out-rev-a' : 'out-rev-b', isA ? candADigest : candBDigest, req.taskId, req.intentEpoch, reqsB);
+        return {
+          kind: 'candidate' as const,
+          pixels: isA ? candA : candB,
+          workingOutput,
+          report: { summary: 'Done.', measurements: {} },
+        };
+      }),
+      activateRepairInput: vi.fn(),
+      activateLocalRepairInput: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controllerB = makeController(workerB, makeCanvas(source, mask));
+    await controllerB.start(makeTaskInput(goal, source, mask, { maxImageCostMicros: 100_000, assignmentAllowanceMicros: 100_000 }));
+    const plannerAfterBatchB = seenRequestsB.filter(r => r.role === 'planner')[2]!;
+    expect(plannerAfterBatchB.repairInput?.summary).toBe('A still has haze.');
+    expect(plannerAfterBatchB.localRepairInput?.summary).toBe('A still has haze.');
+    controllerB.dispose();
   });
 });
 

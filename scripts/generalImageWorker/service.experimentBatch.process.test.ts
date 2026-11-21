@@ -6,7 +6,10 @@ import { createPlannerRoutingPolicy } from './policyIdentity';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels, createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE } from '@/lib/automation/generalImage/currentRegionInputTypes';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_BATCH_REVIEW_SCHEMA } from '@/lib/automation/generalImage/multiPlanTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
+import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE } from '@/lib/automation/generalImage/localRepairInputTypes';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/types';
 
 function makePixels(width: number, height: number, fill: readonly [number, number, number, number]) {
   const bytes = new Uint8Array(width * height * 4);
@@ -935,5 +938,274 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     expect(failClosedRes.status).toBe(422);
     expect(await failClosedRes.json()).toMatchObject({ code: 'people-check-failed' });
     expect(runnerNoSam.experiment).not.toHaveBeenCalled();
+  });
+
+  it('batch critic review produces bound accepted and repair receipts so winners can activate CURRENT and REPAIR', async () => {
+    const source = { id: 'source', name: 'Source', role: 'source' as const, ...makePixels(4, 4, [20, 40, 60, 255]) };
+    const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...makeLeftHalfMask(4, 4) };
+    const imageService = { provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 50_000, executionRevision: 'openai-v1' };
+    const seenBackendRequests: GeneralImageModelRequest[] = [];
+
+    const runner = {
+      available: vi.fn(async () => true),
+      experiment: vi.fn(async (req: GeneralImageExperimentRequest) => ({
+        kind: 'candidate' as const,
+        pixels: req.program.includes('branch_a')
+          ? makePixels(4, 4, [180, 40, 40, 255])
+          : makePixels(4, 4, [40, 180, 40, 255]),
+        report: { summary: 'Ran branch.', measurements: {} },
+      })),
+      cancel: vi.fn(async () => undefined),
+      drain: vi.fn(async () => undefined),
+    };
+    const backend = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-batch-receipts',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'gpt-5',
+        providerReady: true,
+        modelRouting: ROUTING_POLICY,
+        imageService,
+      })),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        seenBackendRequests.push(req);
+        if (req.role === 'planner') {
+          return {
+            proposal: { kind: 'finish' as const, outcome: 'partial' as const, summary: 'Seeded.', unmet: [] },
+            receipt: {
+              taskId: req.taskId,
+              intentEpoch: req.intentEpoch,
+              policyId: ROUTING_POLICY.policyId,
+              route: 'routine' as const,
+              model: 'gpt-5',
+              reservedMicros: 1000,
+              usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 100 },
+            },
+          };
+        }
+        return {
+          proposal: {
+            kind: 'batch-critique' as const,
+            ranking: ['A', 'B'] as const,
+            winnerLabel: 'A' as const,
+            summary: 'A satisfies req-1; B needs repair on both requirements.',
+            candidates: [
+              { label: 'A' as const, verdict: 'accept' as const, summary: 'A met req-1.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], findings: [] },
+              { label: 'B' as const, verdict: 'revise' as const, summary: 'B needs seam repair.', issues: ['Visible seam'], metRequirementIds: [], unmetRequirementIds: ['req-1', 'req-2'], findings: [] },
+            ],
+          },
+          receipt: {
+            taskId: req.taskId,
+            intentEpoch: req.intentEpoch,
+            policyId: ROUTING_POLICY.policyId,
+            route: req.routing.route,
+            model: 'gpt-5',
+            reservedMicros: 1000,
+            usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 100 },
+          },
+        };
+      }),
+      imageEdit: vi.fn(),
+    };
+
+    const port = await freePort();
+    service = createGeneralImageWorkerService({ port, origin: ORIGIN, token: TOKEN, runner, backend });
+    await service.listen();
+    const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${path}`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const requirements = [
+      { id: 'req-1', text: 'Realistic glass.', status: 'open' as const },
+      { id: 'req-2', text: 'Clean border seam.', status: 'open' as const },
+    ];
+    expect((await post('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      role: 'planner',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'routine', reason: 'routine' },
+      maxModelCostMicros: 100_000,
+      planAllowed: true,
+      goal: 'Make glass look real.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 10,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService,
+      maxImageCostMicros: 100_000,
+      requirements,
+      step: 1,
+    })).status).toBe(200);
+
+    const batchRes = await post('experiment-batch', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      experiments: [
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-receipts', intentEpoch: 0, program: '# branch_a\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+        { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-batch-receipts', intentEpoch: 0, program: '# branch_b\ndef edit(images, context): pass', assets: [source, mask], maskOrigin: 'person' },
+      ],
+    });
+    expect(batchRes.status).toBe(200);
+    const batchResult = await batchRes.json() as GeneralImageExperimentBatchResult;
+    const outA = batchResult.outcomes[0]!;
+    const outB = batchResult.outcomes[1]!;
+    expect(outA.kind).toBe('candidate');
+    expect(outB.kind).toBe('candidate');
+    if (outA.kind !== 'candidate' || outB.kind !== 'candidate') return;
+    const proofA = outA.workingOutput!;
+    const proofB = outB.workingOutput!;
+    expect(proofA).toBeDefined();
+    expect(proofB).toBeDefined();
+
+    const [sourcePreview, previewA, previewB] = await Promise.all([
+      createGeneralImagePreview(source, 'source', 'source'),
+      createGeneralImagePreview(outA.pixels, 'candidate-1', 'candidate'),
+      createGeneralImagePreview(outB.pixels, 'candidate-2', 'candidate'),
+    ]);
+
+    const criticRes = await post('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      role: 'critic',
+      routingPolicyId: ROUTING_POLICY.policyId,
+      routing: { route: 'critic', reason: 'critic' },
+      maxModelCostMicros: 100_000,
+      planAllowed: false,
+      goal: 'Make glass look real.',
+      assets: [
+        { id: 'source', name: 'Source', role: 'source', width: 4, height: 4 },
+        { id: 'mask', name: 'Mask', role: 'mask', width: 4, height: 4 },
+      ],
+      journal: [],
+      previews: [sourcePreview, previewA, previewB],
+      feedback: 'Compare A and B.',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 8,
+      remainingInspections: 0,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      imageService,
+      maxImageCostMicros: 100_000,
+      requirements: requirements.map(({ id, text }) => ({ id, text })),
+      step: 1,
+      browserMeasurement: null,
+      batchReview: {
+        version: GENERAL_IMAGE_BATCH_REVIEW_SCHEMA,
+        candidates: [
+          { label: 'A', candidateId: 'candidate-1', strategy: 'glass-recess', base: 'source', helpers: ['glass_recess'], changedPixels: 8, meanAbsoluteDelta: 20, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+          { label: 'B', candidateId: 'candidate-2', strategy: 'harmonize', base: 'source', helpers: ['harmonize_subject_to_scene'], changedPixels: 8, meanAbsoluteDelta: 20, maxOutsideMaskDelta: 0, gateSummary: 'PASS' },
+        ],
+        maxCropCandidates: 2,
+      },
+      batchWorkingReviews: [
+        { label: 'A', candidateId: 'candidate-1', outputId: proofA.outputId, scopeDigest: proofA.scopeDigest, candidate: outA.pixels },
+        { label: 'B', candidateId: 'candidate-2', outputId: proofB.outputId, scopeDigest: proofB.scopeDigest, candidate: outB.pixels },
+      ],
+      repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+    });
+    expect(criticRes.status).toBe(200);
+    const criticTurn = await criticRes.json() as GeneralImageModelTurnResult;
+    // Provider request MUST strip batchWorkingReviews (no full candidate pixels leaked to provider metadata).
+    const backendCriticReq = seenBackendRequests.find(r => r.role === 'critic');
+    expect(backendCriticReq).toBeDefined();
+    expect((backendCriticReq as unknown as Record<string, unknown>).batchWorkingReviews).toBeUndefined();
+
+    // Worker MUST mint bound accepted receipt for A and bound repair receipt for B!
+    expect(criticTurn.batchWorkingAcceptedReviews).toHaveLength(1);
+    const acceptedA = criticTurn.batchWorkingAcceptedReviews![0]!;
+    expect(acceptedA.outputId).toBe(proofA.outputId);
+    expect(acceptedA.metRequirementIds).toEqual(['req-1']);
+    expect(acceptedA.unmetRequirementIds).toEqual(['req-2']);
+
+    expect(criticTurn.batchWorkingRepairReviews).toHaveLength(1);
+    const repairB = criticTurn.batchWorkingRepairReviews![0]!;
+    expect(repairB.outputId).toBe(proofB.outputId);
+    expect(repairB.summary).toBe('B needs seam repair.');
+    expect(repairB.issues).toEqual(['Visible seam']);
+
+    // Accepted winner A can activate as CURRENT working input!
+    const activateCurrent = await post('working-input/activate', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      width: 4,
+      height: 4,
+      sourceSha256: proofA.sourceSha256,
+      protectionMaskSha256: proofA.protectionMaskSha256,
+      serviceContextDigest: proofA.serviceContextDigest,
+      goal: 'Make glass look real.',
+      userDirections: [],
+      requirements: requirements.map(({ id, text }) => ({ id, text })),
+      outputId: proofA.outputId,
+      acceptedReviewId: acceptedA.acceptedReviewId,
+      selectionRevision: 1,
+      scopeDigest: proofA.scopeDigest,
+    });
+    expect(activateCurrent.status).toBe(200);
+
+    // Revised candidate B can activate as REPAIR and local-repair input!
+    const activateRepair = await post('repair-input/activate', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      purpose: GENERAL_IMAGE_REPAIR_INPUT_PURPOSE,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      width: 4,
+      height: 4,
+      sourceSha256: proofB.sourceSha256,
+      protectionMaskSha256: proofB.protectionMaskSha256,
+      serviceContextDigest: proofB.serviceContextDigest,
+      goal: 'Make glass look real.',
+      userDirections: [],
+      requirements: requirements.map(({ id, text }) => ({ id, text })),
+      outputId: proofB.outputId,
+      reviseReviewId: repairB.reviseReviewId,
+      reviewSequence: repairB.reviewSequence,
+      selectionRevision: 1,
+      scopeDigest: proofB.scopeDigest,
+      effectiveMaskSha256: proofB.effectiveMaskSha256,
+    });
+    expect(activateRepair.status).toBe(200);
+
+    const activateLocalRepair = await post('repair-input/local-activate', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      purpose: GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE,
+      taskId: 'task-batch-receipts',
+      intentEpoch: 0,
+      width: 4,
+      height: 4,
+      sourceSha256: proofB.sourceSha256,
+      protectionMaskSha256: proofB.protectionMaskSha256,
+      serviceContextDigest: proofB.serviceContextDigest,
+      goal: 'Make glass look real.',
+      userDirections: [],
+      requirements: requirements.map(({ id, text }) => ({ id, text })),
+      outputId: proofB.outputId,
+      reviseReviewId: repairB.reviseReviewId,
+      reviewSequence: repairB.reviewSequence,
+      selectionRevision: 2,
+      scopeDigest: proofB.scopeDigest,
+      effectiveMaskSha256: proofB.effectiveMaskSha256,
+    });
+    expect(activateLocalRepair.status).toBe(200);
   });
 });
