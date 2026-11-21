@@ -202,7 +202,8 @@ class HarmonizeTest(unittest.TestCase):
         protected[74:80, 98:100] = True
         allowed = np.ones_like(panel)
         allowed[85:89, 95:97] = False
-        result = harmonize(img, mask, scene_mask=floor, protect_mask=protected, edit_mask=allowed, close_px=12)
+        result = harmonize(img, mask, scene_mask=floor, protect_mask=protected, edit_mask=allowed,
+                           close_px=12, feather_px=0)
         out = result["pixels"]
         self.assertTrue(result["subjectMask"][81, 102])
         np.testing.assert_array_equal(out[81, 101], out[81, 87])
