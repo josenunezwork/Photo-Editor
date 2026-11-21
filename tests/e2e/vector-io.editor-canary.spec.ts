@@ -364,7 +364,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(page.getByRole('tab', { name: 'layered-import' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const exportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
 
   // D6-2 — the focus scope used to take the first tabbable candidate, which is
@@ -406,7 +406,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   await expect(exportScale).toBeFocused();
   for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.batchOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
     await exportDialog.getByRole('button', { name: title, exact: true }).click();
@@ -494,7 +494,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const reopenedExportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   for (const title of [EXPORT_WORKSPACE_COPY.sourceOptions, EXPORT_WORKSPACE_COPY.presetOptions]) {
     await reopenedExportDialog.getByRole('button', { name: title, exact: true }).click();
@@ -559,7 +559,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('tab', { name: sampleName ?? 'Layered sample project' }).click();
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe(sampleName);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const sampleExportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   const sampleMetadataDisclosure = sampleExportDialog.getByRole('button', { name: /^Metadata/u });
   await expect(sampleMetadataDisclosure).toHaveAttribute('aria-expanded', 'true');
@@ -581,7 +581,7 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
   await openLayeredSample(page);
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const exportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
   await expect(exportDialog.getByRole('spinbutton', { exact: true, name: 'Scale %' })).toBeFocused();
   // Gate on quiet ground, BEFORE anything is measured or clicked: the dialog

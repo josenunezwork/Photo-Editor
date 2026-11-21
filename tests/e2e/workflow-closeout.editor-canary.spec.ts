@@ -319,7 +319,7 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   page.on('download', () => { downloadCount += 1; });
   const openExport = async () => {
     await page.getByRole('button', { name: 'File', exact: true }).click();
-    await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+    await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   };
   await openExport();
   const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });

@@ -302,7 +302,7 @@ test('Graphite controls separate by fill and restore outlines with increased con
   await expect(page.getByRole('button', { name: 'Center text in canvas', exact: true })).toHaveCSS('height', '28px');
   await expect(page.getByRole('group', { name: 'Place text', exact: true })).toHaveCSS('height', '36px');
   await page.getByRole('button', { name: 'File', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const format = page.getByRole('combobox', { name: 'Export format', includeHidden: true });
   await expect(format).toHaveCSS('background-color', 'rgb(44, 44, 46)');
   await format.click();

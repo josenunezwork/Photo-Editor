@@ -330,7 +330,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: EXPORT_IMAGE_COPY.menu, exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
   const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: EXPORT_WORKSPACE_COPY.sourceOptions, exact: true }).click();
