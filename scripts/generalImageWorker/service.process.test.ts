@@ -1081,7 +1081,9 @@ describe('paired worker HTTP boundary', () => {
   const gemini = { provider: 'gemini', model: 'gemini-image', maxCostMicrosPerCall: 250000, executionRevision: 'gemini-v1' };
   const openai = { provider: 'openai', model: 'openai-image', maxCostMicrosPerCall: 250000, executionRevision: 'openai-v1' };
   const geminiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>().mockRejectedValue(new ImageServiceFailure('billing', 'sent'));
-  const openaiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: request.source, summary: 'Edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' }));
+  const openaiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async ({ source: { width, height, rgbaBase64 } }) => ({
+   pixels: { width, height, rgbaBase64 }, summary: 'Edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound',
+  }));
   const fallback = createImageProviderFallback(['gemini', 'openai'], provider => provider === 'gemini'
    ? { status: async () => gemini, imageEdit: geminiEdit }
    : { status: async () => openai, imageEdit: openaiEdit });
