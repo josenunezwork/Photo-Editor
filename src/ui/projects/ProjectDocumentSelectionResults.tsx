@@ -69,11 +69,14 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
       : COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested'));
     return { outcomes, targets, written, summary };
   }, [result]);
+  const manifestIssue = result?.exportManifestIssue;
   const compactExport = result?.operation.kind === 'export' && result.outcomes.length > 0
+    && !manifestIssue
     && result.outcomes.every(wasExported);
   const exportScope = result?.operation.kind === 'export'
     ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
     : null;
+  const isExport = result?.operation.kind === 'export';
   const exportNotice = result?.exportDelivery
     ? result.exportDelivery === 'zip' && projection.written > 0 ? COPY.zipNotice : null
     : COPY.exportNotice;
@@ -112,12 +115,22 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
       {exportScope ? <p className="text-[11px] text-secondary">{exportScope}</p> : null}
       {result.operation.kind === 'export' && exportNotice ? <p className="mt-2 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+      {manifestIssue ? (
+        <p role={manifestIssue === 'stopped' ? undefined : 'alert'} className="mt-2 text-[11px] text-primary">
+          {manifestIssue === 'stopped' ? PROJECT_BATCH_EXPORT_COPY.manifestStopped : PROJECT_BATCH_EXPORT_COPY.manifestFailed}
+          {typeof manifestIssue === 'object' ? ` ${manifestIssue.storageFull}` : null}
+        </p>
+      ) : null}
       <TargetPages items={projection.targets} render={renderOutcome} />
-      <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
+      {!isExport ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
           ? <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onUndo} type="button">{COPY.undoMarks}</button> : null}
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>
+        {!isExport || retryAvailable ? (
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">
+            {isExport ? PROJECT_BATCH_EXPORT_COPY.resume : COPY.retry}
+          </button>
+        ) : null}
         <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {
           if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onDismiss();

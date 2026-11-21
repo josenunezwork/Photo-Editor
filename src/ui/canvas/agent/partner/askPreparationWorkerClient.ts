@@ -10,6 +10,8 @@ import {
   type AskPrepDigestMaskResponse,
   type AskPrepExpandMaskResponse,
   type AskPrepPhotoStatisticsResponse,
+  type AskPrepRecolorRequest,
+  type AskPrepRecolorResult,
   type AskPrepSetTileAnalyzeResponse,
   type AskPrepSetTileRenderResponse,
   type AskPrepSha256Response,
@@ -275,6 +277,30 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
   }
 
   return {
+    async prepareRecolor(
+      recolor: AskPrepRecolorRequest['recolor'],
+      sample: AskPrepRecolorRequest['sample'],
+      subject: Uint8Array,
+      signal: AbortSignal,
+      marked: boolean,
+    ): Promise<AskPrepRecolorResult | null> {
+      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked });
+      // The caller owns the readback and matte. Transfer both to avoid full-size copies before inference.
+      const transfer: Transferable[] = [];
+      for (const bytes of [sample.data, subject]) {
+        const buffer = bytes.buffer;
+        if (buffer instanceof ArrayBuffer && bytes.byteLength === buffer.byteLength && !transfer.includes(buffer)) {
+          transfer.push(buffer);
+        }
+      }
+      const workerResult = await callWorker(id => ({ request: request(id), transfer }), signal);
+      if (signal.aborted) return null;
+      if (workerResult) return workerResult.ok && workerResult.kind === 'prepare-recolor' ? workerResult.result : null;
+      if (sample.data.length === 0 || subject.length === 0 || !await yieldToAskInput(signal, { background: true })) return null;
+      const { response } = await executeAskPreparationRequest(request(0));
+      return !signal.aborted && response.ok && response.kind === 'prepare-recolor' ? response.result : null;
+    },
+
     async prepareMarkRemoval(source: BrandMarkRaster, target: MarkRemovalRequest, signal: AbortSignal) {
       const response = await callWorker(id => ({
         request: { id, kind: 'mark-removal', source, target },

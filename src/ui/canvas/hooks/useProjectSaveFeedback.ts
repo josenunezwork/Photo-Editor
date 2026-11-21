@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import type { Document } from '@/model/Document';
-import { errorMessage } from '@/lib/platform/errors';
+import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import {
   projectSavePresentationOutcome,
@@ -95,11 +95,11 @@ export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSa
         settle(complete, false);
         return complete;
       }, (error: unknown) => {
-        settle(null, true, errorMessage(error, observation.attempt.refusal ?? ''));
+        settle(null, true, observation.attempt.refusal ?? DOCUMENT_IO_ERROR_COPY.save);
         throw error;
       });
     } catch (error) {
-      settle(null, true, errorMessage(error, observation.attempt.refusal ?? ''));
+      settle(null, true, observation.attempt.refusal ?? DOCUMENT_IO_ERROR_COPY.save);
       throw error;
     }
   }, [nativeSave, readDestination]);

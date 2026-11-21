@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { encodeReplacementMarkPng, type GeneralImageMethodLogos } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
+import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
 import {
+  canRetryNeedCheckCutout,
   classifyNeedCheckRow,
+  formatNeedCheckCsv,
   groupNeedCheckRows,
   needCheckCardDetail,
   needCheckRowDistance,
@@ -30,6 +34,41 @@ function checkRow(
 }
 
 describe('projectMethodNeedCheckModel', () => {
+  it('exports one CSV record per held photo, escaping filenames and reasons and retaining source dimensions', () => {
+    const groups = groupNeedCheckRows([
+      checkRow(0, 'a', { reason: 'Outline was "unclear",\ntry a different angle', failure: {
+        failures: ['not-separated'], sourceSize: { width: 1200, height: 800 },
+      } }),
+      checkRow(1, 'b', { reason: 'Original is small', failure: { failures: ['source-enlargement-required'] } }),
+    ]);
+    const photos = new Map<string, LibraryDocumentRef>([['a', {
+      id: 'a', title: 'Small blue locker', width: 600, height: 400, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-a' },
+      importedSnapshot: {
+        tileDocumentId: 'tile-a', revision: 1, sourceByteHash: 'a'.repeat(64), byteLength: 1000, compositeHash: 'b'.repeat(64),
+        sourceFilename: 'Small, "blue" locker.jpg',
+      },
+    }]]);
+    const firstRow = `"Small, ""blue"" locker.jpg","Outline was ""unclear"",\ntry a different angle",1200,800,${PROJECT_METHOD_REVIEW_COPY.pointCutout}`;
+    const secondRow = `b,Original is small,,,${groups[1]!.fix}`;
+    const header = 'filename,reason,width,height,suggested next step\r\n';
+    expect(formatNeedCheckCsv(groups, photos, true)).toBe(`${header}${firstRow}\r\n${secondRow}\r\n`);
+    expect(formatNeedCheckCsv(groups.slice(1), photos, true)).toBe(`${header}${secondRow}\r\n`);
+  });
+
+  it('offers point repair for uncertain outlines or ambiguous products, excluding stale or unrelated holds', () => {
+    const held = checkRow(0, 'a', { failure: { failures: ['not-separated; local-object-model-unavailable'] } });
+    expect(canRetryNeedCheckCutout(held)).toBe(true);
+    expect(canRetryNeedCheckCutout({ ...held, failure: { failures: ['more-than-one-product'] } })).toBe(true);
+    expect(canRetryNeedCheckCutout({ ...held, state: 'stale' })).toBe(false);
+    expect(canRetryNeedCheckCutout({ ...held, peerBusy: true })).toBe(false);
+    for (const failures of [
+      ['more-than-one-product', 'margin-text'], ['not-separated; person-or-animal'],
+      ['cropped-at-source-frame'], ['incomplete-pair'], ['overlay-text'],
+    ]) {
+      expect(canRetryNeedCheckCutout({ ...held, failure: { failures } })).toBe(false);
+    }
+  });
   it('groups mixed shop reasons largest-first, keeps single-photo groups, and orders size near-misses first', async () => {
     const version = await handBuiltMethodVersion({
       ...HAND_BUILT_DEFAULTS,

@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { LayeredExportAction, LayeredExportDetails, LayeredExportMode, LayeredExportResult } from '@/lib/project/layeredExportWorkflow';
-import { errorMessage } from '@/lib/platform/errors';
 import { LAYERED_EXPORT_DIALOG_COPY } from './layeredExportCopy';
 import { captureLayeredExportReportReference } from './layeredExportReportReference';
 
@@ -102,8 +101,8 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
         publish({ phase: result.status === 'not-requested' ? 'failed' : 'finished',
           details: 'details' in result ? result.details : null, result,
           error: result.status === 'not-requested' ? result.reason : null });
-      } catch (error) {
-        if (current()) publish({ ...emptyState(), phase: 'failed', error: errorMessage(error, LAYERED_EXPORT_DIALOG_COPY.failed) });
+      } catch {
+        if (current()) publish({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.failed });
       } finally {
         attempt.decision = null;
         if (attemptRef.current === attempt) attemptRef.current = null;

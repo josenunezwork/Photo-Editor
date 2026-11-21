@@ -6,6 +6,8 @@ import { runLocalMethod } from '@/lib/automation/generalImage/methodLocalRunner'
 import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { IDBObjectStore } from 'fake-indexeddb';
+import { AUTOMATION_JOB_ITEMS_STORE } from './database';
 describe('saved local method Jobs', () => {
   it('measures the preparation and Keep milestones at their durable boundaries', async () => {
     const s = await setup();
@@ -172,6 +174,25 @@ describe('saved local method Jobs', () => {
     expect((await s.database.listItems('method-job')).items[0]).toMatchObject({ status: 'skipped', needsCheck: true });
     expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs a check');
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
+  });
+  it('reports a sized quota refusal when the draft receipt cannot commit after writing candidate bytes', async () => {
+    const s = await setup();
+    const before = structuredClone(s.project);
+    const put = IDBObjectStore.prototype.put;
+    const quota = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+      const row = args[0] as { ordinal?: number; methodResult?: unknown };
+      if (this.name === AUTOMATION_JOB_ITEMS_STORE && row.ordinal === 0 && row.methodResult) {
+        throw new DOMException('Injected quota refusal.', 'QuotaExceededError');
+      }
+      return put.apply(this, args);
+    });
+    try { await s.coordinator.runNext(); } finally { quota.mockRestore(); }
+    const item = (await s.database.listItems('method-job')).items[0];
+    expect(item).toMatchObject({ status: 'skipped', needsCheck: true, skipReason: expect.stringMatching(/Saving this draft needs about [\d.]+ [KMG]?B.*Projects/u) });
+    expect(item?.methodResult).toBeUndefined();
+    expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
+    expect(s.project).toEqual(before);
+    expect(s.commands()).toBe(0);
   });
   it('never repeats an uncertain Keep, even after a new coordinator resumes', async () => {
     const s = await setup(); await s.coordinator.runNext();

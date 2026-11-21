@@ -156,6 +156,7 @@ export interface CreativeCompanionTransactionV1 {
 }
 
 export interface CreativeCompanionActionPortsV1 extends CreativeCompanionAccountingPortsV1 {
+  readonly isPhotoJournalKey: (key: IDBValidKey) => boolean;
   readonly transact: CreativeCompanionTransactionV1;
 }
 
@@ -230,12 +231,15 @@ export function createCreativeCompanionActions(
   return {
     deleteCreativeAssignmentDataV1: assignmentId => cleanupCreativeAssignments(assignmentId),
     clearCreativeAssignmentDataV1: () => cleanupCreativeAssignments(null),
-    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore, _methods, methodStore, _quotaRows, quotaStore, collections) => {
+    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore, methods, methodStore, _quotaRows, quotaStore, collections) => {
       if (collections) eraseImageCollectionRows(collections.stores);
       eraseSharedImageQuotaRows(quotaStore);
       store.clear();
       continuityStore.clear();
-      methodStore.clear();
+      // A photo's committed Undo stays readable after its Look is erased.
+      for (const row of methods) {
+        if (isRecord(row) && !ports.isPhotoJournalKey(row.id as IDBValidKey)) methodStore.delete(row.id as IDBValidKey);
+      }
       // Both content-free epochs fence work captured before Erase. Saved
       // Library projects and their human-authored briefs survive.
       store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });

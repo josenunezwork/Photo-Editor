@@ -267,7 +267,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
         return;
       }
       publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',
-        message: attempt.dispatched ? COPY.unconfirmed : `${COPY.blocked} ${error instanceof Error ? error.message.slice(0, 1024) : COPY.failed}` });
+        message: attempt.dispatched ? COPY.unconfirmed : `${COPY.blocked} ${COPY.failed}` });
     } finally {
       attempt.running = false;
       if (attempt.focus) attempt.focus.settled = true;

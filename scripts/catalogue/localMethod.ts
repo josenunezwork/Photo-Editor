@@ -8,6 +8,8 @@ import { runLocalMethod, type LocalMethodCapabilitySessionHandle, type LocalMeth
 import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
   type LocalMethodMarkEvidence,
@@ -41,6 +43,7 @@ export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
+  readonly allowSmaller?: boolean;
   /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
   readonly colorDecoder?: () => Promise<BrowserColorDecoder>;
   readonly subject?: CatalogueSubjectSupport;
@@ -117,8 +120,18 @@ export async function resolveCatalogueSubject(
   });
 }
 
+type CatalogueMethodResult = LocalMethodResult & {
+  readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
+  readonly smallerFrame?: {
+    readonly method: GeneralImageMethodDefinition;
+    readonly outputWidth: number;
+    readonly outputHeight: number;
+  };
+};
+
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
-export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<LocalMethodResult | {
+export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<CatalogueMethodResult | {
+  readonly smallerFrame?: never;
   readonly status: 'needs-check'; readonly receipt: { readonly originalByteDigest: string; readonly failures: readonly string[] };
 }> {
   const bytes = input.bytes.slice();
@@ -154,15 +167,34 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     const subject = input.subject
       ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions)
       : null;
-    const result = await runLocalMethod(input.method, { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
+    const methodSource: LocalMethodSource = { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
       revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
       ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
       ...(subject ? { evidence: subject.evidence } : {}),
       ...(markEvidence ? { markEvidence } : {}),
-      decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' },
-    input.parameters, reportMethodExecutionError, capabilityOptions);
-    // The admission record rides on the receipt; it is extra provenance, not part of the runner result type.
-    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } as unknown as typeof result : result;
+      decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' };
+    const run = (method: unknown) => runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, capabilityOptions);
+    let result: CatalogueMethodResult = await run(input.method);
+    if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
+      && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
+      const { artifact } = parsedMethod;
+      const size = smallerLocalMethodCanvas(artifact.targetProfile, methodSource);
+      if (size) {
+        const smallerMethod = parseStoredGeneralImageMethodDefinition({
+          ...parsedMethod, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...size } },
+        });
+        if (smallerMethod) {
+          const retry = await run(smallerMethod);
+          if (retry.status === 'checks-passed') {
+            result = { ...retry, smallerFrame: { method: smallerMethod, outputWidth: retry.candidate.width, outputHeight: retry.candidate.height } };
+          } else {
+            // A later check can reveal a separate problem once the photo fits the frame.
+            result = { status: retry.status, receipt: retry.receipt };
+          }
+        }
+      }
+    }
+    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } : result;
   } finally {
     await ownedSessions?.close();
   }

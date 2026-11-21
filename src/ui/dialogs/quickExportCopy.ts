@@ -2,5 +2,5 @@ export const QUICK_EXPORT_COPY = {
   preparing: 'Preparing export…',
   cancel: 'Cancel',
   canceled: 'Export canceled.',
-  failed: 'The photo could not be exported.',
+  failed: 'The export could not finish. Your photo is unchanged. Check your downloads, then try again or open Export to review the settings.',
 };

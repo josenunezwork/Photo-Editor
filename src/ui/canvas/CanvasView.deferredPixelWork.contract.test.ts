@@ -150,7 +150,7 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     const commit = body.indexOf('const witness = commitCompletedDocumentResourceCommand(');
     const noWitness = body.indexOf('if (!witness) {');
     const retire = body.indexOf('compositor.disposeLayerResource(layer.id);');
-    const success = body.indexOf('showToast(contentAwareScaleSuccessMessage');
+    const success = body.indexOf('showDocumentEditSuccess(showToast, contentAwareScaleSuccessMessage');
 
     expect(commit, 'the store publication must be observed').toBeGreaterThan(-1);
     expect(noWitness, 'a missing publication witness must be handled').toBeGreaterThan(commit);

@@ -799,6 +799,7 @@ function ColorPanelBody() {
             : 'Remove all ' + savedColors.length.toString() + ' saved palette colors? This does not change the current foreground or background colors.'
         }
         confirmLabel="Clear Palette"
+        failureMessage={PALETTE_REVIEW_COPY.unconfirmed}
         onConfirm={clearSavedPalette}
         onOpenChange={setClearSavedColorsOpen}
         open={clearSavedColorsOpen}

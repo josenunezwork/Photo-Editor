@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 import {
   ENGINE_CONTEXT_LOST_BODY,
   ENGINE_CONTEXT_VALIDATING_BODY,
+  ENGINE_DEGRADED_BODY,
+  ENGINE_FAILURE_BODY,
+  ENGINE_IDLE_CLEANUP_BODY,
+  ENGINE_UNSUPPORTED_BODY,
   WEBGL2_REMEDY_SENTENCE,
   WEBGL2_REQUIRED_SENTENCE,
   engineContextLostState,
@@ -27,34 +31,34 @@ describe('engine error copy', () => {
     expect(GL_CONTEXT).toContain(`throw new Error('${WEBGL2_REQUIRED_SENTENCE}')`);
   });
 
-  it('adds the two real remedies to an absent WebGL2 without rewriting the verdict', () => {
+  it('explains a missing display and offers the relevant browser remedies', () => {
     const state = engineInitFailureState(WEBGL2_REQUIRED_SENTENCE);
 
     expect(state.kind).toBe('unsupported');
-    expect(state.body.startsWith(WEBGL2_REQUIRED_SENTENCE)).toBe(true);
+    expect(state.body.startsWith(ENGINE_UNSUPPORTED_BODY)).toBe(true);
     expect(state.body).toContain(WEBGL2_REMEDY_SENTENCE);
     // There is no software fallback, so the remedy must be about the browser,
     // never about retrying the same one.
     expect(WEBGL2_REMEDY_SENTENCE).toContain('hardware acceleration');
-    expect(WEBGL2_REMEDY_SENTENCE).toContain('GIMPshop Web');
+    expect(WEBGL2_REMEDY_SENTENCE).toContain('WebGL2');
   });
 
-  it('leaves every other initialization failure as the message it was', () => {
-    const state = engineInitFailureState('Unable to initialize WebGL2.');
-
-    expect(state).toEqual({ body: 'Unable to initialize WebGL2.', kind: 'failed' });
-    expect(engineFailureState('Rendering failed.')).toEqual({ body: 'Rendering failed.', kind: 'failed' });
+  it('keeps raw errors out of initialization, display and recovery messages', () => {
+    const raw = 'GPU texture allocation failed in /local/path/private.png';
+    const states = [engineInitFailureState(raw), engineFailureState(), engineDegradedState()];
+    expect(states.map(({ kind }) => kind)).toEqual(['failed', 'failed', 'degraded']);
+    for (const { body } of states) {
+      expect(body).not.toContain(raw);
+      expect(body).toMatch(/reload/i);
+    }
   });
 
-  it('keeps the transient sentences and the degraded sentence verbatim', () => {
+  it('distinguishes temporary interruptions, failed recovery and idle cleanup', () => {
     expect(engineContextLostState()).toEqual({ body: ENGINE_CONTEXT_LOST_BODY, kind: 'lost' });
     expect(engineContextValidatingState()).toEqual({ body: ENGINE_CONTEXT_VALIDATING_BODY, kind: 'validating' });
-    expect(ENGINE_CONTEXT_LOST_BODY).toBe('WebGL context was lost. Waiting for the browser to restore it…');
-    expect(ENGINE_CONTEXT_VALIDATING_BODY).toBe('WebGL context restored. Validating the last exact raw GPU checkpoint…');
-    expect(engineDegradedState('disk quota exceeded.')).toEqual({
-      body: 'WebGL context restored, but exact GPU recovery was unavailable: disk quota exceeded. Reload the page to use per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.',
-      kind: 'degraded',
-    });
+    expect(engineDegradedState()).toEqual({ body: ENGINE_DEGRADED_BODY, kind: 'degraded' });
+    expect(engineFailureState()).toEqual({ body: ENGINE_FAILURE_BODY, kind: 'failed' });
+    expect(engineFailureState('idle-cleanup').body).toBe(ENGINE_IDLE_CLEANUP_BODY);
   });
 
   it('dresses a wait as a wait and a verdict as a verdict', () => {
@@ -90,10 +94,10 @@ describe('engine error panel wiring', () => {
       'null',
       'engineContextLostState()',
       'engineContextValidatingState()',
-      "engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error')",
-      "engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.'))",
-      "engineFailureState(errorMessage(error, 'Rendering failed.'))",
-      "engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.'))",
+      'engineDegradedState()',
+      "engineInitFailureState(error instanceof Error ? error.message : '')",
+      'engineFailureState()',
+      "engineFailureState('idle-cleanup')",
     ]));
     for (const argument of setters) {
       expect(

@@ -501,15 +501,17 @@ export interface GeneralImageCapture { readonly binding: GeneralImageSourceBindi
 /** A canvas-issued capability that restores a checked resource on a freshly captured source. */
 export type GeneralImageDeferredResource = (binding: GeneralImageSourceBinding, signal: AbortSignal) => Promise<string | null>;
 export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' }>;
+/** Local canvas authority for an editable project save. This never enters a worker request. */
+export type GeneralImageProjectKeepMutation = Pick<import('@/state/editorStore').DocumentMutationOptions, 'isolationToken' | 'deferHistoryCleanup'>;
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal, options?: GeneralImageCaptureOptions): Promise<GeneralImageCapture | null>;
-  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   registerCanonicalRegion?(input: Readonly<{ binding: GeneralImageSourceBinding; region: import('./pixelLock').CanonicalApprovedRegion; baseRegionKey?: string | null; origin?: import('./editScope').GeneralImageAreaOrigin; workingCoordinates?: boolean; isCurrent?: () => boolean }>): Promise<string | null>;
   deferCanonicalRegion?(binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null>;
   stageNativeAdjustmentStep?(input: GeneralImageNativeAdjustmentStageInput): Promise<GeneralImageStagedNativeAdjustmentStep | null>;
   stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; canonicalRegionKey?: string | null; areaEdit?: boolean; areaOrigin?: import('./editScope').GeneralImageAreaOrigin; wholePhotoScope?: import('./editScope').GeneralImageWholePhotoFlag | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null>;
   deferComposition?(stagedId: string, signal: AbortSignal): Promise<GeneralImageDeferredResource | null>;
-  publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   releaseComposition?(stagedId: string): Promise<void>;
 }
 export type GeneralImageCandidateReview = 'pending' | 'unreviewed' | 'accepted' | 'revise' | 'rejected';

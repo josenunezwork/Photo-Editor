@@ -11,7 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
-import { isProjectPhotoConflictMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
+import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { RELOAD_BUTTON_ID, setCanvasConflictTarget } from './projectPhotoConflictPlacement';
 import { refreshProjectPhotoCache, saveProjectEdit } from './saveProjectEdit';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -125,7 +125,7 @@ export function EditorConflictRecovery({ actions, document, photo, project, tabI
       await saveProjectEdit(project.id, photo, document, actions, fidelity, { expectedHead: head, assertMaySave: current });
       actions.showToast?.(COPY.saved, 'success');
     } catch (error) {
-      const message = error instanceof Error ? error.message : COPY.failed;
+      const message = projectLinkedFailureMessage(error);
       if (!isProjectPhotoConflictMessage(message)) setFailure(message);
     } finally { releaseProjectVersionWorkLease(lease); }
   };

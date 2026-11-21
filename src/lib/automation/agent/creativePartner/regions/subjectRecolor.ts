@@ -7,7 +7,7 @@ import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
 export type SubjectRecolorOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'color-range' }>;
 
-interface SubjectRecolorRequest {
+export interface SubjectRecolorRequest {
   readonly source: Hsl | null;
   readonly destination: Hsl;
   readonly destinationText: string;

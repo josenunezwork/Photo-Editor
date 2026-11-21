@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageTaskJournalEntry } from '@/lib/automation/generalImage/types';
-import { generalImageStageTiming } from './generalImageStageTiming';
+import { generalImageLiveStage, generalImageStageTiming } from './generalImageStageTiming';
+
+describe('live stages', () => {
+  it('uses the operation ahead of the controller phase and distinguishes image service work from local work', () => {
+    const phase = 'experimenting';
+    expect(generalImageLiveStage({ phase, activeRequest: { kind: 'region', startedAt: 1 } })).toBe('findingArea');
+    expect(generalImageLiveStage({ phase, activeRequest: { kind: 'compose', startedAt: 1 } })).toBe('draftingLocally');
+    expect(generalImageLiveStage({ phase, activeRequest: { kind: 'image-edit', startedAt: 1 } })).toBe('waitingForService');
+    expect(generalImageLiveStage({ phase, activeRequest: { kind: 'image-variants-select', startedAt: 1 } })).toBe('checking');
+    expect(generalImageLiveStage({ phase, activeRequest: null, imageVariantsPending: true })).toBe('waitingForService');
+    expect(generalImageLiveStage({ phase, activeRequest: null })).toBe('draftingLocally');
+  });
+
+  it('uses the phase when the operation is absent or no longer describes the request', () => {
+    expect(generalImageLiveStage({ phase: 'planning', activeRequest: null })).toBe('preparing');
+    expect(generalImageLiveStage({ phase: 'reviewing', activeRequest: null })).toBe('checking');
+    expect(generalImageLiveStage({ phase: 'held', activeRequest: { kind: 'image-edit', startedAt: 1 } })).toBe('paused');
+    expect(generalImageLiveStage({ phase: 'stopped', activeRequest: { kind: 'image-edit', startedAt: 1 } })).toBeNull();
+  });
+});
 
 const entry = (sequence: number, at: number, stage: GeneralImageTaskJournalEntry['stage'], extra: Partial<GeneralImageTaskJournalEntry> = {}): GeneralImageTaskJournalEntry => ({ sequence, at, stage, event: stage === 'review' ? 'verdict' : 'plan', taskId: 'task', step: 1, summary: '', ...extra });
 const view = { phase: 'ready', taskId: 'task', startedAt: 1000, tasks: [{ taskId: 'task', outcome: 'ready', endedAt: 11000 }], journal: [

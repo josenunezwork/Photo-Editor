@@ -113,6 +113,28 @@ describe('Dialog focus restore', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('returns focus to the local fallback when the opener is still present but disabled', async () => {
+    function Host({ open }: { open: boolean }) {
+      return <TooltipProvider>
+        <button type="button" disabled={open === false && !initial}>Open Review</button>
+        <button id="review-fallback" type="button">Done</button>
+        <Dialog onOpenChange={() => {}} open={open} title="Review"
+          returnFocusFallback={() => document.getElementById('review-fallback')}>
+          <p>Review the photos.</p>
+        </Dialog>
+      </TooltipProvider>;
+    }
+    let initial = true;
+    const view = render(<Host open={false} />);
+    screen.getByRole('button', { name: 'Open Review' }).focus();
+    view.rerender(<Host open />);
+    await settle();
+    initial = false;
+    view.rerender(<Host open={false} />);
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
+  });
+
   it('lands on the canvas workspace when the opener has unmounted', async () => {
     const view = render(<OpenerHost open={false} />);
     const opener = screen.getByRole('button', { name: 'Open Canvas Size' });

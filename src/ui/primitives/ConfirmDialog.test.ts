@@ -1,11 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONFIRM_DIALOG_ACCESSIBILITY,
   CONFIRM_DIALOG_BUSY_LABEL,
-  confirmationErrorMessage,
+  ConfirmDialog,
 } from './ConfirmDialog';
+import { CONFIRMATION_FAILED } from './confirmDialogCopy';
 import { preventDialogDismissal } from './Dialog';
+
+afterEach(cleanup);
 
 describe('ConfirmDialog accessibility contract', () => {
   it('uses guarded alert-dialog semantics with Cancel as the initial focus target', () => {
@@ -17,10 +23,16 @@ describe('ConfirmDialog accessibility contract', () => {
     });
   });
 
-  it('keeps the destructive workflow visibly busy and exposes rejection recovery', () => {
+  it('keeps the destructive dialog open with recovery copy after a rejection', async () => {
     expect(CONFIRM_DIALOG_BUSY_LABEL).toBe('Working…');
-    expect(confirmationErrorMessage(new Error('Storage could not be updated.'))).toBe('Storage could not be updated.');
-    expect(confirmationErrorMessage('unexpected')).toBe('Could not complete this action. Try again.');
+    const onOpenChange = vi.fn();
+    render(createElement(ConfirmDialog, {
+      body: 'Remove the item?', confirmLabel: 'Remove', open: true, title: 'Remove Item',
+      onConfirm: vi.fn().mockRejectedValue(new Error('private/path 409')), onOpenChange,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(CONFIRMATION_FAILED);
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it('prevents Escape from closing both pending and rejected confirmations', () => {

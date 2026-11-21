@@ -14,6 +14,13 @@ const actionsFor = (exporter = vi.fn().mockResolvedValue({ status: 'download-req
 }) as unknown as CanvasActions;
 
 describe('Quick Export', () => {
+  it('shows recovery copy when an export throws an internal error', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    saveLastExportPreset(QUICK_EXPORT_PRESETS[1]!);
+    const actions = actionsFor(vi.fn().mockRejectedValue(new Error('GPU texture failed at /private/cache')));
+    await runQuickExport(actions, vi.fn());
+    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.failed, 'error');
+  });
   it('opens settings when no successful export has been saved', async () => {
     const actions = actionsFor(), open = vi.fn();
     await runQuickExport(actions, open);

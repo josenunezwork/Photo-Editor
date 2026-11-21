@@ -113,7 +113,7 @@ export function recoveryReviewDiscardSummary(discarded: number, retained: number
 
 export const RECOVERY_REVIEW_COPY = {
   label: RECOVERY_REVIEW_LABEL,
-  intro: 'Unsaved work from an earlier session can be restored. A restore brings back visible pixels, masks and the active selection.',
+  intro: 'Restore a recovery copy to continue a document from an earlier session. A restore brings back visible pixels, masks and the active selection.',
   about: 'About recovery',
   aboutFacts: [
     'Checkpoints keep 8-bit pixels; full float precision is not preserved.',
@@ -143,20 +143,19 @@ export const RECOVERY_REVIEW_COPY = {
 } as const;
 
 /**
- * The startup notice: earlier unsaved work is told, never a modal. Restore opens the review (or, for
- * exactly one checkpoint, restores it directly); Dismiss hides the notice for this session and
- * leaves every checkpoint on this device. A failed or unconfirmed read is stated, never hidden.
+ * A browser download request can leave a recovery copy available. Restore opens the review
+ * or restores a single checkpoint directly. Dismiss hides the notice for this session.
  */
 export const RECOVERY_STARTUP_NOTICE_COPY = {
-  waiting: (count: number) => 'Unsaved work from an earlier session: ' + countNoun(count, 'document') + '.',
-  single: (name: string, age: string) => 'Unsaved work from an earlier session: “' + (name.trim() || 'Untitled') + '”, ' + age + '.',
+  waiting: (count: number) => 'Recovery copies from an earlier session are available for ' + countNoun(count, 'document') + '.',
+  single: (name: string, age: string) => `Recovery copy of “${name.trim() || 'Untitled'}” from an earlier session (${age}).`,
   restoring: (name: string) => 'Restoring “' + (name.trim() || 'Untitled') + '”…',
   unconfirmed: 'Recovery checkpoints from an earlier session could not be read. Unsaved work may still be on this device.',
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
   restore: 'Restore',
   review: 'Review Checkpoints',
   dismiss: 'Dismiss',
-  region: 'Unsaved work from an earlier session',
+  region: 'Recovery copies from an earlier session',
 } as const;
 
 export function recoveryCleanupFailureMessage(): string {

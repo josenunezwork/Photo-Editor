@@ -981,7 +981,7 @@ function JobRow({
     job.steps.find((step) => step.status === 'running') ?? null;
   const failure =
     job.status === 'failed' && job.outcome.kind === 'failed'
-      ? job.outcome.error
+      ? ACTIVITY_COPY.jobFailed
       : null;
   const interrupted =
     job.status === 'interrupted' ? automationJobInterruptedMessage(job) : null;

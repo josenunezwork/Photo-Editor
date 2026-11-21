@@ -50,6 +50,7 @@ import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/as
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -430,11 +431,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setMaxCostMicros(syncedSnapshotAllowance);
   }, [syncedSnapshotAllowance]);
   const ledgerUnreadableReason = state.view?.ledgerState === 'unreadable'
-    ? (state.view.ledgerMessage ?? COPY.spendLedgerUnreadable)
+    ? COPY.spendLedgerUnreadable
     : null;
   const ledgerBlockedReason = ledgerUnreadableReason
     ?? (state.view?.ledgerState === 'locked'
-      ? (state.view.ledgerMessage ?? COPY.unavailable)
+      ? lockedSpendingCopy(state.view.ledgerMessage)
       : null);
   const allowanceDisclosure = state.view && effectiveAllowance !== null
     ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, effectiveAllowance, imageService, typicalImageMicros)
@@ -1550,7 +1551,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     <>
       {view?.ledgerState === 'unreadable' ? (
         <section data-general-image-ledger-unreadable="true" className="grid gap-2 rounded border border-danger bg-danger-surface p-2">
-          <p className="text-[12px] leading-5 text-primary">{view.ledgerMessage ?? COPY.spendLedgerUnreadable}</p>
+          <p className="text-[12px] leading-5 text-primary">{COPY.spendLedgerUnreadable}</p>
           <button
             type="button"
             data-general-image-reset-spending-record="true"
@@ -1564,7 +1565,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       ) : null}
       {view?.ledgerState === 'locked' ? (
         <p data-general-image-ledger-locked="true" className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-5 text-primary">
-          {view.ledgerMessage ?? COPY.unavailable}
+          {lockedSpendingCopy(view.ledgerMessage)}
         </p>
       ) : null}
       {view?.priorSpendUnknown ? (
@@ -1733,7 +1734,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             </div>
           </details> : null}
           {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
-          {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
+          {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
@@ -1819,7 +1820,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
               {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
-                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.phase === 'failed' && view.ledgerState === 'locked' && (view.ledgerMessage ?? taskError) ? (view.ledgerMessage ?? taskError) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
+                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
                 {failureHelp && !actionBarOwnsRetry ? (
                   failureHelp.action === 'try-again' ? (
                     <div className="flex flex-wrap items-center gap-2">
@@ -1935,7 +1936,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 <div className="grid gap-3">
           {view?.notice && view.notice.kind !== 'image-provider-refused' ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
-              <p className="text-[12px] leading-5 text-primary">{view.notice.text}</p>
+              <p className="text-[12px] leading-5 text-primary">{generalImageAttentionSentence(view, selected)}</p>
               {view.notice.kind === 'publication-uncertain' ? <p className="text-[12px] leading-5 text-primary">{COPY.checkHistory}</p> : null}
               <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`}
                 disabled={!!view.transitionPending} onClick={requestNewAssignment}>
@@ -2145,14 +2146,20 @@ function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView
 function semanticUpdate(view: GeneralImageTaskView | null, error: string | null): string {
   if (error) return error;
   if (!view) return '';
+  if (view.ledgerState === 'locked') return lockedSpendingCopy(view.ledgerMessage);
+  if (view.ledgerState === 'unreadable') return COPY.spendLedgerUnreadable;
   const status = view.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[generalImagePresentedPhase(view)];
   const selected = selectedCandidate(view);
   const selectedOutcome = selected && isCurrentAccepted(selected, view)
     ? COPY.currentRequirements(selected.metRequirementIds.length) : null;
   const terminalEnded = ['failed', 'unsupported', 'expired'].includes(view.phase) || generalImageSpendingStopped(view) || generalImageFailureCause(view) !== null;
-  const closedError = terminalEnded ? generalImageAttentionSentence(view, selected) : view.error;
-  const details = [view.notice?.text, closedError, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
+  const closedError = terminalEnded ? generalImageAttentionSentence(view, selected) : view.error ? RECOVERY_COPY.safeError : null;
+  const details = [view.notice ? generalImageAttentionSentence(view, selected) : null, closedError, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
   return [status, ...details].filter(Boolean).join(' ');
+}
+
+function lockedSpendingCopy(message: string | null | undefined): string {
+  return message === SPEND_LEDGER_LOCKED_MESSAGE ? `${SPEND_LEDGER_LOCKED_MESSAGE} ${COPY.spendLedgerLocked}` : COPY.spendLedgerLocked;
 }
 
 /** A refused direction names the controller-visible reason; the draft itself stays in the composer. */

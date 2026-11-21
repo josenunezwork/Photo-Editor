@@ -1,12 +1,14 @@
 import { useRef, useState, type CSSProperties } from 'react';
 
 import { Dialog } from './Dialog';
+import { CONFIRMATION_FAILED } from './confirmDialogCopy';
 import { DIALOG_FOOTER_CLASS } from './dialogLayout';
 
 interface ConfirmDialogProps {
   body: string;
   cancelLabel?: string;
   confirmLabel: string;
+  failureMessage?: string;
   /** Resolving closes the dialog; rejecting leaves it open with a recovery message. */
   onConfirm: () => void | Promise<void>;
   onOpenChange: (open: boolean) => void;
@@ -26,14 +28,11 @@ export const CONFIRM_DIALOG_ACCESSIBILITY = {
 
 export const CONFIRM_DIALOG_BUSY_LABEL = 'Working…';
 
-export function confirmationErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Could not complete this action. Try again.';
-}
-
 export function ConfirmDialog({
   body,
   cancelLabel = 'Cancel',
   confirmLabel,
+  failureMessage = CONFIRMATION_FAILED,
   onConfirm,
   onOpenChange,
   open,
@@ -53,8 +52,8 @@ export function ConfirmDialog({
     try {
       await onConfirm();
       onOpenChange(false);
-    } catch (confirmationError) {
-      setError(confirmationErrorMessage(confirmationError));
+    } catch {
+      setError(failureMessage);
     } finally {
       setConfirming(false);
     }

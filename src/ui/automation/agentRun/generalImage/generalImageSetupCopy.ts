@@ -2,7 +2,8 @@ import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageC
 import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { GeneralImageActiveRequest, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Request Setup',
@@ -14,8 +15,12 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   whatIsShared: 'What Is Shared',
   engineNotRunning: 'The engine is not running.',
   engineConnecting: 'Connecting to the engine…',
+  engineReconnecting: 'Reconnecting to the engine…',
+  engineDisconnected: 'The engine connection was lost.',
+  engineReconnect: 'Reconnect',
   /** Rendered with the command set as code between the two parts. */
   engineStart: Object.freeze({ before: 'Start it with ', command: 'npm run engine', after: '. The link it prints opens Ask connected.' }),
+  engineRestart: Object.freeze({ before: 'If it’s stopped, run ', full: 'After stopping it, run ', after: ' in Terminal, then reconnect.' }),
   enterAddress: 'Enter Address',
   changeRequest: 'Change Request',
   requestQuote: (request: string) => `“${request.trim()}”`,
@@ -53,7 +58,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes leave this device before Start.',
-  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local worker for computation.',
+  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   previews: 'Share previews of your photo with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',
@@ -82,6 +87,23 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
+  stage: Object.freeze({
+    preparing: 'Preparing photo',
+    retiring: 'Closing the earlier request',
+    planning: 'Planning the edit',
+    findingArea: 'Finding area',
+    draftingLocally: 'Drafting on this device',
+    waitingForService: 'Waiting for image service',
+    checking: 'Checking details',
+    saving: 'Saving to your document',
+    paused: 'Paused',
+  } satisfies Record<GeneralImageLiveStage, string>),
+  elapsed: (ms: number) => {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const minutes = Math.floor(seconds / 60);
+    return minutes > 0 ? `${minutes} min ${seconds % 60} s` : `${seconds} s`;
+  },
+  elapsedLabel: 'Elapsed time',
   timeLeft: 'Time left',
   reviewTimeLeft: 'Time left to review or continue',
   recordedOutcomeTime: 'Work on this request has ended; the time limit still applies to keeping a result or continuing.',
@@ -91,18 +113,18 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',
   paceEachCandidateMeaning: 'Pauses before each result review.',
   details: 'Usage and pace',
-  task: (step: number, maximum: number) => `Request ${step} of ${maximum}`,
-  candidate: 'result',
+  request: (step: number, maximum: number) => `Request ${step} of ${maximum}`,
+  draft: 'draft',
   modelCall: 'model call',
   experiment: 'experiment',
   inspection: 'inspection request',
   attempts: (count: number) => `Local attempts (${count})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or the request’s start.` : ''}`,
-  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome === 'stopped-early' ? 'stopped early' : outcome}`,
-  attemptCandidate: (candidateId: string) => `Result: ${candidateId}`,
+  attemptEntry: (sequence: number, kind: GeneralImageAttempt['kind'], outcome: GeneralImageAttempt['outcome']) => `Attempt ${sequence} · ${kind === 'image-edit' ? 'image service' : 'local edit'} · ${attemptOutcome[outcome]}`,
+  attemptDraft: (number: string | undefined) => number ? `Draft ${number}` : 'Draft produced',
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
-  attemptReview: (review: string | null) => `Verdict: ${review ?? 'not reviewed'}`,
-  attemptNote: (note: string) => `Local note: ${note}`,
+  attemptReview: (review: string | null) => `Check: ${review ?? 'not reviewed'}`,
+  attemptNote: (note: string) => `Local note: ${plainAttemptNote(note)}`,
   modelUsage: 'Model allowance',
   imageUsage: 'Image-service allowance',
   modelReceipts: 'Model request details',
@@ -115,6 +137,26 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   modelUsageUnknown: 'Provider usage was not reported',
   modelReceiptMeaning: 'Estimates and reservations are not a provider invoice.',
 });
+
+const attemptOutcome = {
+  candidate: 'draft produced',
+  observation: 'finding recorded',
+  refused: 'refused',
+  failed: 'failed',
+  invalid: 'could not use',
+  'no-change': 'no change',
+  repeat: 'repeated result',
+  'stopped-early': 'stopped early',
+} satisfies Record<GeneralImageAttempt['outcome'], string>;
+
+function plainAttemptNote(note: string): string {
+  return note.replace(/\b(candidate|critic|task)(s?)\b/gi, (word: string, noun: string, plural: string) => {
+    const term = noun.toLowerCase();
+    const plain = term === 'candidate' ? 'draft' : term === 'critic' ? 'check' : 'request';
+    const label = /^[A-Z]/.test(word) ? plain[0]!.toUpperCase() + plain.slice(1) : plain;
+    return label + plural.toLowerCase();
+  });
+}
 
 export function generalImagePaceMeaning(pace: GeneralImagePace): string {
   if (pace === 'until-complete') return GENERAL_IMAGE_PROGRESS_COPY.paceUntilCompleteMeaning;

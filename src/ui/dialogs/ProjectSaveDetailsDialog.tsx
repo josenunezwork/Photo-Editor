@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import { errorMessage } from '@/lib/platform/errors';
 import { projectSavePresentationText, type ProjectSaveAttempt, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -73,8 +72,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       const result = actions.saveProject();
       setSaving(true);
       await result;
-    } catch (error) {
-      if (isCurrentVisit()) setRequestError(projectSavePresentationText(errorMessage(error, COPY.failedRequest), 2048));
+    } catch {
+      if (isCurrentVisit()) setRequestError(COPY.failedRequest);
     } finally {
       if (isCurrentVisit()) {
         ownershipRef.current.submitting = false;

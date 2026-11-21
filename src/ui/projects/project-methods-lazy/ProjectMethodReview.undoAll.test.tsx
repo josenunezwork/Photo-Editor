@@ -9,6 +9,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -81,12 +82,16 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(COPY.undoAllBody(1)).toBe('Put back the original for 1 photo? You can keep it again from its card.');
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: COPY.undoAllKept(4) })));
   expect(undo).not.toHaveBeenCalled();
 
   const again = await openUndoAll(footer, 4);
   await again.user.click(again.dialog.getByRole('button', { name: COPY.undoAllConfirm }));
-  expect(await screen.findByText(COPY.undoAllSummary(4, 0))).toBeTruthy();
-  expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(KEPT.map((_, ordinal) => ['job', ordinal, ports]));
+  const summary = await screen.findByText(COPY.undoAllSummary(4, 0));
+  await waitFor(() => expect(document.activeElement).toBe(summary));
+  expect(undo.mock.calls.map(([jobId, ordinal, given]) => [jobId, ordinal, given])).toEqual(
+    KEPT.map((_, ordinal) => ['job', ordinal, { ...ports, onStorageRefusal: expect.any(Function) }]),
+  );
   for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
@@ -182,3 +187,30 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
     expect(footer.getByRole('button', { name: COPY.undoAllKept(3) })).toBeTruthy();
   });
 }
+
+it('keeps the sticky review bar flush against the dialog body and scrolls the Undo All receipt into view with focus', async () => {
+  undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    const footer = renderReview();
+    const nav = await screen.findByRole('navigation', { name: REVIEW_COPY.navigation });
+    expect(nav.className).toContain('-top-4');
+    expect(nav.className).not.toContain('-mx-4');
+    expect(screen.getByRole('heading', { name: COPY.checksSection(1) }).className).toContain('scroll-mt-16');
+
+    const { user, dialog } = await openUndoAll(footer, 4);
+    await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
+    const summaryText = await screen.findByText(COPY.undoAllSummary(4, 0));
+    const receipt = summaryText.closest('[data-project-method-undo-all-summary="true"]') as HTMLElement;
+    expect(receipt).toBeTruthy();
+    expect(receipt.className).toContain('scroll-mt-16');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(summaryText);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    });
+  } finally {
+    Element.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});

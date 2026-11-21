@@ -1,3 +1,5 @@
+import type { Command } from '@/state/history';
+
 export type NotificationTone = 'error' | 'info' | 'success';
 export type NotificationLifetime = 'inline-text-draft' | 'inline-text-locked-draft' | 'annotation-placement' | 'pixel-provenance-placement';
 
@@ -24,6 +26,7 @@ export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  readonly undoCommand?: WeakRef<Command>;
 }
 
 export type ShowNotification = (
@@ -40,6 +43,10 @@ export function operationNotificationPolicy(documentId: string | null, tone: Not
     subject: { kind: 'document', documentId },
     ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
   };
+}
+
+export function undoableNotificationPolicy(documentId: string, command: Command): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'success'), undoCommand: new WeakRef(command) };
 }
 
 export function conditionNotificationPolicy(documentId: string | null, key: string): NotificationPolicy {
@@ -106,6 +113,11 @@ export function retireNotificationCondition(
 
 export function notificationsForDocument(current: readonly EditorNotification[], documentId: string | null): EditorNotification[] {
   return current.filter((item) => item.subject.kind === 'application' || item.subject.documentId === documentId);
+}
+
+export function notificationWasUndone(notification: EditorNotification, redoStack: readonly Command[]): boolean {
+  const command = notification.undoCommand?.deref();
+  return command !== undefined && redoStack.includes(command);
 }
 
 export function notificationAutoDismissDelay(ending: NotificationEnding): number | null {

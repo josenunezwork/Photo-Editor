@@ -40,7 +40,7 @@ interface ProjectLookVersionSummary {
     width: number;
     height: number;
     background: string;
-    shadow: 'keep' | 'remove';
+    shadow: 'keep' | 'remove' | 'add';
     tone: GeneralImageMethodRecipeTone;
     margin: number | null;
     anchorClipped: boolean;

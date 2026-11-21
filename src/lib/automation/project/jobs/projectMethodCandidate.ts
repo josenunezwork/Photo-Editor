@@ -120,7 +120,7 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
     if (!(c.source.rgba instanceof Uint8Array) || !(c.mask instanceof Uint8Array) || !(c.preview.rgba instanceof Uint8Array)
       || c.source.evidence || c.source.toneEvidence || c.source.markEvidence || c.source.width * c.source.height * 4 !== c.source.rgba.length
       || c.mask.length !== c.source.width * c.source.height || c.preview.width !== previewSize.width || c.preview.height !== previewSize.height
-      || c.preview.rgba.length !== c.preview.width * c.preview.height * 4 || c.shadowAlpha !== null && (!(c.shadowAlpha instanceof Uint8Array) || c.shadowAlpha.length !== c.mask.length)
+      || c.preview.rgba.length !== c.preview.width * c.preview.height * 4 || c.shadowAlpha !== null && (!(c.shadowAlpha instanceof Uint8Array) || c.shadowAlpha.length !== (c.shadow === 'add' ? c.width * c.height : c.mask.length))
       || Boolean(c.logo) !== Boolean(r.logoDigest)
       || (c.logo && (!Number.isSafeInteger(c.logo.width) || !Number.isSafeInteger(c.logo.height) || c.logo.width < 1 || c.logo.height < 1
         || !(c.logo.rgba instanceof Uint8Array) || c.logo.rgba.length !== c.logo.width * c.logo.height * 4
@@ -128,6 +128,7 @@ export async function validateMethodCandidate(plan: AutomationJobPlan, record: P
         || !Number.isSafeInteger(c.logo.box.x) || !Number.isSafeInteger(c.logo.box.y)
         || c.logo.box.x < 0 || c.logo.box.y < 0 || c.logo.box.x + c.logo.width > c.width || c.logo.box.y + c.logo.height > c.height
         || await sha256Bytes(c.logo.rgba) !== r.logoDigest))
+      || (c.shadow === 'add') !== (artifact.targetProfile.shadow === 'add')
       || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
       || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
       || r.failures.length || r.checks.length !== artifact.checks.length

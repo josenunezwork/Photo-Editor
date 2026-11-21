@@ -39,16 +39,22 @@ describe('set Keep receipt', () => {
 });
 
 describe('per-photo Undo of a set Keep', () => {
-  it('restores the archived version by swapping, so the kept result stays stored', () => {
+  it('restores the archived version, thumbnail and import provenance while keeping the result stored', () => {
     const current = project(ref({
       source: { kind: 'snapshot', tileDocumentId: 'tile-kept' },
       versions: [version('v-old', 'tile-old', 10), version('v-archived', 'tile-before', 50)],
+      thumbnail: 'data:kept',
     }));
-    const receipt: AskSetProjectRevertReceipt = { kind: 'version', projectId: 'project-1', refId: 'ref-1', keptTileDocumentId: 'tile-kept', archivedVersionId: 'v-archived' };
+    const provenance = { tileDocumentId: 'tile-before', revision: 1, sourceByteHash: 'a'.repeat(64),
+      byteLength: 100, compositeHash: 'b'.repeat(64), sourceFilename: 'Exact original.JPG' };
+    const receipt: AskSetProjectRevertReceipt = { kind: 'version', projectId: 'project-1', refId: 'ref-1',
+      keptTileDocumentId: 'tile-kept', archivedVersionId: 'v-archived', beforeThumbnail: 'data:before', beforeImportedSnapshot: provenance };
     const plan = planAskSetProjectRevert(current, receipt, 'v-new', 200, 5);
     expect(plan.refusal).toBeNull();
     const reverted = plan.project!.documents[0]!;
     expect(reverted.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tile-before' });
+    expect(reverted.thumbnail).toBe('data:before');
+    expect(reverted.importedSnapshot).toEqual(provenance);
     expect(storedTiles(plan.project!)).toEqual(storedTiles(current));
   });
 
@@ -57,7 +63,8 @@ describe('per-photo Undo of a set Keep', () => {
       source: { kind: 'snapshot', tileDocumentId: 'tile-later-edit' },
       versions: [version('v-archived', 'tile-before', 50), version('v-kept', 'tile-kept', 60)],
     }));
-    const receipt: AskSetProjectRevertReceipt = { kind: 'version', projectId: 'project-1', refId: 'ref-1', keptTileDocumentId: 'tile-kept', archivedVersionId: 'v-archived' };
+    const receipt: AskSetProjectRevertReceipt = { kind: 'version', projectId: 'project-1', refId: 'ref-1',
+      keptTileDocumentId: 'tile-kept', archivedVersionId: 'v-archived', beforeThumbnail: null };
     expect(planAskSetProjectRevert(current, receipt, 'v-new', 200, 5)).toEqual({ project: null, refusal: 'head-moved' });
   });
 

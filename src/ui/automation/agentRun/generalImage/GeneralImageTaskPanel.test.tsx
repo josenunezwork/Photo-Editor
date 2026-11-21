@@ -676,6 +676,23 @@ describe('GeneralImageTaskPanel', () => {
     expect(second!.assets[0]).toBe(first!.assets[0]);
   });
 
+  it('keeps storage errors out of spending warnings and announcements', async () => {
+    const raw = 'RAW_PRIVATE_STORAGE_ERROR 409';
+    const task = liveController({ ...idle, ledgerState: 'locked', ledgerMessage: raw, error: raw });
+    await pairTask(task.controller);
+    expect(document.body.textContent).not.toContain(raw);
+    expect(liveStatus().textContent).not.toContain(raw);
+    expect(screen.getAllByText(COPY.spendLedgerLocked).length).toBeGreaterThan(0);
+  });
+
+  it('does not claim nothing was sent when spending records become unreadable after a request', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', ledgerState: 'unreadable', ledgerMessage: 'RAW_RECORD_ERROR', imageCostMicros: 100_000 });
+    await pairTask(task.controller);
+    expect(screen.getAllByText(COPY.spendLedgerUnreadable).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('RAW_RECORD_ERROR');
+    expect(COPY.spendLedgerUnreadable).not.toMatch(/nothing was sent/i);
+  });
+
   it('offers no Try Again when the panel did not start the request or the cause needs a change first', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable' });
     await pairTask(task.controller);
@@ -888,9 +905,9 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Keep the original background'));
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), taskId: 'task-2', phase: 'planning', canContinue: false, error: 'New task error.' }); });
-    expect(liveStatus().textContent).toContain('New task error.');
+    expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     await act(async () => { resolveContinuation?.(); });
-    expect(liveStatus().textContent).toContain('New task error.');
+    expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     expect(continuation.value).toBe('');
   });
@@ -1467,13 +1484,17 @@ describe('GeneralImageTaskPanel', () => {
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
     });
 
-    it('shows what was reserved under progress while running and with the result once finished', async () => {
+    it('keeps the exact spend line in Details while running and once finished', async () => {
       const task = await handStart(serviceWorker, () => fireEvent.click(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })));
       const line = () => document.querySelectorAll('[data-general-image-spend="true"]');
       expect(line()).toHaveLength(0);
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'planning', modelCostMicros: 210_000 }));
       expect(line()).toHaveLength(1);
-      expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(true);
+      expect(screen.getByLabelText(PROGRESS_COPY.progress).contains(line()[0]!)).toBe(false);
+      const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
+      expect(details.open).toBe(false);
+      expect(details.contains(line()[0]!)).toBe(true);
+      expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,0,2000000));
       act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'stopped', modelCostMicros: 210_000, imageCostMicros: 250_000 }));
       expect(line()).toHaveLength(1);
       expect(line()[0]!.textContent).toBe(generalImageSpendCopy(210000,5000000,250000,2000000));

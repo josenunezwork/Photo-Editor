@@ -1,107 +1,211 @@
 import { readFile } from 'node:fs/promises';
+import { sep } from 'node:path';
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import {
   GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
-import { runMethodFiles } from './catalogue/methodRun';
-import { escalateMethodRun } from './catalogue/methodEscalate';
-import { writeMethodProofSheet } from './catalogue/proofSheet';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
-function parsePortableMethodJsonBytes(methodBytes: Uint8Array): unknown {
+const usage = [
+  'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
+  'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
+  '',
+  'Apply a saved .look.json locally to PNG, JPEG and WebP files in nested folders. No photos are uploaded.',
+  '',
+  'Run options',
+  '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
+  '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
+  '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
+  '  [--allow-smaller]      Try a smaller frame after an enlargement-only hold.',
+  '  --parameters JSON      Override the look’s bounded scalar parameters.',
+  '  --jobs N               Limit worker slots (1–32). Defaults to the available CPU and memory capacity.',
+  '  --mattes DIR           Use local mattes named <sha256 of source bytes>.png.',
+  '  --subject-map FILE     Map input paths or SHA-256 hashes to product nouns. Hash matches take priority.',
+  '  [--brand-marks auto|off] Learn shared corner marks from at least three different photos (default auto).',
+  '  --proof-sheet FILE     Write a before/after sheet as PDF, PNG or JPEG.',
+  '  --escalate --image-cost-micros N [--yes]',
+  '                         Plan engine requests for eligible text overlays at the given per-photo cap in micro-dollars.',
+  '                         --yes writes engine-queue.json. These options send nothing.',
+  '  -h, --help             Show this help.',
+  '',
+  'Dry run requires a fresh output path and cannot be combined with resume, proof-sheet output or escalation.',
+  'The run writes PNGs, editable .gimpshop files, rows.ndjson, receipt.json and exceptions.json.',
+  'Use --resume with the same inputs and settings. Delivered photos stay write-once.',
+  'Without --json, stdout streams JSON lines for photo progress and totals.',
+  'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
+].join('\n');
+
+function usageError(message: string) {
+  return new Error(message + ' See npm --silent run method -- --help.');
+}
+
+function parseFlags(args: readonly string[], valueFlags: readonly string[], switches: readonly string[] = []) {
+  const flags = new Map<string, string>();
+  for (let index = 0; index < args.length; index++) {
+    const key = args[index]!;
+    if (!switches.includes(key) && !valueFlags.includes(key)) throw usageError('Unknown option.');
+    if (flags.has(key)) throw usageError('Duplicate option ' + key + '.');
+    const value = switches.includes(key) ? 'true' : args[++index];
+    if (!value || value.startsWith('--')) throw usageError('Missing value for ' + key + '.');
+    flags.set(key, value);
+  }
+  return flags;
+}
+
+function requiredFlag(flags: ReadonlyMap<string, string>, name: string) {
+  const value = flags.get(name);
+  if (value === undefined) throw usageError('Missing required option ' + name + '.');
+  return value;
+}
+
+async function readPortableMethod(path: string): Promise<unknown> {
+  const methodBytes = await readFile(path);
   if (methodBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES) {
     throw new Error('Method file exceeds the size limit.');
   }
-  const text = Buffer.from(methodBytes.buffer, methodBytes.byteOffset, methodBytes.byteLength).toString('utf8');
+  const text = methodBytes.toString('utf8');
   if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) {
     throw new Error('Method file contains invalid JSON or duplicate keys.');
   }
   return JSON.parse(text);
 }
 
-const usage = 'npm run method -- run --method FILE --in DIR --out DIR [--parameters JSON] [--resume] [--jobs N] [--mattes DIR] [--subject-map FILE] [--brand-marks auto|off] [--proof-sheet FILE] [--escalate --image-cost-micros N [--yes]]\nnpm run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]\nLocal PNG/JPEG/WebP inputs, including nested product folders. No providers. --mattes holds mattes named <sha256 of the source file>.png; methods can use the installed local SAM 3.1 runtime in the engine settings. --subject-map maps input paths or original SHA-256 hashes to product nouns, takes SHA-256 matches first, and rejects unmatched keys. --brand-marks learns shared corner marks from the input set (needs at least three different photos) by default (auto), or disables mark learning with off (recorded in receipt.json). Inputs and existing outputs are never overwritten.\nWrites PNG, native .gimpshop, durable rows.ndjson, needs-check drafts and verified receipt.json; --proof-sheet (or proof-sheet --file) writes a before/after .pdf, .png, or .jpg proof sheet. Jobs default to the available CPU and memory capacity. Use --jobs 1 for serial execution or --jobs N to lower the limit. Also writes exceptions.json: each needs-check photo with its failed check and measured value. --escalate prints one planned engine request per exception under the per-photo cap --image-cost-micros (micro-dollars) and the total, and sends nothing; --yes also writes engine-queue.json for the engine command line, which still sends nothing by itself. Exit 0: all written; 2: needs-check entries; 1: invalid invocation or fatal delivery failure.';
+function parseParameters(text: string): LocalMethodParameters {
+  const message = 'Parameters must be a scalar JSON object.';
+  if (!hasNoDuplicateJsonKeys(text, 4)) throw new Error(message);
+  const parameters: unknown = JSON.parse(text);
+  if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)
+    || Object.values(parameters).some(value => typeof value !== 'string' && typeof value !== 'boolean'
+      && (typeof value !== 'number' || !Number.isFinite(value)))) {
+    throw new Error(message);
+  }
+  return parameters as LocalMethodParameters;
+}
+
+function photoSummary(row: MethodRunRow) {
+  const png = row.outputs.find(output => output.path.endsWith('.png')
+    && (row.status === 'written' || output.path.startsWith('needs-check' + sep)));
+  const hasPair = png && row.outputs.some(output => output.path === png.path.replace(/\.png$/, '.gimpshop'));
+  return {
+    source: row.source,
+    status: row.status,
+    reason: row.failures[0] ?? null,
+    outputPath: hasPair ? png.path : null,
+    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
+  };
+}
+
 async function main() {
-  const args = process.argv.slice(2).filter(arg => arg !== '--');
-  if (args.includes('--help')) { console.log(usage); return; }
-  const subcommand = args.shift();
+  const [subcommand, ...args] = process.argv.slice(2).filter(arg => arg !== '--');
+  if (subcommand === undefined || [subcommand, ...args].some(arg => arg === '--help' || arg === '-h')) {
+    console.log(usage);
+    return;
+  }
   if (subcommand === 'proof-sheet') {
-    const flags = new Map<string, string>();
-    while (args.length) {
-      const key = args.shift()!;
-      const value = args.shift();
-      if (!['--method', '--in', '--out', '--file', '--photos', '--pairs-per-page'].includes(key) || flags.has(key) || !value) throw new Error(usage);
-      flags.set(key, value);
-    }
-    if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out') || !flags.has('--file')) throw new Error(usage);
-    const methodBytes = await readFile(flags.get('--method')!);
-    const parsedProofMethod = parsePortableMethodJsonBytes(methodBytes);
+    const flags = parseFlags(args, ['--method', '--in', '--out', '--file', '--photos', '--pairs-per-page']);
     const pairs = flags.has('--pairs-per-page') ? Number(flags.get('--pairs-per-page')) : 12;
-    if (pairs !== 6 && pairs !== 12) throw new Error(usage);
+    if (pairs !== 6 && pairs !== 12) throw usageError('--pairs-per-page accepts 6 or 12.');
     const photos = flags.get('--photos') ?? 'all';
-    if (photos !== 'written' && photos !== 'all') throw new Error(usage);
+    if (photos !== 'written' && photos !== 'all') throw usageError('--photos accepts written or all.');
+    const { writeMethodProofSheet } = await import('./catalogue/proofSheet');
     const summary = await writeMethodProofSheet({
-      method: parsedProofMethod,
-      input: flags.get('--in')!,
-      out: flags.get('--out')!,
-      file: flags.get('--file')!,
+      method: await readPortableMethod(requiredFlag(flags, '--method')),
+      input: requiredFlag(flags, '--in'),
+      out: requiredFlag(flags, '--out'),
+      file: requiredFlag(flags, '--file'),
       photos,
       pairsPerPage: pairs,
     });
     console.log(JSON.stringify({ type: 'proof-sheet', ...summary }));
     return;
   }
-  if (subcommand !== 'run') throw new Error(usage);
-  const flags = new Map<string, string>();
-  while (args.length) {
-    const key = args.shift()!;
-    if (['--resume', '--escalate', '--yes'].includes(key) && !flags.has(key)) { flags.set(key, 'true'); continue; }
-    const value = args.shift();
-    if (!['--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--proof-sheet', '--image-cost-micros'].includes(key) || flags.has(key) || !value) throw new Error(usage);
-    flags.set(key, value);
+
+  if (subcommand !== 'run') throw usageError('Choose run or proof-sheet.');
+  const flags = parseFlags(args, [
+    '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
+    '--proof-sheet', '--image-cost-micros',
+  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes']);
+  const input = requiredFlag(flags, '--in');
+  const out = requiredFlag(flags, '--out');
+  const methodPath = requiredFlag(flags, '--method');
+  const dryRun = flags.has('--dry-run');
+  if (dryRun && (flags.has('--resume') || flags.has('--proof-sheet') || flags.has('--escalate'))) {
+    throw usageError('--dry-run cannot be combined with --resume, --proof-sheet or --escalate.');
   }
-  if (!flags.has('--method') || !flags.has('--in') || !flags.has('--out')) throw new Error(usage);
   // The cap is checked before any photo is processed, so a bad escalation flag never costs a full local run.
   const cap = flags.has('--image-cost-micros') ? Number(flags.get('--image-cost-micros')) : null;
   if ((flags.has('--escalate') && (cap === null || !Number.isSafeInteger(cap) || cap <= 0 || cap > 100_000_000))
-    || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw new Error(usage);
-  const methodBytes = await readFile(flags.get('--method')!);
-  const parsedMethod: unknown = parsePortableMethodJsonBytes(methodBytes);
-  const rawParamsText = flags.get('--parameters') ?? '{}';
-  if (!hasNoDuplicateJsonKeys(rawParamsText, 4)) throw new Error('Parameters must be a scalar JSON object.');
-  const rawParameters: unknown = JSON.parse(rawParamsText);
-  if (!rawParameters || typeof rawParameters !== 'object' || Array.isArray(rawParameters)
-    || Object.values(rawParameters).some(v => typeof v !== 'string' && typeof v !== 'boolean' && (typeof v !== 'number' || !Number.isFinite(v)))) throw new Error('Parameters must be a scalar JSON object.');
-  const brandMarksFlag = flags.get('--brand-marks');
-  if (brandMarksFlag !== undefined && brandMarksFlag !== 'auto' && brandMarksFlag !== 'off') {
+    || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw usageError('Check the escalation options.');
+  const method = await readPortableMethod(methodPath);
+  const parameters = parseParameters(flags.get('--parameters') ?? '{}');
+  const brandMarks = flags.get('--brand-marks');
+  if (brandMarks !== undefined && brandMarks !== 'auto' && brandMarks !== 'off') {
     throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
   }
-  const receipt = await runMethodFiles({ method: parsedMethod, input: flags.get('--in')!, out: flags.get('--out')!, parameters: rawParameters as LocalMethodParameters,
-    resume: flags.has('--resume'),
+
+  const options: MethodRunOptions = {
+    method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
-    ...(brandMarksFlag !== undefined ? { brandMarks: brandMarksFlag } : {}),
-    onProgress: progress => { console.log(JSON.stringify({ type: 'photo', ...progress })); },
-  });
-  console.log(JSON.stringify({ methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written, needsCheck: receipt.needsCheck, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 }));
-  if (flags.has('--proof-sheet')) {
-    const summary = await writeMethodProofSheet({
-      method: parsedMethod,
-      input: flags.get('--in')!,
-      out: flags.get('--out')!,
-      file: flags.get('--proof-sheet')!,
-      rows: receipt.rows,
-    });
-    console.log(JSON.stringify({ type: 'proof-sheet', ...summary }));
+    ...(brandMarks !== undefined ? { brandMarks } : {}),
+  };
+  const { planMethodFiles, runMethodFiles } = await import('./catalogue/methodRun');
+  if (dryRun) {
+    const plan = await planMethodFiles(options);
+    console.log(JSON.stringify({ type: 'dry-run', ...plan, providerRequests: 0, providerSpend: 0 }));
+    process.exitCode = plan.needsCheck ? 2 : 0;
+    return;
   }
+
+  const json = flags.has('--json');
+  let resumed = 0;
+  const receipt = await runMethodFiles({
+    ...options,
+    onProgress: progress => {
+      if (progress.skipped) resumed++;
+      if (!json) {
+        console.log(JSON.stringify({ type: 'photo', ...progress }));
+        return;
+      }
+      const photo = photoSummary(progress.row);
+      const status = progress.skipped ? `resumed ${photo.status}` : photo.status;
+      const reason = photo.reason === null ? '' : ` (${JSON.stringify(photo.reason)})`;
+      console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
+    },
+  });
+  const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
+    needsCheck: receipt.needsCheck, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
+  if (!json) console.log(JSON.stringify(totals));
+
+  let proofSheet;
+  if (flags.has('--proof-sheet')) {
+    const { writeMethodProofSheet } = await import('./catalogue/proofSheet');
+    proofSheet = { type: 'proof-sheet', ...await writeMethodProofSheet({
+      method, input, out, file: flags.get('--proof-sheet')!, rows: receipt.rows,
+    }) };
+    if (!json) console.log(JSON.stringify(proofSheet));
+  }
+  let escalationPlan;
   if (flags.has('--escalate')) {
-    const method = parsedMethod;
+    const { escalateMethodRun } = await import('./catalogue/methodEscalate');
     const name = method && typeof method === 'object' && 'name' in method && typeof method.name === 'string' ? method.name : 'Apply the project method';
-    const { plan, queue } = await escalateMethodRun({ input: flags.get('--in')!, out: flags.get('--out')!, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
-    console.log(JSON.stringify({ type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0, perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0,
-      requests: plan?.requests ?? [], sent: 0, queue, ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) }));
+    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
+      perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
+      ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) };
+    if (!json) console.log(JSON.stringify(escalationPlan));
+  }
+  if (json) {
+    console.log(JSON.stringify({ type: 'summary', ...totals, resumed, photos: receipt.rows.map(photoSummary),
+      ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}) }));
   }
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
-main().catch(error => { console.error(error instanceof Error ? error.message : 'Method run failed.'); process.exitCode = 1; });
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : 'Method run failed.');
+  process.exitCode = 1;
+});

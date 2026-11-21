@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
-import { deleteProjectMethod, listProjectMethods, readProjectMethods, saveProjectMethod, saveProjectRecipeMethod } from './methodLibrary';
+import { createProjectMethodReader, deleteProjectMethod, listProjectMethods, readProjectMethods, saveProjectMethod, saveProjectRecipeMethod } from './methodLibrary';
 import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { editMethodVersion, methodVersionView } from './methodVersionModel';
 import { runMethodSampleTrial, type MethodSampleProof } from './methodSampleProof';
@@ -40,6 +40,23 @@ it('saves the exact proven version, reads it back and reruns without issuing fre
   const storedProof = loaded.evidence[0]!.summary.sampleProof!;
   expect(await saveProjectRecipeMethod('project', loaded.fence, context, storedProof, () => true)).toEqual({ status: 'invalid' });
   expect((await runMethodSampleTrial(loaded.methods[0]!, context.samples[0]!, sources[0]!))?.result.status).toBe('checks-passed');
+});
+
+it('reuses the verified Look only while the current method rows and project fence match', async () => {
+  const { context, proof } = await sampleTestProof(await sampleTestVersion());
+  const initial = await ready();
+  expect(await saveProjectRecipeMethod('project', initial.fence, context, proof, () => true)).toEqual({ status: 'saved' });
+  const read = createProjectMethodReader();
+  const verified = await read('project');
+  expect(verified.status).toBe('ready');
+  expect(await read('project')).toBe(verified);
+  await runImageMethodTransaction('project', 'readwrite', (_incarnation, values, store) => {
+    const row = values.find((value): value is { version: GeneralImageMethodVersion } =>
+      !!value && typeof value === 'object' && 'version' in value);
+    if (!row) throw new Error('Missing saved Look');
+    store.put({ ...row, evidenceDigest: '0'.repeat(64) });
+  });
+  expect(await read('project')).toEqual({ status: 'corrupt' });
 });
 
 it('storage-proof guard refuses a copied proof without writing a row', async () => {

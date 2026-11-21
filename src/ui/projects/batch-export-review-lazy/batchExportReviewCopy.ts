@@ -1,4 +1,5 @@
 import type {
+  BatchExportBackground,
   BatchExportFormat,
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
@@ -42,6 +43,14 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
   losslessNote: 'PNG exports lossless pixels without compression loss.',
+  backgroundLabel: 'Background',
+  backgrounds: {
+    auto: 'Automatic',
+    white: 'White',
+    black: 'Black',
+  } satisfies Record<BatchExportBackground, string>,
+  jpegBackgroundHelp: 'JPEG fills transparent areas with white by default.',
+  alphaBackgroundHelp: 'Automatic keeps transparency.',
   namingLabel: 'Naming pattern',
   namingPatterns: {
     title: 'Photo name — name.ext',
@@ -56,6 +65,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   prefixLabel: 'Custom prefix',
   prefixPlaceholder: 'Enter a filename prefix…',
+  suffixLabel: 'Filename suffix (optional)',
   previewLabel: 'Filename preview',
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
@@ -63,6 +73,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   zip: (count: number) => `Download ${countNoun(count, 'Photo', 'Photos')} as ZIP`,
   folderError: 'Could not open that folder for writing. Try another folder or download a ZIP.',
+  resumeFolderHelp: 'Choose the same folder to finish the export. Files already saved stay there.',
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
   linkedCompositeMissing: 'The linked document has no saved composite.',

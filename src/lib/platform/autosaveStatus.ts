@@ -27,6 +27,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { recordDiagnostic } from './errorLog';
+import { STORAGE_FULL_OPERATION, storageFullMessage } from './storageFullCopy';
 import type { TiledRecoverySaveStatus } from './sessionRecovery';
 
 /**
@@ -60,6 +61,7 @@ export interface AutosaveTabProtectionEntry {
   readonly tabId: string;
   readonly code: UnprotectedAutosaveCode;
   readonly documentName: string;
+  readonly requiredBytes?: number;
 }
 
 const PROTECTED_SNAPSHOT: AutosaveProtectionSnapshot = Object.freeze({ code: 'protected', tabCount: 0 });
@@ -67,6 +69,7 @@ const EMPTY_UNPROTECTED_TABS: readonly AutosaveTabProtectionEntry[] = Object.fre
 
 const codeByTab = new Map<string, AutosaveProtectionCode>();
 const documentNameByTab = new Map<string, string>();
+const requiredBytesByTab = new Map<string, number>();
 const listeners = new Set<() => void>();
 let snapshot: AutosaveProtectionSnapshot = PROTECTED_SNAPSHOT;
 let unprotectedTabsSnapshot: readonly AutosaveTabProtectionEntry[] = EMPTY_UNPROTECTED_TABS;
@@ -93,10 +96,12 @@ function computeUnprotectedTabsSnapshot(): readonly AutosaveTabProtectionEntry[]
   const entries: AutosaveTabProtectionEntry[] = [];
   for (const [tabId, code] of codeByTab) {
     if (code === 'protected') continue;
+    const requiredBytes = requiredBytesByTab.get(tabId);
     entries.push(Object.freeze({
       tabId,
       code,
       documentName: documentNameByTab.get(tabId) ?? 'Untitled',
+      ...(requiredBytes !== undefined ? { requiredBytes } : {}),
     }));
   }
   return entries.length === 0 ? EMPTY_UNPROTECTED_TABS : Object.freeze(entries);
@@ -110,7 +115,7 @@ function sameUnprotectedTabs(
   for (let index = 0; index < left.length; index += 1) {
     const a = left[index]!;
     const b = right[index]!;
-    if (a.tabId !== b.tabId || a.code !== b.code || a.documentName !== b.documentName) {
+    if (a.tabId !== b.tabId || a.code !== b.code || a.documentName !== b.documentName || a.requiredBytes !== b.requiredBytes) {
       return false;
     }
   }
@@ -176,6 +181,7 @@ export function reportAutosaveOutcome(
   tabId: string,
   status: TiledRecoverySaveStatus,
   documentName?: string,
+  requiredBytes?: number,
 ): void {
   const code = protectionCodeForSaveStatus(status);
 
@@ -189,8 +195,13 @@ export function reportAutosaveOutcome(
   }
 
   const previous = codeByTab.get(tabId);
+  const previousBytes = requiredBytesByTab.get(tabId);
+  const quotaBytes = code === 'quota' ? requiredBytes : undefined;
+  if (quotaBytes === undefined) requiredBytesByTab.delete(tabId);
+  else requiredBytesByTab.set(tabId, quotaBytes);
 
   if (previous === code) {
+    if (previousBytes !== quotaBytes) publish();
     return;
   }
 
@@ -211,6 +222,7 @@ export function reportAutosaveOutcome(
 /** Drop a tab that is clean or closed; its last outcome no longer describes anything. */
 export function forgetAutosaveTab(tabId: string): void {
   documentNameByTab.delete(tabId);
+  requiredBytesByTab.delete(tabId);
   if (codeByTab.delete(tabId)) {
     publish();
   }
@@ -220,6 +232,7 @@ export function forgetAutosaveTab(tabId: string): void {
 export function resetAutosaveProtection(): void {
   codeByTab.clear();
   documentNameByTab.clear();
+  requiredBytesByTab.clear();
   snapshot = PROTECTED_SNAPSHOT;
   unprotectedTabsSnapshot = EMPTY_UNPROTECTED_TABS;
   listeners.forEach((listener) => listener());
@@ -301,10 +314,11 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
 export function autosaveDocumentProtectionMessage(
   code: UnprotectedAutosaveCode,
   documentName?: string,
+  requiredBytes?: number,
 ): string {
   const name = documentName?.trim() || 'Untitled';
   if (code === 'quota') {
-    return `Device storage is full, so crash recovery could not save “${name}”. Save the project to keep your work.`;
+    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file.';
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;

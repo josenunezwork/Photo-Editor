@@ -40,3 +40,8 @@ export function openProjectHub(options?: OpenProjectHubOptions): void {
     library.selectHubProject(projectId);
   }
 }
+
+/** Storage notifications leave a project's detail view so the library's storage controls are reachable. */
+export function openProjectsForStorage(): void {
+  openProjectHub({ section: 'projects', projectId: null });
+}

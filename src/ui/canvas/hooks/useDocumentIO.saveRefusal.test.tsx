@@ -9,6 +9,7 @@ import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore'
 import { createHistoryState } from '@/state/history';
 
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
+import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
@@ -217,7 +218,7 @@ describe('saveProject refusals', () => {
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await expect(result.current.saveProject('poster.gimpshop', undefined, vi.fn(), receipt)).resolves.toBe(false);
     expect(receipt).toHaveBeenCalledExactlyOnceWith({
-      fileName: 'poster.gimpshop', delivery: 'download-unconfirmed', editorCompletion: 'needs-review', byteSize: 3, savedAt: expect.any(Number), reason: 'Browser delivery failed.',
+      fileName: 'poster.gimpshop', delivery: 'download-unconfirmed', editorCompletion: 'needs-review', byteSize: 3, savedAt: expect.any(Number), reason: DOCUMENT_IO_ERROR_COPY.downloadUnconfirmed,
     });
     expect(useEditorStore.getState().dirty).toBe(true);
   });

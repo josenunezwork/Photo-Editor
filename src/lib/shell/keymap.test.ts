@@ -334,6 +334,16 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     );
   });
 
+  it.each([
+    ['resize', SHORTCUTS.imageSize],
+    ['resize photo', SHORTCUTS.imageSize],
+    ['scale image', SHORTCUTS.imageSize],
+    ['resize canvas', SHORTCUTS.canvasSize],
+  ])('finds the size shortcut for %s', (query, shortcut) => {
+    const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap(section => section.rows);
+    expect(rows.map(row => row.shortcut)).toEqual([shortcut]);
+  });
+
   it('sources the Command Palette section from the palette key hints', () => {
     const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
 

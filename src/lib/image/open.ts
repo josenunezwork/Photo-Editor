@@ -7,7 +7,7 @@ import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorPr
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
@@ -390,6 +390,8 @@ export async function decodeToDocument(
 ): Promise<{
   document: ReturnType<typeof createDocument>;
   warning: string | null;
+  /** The device limit reduced the document's editing dimensions. */
+  resized?: true;
   fullResolutionReady?: Promise<OpenedFullResolutionImage | null>;
 }> {
   const decoderMime = progressiveDecoderMime(file);
@@ -464,6 +466,7 @@ export async function decodeToDocument(
 
       return {
         document,
+        ...(target.resized ? { resized: true } : {}),
         warning: joinedImageWarnings({
           bitmap: previewBitmap,
           width: target.width,
@@ -515,6 +518,7 @@ export async function decodeToDocument(
 
   return {
     document,
+    ...(opened.resized ? { resized: true } : {}),
     warning: joinedImageWarnings(opened),
   };
 }
@@ -664,8 +668,4 @@ function fitWithinTextureLimit(
     height: Math.max(1, Math.floor(height * scale)),
     resized: true,
   };
-}
-
-function imageResizeWarning(name: string, originalWidth: number, originalHeight: number, width: number, height: number): string {
-  return `${name} was resized from ${dimensionText(originalWidth, originalHeight)} to ${dimensionText(width, height)} to fit the GPU texture limit.`;
 }

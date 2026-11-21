@@ -6,10 +6,10 @@ export const LAYERED_EXPORT_COPY = {
   pending: 'Wait for the pending editor operation before preparing a layered export.',
   changed: 'The source changed while preparing the export. Prepare it again from the current document.',
   retired: 'This export preparation was cancelled. No download was requested.',
-  cleanup: 'Export preparation could not release its document controls cleanly. No download was requested.',
+  cleanup: 'The editor could not finish preparing the export. No download was requested. Save any open edits and reload if the editor stays busy.',
   tooLarge: 'This prepared file exceeds the 512 MiB review limit. Reduce the document size before preparing it again.',
-  failed: 'Layered export preparation failed. No download was requested.',
-  reviewFailed: 'The export review could not finish. No download was requested.',
+  failed: 'The layered file could not be prepared. No download was requested. Review the document and try again.',
+  reviewFailed: 'The export review could not open. No download was requested. Prepare the export again.',
   requested: (fileName: string, warningSummary?: string | null) => `Download requested for “${fileName}”. Check your browser downloads; saving to disk is not confirmed.${warningSummary ? ` ${warningSummary}` : ''}`,
   unconfirmed: (fileName: string) => `The download request for “${fileName}” could not be confirmed. Check your browser downloads before preparing another export.`,
 } as const;

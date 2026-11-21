@@ -245,7 +245,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('editProjectNotesDraft(project.id, clamped, setProjectNotes, reportNotesFailure);');
     expect(PROJECT_DETAIL_SOURCE).toContain('flushProjectNotesDraft(project.id)');
     expect(PROJECT_DETAIL_SOURCE).toContain('retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);');
-    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
+    expect(PROJECT_DETAIL_SOURCE).toContain('actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, \'error\');');
   });
 
   it('distinguishes saved versions with captured position and title even when their times coincide', () => {

@@ -40,7 +40,7 @@ export const LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY = {
     'RGBA8 inputs: ' + formatBytes(input) + ' (limit ' + formatBytes(inputLimit) + '). Estimated working set: '
     + formatBytes(working) + ' (limit ' + formatBytes(workingLimit) + ').',
   memoryLimit: 'This selection exceeds an existing merge memory limit.',
-  memoryCaveat: 'This estimate is an admission model, not a measured peak. GPU textures, browser overhead and retained History add memory costs.',
+  memoryCaveat: 'This is an estimate. The browser, the photo display, and Undo history also use memory.',
   ready: 'Ready to create one result from this entire selection.',
   create: 'Create Result',
   previous: 'Previous Members',

@@ -33,15 +33,16 @@ After the first request, **Show Me** or a starting point can send another reques
 choices. It captures the current photo, including the selected edit area, and uses the same model
 and image-service limits and pace. A changed image service requires a fresh choice.
 **Engine Options** opens setup again; **Disconnect** forgets the connection. The connection is
-kept for the browser tab: a reload keeps it and closing the tab forgets it. If the engine is no
-longer running, setup appears with your words intact.
+kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops,
+restart it and choose **Reconnect**. Ask keeps your words and opens fresh Send review so you can
+choose what to share.
 
 ### While it runs
 
-The panel and photo show the current stage: **Planning the edit**, **Making the edit** or
-**Checking it — you can keep it now**, with elapsed time and **Stop**. Amounts reserved against the limits
-appear when there is spending to report; they are upper bounds, not the final charge.
-**Details** stays closed until you open it.
+The panel shows the current stage, elapsed time, and **Stop**. Stages include **Preparing photo**,
+**Finding area**, **Drafting on this device**, **Waiting for image service**, and **Checking details**.
+Open **Details** to see exact allowances, reservations, and receipts. Reservations are upper bounds.
+Your provider determines the final charge.
 
 Each new result appears over the photo with **Keep This Result** enabled as soon as the browser
 has checked its integrity. **Checking it — you can keep it now** means the model is still reviewing.

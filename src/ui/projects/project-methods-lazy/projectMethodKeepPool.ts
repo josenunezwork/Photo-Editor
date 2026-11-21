@@ -1,4 +1,5 @@
 import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
+import { measureProjectMethodTiming, startProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
@@ -92,6 +93,7 @@ interface ActiveWorker {
 
 export interface ProjectMethodKeepPreparation {
   takeNext(remaining: ReadonlySet<number>): Promise<{ index: number; result: ProjectMethodKeepWorkResult | null }>;
+  release(index: number): void;
   dispose(): void;
 }
 
@@ -111,7 +113,6 @@ export function createProjectMethodKeepPool(
   const order = workerOrder(work);
   let reserved = 0;
   let next = 0;
-  let lastTaken: number | undefined;
   let stopped = false;
   let wakePublisher: (() => void) | undefined;
 
@@ -154,18 +155,26 @@ export function createProjectMethodKeepPool(
       }
       const workerSlot = slot;
       const { worker } = workerSlot;
+      const finishDispatch = startProjectMethodTiming('keep.worker-dispatch', request.ordinal);
       next++;
       const entry: { bytes: number; result?: ProjectMethodKeepWorkResult | null } = { bytes: request.workingBytes };
       pending.set(index, entry);
       reserved += entry.bytes;
       const finish = (result: ProjectMethodKeepWorkResult | null) => {
+        finishDispatch();
         workerSlot.finish = undefined;
         if (!stopped) {
           const bytes = retainedBytes(result);
           reserved += bytes - entry.bytes;
           entry.bytes = bytes;
           entry.result = result;
-          if (result) onReady?.(index, result);
+          if (result) {
+            if (import.meta.env.DEV) for (const timing of result.timings ?? []) {
+              const start = timing.start - performance.timeOrigin;
+              if (start >= 0) performance.measure(timing.name, { start, duration: timing.duration, detail: request.ordinal });
+            }
+            onReady?.(index, result);
+          }
         }
         wakePublisher?.();
       };
@@ -187,7 +196,7 @@ export function createProjectMethodKeepPool(
         if (stopped) return;
         try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); }
       };
-      if (getReviewRaster) void getReviewRaster(request).then(post, () => post());
+      if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
       else post();
     }
   };
@@ -197,12 +206,7 @@ export function createProjectMethodKeepPool(
   fill();
 
   return {
-    async takeNext(remaining) {
-      // The caller holds the preceding bundle through commit, so keep it in the window until this call.
-      if (lastTaken !== undefined) {
-        reserved -= pending.get(lastTaken)?.bytes ?? 0;
-        pending.delete(lastTaken);
-      }
+    takeNext: remaining => measureProjectMethodTiming('keep.worker-wait', async () => {
       fill();
       const first = remaining.values().next().value!;
       while (!stopped && work[first]) {
@@ -211,24 +215,25 @@ export function createProjectMethodKeepPool(
           // Open photos and other rows prepared on the editor path are ordered barriers.
           if (!work[index]) break;
           const result = pending.get(index)?.result;
-          if (result) {
-            lastTaken = index;
-            return { index, result };
-          }
+          if (result) return { index, result };
           if (failed === undefined && result === null) failed = index;
         }
         // A preparation that settles without a bundle can fall back once it is first.
         if (failed === first) break;
-        if (![...active].some(slot => slot.finish)) {
-          lastTaken = failed ?? first;
-          return { index: lastTaken, result: null };
-        }
+        // An in-flight publication can still release enough memory to dispatch this photo.
+        const held = [...pending.keys()].some(index => !remaining.has(index));
+        if (!held && ![...active].some(slot => slot.finish)) return { index: failed ?? first, result: null };
         await new Promise<void>(done => { wakePublisher = done; });
         wakePublisher = undefined;
       }
-      lastTaken = first;
       const result = pending.get(first)?.result ?? null;
       return { index: first, result: stopped ? null : result };
+    }),
+    release(index) {
+      reserved -= pending.get(index)?.bytes ?? 0;
+      pending.delete(index);
+      fill();
+      wakePublisher?.();
     },
     dispose,
   };

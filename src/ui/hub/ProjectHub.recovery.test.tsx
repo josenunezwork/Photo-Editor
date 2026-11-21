@@ -199,7 +199,7 @@ describe('the hub Review Recovery Checkpoints button beside the recovery review 
 
 describe('the startup recovery notice on the Hub', () => {
   function notice(overrides: Partial<RecoveryStartupNoticeView> = {}): RecoveryStartupNoticeView {
-    return { kind: 'read', message: 'Unsaved work from an earlier session: 3 documents.', actionLabel: RECOVERY_STARTUP_NOTICE_COPY.restore,
+    return { kind: 'read', message: RECOVERY_STARTUP_NOTICE_COPY.waiting(3), actionLabel: RECOVERY_STARTUP_NOTICE_COPY.restore,
       busy: false, onRestore: vi.fn(), onDismiss: vi.fn(), ...overrides };
   }
   function hub(recoveryNotice: RecoveryStartupNoticeView | null) {

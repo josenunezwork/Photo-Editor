@@ -14,6 +14,29 @@ function input(view: AskExperienceProps['view']): AskExperienceProps {
 }
 afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); });
 
+it('hands keyboard focus back to the composer when Keep or Undo replaces its button', async () => {
+  const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const props = { ...input(checked), onKeep: vi.fn() };
+  const mounted = render(<AskExperience {...props} />);
+  const composer = screen.getByRole('textbox');
+  const keep = document.querySelector<HTMLButtonElement>('[data-ask-keep="bar"]')!;
+  keep.focus();
+  fireEvent.click(keep, { detail: 0 });
+  expect(document.activeElement).toBe(composer);
+  expect(props.onKeep).toHaveBeenCalledOnce();
+
+  const kept = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null,
+    decision: null, presentation: 'live-document' as const, publication: 'committed' as const };
+  const onUndo = vi.fn();
+  mounted.rerender(<AskExperience {...props} view={kept} keptUndo={{ available: true, undone: false, onUndo }} />);
+  const undo = screen.getByRole('button', { name: ASK_COPY.undoKeep });
+  undo.focus();
+  fireEvent.click(undo, { detail: 0 });
+  expect(document.activeElement).toBe(composer);
+  expect(onUndo).toHaveBeenCalledOnce();
+});
+
 it.each(['capacity', 'unsupported'] as const)('keeps the successful draft description after %s and gives the new request its own retained reply', async refusal => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();

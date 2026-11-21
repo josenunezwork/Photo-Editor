@@ -52,6 +52,9 @@ describe('marketplace dialog', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Walmart/i }));
     expect(screen.getByLabelText(COPY.minSide)).toBeTruthy();
     expect((screen.getByRole('button', { name: COPY.run(1) }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(COPY.minSide), { target: { value: '99' } });
+    expect(screen.getByText(COPY.walmart)).toBeTruthy();
+    expect(screen.queryByText(/--walmart-min/)).toBeNull();
   });
 });
 
@@ -352,6 +355,17 @@ it('attempts later files after a failed cutout and retries only the failures', a
   expect(cutoutMarketplaceInput).toHaveBeenCalledTimes(3);
   expect(vi.mocked(cutoutMarketplaceInput).mock.calls[2]![0].id).toBe(sources[0]!.id);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('shows recovery guidance instead of an unexpected cutout exception', async () => {
+  const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, identity: 'test', load: vi.fn() };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new Error('worker 409 private details'));
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('source.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  expect((await screen.findByRole('alert')).textContent).toContain(COPY.cutoutFailed);
+  expect(screen.getByRole('alert').textContent).not.toContain('worker 409 private details');
 });
 
 it('counts every failed cutout while leaving the original inputs available', async () => {

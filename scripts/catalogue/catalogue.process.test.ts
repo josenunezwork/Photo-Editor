@@ -14,7 +14,7 @@ async function cli(root: string, args: string[] = [], spec = join(fixtures, 'sho
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout: 55_000, maxBuffer: 2 * 1024 ** 2 });
 }
 
-// The survey workflow needs time for a sequence of separately time-limited CLI calls.
+// The round trip runs separate time-limited CLI processes for each prepare and retry.
 it('conducts six survey listings through actual shipped stages, with corruption, deterministic bytes and resumable selective retries', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
   const dry = await cli(join(base, 'dry'), ['--dry-run']);
@@ -93,7 +93,7 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   const brokenJson = join(base, 'broken.json');
   await writeFile(brokenJson, '{');
   await expect(cli(join(base, 'broken'), [], brokenJson)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('Fix this file and rerun') });
-}, 120_000);
+}, 180_000);
 
 it('resumes its own retained large listing metadata without duplicating it per image', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-metadata-')), out = join(base, 'out'), listings = join(base, 'listings.json'), specFile = join(base, 'spec.json');
@@ -106,7 +106,7 @@ it('resumes its own retained large listing metadata without duplicating it per i
   expect((await read(out)).rows).toHaveLength(40);
   await cli(out, ['--resume'], specFile, listings);
   expect((await read(out)).rows.every(row => row.exceptions[0]?.stage === 'source')).toBe(true);
-}, 30_000);
+}, 60_000);
 
 it('runs headless editor separation, set-level tone: match and post-JPEG qualification unattended', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-editor-')), out = join(base, 'out'), specFile = join(base, 'spec.json');

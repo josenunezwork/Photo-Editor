@@ -1,5 +1,5 @@
 export const GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY = Object.freeze({
-  ready: 'The original photo is open as a new document. Review the request and visual criteria, check the worker, and choose sharing and allowances before starting. This individual task has its own allowance and does not change the collection’s recorded outcome.',
+  ready: 'The original photo is open as a new document. Review the request and visual criteria, check the engine, and choose sharing and allowances before starting. This individual task has its own allowance and does not change the collection’s recorded outcome.',
   stale: 'This original photo or recorded collection item has changed. Use Current Photo to capture a fresh source before starting.',
   criteria: 'Visual Criteria',
   criteriaMeaning: 'These are editable request details from the collection. They are included with your desired result only when you select Start.',

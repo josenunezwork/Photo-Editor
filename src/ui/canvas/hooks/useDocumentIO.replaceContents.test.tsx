@@ -159,7 +159,8 @@ describe('Replace Contents on a layered scene', () => {
     expect(after.layers.map(layer => layer.id)).toEqual(before.layers.map(layer => layer.id));
     expect(after.originalEmbeddedSources['embedded-source']).toBe(before.originalEmbeddedSources['embedded-source']);
     expect(after.layers.find(layer => layer.id === target.id)?.smartObject?.originalSourceId).toBe('embedded-source');
-    expect(showToast).toHaveBeenCalledWith(smartObjectPreviewCopy.replacedOriginal, 'success');
+    expect(showToast).toHaveBeenCalledWith(smartObjectPreviewCopy.replacedOriginal, 'success', undefined, undefined,
+      expect.objectContaining({ undoCommand: expect.any(WeakRef) }));
   });
 
   it('does not announce original-source success when publication fails', async () => {
@@ -168,14 +169,15 @@ describe('Replace Contents on a layered scene', () => {
       .mockImplementationOnce(() => { throw new Error('publication refused'); });
     try {
       await expect(result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }))).rejects.toThrow('publication refused');
-      expect(showToast).not.toHaveBeenCalledWith(smartObjectPreviewCopy.replacedOriginal, 'success');
+      expect(showToast.mock.calls.some(([message, tone]) => message === smartObjectPreviewCopy.replacedOriginal && tone === 'success')).toBe(false);
     } finally { publication.mockRestore(); }
   });
 
   it('retains the existing success notice for ordinary raster layers', async () => {
     const { result, target, showToast } = setup();
     await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
-    expect(showToast).toHaveBeenCalledWith(REPLACE_CONTENTS_COPY.success(target.name), 'success');
+    expect(showToast).toHaveBeenCalledWith(REPLACE_CONTENTS_COPY.success(target.name), 'success', undefined, undefined,
+      expect.objectContaining({ undoCommand: expect.any(WeakRef) }));
   });
 
   it('restores the exact source if publication fails with the original owner intact', async () => {

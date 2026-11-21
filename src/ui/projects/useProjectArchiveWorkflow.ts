@@ -138,8 +138,8 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
       rememberDialogOpener(attempt.opener);
       attempt.opener = null;
       publish(visit, { ...visit.view, presentation: { kind: 'delivery' } });
-    } catch (error) {
-      if (current()) portsRef.current.showFailure(error instanceof Error ? error.message : COPY.buildFailed);
+    } catch {
+      if (current()) portsRef.current.showFailure(COPY.buildFailed);
     } finally {
       reservation.finish();
       attempt.reservation = null;

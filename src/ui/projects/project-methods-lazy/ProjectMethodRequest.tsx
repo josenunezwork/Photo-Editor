@@ -7,6 +7,7 @@ import {
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { setMethodCapabilityBindingEnabled } from '@/lib/automation/generalImage/methodRecipeProtocol';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -28,6 +29,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly onUseOnDevice: () => void;
   readonly onReturnToResults?: () => void;
   readonly localOnly?: boolean;
+  readonly showLogoSettings?: boolean;
   readonly photoSize?: Size;
   readonly exactPhotoSize?: boolean;
   readonly measuredMargin?: boolean;
@@ -76,6 +78,7 @@ export function projectMethodSettingsSummary(settings: HandBuiltMethodSettings):
     height,
     logoPolicySummary(settings.logos),
     marginTextSummary(settings.marginText),
+    settings.referenceTone !== undefined,
   );
 }
 
@@ -87,7 +90,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -99,6 +102,46 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const marginMeasuringId = useId();
   const backgroundErrorId = useId();
   const backgroundBriefId = useId();
+  const referenceStatusId = useId();
+  const [referenceStatus, setReferenceStatus] = useState<{ photoId: string; state: 'reading' | 'unavailable' } | null>(null);
+  const referenceRequest = useRef(0);
+  useEffect(() => () => { referenceRequest.current++; }, []);
+  const latestSettings = useRef({ settings, onSettingsChange });
+  latestSettings.current = { settings, onSettingsChange };
+  const { project, readSource } = engineProps;
+  const referencePhotos = projectMethodPhotos(project);
+  const savedReferenceId = settings.referenceTone?.tone.photoId;
+  const referenceChoice = referenceStatus?.photoId ?? savedReferenceId ?? '';
+  const referenceNotice = referenceStatus
+    ? referenceStatus.state === 'reading' ? COPY.referenceToneReading : COPY.referenceToneUnavailable
+    : settings.referenceTone?.tone.linearRgb === null ? COPY.referenceToneExposureOnly : null;
+  const selectReference = async (photoId: string) => {
+    const request = ++referenceRequest.current;
+    if (!photoId) {
+      setReferenceStatus(null);
+      onSettingsChange({ ...settings, referenceTone: undefined });
+      return;
+    }
+    setReferenceStatus({ photoId, state: 'reading' });
+    try {
+      const [{ measureLocalProjectReferenceTone }, source] = await Promise.all([
+        import('@/lib/automation/generalImage/methodLocalRunner'),
+        readSource(project, photoId),
+      ]);
+      if (request !== referenceRequest.current) return;
+      const referenceTone = await measureLocalProjectReferenceTone(photoId, source, markSet);
+      if (request !== referenceRequest.current) return;
+      if (referenceTone) {
+        const latest = latestSettings.current;
+        latest.onSettingsChange({ ...latest.settings, referenceTone });
+        setReferenceStatus(null);
+        return;
+      }
+    } catch {
+      if (request !== referenceRequest.current) return;
+    }
+    setReferenceStatus({ photoId, state: 'unavailable' });
+  };
   const [editingCustomSize, setEditingCustomSize] = useState(false);
   const hasDetectedMark = (markSet?.templates.length ?? 0) > 0;
   const hasExplicitLogoPolicy = settings.logos !== undefined && settings.logos.policy !== 'keep';
@@ -114,7 +157,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const [logoSectionOpened, setLogoSectionOpened] = useState(hasExplicitLogoPolicy);
   const [replaceOpen, setReplaceOpen] = useState(settings.logos?.policy === 'replace');
   const [logoErrorId, setLogoErrorId] = useState<string | undefined>(undefined);
-  const showLogoControl = hasDetectedMark || hasExplicitLogoPolicy || logoSectionOpened;
+  const showLogoControl = showLogoSettings || hasDetectedMark || hasExplicitLogoPolicy || logoSectionOpened;
   useEffect(() => {
     if (hasExplicitLogoPolicy) setLogoSectionOpened(true);
   }, [hasExplicitLogoPolicy]);
@@ -156,6 +199,8 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     });
   };
   const preset = SIZE_PRESETS.find(([, value]) => value.width === size.width && value.height === size.height);
+  // Choosing an alias for the automatic size resolves back to "photos", so arrows could keep landing on the alias.
+  const sizeOptions = photoSize ? SIZE_PRESETS.filter(([, value]) => !sameProjectMethodSize(photoSize, value)) : SIZE_PRESETS;
   const selectedSize = editingCustomSize ? 'custom' : photoSize && sameProjectMethodSize(photoSize, size) ? 'photos' : preset?.[0] ?? 'custom';
   const photoSizeLabel = photoSize
     ? (exactPhotoSize
@@ -174,9 +219,13 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const backgroundConflictsWithBrief = backgroundValid && settings.background.toLowerCase() !== HAND_BUILT_DEFAULTS.background
     && mapProjectBriefRules(engineProps.project.brief).protectWhiteBackground;
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
-  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : showLogoControl ? logoErrorId : undefined;
+  const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : referenceStatus ? referenceStatusId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
   const marginSlider = useRef<HTMLInputElement>(null);
+  const settingsTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (showLogoSettings) settingsTitle.current?.focus();
+  }, [showLogoSettings]);
   const useOnDevice = () => {
     if (onDeviceDetails.current) onDeviceDetails.current.open = true;
     marginSlider.current?.focus();
@@ -223,7 +272,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
               else if (selection) onSettingsChange({ ...settings, size: selection[1] });
             }} value={selectedSize}>
               {photoSize && photoSizeLabel ? <option value="photos">{photoSizeLabel}</option> : null}
-              {SIZE_PRESETS.map(([id, { width, height }]) => <option key={id} value={id}>
+              {sizeOptions.map(([id, { width, height }]) => <option key={id} value={id}>
                 {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
               </option>)}
               <option value="custom">{COPY.customSize}</option>
@@ -320,11 +369,28 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           {backgroundConflictsWithBrief ? <p className="text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
         </fieldset>
         <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
-          {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
+          {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow], ['add', COPY.addShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
             <input checked={settings.shadow === value} className="focus-ring accent-accent" name="project-method-shadow" onChange={() => onSettingsChange({ ...settings, shadow: value })} type="radio" />{label}
           </label>)}
         </fieldset>
       </div>
+      {referencePhotos.length || savedReferenceId ? (
+        <div className="grid gap-1 text-[12px] text-primary">
+          <label className="grid w-fit max-w-full gap-1">
+            {COPY.referenceToneLabel}
+            <select aria-describedby={referenceNotice ? referenceStatusId : undefined}
+              aria-invalid={referenceStatus?.state === 'unavailable' || undefined}
+              className={`${INPUT} max-w-full`}
+              onChange={event => void selectReference(event.currentTarget.value)} value={referenceChoice}>
+              <option value="">{COPY.referenceToneNone}</option>
+              {savedReferenceId && !referencePhotos.some(photo => photo.id === savedReferenceId)
+                ? <option value={savedReferenceId}>{COPY.referenceToneSaved}</option> : null}
+              {referencePhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
+            </select>
+          </label>
+          {referenceNotice ? <p className="text-[11px] text-secondary" id={referenceStatusId} role="status">{referenceNotice}</p> : null}
+        </div>
+      ) : null}
       {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (
         <ProjectMethodCapabilitySteps
           approvedMarginMarks={approvedMarginMarks}
@@ -357,7 +423,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   </div>;
   return <section aria-labelledby="project-methods-request" className={SECTION}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-primary" id="project-methods-request">{COPY.requestTitle}</h3>
+      <h3 className="focus-ring rounded text-sm font-semibold text-primary" data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
       {!canWrite ? tryAction : null}
     </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}

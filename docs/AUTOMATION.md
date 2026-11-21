@@ -80,21 +80,28 @@ stdout, stderr and wall time; a failed run is not output parity evidence.
 
 ## Saved local methods
 
-`npm run method -- run --method FILE --in DIR --out NEW_DIR [--parameters JSON]` runs a
-`general-image-method-v6` recipe using installed local helpers. It uses no provider, network,
-Python or image worker. Invocation admission checks method/helper/check identities and bounded
-parameters before decoding or creating the destination. PNG/JPEG files use the existing catalogue
-sRGB intake; unsupported profiles/formats receive needs-check entries rather than guessed pixels.
-Inputs are read-only. The destination must be new, have an existing parent, and be disjoint from
-the input directory. Symlink inputs and existing destinations are refused. Outputs use exclusive
-creation and are hashed again from disk. Independent per-file failures continue.
+For a coding agent applying a `.look.json` to a folder, start with the
+[saved-look CLI guide](manual/saved-look-cli.md). It covers dry-run planning,
+machine output and resume.
+
+`npm --silent run method -- run --method FILE --in DIR --out NEW_DIR --json` runs a
+`general-image-method-v6` recipe using installed local helpers. Invocation admission checks
+method, helper and check identities and bounded parameters before decoding or creating the
+destination. PNG, JPEG and WebP files use the existing catalogue sRGB intake, including files in
+nested folders. Unsupported formats and profiles receive `needs-check` rows. Inputs are read-only,
+and the output directory must be disjoint from the input tree. Outputs use exclusive creation
+and are hashed again from disk. Independent per-file failures continue.
 
 `receipt.json` records the method digest, resolved parameters, original-byte hashes, source
-preservation checks, local execution/check receipts and verified output hashes. Every file in the
-input folder receives a written or needs-check row; subdirectories are not traversed. Exit 0 means
-all rows were written, 2 means the receipt contains needs-check rows, and 1 means an invalid
-invocation or fatal delivery failure. Inspect the receipt before using results. A partial artifact
-from a failed delivery may remain in the fresh output directory and is never called a completed row.
+preservation checks, local execution and verified output hashes. `rows.ndjson` records durable
+progress for `--resume`. Exit 0 means all rows were written, 2 means one or more rows need a check,
+and 1 means invalid invocation or fatal delivery failure.
+
+`--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
+The output must pass the look's checks at the smaller size. Use the same setting on resume.
+`exceptions.json` groups holds by reason and lists suggested actions. `needs-check.html` shows
+each held photo. Escalation proposes requests for possible or confirmed on-product text overlays.
+Adding `--yes` writes the plan to a local queue file.
 
 The closed `run-local-method` command / `window.gimpshopAutomation.runLocalMethod(request)` accepts
 `{ methodJson, parameters?, source: { width, height, rgbaBase64, identity, revision, decoder,

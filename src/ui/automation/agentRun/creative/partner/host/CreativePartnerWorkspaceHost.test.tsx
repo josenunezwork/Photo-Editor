@@ -2482,10 +2482,15 @@ it('switches conversation and composer with the document and disposes each outgo
   } finally { useDocumentTabsStore.setState({ tabs: [], activeTabId: null }); }
 });
 
-it('focuses an automatically opened composer without starting photo pixel preparation', async () => {
+it('renders starter previews for an automatically opened Ask before preparing its editing session', async () => {
   const { session } = sessionFixture();
   session.prepareSource = vi.fn();
-  session.renderStarterThumbnails = vi.fn(async () => undefined);
+  session.renderStarterThumbnails = vi.fn(async job => {
+    expect(job.subjectStarters).toBeUndefined();
+    for (const starter of job.starters) {
+      job.onLook(starter.text, `data:image/jpeg;base64,${starter.id}`);
+    }
+  });
   useAgentWorkspaceStore.setState({ automatic: true });
   useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
   vi.useFakeTimers();
@@ -2498,7 +2503,9 @@ it('focuses an automatically opened composer without starting photo pixel prepar
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).not.toHaveBeenCalled();
-  expect(session.renderStarterThumbnails).not.toHaveBeenCalled();
+  expect(session.renderStarterThumbnails).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('[data-ask-starter-thumb="ready"] img')?.getAttribute('src'))
+    .toBe('data:image/jpeg;base64,golden-hour');
   fireEvent.click(composer);
   expect(session.prepareSource).toHaveBeenCalledOnce();
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });

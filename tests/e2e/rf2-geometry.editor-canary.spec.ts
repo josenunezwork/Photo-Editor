@@ -5,6 +5,7 @@ import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 
 import {
   type CanvasArtifact,
@@ -704,7 +705,8 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   });
 
   const downloadPromise = page.waitForEvent('download');
-  await page.keyboard.press('ControlOrMeta+s');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: PROJECT_LINKED_COPY.saveProjectFile, exact: true }).click();
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-rotated-editable.gimpshop');
   await download.saveAs(archivePath);

@@ -22,7 +22,6 @@ interface AppErrorBoundaryProps {
 
 interface AppErrorBoundaryState {
   hasError: boolean;
-  error: Error | null;
 }
 
 /**
@@ -37,7 +36,7 @@ interface AppErrorBoundaryState {
  * work or destroys it rationally freezes.
  */
 export const APP_ERROR_BOUNDARY_COPY = {
-  body: 'The editor hit an unexpected error and stopped rendering. GIMPshop Web keeps a crash-recovery checkpoint for each edited tab, and reloading offers to restore it — a tab whose status bar read Not protected has none. A restored tab uses 8-bit pixels and starts with empty undo history. Copy the diagnostic details for a bug report, then reload.',
+  body: 'The editor stopped working. Your saved files are unchanged. Reload to check for a crash-recovery copy. Tabs marked Not protected may have no recent copy. Restored tabs use 8-bit pixels and start with no Undo history. You can copy diagnostic details for a bug report before reloading.',
   heading: 'Something went wrong',
 } as const;
 
@@ -72,11 +71,11 @@ async function copyDiagnostics(): Promise<void> {
 export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
   constructor(props: AppErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
-    return { hasError: true, error };
+  static getDerivedStateFromError(): AppErrorBoundaryState {
+    return { hasError: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -116,11 +115,6 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
           <h1 className="text-[14px] font-semibold text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
-          {this.state.error ? (
-            <pre className="mt-3 max-h-32 overflow-auto rounded border border-border bg-app px-2.5 py-2 text-[11px] leading-4 text-secondary">
-              {this.state.error.name + ': ' + this.state.error.message}
-            </pre>
-          ) : null}
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
