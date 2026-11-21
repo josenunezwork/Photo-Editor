@@ -343,10 +343,14 @@ test('samples → proof → saved method → run → review → Keep → Undo �
   await expect(footer.getByText(COPY.keptCount(1, 5))).toBeVisible();
   await expect(review.getByRole('heading', { name: COPY.readySection(4), exact: true })).toBeVisible();
 
-  // Stop after the first bulk commit. Only the in-flight photo can also settle.
+  // Progress counts the first publication before the journal settles the batch's cards.
   await footer.getByRole('button', { name: COPY.keepPassing(4), exact: true }).click();
-  await expect(review.locator('[data-project-method-result-state="kept"]')).toHaveCount(2, { timeout: 120_000 });
-  await footer.getByRole('button', { name: COPY.keepStop, exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector('[data-project-method-keep-progress]')?.getAttribute('aria-valuenow') === '1',
+    undefined,
+    { timeout: 120_000 },
+  );
+  await footer.getByRole('button', { name: COPY.keepStop, exact: true }).press('Enter');
   await expect(dialog.locator('[data-project-method-activity="keep"]')).toHaveCount(0, { timeout: 120_000 });
   const stopped = await storedRefs(page, project.id);
   const published = stopped.filter(ref => ref.source.tileDocumentId !== before.find(prior => prior.id === ref.id)?.source.tileDocumentId);
