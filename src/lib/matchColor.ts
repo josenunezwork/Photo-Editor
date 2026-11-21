@@ -1,3 +1,6 @@
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { CUBE_LUT_MAX_SIZE, type CubeLut3D } from '@/lib/pixelOps/lutCube';
+
 /**
  * Match Color — statistical colour transfer (Reinhard, Ashikhmin, Gooch & Shirley,
  * "Color Transfer between Images", IEEE CG&A 2001).
@@ -235,6 +238,21 @@ export function matchColor(
   const src = labStats(data, width, height, maxStatsScratchBytes);
   const ref = labStats(reference.data, reference.width, reference.height, maxStatsScratchBytes);
 
+  const apply = createColorTransfer(src, ref, clampByte);
+  const pixelCount = width * height;
+  for (let i = 0; i < pixelCount; i += 1) {
+    const o = i * 4;
+    apply(data[o] / 255, data[o + 1] / 255, data[o + 2] / 255, outData, o);
+  }
+
+  return out;
+}
+
+function createColorTransfer(
+  src: Stats,
+  ref: Stats,
+  encode: (value: number) => number,
+) {
   // Per-channel scale = σ_ref/σ_src (1 when the source channel is flat).
   const scale0 = src.std[0] > EPS ? ref.std[0] / src.std[0] : 1;
   const scale1 = src.std[1] > EPS ? ref.std[1] / src.std[1] : 1;
@@ -246,12 +264,7 @@ export function matchColor(
   const refMean1 = ref.mean[1];
   const refMean2 = ref.mean[2];
 
-  const pixelCount = width * height;
-  for (let i = 0; i < pixelCount; i += 1) {
-    const o = i * 4;
-    const R0 = data[o] / 255;
-    const G0 = data[o + 1] / 255;
-    const B0 = data[o + 2] / 255;
+  return (R0: number, G0: number, B0: number, output: Uint8ClampedArray | Float32Array, offset: number) => {
     const lL0 = Math.log10(0.3811 * R0 + 0.5783 * G0 + 0.0402 * B0 + EPS);
     const lM0 = Math.log10(0.1967 * R0 + 0.7244 * G0 + 0.0782 * B0 + EPS);
     const lS0 = Math.log10(0.0241 * R0 + 0.1288 * G0 + 0.8444 * B0 + EPS);
@@ -269,13 +282,36 @@ export function matchColor(
     const L = 10 ** lL - EPS;
     const M = 10 ** lM - EPS;
     const S = 10 ** lS - EPS;
-    outData[o] = clampByte(4.4679 * L - 3.5873 * M + 0.1193 * S);
-    outData[o + 1] = clampByte(-1.2186 * L + 2.3809 * M - 0.1624 * S);
-    outData[o + 2] = clampByte(0.0497 * L - 0.2439 * M + 1.2045 * S);
-    // alpha (outData[o + 3]) already copied from target.
-  }
+    output[offset] = encode(4.4679 * L - 3.5873 * M + 0.1193 * S);
+    output[offset + 1] = encode(-1.2186 * L + 2.3809 * M - 0.1624 * S);
+    output[offset + 2] = encode(0.0497 * L - 0.2439 * M + 1.2045 * S);
+  };
+}
 
-  return out;
+function encodeLinear(value: number): number {
+  return srgbToLinearChannel(Math.max(0, Math.min(1, value)));
+}
+
+/** Bake the sampled color transfer into the editor's linear-domain LUT lattice. */
+export function createMatchColorCube(target: ColorImage, reference: ColorImage, title: string): CubeLut3D {
+  const hasVisiblePixels = (image: ColorImage) => image.data.some((value, index) => index % 4 === 3 && value > 0);
+  if (!hasVisiblePixels(target) || !hasVisiblePixels(reference)) throw new Error('Color matching needs visible pixels in both samples.');
+  const targetStats = labStats(target.data, target.width, target.height);
+  const referenceStats = labStats(reference.data, reference.width, reference.height);
+  const apply = createColorTransfer(targetStats, referenceStats, encodeLinear);
+  const size = CUBE_LUT_MAX_SIZE;
+  const encodedInputs = Array.from({ length: size }, (_, i) => linearToSrgbChannel(i / (size - 1)));
+  const data = new Float32Array(size ** 3 * 3);
+  let offset = 0;
+  for (const b of encodedInputs) {
+    for (const g of encodedInputs) {
+      for (const r of encodedInputs) {
+        apply(r, g, b, data, offset);
+        offset += 3;
+      }
+    }
+  }
+  return { title, size, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data };
 }
 
 /** Exposed for tests: mean luma (0..255) of an image, a quick colour-shift probe. */

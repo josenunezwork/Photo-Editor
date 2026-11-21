@@ -4,6 +4,13 @@ export const CLIPBOARD_IMAGE_DOWNSCALES = [0.75, 0.5, 0.25] as const;
 
 export type ClipboardImageScale = 1 | (typeof CLIPBOARD_IMAGE_DOWNSCALES)[number];
 
+export const CLIPBOARD_SELECTION_COPY = {
+  action: 'Copy selected pixels',
+  copied: 'Copied selected pixels to clipboard.',
+  empty: 'Select an area before copying pixels.',
+  changed: 'The selection changed before copying. Select the area and try again.',
+} as const;
+
 export interface ClipboardImageTargetDimensions {
   height: number;
   scale: ClipboardImageScale;

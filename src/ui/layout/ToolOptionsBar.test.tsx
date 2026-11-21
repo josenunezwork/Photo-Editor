@@ -411,7 +411,7 @@ describe('ToolOptionsBar overflow into More', () => {
     try {
       act(() => ResizeObserverMock.notify());
 
-      // 400 + 8 x 100 needs 1200; at 600 six groups leave, in the family's order.
+      // At 600 only two of the movable groups fit beside the fixed controls.
       const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
       expect(barGroups()).toEqual(['paint-hardness', 'paint-opacity']);
       expect(within(region).getByRole('slider', { name: 'Brush size' })).not.toBeNull();
@@ -431,14 +431,16 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-blend-mode',
         'paint-symmetry',
         'paint-flow',
+        'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
         'paint-guide',
       ]);
-      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', 'Spacing', 'Smoothing', 'Recipe']);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing', 'Recipe']);
       const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
       expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
       expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();
+      expect(within(popover).getByRole('combobox', { name: toolOptionsBarCopy.brushPressure })).not.toBeNull();
 
       // Reachable and usable from the keyboard; Escape hands focus back to More.
       act(() => flow.focus());
@@ -453,7 +455,7 @@ describe('ToolOptionsBar overflow into More', () => {
       expect(document.activeElement).toBe(more);
 
       // Room again: the groups come back, last out first in, and More goes.
-      width = 1200;
+      width = 1300;
       act(() => ResizeObserverMock.notify());
       expect(barGroups()).toEqual([
         'paint-blend-mode',
@@ -461,6 +463,7 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-hardness',
         'paint-opacity',
         'paint-flow',
+        'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
         'paint-guide',

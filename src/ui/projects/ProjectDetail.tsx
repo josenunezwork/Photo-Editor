@@ -15,7 +15,7 @@ import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
-import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedSessionPreview } from './projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
@@ -1369,7 +1369,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   };
   const reviewExport = (request: BatchExportReviewRequest) => {
     if (!actions || documentWorkRef.current || request.documents.length === 0) return;
-    void batchExportReview.review(request).then(review => {
+    const tabs = useDocumentTabsStore.getState();
+    const editor = useEditorStore.getState();
+    const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    void batchExportReview.review({ ...request, unsavedPhotoIds }).then(review => {
       if (!review || !selection.isCurrentView()) return;
       lastBatchExportSettingsRef.current = review.settings;
       selection.run({ kind: 'export', scope: review.scope }, review.documents,

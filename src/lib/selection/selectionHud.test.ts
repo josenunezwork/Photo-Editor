@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import { createSelectionFromMask } from '@/model/Selection';
 
 import {
@@ -42,11 +43,11 @@ describe('selection HUD helpers', () => {
   });
 
   it('labels quick actions and includes shortcuts in tooltips', () => {
-    expect(selectionHudActionLabel('copy')).toBe('Copy selection status');
+    expect(selectionHudActionLabel('copy')).toBe(CLIPBOARD_SELECTION_COPY.action);
     expect(selectionHudActionLabel('deselect')).toBe('Deselect');
     expect(selectionHudActionLabel('fit')).toBe('Fit selection in view');
     expect(selectionHudActionLabel('invert')).toBe('Invert selection');
-    expect(selectionHudActionTooltip('copy')).toBe('Copy selection status');
+    expect(selectionHudActionTooltip('copy')).toBe(CLIPBOARD_SELECTION_COPY.action);
     expect(selectionHudActionTooltip('fit')).toBe('Fit selection in view');
     expect(selectionHudActionTooltip('deselect', 'Cmd+D')).toBe('Deselect (Cmd+D)');
     expect(selectionHudActionTooltip('invert', 'Shift+Cmd+I')).toBe('Invert selection (Shift+Cmd+I)');

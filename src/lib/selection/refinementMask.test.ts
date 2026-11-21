@@ -1,7 +1,17 @@
 import { expect, it } from 'vitest';
 import { createSelectionFromMask } from '@/model/Selection';
 import { getSelectionBlockSummary } from '@/model/selectionBlockSummary';
-import { refinementMask, screenRefinementSource } from './refinementMask';
+import { edgeRefinementMask, refinementMask, screenRefinementSource } from './refinementMask';
+
+it('keeps coverage bit for bit outside a marked edge area and fades at its boundary', () => {
+  const source = createSelectionFromMask(12, 10, new Float32Array(120).fill(0.13));
+  const result = edgeRefinementMask(source, new Uint8Array(120).fill(255), { x: 3, y: 2, w: 6, h: 6 });
+  expect(result.data[0]).toBe(source.data[0]);
+  expect(result.data[2 * 12 + 3]).toBeGreaterThan(source.data[0]);
+  expect(result.data[2 * 12 + 3]).toBeLessThan(1);
+  expect(result.data[4 * 12 + 5]).toBe(1);
+  expect(result.data[7 * 12 + 9]).toBe(source.data[0]);
+});
 
 it('bounds the display grid, preserves aspect ratio and samples original coverage without changing the source', () => {
   const data = Float32Array.from({ length: 80 }, (_, i) => i / 80);

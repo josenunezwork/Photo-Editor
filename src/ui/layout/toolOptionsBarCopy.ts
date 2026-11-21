@@ -15,9 +15,17 @@ export const toolOptionsBarCopy = {
   more: 'More tool options',
   moreVisible: 'More',
   moreLabel: (toolLabel: string) => `More ${toolLabel} tool options`,
+  brushPressure: 'Pen pressure',
+  brushPressureModes: [
+    { value: 'size-and-flow', label: 'Size & flow' },
+    { value: 'size', label: 'Size only' },
+    { value: 'flow', label: 'Flow only' },
+    { value: 'off', label: 'Off' },
+  ],
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Recipe',
+    'paint-pressure': 'Pen pressure',
     'paint-source-guide': 'Source',
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',

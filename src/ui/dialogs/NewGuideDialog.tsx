@@ -19,7 +19,7 @@ export function NewGuideDialog({
   onOpenChange: (open: boolean) => void;
   onOrientationChange: (orientation: GuideOrientation) => void;
   onPositionChange: (position: number) => void;
-  onSubmit: () => string | void;
+  onSubmit: (position: number) => string | void;
   open: boolean;
   orientation: GuideOrientation;
   position: number;
@@ -41,6 +41,10 @@ export function NewGuideDialog({
     }
     onOpenChange(nextOpen);
   };
+  const submit = (coordinate: number) => {
+    const result = onSubmit(coordinate);
+    setError(typeof result === 'string' ? result : null);
+  };
 
   return (
     <Dialog initialFocusRef={positionInputRef} open={open} onOpenChange={handleOpenChange} title="New Guide">
@@ -48,8 +52,7 @@ export function NewGuideDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          const result = onSubmit();
-          setError(typeof result === 'string' ? result : null);
+          submit(position);
         }}
       >
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
@@ -83,6 +86,7 @@ export function NewGuideDialog({
             setError(null);
             onPositionChange(value);
           }}
+          onEnterCommit={maximum === null ? undefined : submit}
           onInput={() => setError(null)}
           value={position}
         />

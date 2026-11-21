@@ -5,6 +5,7 @@ import {
   type StrokeCoverageReader,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { selectionValueAt, type Selection } from '@/model/Selection';
+import type { BrushPressureMode } from '@/model/EditorValueTypes';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
 
@@ -266,6 +267,7 @@ export interface BrushOptions {
   flow: number;
   spacing: number;
   kind: PaintToolKind;
+  pressureMode?: BrushPressureMode;
   tip?: BrushTip | null;
   tipAngle?: number;
   tipFollowDirection?: boolean;
@@ -1122,10 +1124,13 @@ function flushDeferredCpuDabs(backing: StrokeCoverageBacking): void {
 
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
   const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
-  const radius = Math.max(0.5, options.size * pressure * 0.5);
+  const mode = options.pressureMode ?? 'size-and-flow';
+  const sizePressure = mode === 'flow' || mode === 'off' ? 1 : pressure;
+  const flowPressure = mode === 'size' || mode === 'off' ? 1 : pressure;
+  const radius = Math.max(0.5, options.size * sizePressure * 0.5);
   let radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.displaySize.w));
   let radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.displaySize.h));
-  const flow = Math.min(1, Math.max(0, options.flow / 100)) * pressure;
+  const flow = Math.min(1, Math.max(0, options.flow / 100)) * flowPressure;
   const tip = options.kind === 'pencil' ? null : options.tip;
   if (tip) {
     const largestTipEdge = Math.max(tip.width, tip.height);
