@@ -94,9 +94,11 @@ describe('CP12 compatible cleanup without positive context influence', () => {
     const parserModule = vi.fn(() => { throw new Error('Unexpected Agent module import'); });
     vi.doMock('@/lib/automation/agent/creativePartner/series/seriesPersistence', parserModule);
     try {
-      expect(await loadPendingProjectSeriesCleanupV1()).toEqual([]);
+      // Resolve the mock before exercising the import-free path so registration and cleanup cannot race.
+      const { loadPendingProjectSeriesCleanupV1: loadEmptyHubCleanup } = await import('./libraryDb');
+      expect(await loadEmptyHubCleanup()).toEqual([]);
       vi.stubGlobal('indexedDB', new IDBFactory());
-      expect(await loadPendingProjectSeriesCleanupV1()).toEqual([]);
+      expect(await loadEmptyHubCleanup()).toEqual([]);
       expect(parserModule).not.toHaveBeenCalled();
     } finally { vi.doUnmock('@/lib/automation/agent/creativePartner/series/seriesPersistence'); }
   });
