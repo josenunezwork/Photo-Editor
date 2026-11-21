@@ -188,6 +188,8 @@ export interface CliOptions {
   readonly outRoot: string;
   readonly only: readonly string[] | null;
   readonly runTag: string | null;
+  readonly runTags: readonly string[] | null;
+  readonly repeats: number | null;
   readonly repeatOnly: readonly string[] | null;
   readonly repeatTag: string;
   readonly dryRun: boolean;
@@ -219,7 +221,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -237,6 +239,17 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     return collected;
   };
   const onlyRaw = collectCsv('--only');
+  const runTag = val('--run-tag');
+  const runTagsRaw = collectCsv('--run-tags');
+  const rawRepeats = val('--repeats');
+  const repeats = rawRepeats === null ? null : Number(rawRepeats);
+  if (repeats !== null && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
+    throw new Error('Invalid --repeats value; integer 1..10 expected.');
+  }
+  const tagModesUsed = (runTag !== null ? 1 : 0) + (runTagsRaw.length > 0 ? 1 : 0) + (repeats !== null ? 1 : 0);
+  if (tagModesUsed > 1) {
+    throw new Error('--run-tag, --run-tags, and --repeats are mutually exclusive.');
+  }
   const repeatOnlyRaw = collectCsv('--repeat-only');
   const repeatTag = val('--repeat-tag') ?? 'r2';
   const port = Number(val('--port') ?? '48742');
@@ -295,7 +308,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     tasksPath,
     outRoot: resolvedOutRoot,
     only: onlyRaw.length > 0 ? Object.freeze(onlyRaw) : null,
-    runTag: val('--run-tag'),
+    runTag,
+    runTags: runTagsRaw.length > 0 ? Object.freeze(runTagsRaw) : null,
+    repeats,
     repeatOnly: repeatOnlyRaw.length > 0 ? Object.freeze(repeatOnlyRaw) : null,
     repeatTag,
     dryRun: args.includes('--dry-run'),
@@ -1937,10 +1952,55 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
 }
 
 // ── 4. Entry Point ───────────────────────────────────────────────────────────
-interface EvalQueueItem {
+export interface EvalQueueItem {
   readonly task: EvalTaskDefinition;
   readonly runKey: string;
   readonly runTag: string | null;
+}
+
+/** Builds the ordered list of eval runs from task selection and repeat/run-tag options, preserving round-by-round ordering. */
+export function planEvalQueueItems(
+  allTasks: readonly EvalTaskDefinition[],
+  options: Pick<CliOptions, 'only' | 'runTag' | 'runTags' | 'repeats' | 'repeatOnly' | 'repeatTag'>,
+): readonly EvalQueueItem[] {
+  const selectedTasks = options.only
+    ? allTasks.filter(t => options.only!.includes(t.id))
+    : allTasks;
+  if (selectedTasks.length === 0) {
+    throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
+  }
+
+  const baseTags: readonly (string | null)[] = options.runTags && options.runTags.length > 0
+    ? options.runTags
+    : options.repeats !== null
+      ? (options.repeats === 1
+        ? [null]
+        : Array.from({ length: options.repeats }, (_, i) => `r${String(i + 1)}`))
+      : [options.runTag];
+
+  const plannedItems: EvalQueueItem[] = [];
+  const seenRunKeys = new Set<string>();
+  for (const tag of baseTags) {
+    for (const task of selectedTasks) {
+      const runKey = tag ? `${task.id}__${tag}` : task.id;
+      if (seenRunKeys.has(runKey)) continue;
+      seenRunKeys.add(runKey);
+      plannedItems.push(Object.freeze({ task, runKey, runTag: tag }));
+    }
+  }
+  if (options.repeatOnly) {
+    const repeatTasks = allTasks.filter(t => options.repeatOnly!.includes(t.id));
+    if (repeatTasks.length === 0) {
+      throw new Error(`No tasks matched --repeat-only ${options.repeatOnly.join(', ')}.`);
+    }
+    for (const task of repeatTasks) {
+      const runKey = `${task.id}__${options.repeatTag}`;
+      if (seenRunKeys.has(runKey)) continue;
+      seenRunKeys.add(runKey);
+      plannedItems.push(Object.freeze({ task, runKey, runTag: options.repeatTag }));
+    }
+  }
+  return Object.freeze(plannedItems);
 }
 
 interface PoolWorkerHandle {
@@ -1958,33 +2018,7 @@ async function main(): Promise<void> {
   await mkdir(join(options.outRoot, 'runs'), { recursive: true });
   await mkdir(join(options.outRoot, 'sheets'), { recursive: true });
 
-  const selectedTasks = options.only
-    ? taskFile.tasks.filter(t => options.only!.includes(t.id))
-    : taskFile.tasks;
-  if (selectedTasks.length === 0) {
-    throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
-  }
-
-  const plannedItems: EvalQueueItem[] = [];
-  const seenRunKeys = new Set<string>();
-  for (const task of selectedTasks) {
-    const runKey = options.runTag ? `${task.id}__${options.runTag}` : task.id;
-    if (seenRunKeys.has(runKey)) continue;
-    seenRunKeys.add(runKey);
-    plannedItems.push({ task, runKey, runTag: options.runTag });
-  }
-  if (options.repeatOnly) {
-    const repeatTasks = taskFile.tasks.filter(t => options.repeatOnly!.includes(t.id));
-    if (repeatTasks.length === 0) {
-      throw new Error(`No tasks matched --repeat-only ${options.repeatOnly.join(', ')}.`);
-    }
-    for (const task of repeatTasks) {
-      const runKey = `${task.id}__${options.repeatTag}`;
-      if (seenRunKeys.has(runKey)) continue;
-      seenRunKeys.add(runKey);
-      plannedItems.push({ task, runKey, runTag: options.repeatTag });
-    }
-  }
+  const plannedItems = planEvalQueueItems(taskFile.tasks, options);
 
   const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
   process.stdout.write(

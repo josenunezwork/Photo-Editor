@@ -46,6 +46,7 @@ import {
   formatModelTurnError,
   loopbackHttpFetch,
   parseCliArgs,
+  planEvalQueueItems,
   runTaskQueue,
 } from './run';
 import { buildAllSheetsAndSummary } from './sheet';
@@ -1894,5 +1895,38 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('parses --repeats and --run-tags, rejects conflicting tag modes, and plans round-by-round multi-repeat queues', async () => {
+    const parsedRepeats = parseCliArgs(['--out', '/tmp/eval-r3', '--repeats', '3']);
+    expect(parsedRepeats.repeats).toBe(3);
+    expect(parsedRepeats.runTag).toBeNull();
+    expect(parsedRepeats.runTags).toBeNull();
+
+    const parsedTags = parseCliArgs(['--out', '/tmp/eval-tags', '--run-tags', 'r1,r2,r3']);
+    expect(parsedTags.runTags).toEqual(['r1', 'r2', 'r3']);
+    expect(parsedTags.repeats).toBeNull();
+
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--repeats', '0'])).toThrow('--repeats');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--repeats', '11'])).toThrow('--repeats');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--repeats', '3', '--run-tag', 'r1'])).toThrow('mutually exclusive');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--run-tags', 'r1,r2', '--run-tag', 'r3'])).toThrow('mutually exclusive');
+
+    const taskFile = await loadEvalTasks(resolve(process.cwd(), 'scripts/engine-eval/tasks.json'));
+    const twoTasks = taskFile.tasks.slice(0, 2);
+    const queued = planEvalQueueItems(twoTasks, parsedRepeats);
+    expect(queued.map(item => item.runKey)).toEqual([
+      `${twoTasks[0]!.id}__r1`,
+      `${twoTasks[1]!.id}__r1`,
+      `${twoTasks[0]!.id}__r2`,
+      `${twoTasks[1]!.id}__r2`,
+      `${twoTasks[0]!.id}__r3`,
+      `${twoTasks[1]!.id}__r3`,
+    ]);
+    expect(queued.map(item => item.runTag)).toEqual(['r1', 'r1', 'r2', 'r2', 'r3', 'r3']);
+
+    const fullQueued = planEvalQueueItems(taskFile.tasks, parsedTags);
+    expect(fullQueued).toHaveLength(taskFile.tasks.length * 3);
+    expect(new Set(fullQueued.map(item => item.runKey)).size).toBe(taskFile.tasks.length * 3);
   });
 });
