@@ -24,7 +24,7 @@ and inflates it when a dark one turns pale; texture=1 carries the source's fine 
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v10"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v11"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -49,6 +49,7 @@ _rct_GROW_SATURATION, _rct_GROW_HUE = 0.6, 0.04
 # set the local surface and kept colours, and when two colours are too close to unmix or a pixel is not a mix of them.
 # Measured in .codex/gia-rough-edges.md (Lane 3).
 _rct_BAND_OUT, _rct_SURFACE_RADIUS, _rct_KEPT_RADIUS = 2, 4, 2
+_rct_HARDWARE_OUT = 3
 _rct_MIN_APART, _rct_MAX_RESIDUAL, _rct_MAX_STRAY, _rct_MIN_COVER, _rct_NOISE = 0.05, 0.35, 0.1, 0.05, 2.0
 # Outer contour: the region's last _rct_OUTER_IN rows and the _rct_OUTER_OUT px outside it are unmixed against the local
 # background, read in windows of radius _rct_OUTER_RADIUS beyond the band. A kept detail first takes in up to _rct_EXTEND px
@@ -159,7 +160,7 @@ def _rct_local_stats(rgb_crop, select, radius, ys, xs, spread=False, lut=None):
     return mean, cover, variance
 
 
-def _rct_protect_band(kept, region, visible, white_bg=None):
+def _rct_protect_band(kept, region, visible, white_bg=None, hardware_reach=None):
     """Where a kept detail meets the recoloured region: the band to unmix and the pure pixels either side, in a crop."""
     ring_out = _rct_BAND_OUT + _rct_SURFACE_RADIUS + 2
     if region is None or not kept.any() or not region.any():
@@ -172,8 +173,10 @@ def _rct_protect_band(kept, region, visible, white_bg=None):
     square = _rct_np.ones((3, 3), bool)
     k, r, v = kept[y0:y1, x0:x1], region[y0:y1, x0:x1], visible[y0:y1, x0:x1]
     near_kept = _rct_ndi.binary_dilation(k, structure=square, iterations=_rct_BAND_OUT)
+    if hardware_reach is not None:
+        near_kept |= hardware_reach[y0:y1, x0:x1]
     inner = _rct_ndi.binary_erosion(k, structure=square, border_value=1)
-    # The band is the kept detail's outermost row and the pixels within _rct_BAND_OUT outside it, next to the region.
+    # The band is the kept detail's outermost row and the neighboring pixels next to the region.
     band = (near_kept & ~inner) & _rct_ndi.binary_dilation(r, structure=square, iterations=_rct_BAND_OUT + 1) & v
     if white_bg is not None:
         band &= ~white_bg[y0:y1, x0:x1]
@@ -477,7 +480,7 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
     return out if out.any() else None
 
 
-def _rct_outer_band(region, kept, visible, white_bg=None):
+def _rct_outer_band(region, kept, visible, white_bg=None, hardware_reach=None):
     """Where the region meets whatever surrounds it (not a kept detail): the band to unmix, the surface's own pixels inside
     it and the background beyond it, in a crop."""
     if region is None or not region.any():
@@ -504,6 +507,9 @@ def _rct_outer_band(region, kept, visible, white_bg=None):
         band &= ~_rct_ndi.binary_dilation(k, structure=square, iterations=_rct_BAND_OUT)
         from_surface &= ~_rct_ndi.binary_dilation(k, structure=square, iterations=_rct_BAND_OUT + 1)
         from_background &= ~k
+    if hardware_reach is not None:
+        # Use the same wider hardware band as the protection pass so this contour cannot overwrite it.
+        band &= ~hardware_reach[y0:y1, x0:x1]
     if not band.any():
         return None
     return y0, y1, x0, x1, band, from_surface, from_background
@@ -540,6 +546,68 @@ def _rct_unmix(x, cs, cp, surface_variance, kept_variance=None):
     line = _rct_np.clip(2.0 - residual / _rct_MAX_RESIDUAL, 0.0, 1.0)
     fit = line * _rct_np.clip(2.0 - stray / _rct_MAX_STRAY, 0.0, 1.0)
     return f, fit, own, length < _rct_np.maximum(_rct_MIN_APART, 2.0 * noise), line
+
+
+def _rct_hardware_coverage(rgb, hardware, ring, ys, xs, paint):
+    """Estimate paint coverage on a silver rim, where the metal's luminance can change abruptly."""
+    x = _rct_linear(rgb[ys, xs])
+    inside = hardware[ys, xs]
+    luminance = x @ _rct_LUMA
+    paint_luminance = paint @ _rct_LUMA
+    chroma = paint - paint_luminance[:, None]
+    chroma_squared = (chroma * chroma).sum(-1)
+    # Project away neutral light. A dark recess and a silver highlight can then contribute the same zero paint.
+    usable = chroma_squared > (0.018 * paint_luminance) ** 2
+    coverage = ((x - luminance[:, None]) * chroma).sum(-1) / _rct_np.maximum(chroma_squared, 1e-12)
+    coverage = _rct_np.where(usable, _rct_np.clip(coverage, 0.0, 1.0), ~inside)
+    # A few JPEG chroma levels can make grey paint look like silver. At the detected contour,
+    # combine local lightness with stronger chroma evidence for pixels the silhouette calls metal.
+    weak = chroma_squared < (0.09 * paint_luminance) ** 2
+    paint_like = abs(luminance - paint_luminance) < 0.22 * paint_luminance
+    minimum_chroma = _rct_np.where(inside, 0.5, 0.08)
+    coverage[weak & paint_like & (coverage > minimum_chroma)] = 1.0
+    metal = hardware.astype(_rct_np.float32)
+    raw = 1.0 - coverage
+    metal[ys, xs] = raw
+    # A well-separated paint colour resolves coverage on its own. On pale paint, limit
+    # isolated chroma noise without turning a soft edge into a binary cutout.
+    uncertain = weak & (raw > 0.02) & (raw < 0.98)
+    if uncertain.any():
+        yy, xx = ys[uncertain], xs[uncertain]
+        neighborhood = _rct_ndi.median_filter(metal, size=3)[yy, xx]
+        metal[yy, xx] = _rct_np.clip(raw[uncertain], neighborhood - 0.15, neighborhood + 0.15)
+    # A detached streak of nearly neutral paint cannot be part of the fitting. Keep metal
+    # coverage only where it is supported by a path back to the fitting's interior.
+    connected = (hardware & ~ring).astype(_rct_np.float32)
+    for _ in range(_rct_HARDWARE_OUT + 1):
+        _rct_np.minimum(_rct_ndi.maximum_filter(connected, size=3), metal, out=connected)
+    return 1.0 - connected[ys, xs]
+
+
+def _rct_recolor_hardware_edge(source, paint, metal_low, metal_high, coverage, target_scale):
+    source_y = source @ _rct_LUMA
+    paint_y = paint @ _rct_LUMA
+    # The paint's premultiplied contribution cannot be larger than the observed light.
+    # What remains is neutral metal. Reconstruct it in linear light to remove fringes from JPEG chroma ringing.
+    contribution = _rct_np.minimum(source_y, coverage * paint_y)
+    metal = source_y - contribution
+    moved = metal[:, None] + _rct_np.minimum(contribution[:, None] * target_scale, coverage[:, None])
+    moved[coverage < 0.04] = source[coverage < 0.04]
+    pure_paint = coverage > 0.94
+    moved[pure_paint] = _rct_np.clip(source_y[pure_paint, None] * target_scale, 0.0, 1.0)
+    # Bound noise by the lit sides of the rim and the original pixel. The metal reference
+    # lets a genuine dark bevel remain darker than both the paint and nearby highlights.
+    paint_result = _rct_np.clip(paint_y[:, None] * target_scale, 0.0, 1.0)
+    new_paint_y = paint_result @ _rct_LUMA
+    moved_y = moved @ _rct_LUMA
+    low = _rct_np.minimum(_rct_np.minimum(new_paint_y, metal_low), source_y)
+    high = _rct_np.maximum(_rct_np.maximum(new_paint_y, metal_high), source_y)
+    bounded_y = _rct_np.clip(moved_y, low, high)
+    overshoot = abs(bounded_y - moved_y) > 1e-6
+    endpoint = _rct_np.where((bounded_y == new_paint_y)[:, None], paint_result, source)
+    on_metal = (bounded_y == metal_low) | (bounded_y == metal_high)
+    endpoint = _rct_np.where(on_metal[:, None], bounded_y[:, None], endpoint)
+    return _rct_np.where(overshoot[:, None], endpoint, moved)
 
 
 def _rct_hsv(rgb8):
@@ -678,7 +746,9 @@ def _rct_edge_counts(image, out_rgb, band, surface_rgb, target):
         value = lightness[ys, xs]
         del lightness
         beyond.append((value > _rct_np.maximum(sides[0], sides[1]) + _rct_FLECK) | (value < _rct_np.minimum(sides[0], sides[1]) - _rct_FLECK))
-    return hue_count, int((known & beyond[1] & ~beyond[0]).sum())
+    # An unchanged metal highlight can fall outside the two local means solely because the paint darkened.
+    changed = (after[ys, xs] != image[y0:y1, x0:x1, :3][ys, xs]).any(-1)
+    return hue_count, int((known & beyond[1] & ~beyond[0] & changed).sum())
 
 
 def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=True, strength=1.0, feather_px=1.0, keep_details=True, grow_px=4,
@@ -709,7 +779,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     exclude_white_holes (default True): on studio-white backdrops (L* > 90, C* < 8), excludes studio-white holes inside
     the product mask from recolouring (unless the surface itself is white) and guards edge growth against white backdrop.
     protect_hardware (default True): preserves compact specular fittings with recessed shadows. On near-neutral paint,
-    follows the fitting's change in lightness against the local paint gradient to avoid leaving grey paint on the rim.
+    follows the fitting's change in lightness against the local paint gradient. The rim's mixed pixels carry
+    the new paint colour in proportion to their local paint coverage, preserving the metal beneath.
     """
     image = _rct_np.asarray(image_rgba)
     if image.dtype != _rct_np.uint8 or image.ndim != 3 or image.shape[2] != 4:
@@ -746,20 +817,21 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     if not isinstance(protect_hardware, bool):
         raise ValueError("protect_hardware must be True or False")
     keep = None if protect_mask is None else _rct_protect(protect_mask, (height, width))
+    explicit_keep = keep
     kept = None if keep is None else keep >= 0.5
+    explicit_hard = kept
     visible = image[..., 3] > 0
     # Only a hard mask has a stepped edge to move; a soft mask's own ramp is kept.
     refined = refine_edges and bool(_rct_np.isin(weight, (0.0, 1.0)).all())
     given = weight > 0.5
     white_pad = max(grow_px, _rct_WHITE_OUTER_GROW if grow_px > 0 else 0, _rct_OUTER_OUT) + _rct_OUTER_RADIUS + 4
     white_bg = _rct_studio_white_mask(image, given, visible, kept, white_pad) if exclude_white_holes else None
-    if protect_hardware and keep_details:
-        auto_hw = _rct_auto_hardware_mask(image, given, visible, kept, white_bg)
-        if auto_hw is not None:
-            keep = auto_hw.astype(_rct_np.float32) if keep is None else _rct_np.maximum(keep, auto_hw.astype(_rct_np.float32))
-            kept = auto_hw if kept is None else (kept | auto_hw)
-            if white_bg is not None:
-                white_bg &= ~auto_hw
+    auto_hw = _rct_auto_hardware_mask(image, given, visible, kept, white_bg) if protect_hardware and keep_details else None
+    if auto_hw is not None:
+        keep = auto_hw.astype(_rct_np.float32) if keep is None else _rct_np.maximum(keep, auto_hw.astype(_rct_np.float32))
+        kept = auto_hw if kept is None else (kept | auto_hw)
+        if white_bg is not None:
+            white_bg &= ~auto_hw
     white_holes = None
     white_holes_excluded = 0
     if white_bg is not None:
@@ -775,18 +847,25 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         if white_bg is not None:
             weight[white_bg] = 0.0
     extended = 0
-    if unmix_edges and kept is not None:
+    if unmix_edges and explicit_hard is not None and explicit_hard.any():
         # The surface's chromaticity axis, read as below from the region before the extension, tells the surface's own
         # pixels apart from the detail's.
         first = _rct_np.flatnonzero(((weight > 0.5) & visible & ~kept & (~white_bg if white_bg is not None else True)).ravel())
         if first.size >= _rct_MIN_PIXELS:
             first_axis = _rct_np.median(_rct_chromaticity(_rct_linear(image[..., :3].reshape(-1, 3)[first[:: max(1, first.size // _rct_SAMPLE)]])), axis=0) - 1.0 / 3.0
             reach = _rct_ndi.binary_dilation(weight > 0.5, structure=_rct_np.ones((3, 3), bool), iterations=_rct_BAND_OUT) & visible
-            kept, extended = _rct_extend_kept(image, kept, reach, first_axis)
+            if auto_hw is not None:
+                reach &= ~auto_hw
+            explicit_hard, extended = _rct_extend_kept(image, explicit_hard, reach, first_axis)
             del reach
             if extended:
+                explicit_keep = _rct_np.maximum(explicit_keep, explicit_hard)
+                kept = explicit_hard if auto_hw is None else explicit_hard | auto_hw
                 keep = _rct_np.maximum(keep, kept.astype(_rct_np.float32))
         del first
+    del explicit_hard
+    if auto_hw is None:
+        explicit_keep = None
     # Fully transparent source pixels carry no colour to measure or move.
     inside = (weight > 0.5) & (image[..., 3] > 0)
     if kept is not None:
@@ -981,6 +1060,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         weight = _rct_np.minimum(_rct_ndi.gaussian_filter(weight, feather_px), weight)
     weight = _rct_np.where(image[..., 3] > 0, weight, 0.0) * float(strength)
     band = None
+    hardware_reach = None if auto_hw is None else _rct_ndi.binary_dilation(auto_hw, structure=_rct_np.ones((3, 3), bool), iterations=_rct_HARDWARE_OUT)
     if kept is not None:
         # A kept pixel is never recoloured by the mask, its growth or its feather; the mixed pixels along a kept
         # detail's edge are unmixed below instead.
@@ -989,7 +1069,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             # Any protect weight, even a soft one under one half, also bounds the feather's restoration below.
             sharp = _rct_np.where(keep > 0.0, 0.0, sharp)
         del keep
-        band = _rct_protect_band(kept, region, image[..., 3] > 0, white_holes)
+        band = _rct_protect_band(kept, region, visible, white_holes, hardware_reach)
         if band is not None:
             crop = weight[band[0]:band[1], band[2]:band[3]]
             band_weight = crop[band[4]].astype(_rct_np.float64)
@@ -997,7 +1077,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             # follows the surface beside it, also where the mask stopped short of the detail.
             band_reach = _rct_ndi.maximum_filter(crop, size=2 * _rct_BAND_OUT + 3)[band[4]].astype(_rct_np.float64)
             crop[band[4]] = 0.0
-    outer = _rct_outer_band(region, kept, visible, white_holes)
+    outer = _rct_outer_band(region, kept, visible, white_holes, hardware_reach)
     if unmix_edges and outer is not None:
         y0, y1, x0, x1, ring = outer[:5]
         crop = weight[y0:y1, x0:x1]
@@ -1069,6 +1149,27 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         kept_mean[deeper], kept_cover[deeper] = deeper_mean[deeper], deeper_cover[deeper]
         del deeper_mean, deeper_cover, deeper
         inside_kept = kept[y0:y1, x0:x1][ys, xs]
+        hardware_edge = None
+        if auto_hw is not None:
+            hardware = auto_hw[y0:y1, x0:x1]
+            hardware_edge = hardware_reach[y0:y1, x0:x1][ys, xs]
+            if explicit_keep is not None:
+                hardware_edge &= explicit_keep[y0:y1, x0:x1][ys, xs] == 0
+            hardware_edge &= (surface_cover >= _rct_MIN_COVER) & (kept_cover > 1e-6)
+            coverage = _rct_np.zeros(ys.size, _rct_np.float32)
+            metal_low = kept_mean @ _rct_LUMA
+            metal_high = metal_low.copy()
+            if hardware_edge.any():
+                hy, hx = ys[hardware_edge], xs[hardware_edge]
+                coverage[hardware_edge] = _rct_hardware_coverage(rgb_crop, hardware, ring, hy, hx, surface_mean[hardware_edge])
+                core = hardware & ~ring & visible[y0:y1, x0:x1]
+                luminance = _rct_Y(rgb_crop)
+                size = 2 * (_rct_HARDWARE_OUT + 1) + 1
+                # A mean across the rim can average a real dark bevel together with a specular highlight.
+                metal_low[hardware_edge] = _rct_np.minimum(metal_low[hardware_edge], _rct_ndi.minimum_filter(_rct_np.where(core, luminance, 1.0), size=size)[hy, hx])
+                metal_high[hardware_edge] = _rct_np.maximum(metal_high[hardware_edge], _rct_ndi.maximum_filter(_rct_np.where(core, luminance, 0.0), size=size)[hy, hx])
+                del core, luminance
+        del explicit_keep
         band_index = (ys + y0) * width + (xs + x0)
         band = (y0, y1, x0, x1, ring, from_surface, from_kept[0] | from_kept[1])
         smooth = None
@@ -1103,8 +1204,16 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
                     w = (band_weight[part_of][outside] * surface_share(x[outside]))[:, None]
                     other[outside] = x[outside] * (1.0 - w) + recoloured(x[outside]) * w
                 mixed = fit[:, None] * mixed + (1.0 - fit)[:, None] * other
+                counted = (fit > 0.0) & (f > 1e-3)
+                if hardware_edge is not None:
+                    hw = hardware_edge[part_of]
+                    paint_share = coverage[part_of][hw]
+                    moved = _rct_recolor_hardware_edge(x[hw], cs[hw], metal_low[part_of][hw], metal_high[part_of][hw], paint_share, target_linear / anchor)
+                    hw_weight = _rct_np.where(inside_kept[part_of][hw], band_reach[part_of][hw], band_weight[part_of][hw])
+                    mixed[hw] = x[hw] + hw_weight[:, None] * (moved - x[hw])
+                    counted[hw] = (paint_share >= 0.04) & (paint_share <= 0.94) & (hw_weight > 0.0)
                 out_rgb[band_index[part_of]] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
-                unmixed += int(((fit > 0.0) & (f > 1e-3)).sum())
+                unmixed += int(counted.sum())
             if rounds == 0:
                 raw = _rct_np.concatenate(fits)
                 member = inside_kept | region[y0:y1, x0:x1][ys, xs]

@@ -824,6 +824,44 @@ class RecolorToTarget(unittest.TestCase):
         rim = out[neutral_paint].astype(np.int16)
         self.assertGreater(float(np.median(rim[:, 2] - rim[:, 0])), 40.0)
 
+    def test_silver_rim_matches_linear_light_composite_without_a_halo(self):
+        # Slanted, rounded handles with a dark lip and a specular edge. Render both paint colours from
+        # the same subpixel coverage so the expected rim is independent of the helper's detected mask.
+        height, width = 232, 252
+        panel = np.zeros((height, width), bool)
+        panel[10:-10, 10:-10] = True
+        yy, xx = np.mgrid[:height, :width]
+        alpha = np.zeros((height, width))
+        for center in (44, 106, 168):
+            for dy in np.arange(0.0625, 1, 0.125):
+                for dx in np.arange(0.0625, 1, 0.125):
+                    y = yy + dy - 70
+                    x = xx + dx - center - 0.067 * y
+                    a, b = np.maximum(abs(x) - 13, 0), np.maximum(abs(y) - 20, 0)
+                    alpha += (a * a + b * b <= 16) / 64
+        metal = np.where(yy < 52, 218, np.where(yy < 84, 147, 92))
+        metal[(yy >= 57) & (yy < 62)] = 48
+        linear, encode = NS["_rct_linear"], NS["_rct_encode"]
+        metal_linear = linear(metal)[..., None]
+        target = (35, 62, 105)
+
+        def composite(paint):
+            image = np.full((height, width, 4), 255, np.uint8)
+            rgb = encode(alpha[..., None] * metal_linear + (1 - alpha[..., None]) * linear(paint))
+            image[panel, :3] = np.rint(255 * rgb[panel]).astype(np.uint8)
+            return image
+
+        source, expected = composite((207, 177, 141)), composite(target)
+        result = recolor(source, panel, target, texture=0)
+        out = result["pixels"]
+        mixed = (alpha > 0) & (alpha < 1)
+        error = np.abs(out.astype(np.int16) - expected.astype(np.int16))
+        self.assertGreater(result["measurements"]["protectedPixels"], 3500)
+        self.assertLessEqual(float(np.percentile(error[mixed].max(axis=-1), 95)), 12)
+        np.testing.assert_array_equal(out[alpha == 1], expected[alpha == 1])
+        paint_ring = ndi.binary_dilation(alpha > 0, iterations=2) & (alpha == 0)
+        np.testing.assert_array_equal(out[paint_ring], expected[paint_ring])
+
     def test_real_t11_and_t12_lockers_auto_protect_all_handles_and_number_plates(self):
         root = "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers"
         t11_path = os.path.join(root, "92-vented-single-tier-3wide-71368gy-u_f.jpg")
