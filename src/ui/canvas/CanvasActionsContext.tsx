@@ -530,7 +530,7 @@ export interface CanvasActions extends AutomationCanvasActions {
     signal: AbortSignal,
   ) => Promise<Selection | null>;
   /** Selects the cached subject/background directly; Sky opens local review. */
-  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode) => unknown | Promise<unknown>;
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
   /*
