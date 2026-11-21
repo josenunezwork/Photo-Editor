@@ -151,8 +151,8 @@ export async function discardIngestedSnapshots(receipts: readonly AuthoritativeS
  * Why saving imported photos failed, as a sentence for the person, when storage or a project limit
  * refused it; `null` for any other failure.
  */
-export async function ingestSaveFailureSentence(error: unknown): Promise<string | null> {
-  const sentence = await storageFullSentence(error, {});
+export async function ingestSaveFailureSentence(error: unknown, requiredBytes?: number): Promise<string | null> {
+  const sentence = await storageFullSentence(error, {}, requiredBytes);
   return sentence === null ? null : sentence.replace(/^Stopped\. /u, '');
 }
 

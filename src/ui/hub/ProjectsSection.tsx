@@ -630,7 +630,7 @@ export function ProjectsSection() {
     try {
       project = await useLibraryStore.getState().createProject(reservation.name, staged, reservation);
     } catch (error) {
-      const cause = await bulkIngest.ingestSaveFailureSentence(error);
+      const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
       clearLanding();
       projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
