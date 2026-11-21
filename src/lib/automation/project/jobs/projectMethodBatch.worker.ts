@@ -37,6 +37,8 @@ const snapshotCache = (limit: number): ProjectSnapshotResourceCache => ({
   },
   remember(hash, pixels) {
     if (!limit || pixels.data.byteLength > limit) return;
+    const previous = snapshots.get(hash);
+    if (previous) { snapshots.delete(hash); cacheBytes -= previous.data.byteLength; }
     while (cacheBytes + pixels.data.byteLength > limit) {
       const first = snapshots.keys().next().value;
       if (first === undefined) break;
@@ -161,7 +163,7 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
       } catch { /* The intake loop reports unreadable photos using the same witness contract. */ }
       result = { kind: 'witness', witness };
     } else if (task.kind === 'brand-summary') {
-      const raster = await decodeProjectPhotoForBrandMarks({ source: task.source });
+      const raster = await decodeProjectPhotoForBrandMarks({ source: task.source }, undefined, snapshotCache(task.cacheBytes));
       result = { kind: 'brand-summary', summary: raster ? summarizePhotoForBrandMarks(raster) : null };
     } else {
       result = await prepare(task);

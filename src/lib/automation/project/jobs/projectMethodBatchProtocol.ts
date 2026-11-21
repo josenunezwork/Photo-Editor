@@ -22,7 +22,7 @@ export type ProjectMethodWorkerOutcome = ProjectMethodSkip | ProjectMethodMarkEr
 
 export type ProjectMethodWorkerTask =
   | { readonly kind: 'witness'; readonly source: ProjectMethodSourceInput; readonly cacheBytes: number }
-  | { readonly kind: 'brand-summary'; readonly source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }> }
+  | { readonly kind: 'brand-summary'; readonly source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>; readonly cacheBytes: number }
   | { readonly kind: 'prepare'; readonly source: ProjectMethodSourceInput; readonly ordinal: number; readonly usePairedSam: boolean;
       readonly preparedPhoto?: ProjectPhotoPrepLocator };
 

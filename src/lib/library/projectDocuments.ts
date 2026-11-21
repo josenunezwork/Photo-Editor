@@ -1226,6 +1226,7 @@ export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): Pix
 export async function loadProjectDocumentFittedComposite(
   tileDocumentId: string,
   maxEdge: number,
+  cache?: ProjectSnapshotResourceCache,
 ): Promise<FittedCompositeResult | null> {
   if (!idbAvailable()) {
     return null;
@@ -1235,8 +1236,15 @@ export async function loadProjectDocumentFittedComposite(
     await snapshotMutationQueue;
     const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
     if (record?.payload?.resourceRefs !== undefined) {
-      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record);
+      let remembered = false;
+      const fittedCache = cache ? {
+        take: (hash: string) => cache.take(hash),
+        remember: (hash: string, pixels: PixelBuffer) => { remembered = true; cache.remember(hash, pixels); },
+      } : undefined;
+      const composite = await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, record, undefined, fittedCache);
       if (!composite) return null;
+      const ref = record.payload.resourceRefs[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
+      if (!remembered && isValidSnapshotResourceRef(ref)) cache?.remember(ref.contentHash, composite);
       return {
         pixels: downsamplePixelBuffer(composite, maxEdge),
         sourceWidth: composite.width,

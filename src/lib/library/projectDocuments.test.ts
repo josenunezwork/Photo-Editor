@@ -548,6 +548,29 @@ describe('project document snapshots', () => {
     expect((await read(second.tileDocumentId))?.data).toEqual(newer.data);
   });
 
+  it('retains a fitted composite source for the later full-size read and checks its live manifest', async () => {
+    const { document, composite, sources } = twoLayerDocument();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document, composite, readLayerPixels: layer => sources.get(layer.id) ?? null,
+    });
+    const cached = new Map<string, PixelBuffer>();
+    const take = vi.fn((hash: string) => { const pixels = cached.get(hash); cached.delete(hash); return pixels; });
+    const remember = vi.fn((hash: string, pixels: PixelBuffer) => { cached.set(hash, pixels); });
+    const cache = { take, remember };
+    const fitted = await loadProjectDocumentFittedComposite(saved.tileDocumentId, 3, cache);
+    expect(fitted?.pixels).toEqual(downsamplePixelBuffer(composite, 3));
+    const original = [...cached.values()][0];
+    expect(original?.data).toEqual(composite.data);
+    expect(await loadProjectDocumentFittedComposite(saved.tileDocumentId, 3, cache)).toEqual(fitted);
+    expect(cached.size).toBe(1);
+    expect(await loadProjectDocumentSnapshotResource(saved.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, undefined, cache)).toBe(original);
+    expect(take).toHaveBeenCalledTimes(3);
+    expect(remember).toHaveBeenCalledTimes(2);
+    cache.remember('irrelevant', original!);
+    await deleteProjectDocumentSnapshot(saved.tileDocumentId);
+    expect(await loadProjectDocumentFittedComposite(saved.tileDocumentId, 3, cache)).toBeNull();
+  });
+
   it('rejects a composite whose dimensions disagree with the document', async () => {
     const { document, sources } = twoLayerDocument();
 

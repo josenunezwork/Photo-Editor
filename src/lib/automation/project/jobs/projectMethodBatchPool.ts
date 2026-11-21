@@ -190,7 +190,7 @@ export class ProjectMethodBatchPool {
   } = {}): Promise<ProjectMethodWorkerResult> {
     if (this.closed) return Promise.reject(this.aborter.signal.reason);
     const slot = this.acquire(task.source.id);
-    if (task.kind === 'witness') this.affinity.set(task.source.id, slot);
+    if (task.kind === 'witness' || task.kind === 'brand-summary') this.affinity.set(task.source.id, slot);
     const id = ++this.nextId;
     const { worker } = slot;
     const post: Post = (message, transfer = []) => {
@@ -246,7 +246,7 @@ export class ProjectMethodBatchPool {
   }
 
   async brandSummary(source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>): Promise<BrandMarkPhotoSummary | null> {
-    const result = await this.send({ kind: 'brand-summary', source });
+    const result = await this.send({ kind: 'brand-summary', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) });
     if (result.kind !== 'brand-summary') throw new Error('The method worker returned the wrong response.');
     return result.summary;
   }
