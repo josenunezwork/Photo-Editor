@@ -1117,8 +1117,26 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/generalImageCopy.ts' },
+  // Ask renders these controls and reads their state before the image task is opened.
+  // Colocate these dependencies so mounting Ask does not load the image task.
+  ...([
+    'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx',
+    'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx',
+    'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx',
+    'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
+    'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
+    'src/lib/automation/generalImage/candidateOptions.ts',
+    'src/lib/automation/generalImage/money.ts',
+    'src/lib/automation/generalImage/upscale.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodApplyParallel.ts' },
