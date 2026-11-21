@@ -52,6 +52,47 @@ function row(ordinal: number, documentRefId: string, extra: Partial<ProjectMetho
 }
 
 describe('ProjectMethodNeedCheckGroups', () => {
+  it('steps across reason groups, opens a collapsed group and leaves text entry alone', () => {
+    const project = makeProject(['a', 'b', 'c']);
+    const { container } = render(<ProjectMethodNeedCheckGroups
+      jobId="job-1"
+      project={project}
+      rows={[
+        row(0, 'a', { failure: { failures: ['not-separated'] } }),
+        row(1, 'b', { failure: { failures: ['source-enlargement-required'] } }),
+        row(2, 'c', { failure: { failures: ['source-enlargement-required'] } }),
+      ]}
+      busy={false}
+      connected={false}
+      terminal
+    />);
+    const a = screen.getByRole('heading', { name: 'Photo a' }).closest('li')!;
+    const b = screen.getByRole('heading', { name: 'Photo b' }).closest('li')!;
+    const c = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+    const collapsed = a.closest('details')!;
+    collapsed.open = false;
+    const scroll = vi.fn();
+    a.scrollIntoView = scroll;
+    const next = screen.getByRole('button', { name: REVIEW_COPY.nextCheck });
+    fireEvent.click(next);
+    expect(document.activeElement).toBe(b);
+    fireEvent.keyDown(b, { key: 'j' });
+    expect(document.activeElement).toBe(c);
+    fireEvent.keyDown(c, { key: 'j' });
+    expect(document.activeElement).toBe(a);
+    expect(collapsed.open).toBe(true);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    fireEvent.keyDown(a, { key: 'k' });
+    expect(document.activeElement).toBe(c);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.previousCheck }));
+    expect(document.activeElement).toBe(b);
+    const input = document.createElement('input');
+    container.firstElementChild!.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, { key: 'j' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'k' })).toBe(true);
+    expect(document.activeElement).toBe(input);
+  });
   it('shows the labelled original thumbnail when no candidate exists and never renders an empty box', () => {
     const project = makeProject(['with-thumb', 'without-thumb'], {
       nullThumbIds: new Set(['without-thumb']),

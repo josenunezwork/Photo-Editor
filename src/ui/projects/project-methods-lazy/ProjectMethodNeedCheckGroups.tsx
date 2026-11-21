@@ -169,6 +169,7 @@ export function ProjectMethodNeedCheckGroups({
   turningOffCapabilityId = null,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
+  const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
   const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
@@ -204,6 +205,21 @@ export function ProjectMethodNeedCheckGroups({
     () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
     [rows, lookDefinition, parameters, photoSizes],
   );
+  const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
+  const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
+  const focusCheck = (index: number) => {
+    const row = orderedChecks[index];
+    if (!row) return;
+    const card = document.getElementById(`${groupId}-photo-${row.ordinal}`);
+    if (!card) return;
+    const details = card.closest<HTMLDetailsElement>('details');
+    if (details) details.open = true;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView?.({ block: 'nearest' });
+  };
+  const stepCheck = (direction: -1 | 1) => {
+    focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
+  };
   const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[]) => {
     saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal), 'text/csv;charset=utf-8');
   };
@@ -465,10 +481,13 @@ export function ProjectMethodNeedCheckGroups({
 
     return (
       <li
-        className={CARD}
+        className={`${CARD} focus-ring scroll-mt-24`}
         data-project-method-result={row.documentRefId}
         data-project-method-result-state={row.state}
+        id={`${groupId}-photo-${row.ordinal}`}
         key={row.ordinal}
+        onFocus={() => setActiveOrdinal(row.ordinal)}
+        tabIndex={-1}
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
@@ -571,10 +590,36 @@ export function ProjectMethodNeedCheckGroups({
   };
 
   return (
-    <div className="grid gap-3" data-project-method-check-groups="true">
-      {groups.length > 0 ? <button className={`${BUTTON} w-fit`} onClick={() => downloadChecks(groups)} type="button">
-        {REVIEW_COPY.downloadCheckList}
-      </button> : null}
+    <div
+      className="grid gap-3"
+      data-project-method-check-groups="true"
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+          || event.nativeEvent.isComposing
+          || !(event.target instanceof Element)
+          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        const key = event.key.toLowerCase();
+        if (key !== 'j' && key !== 'k') return;
+        event.preventDefault();
+        event.stopPropagation();
+        stepCheck(key === 'j' ? 1 : -1);
+      }}
+    >
+      {orderedChecks.length > 0 ? (
+        <nav aria-label={REVIEW_COPY.stepThroughChecks}
+          className="sticky top-10 z-10 flex flex-wrap items-center gap-2 bg-panel py-1">
+          <button aria-keyshortcuts="K" className={BUTTON} disabled={activeIndex === 0}
+            onClick={() => stepCheck(-1)} type="button">{REVIEW_COPY.previousCheck}</button>
+          <button aria-keyshortcuts="J" className={BUTTON} disabled={activeIndex === orderedChecks.length - 1}
+            onClick={() => stepCheck(1)} type="button">{REVIEW_COPY.nextCheck}</button>
+          {activeIndex >= 0 ? <span className="text-[11px] text-secondary">
+            {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
+          </span> : null}
+          <button className={BUTTON} onClick={() => downloadChecks(groups)} type="button">
+            {REVIEW_COPY.downloadCheckList}
+          </button>
+        </nav>
+      ) : null}
       {groups.length > 1 ? <nav aria-label={REVIEW_COPY.reasons} className="flex flex-wrap gap-2">
         {groups.map((group, index) => <button className={BUTTON} key={group.groupKey} onClick={() => {
           const summary = document.getElementById(`${groupId}-${index}`);
