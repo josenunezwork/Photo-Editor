@@ -394,6 +394,28 @@ export const GENERAL_IMAGE_RELAXED_MEAN_DELTA_E = 2;
 /** Or at least this share of cited pixels moving by more than GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E. */
 export const GENERAL_IMAGE_RELAXED_CHANGED_SHARE = 0.05;
 export const GENERAL_IMAGE_RELAXED_PIXEL_DELTA_E = 5;
+/** Minimum completed repair rounds on revise before relaxed-accept may end the task (unless repair budget is exhausted). */
+export const GENERAL_IMAGE_RELAXED_MIN_REPAIR_ATTEMPTS = 2;
+
+/** Text signals of an explicit visible artifact cited in a critic revise finding or issue. */
+const VISIBLE_ARTIFACT_TEXT_RE = /\b(?:artifact|artefact|smudge|smudges|smudged|smear|smears|smeared|ghost|ghosting|residue|remnant|remnants|blotch|blotchy|streak|streaks|streaky|streaking|stain|stains|haze|hazy|patching|patchy|slab|blur|blurred|blurring|bleed|bleeding|halo|halos|fringe|fringes|whisker|whiskers|broken border|erased|clipped|warped|distorted|discoloration|speckle|speckled)\b/i;
+
+/**
+ * True when an open finding cites a visible artifact: any introduced finding (even minor), any critical/major finding,
+ * or an open defect whose observation describes a visible artifact (smudge, smear, ghost, residue, blur, bleed, etc.).
+ */
+export function isVisibleArtifactFinding(finding: GeneralImageQualityFinding): boolean {
+  if (finding.disposition === 'nonissue' || finding.severity === 'none') return false;
+  if (finding.origin === 'introduced' || severe(finding)) return true;
+  return finding.disposition === 'defect' && VISIBLE_ARTIFACT_TEXT_RE.test(finding.candidateObservation);
+}
+
+/** True when a candidate carries an open visible-artifact finding or an explicit revise issue citing a visible artifact. */
+export function hasOpenVisibleArtifactFinding(candidate: GeneralImageCandidate, criticIssues?: readonly string[]): boolean {
+  if (openFindings(candidate).some(isVisibleArtifactFinding)) return true;
+  if (candidate.review === 'revise' && criticIssues && criticIssues.some(issue => VISIBLE_ARTIFACT_TEXT_RE.test(issue))) return true;
+  return false;
+}
 
 let linearTable: Float64Array | null = null;
 const linear = (): Float64Array => {
@@ -471,14 +493,17 @@ export interface GeneralImageRelaxedAcceptOptions {
   readonly streakFlagged?: boolean;
   /** True when an earlier deliverable on-device candidate in the current intent is clean of repeated streaks/haze. */
   readonly hasCleanerOnDeviceIncumbent?: boolean;
+  /** Explicit issue strings from the critic's verdict; prevents relaxed-accept when any issue cites a visible artifact. */
+  readonly criticIssues?: readonly string[];
 }
 
 /**
- * Opt-in relaxed accept: a current-intent revise (or reject) verdict with no open critical or major finding, deliverable under the
- * best-effort checks, that visibly CHANGED the cited area against its parent (or the source for a first candidate). The cited area is
- * the previous review's finding boxes, else the permission or target region, else the frame (an empty `citedBoxes`).
- * On a revise verdict, at least one free on-device repair turn must be attempted before relaxed acceptance unless time or the repair
- * budget is exhausted. Never replaces a cleaner on-device incumbent with a later candidate flagged as repeated/hazy.
+ * Opt-in relaxed accept: a current-intent revise (or reject) verdict with no open visible-artifact finding (including any
+ * introduced defect, any critical/major finding, or any issue/finding citing smudges, smears, ghosts, blur, or bleed),
+ * deliverable under the best-effort checks, that visibly CHANGED the cited area against its parent (or source for a first
+ * candidate). On a revise verdict, at least two repair rounds must be attempted unless time or the repair budget is
+ * exhausted. Never overrides an explicit critic revise that cites a visible artifact, and never replaces a cleaner on-device
+ * incumbent with a later candidate flagged as repeated/hazy.
  */
 export function generalImageRelaxedAccept(
   candidate: GeneralImageCandidate,
@@ -490,10 +515,11 @@ export function generalImageRelaxedAccept(
 ): boolean {
   if ((candidate.review !== 'revise' && candidate.review !== 'rejected') || candidate.reviewRevision !== intentRevision) return false;
   if (options?.streakFlagged === true && options?.hasCleanerOnDeviceIncumbent === true) return false;
+  if (hasOpenVisibleArtifactFinding(candidate, options?.criticIssues)) return false;
   if (
     candidate.review === 'revise'
     && options?.repairAttempts !== undefined
-    && options.repairAttempts < 1
+    && options.repairAttempts < GENERAL_IMAGE_RELAXED_MIN_REPAIR_ATTEMPTS
     && options.repairBudgetExhausted !== true
   ) return false;
   if (openFindings(candidate).some(severe)) return false;

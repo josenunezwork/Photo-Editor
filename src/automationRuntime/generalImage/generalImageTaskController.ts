@@ -3216,7 +3216,7 @@ export function createGeneralImageTaskController(
    * The opt-in relaxed accept for a just-reviewed candidate. The cited area is the previous review's open finding boxes (against that
    * candidate's pixels); for a first candidate the edit's target boxes, else its permission region, else the frame (against the source).
    */
-  const relaxedAcceptable = (candidate: GeneralImageCandidate, revision: number): boolean => {
+  const relaxedAcceptable = (candidate: GeneralImageCandidate, revision: number, criticIssues?: readonly string[]): boolean => {
     if (!relaxedAcceptOn || revision !== view.intentRevision || pendingDirection !== null || currentIncumbent() !== null || variantBatch.active || input === null) return false;
     const source = sourceAsset(input.assets);
     if (!source) return false;
@@ -3244,6 +3244,7 @@ export function createGeneralImageTaskController(
         repairBudgetExhausted: repairTurnBudgetExhausted(candidate),
         streakFlagged,
         hasCleanerOnDeviceIncumbent,
+        criticIssues,
       },
     );
   };
@@ -3379,7 +3380,7 @@ export function createGeneralImageTaskController(
       holdUncheckedPeople(revisioned);
       return 'ready';
     }
-    if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision)) {
+    if (verdict.verdict !== 'accept' && relaxedAcceptable(revisioned, revision, verdict.issues)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
