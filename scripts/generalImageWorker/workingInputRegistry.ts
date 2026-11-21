@@ -159,6 +159,7 @@ export class WorkingInputRegistry {
   #repairActivations = new Map<string, RepairActivation>();
   #activeRepair: RepairActivation | null = null;
   #repairSelectionRevision = -1;
+  #contextChain: Promise<void> = Promise.resolve();
 
   constructor(options: WorkingInputRegistryOptions) {
     this.#maxModelCalls = generalImageModelCallCap(options.maxModelCalls);
@@ -209,20 +210,29 @@ export class WorkingInputRegistry {
     const expectedAssets = [this.#source, ...(this.#mask ? [this.#mask] : [])].map(({ rgbaBase64: _pixels, ...info }) => info);
     if (!same(request.assets, expectedAssets)) return null;
     if (request.role === 'critic') {
+      await this.#contextChain;
       const visual = this.#scope?.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }));
       return this.#scope && request.intentEpoch === this.#intentEpoch && request.goal === this.#scope.goal && same(request.userDirections, this.#scope.userDirections) && same(request.requirements, visual) && this.#live(request.intentEpoch) ? this.#scopeDigest : null;
     }
-    if (request.intentEpoch > this.#intentEpoch) { this.#intentEpoch = request.intentEpoch; this.#clear(); this.#scope = null; this.#scopeDigest = null; }
-    if (!this.#live(request.intentEpoch)) return null;
-    const generation = this.#generation;
-    try {
-      const authority = await this.#authority;
-      const scope: GeneralImageWorkingScope = { taskId: request.taskId, intentEpoch: request.intentEpoch, width: this.#source.width, height: this.#source.height, sourceSha256: authority.source, protectionMaskSha256: authority.mask, serviceContextDigest: authority.service, goal: request.goal, userDirections: request.userDirections, requirements: request.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })) };
-      const digest = await digestGeneralImageWorkingScope(scope);
-      if (!this.#live(request.intentEpoch, generation)) return null;
-      if (digest !== this.#scopeDigest) { this.#clear(); this.#scope = Object.freeze(scope); this.#scopeDigest = digest; }
-      return digest;
-    } catch { return null; }
+    // Serialize context initialization so concurrent parallel branches initializing the same scope
+    // cannot bump #generation while a sibling is mid-hash and drop its working-output proof.
+    const apply = async (): Promise<string | null> => {
+      if (request.intentEpoch < this.#intentEpoch) return null;
+      if (request.intentEpoch > this.#intentEpoch) { this.#intentEpoch = request.intentEpoch; this.#clear(); this.#scope = null; this.#scopeDigest = null; }
+      if (!this.#live(request.intentEpoch)) return null;
+      const generation = this.#generation;
+      try {
+        const authority = await this.#authority;
+        const scope: GeneralImageWorkingScope = { taskId: request.taskId, intentEpoch: request.intentEpoch, width: this.#source.width, height: this.#source.height, sourceSha256: authority.source, protectionMaskSha256: authority.mask, serviceContextDigest: authority.service, goal: request.goal, userDirections: request.userDirections, requirements: request.requirements.map(({ id, text, proof }) => ({ id, text, ...(proof ? { proof } : {}) })) };
+        const digest = await digestGeneralImageWorkingScope(scope);
+        if (!this.#live(request.intentEpoch, generation)) return null;
+        if (digest !== this.#scopeDigest) { this.#clear(); this.#scope = Object.freeze(scope); this.#scopeDigest = digest; }
+        return digest;
+      } catch { return null; }
+    };
+    const chained = this.#contextChain.then(apply, apply);
+    this.#contextChain = chained.then(() => undefined, () => undefined);
+    return chained;
   }
 
   /** A generated Python reference is continuity data, never accepted CURRENT authority. */
