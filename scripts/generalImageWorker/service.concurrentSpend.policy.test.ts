@@ -55,7 +55,11 @@ describe('shared assignment model spend', () => {
   const cap = 500_000;
   const sharedPolicy = { ...policy, routine: { ...policy.routine, maxCostMicrosPerCall: ceiling } };
 
-  const gates = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  const gates = Array.from({ length: 4 }, () => {
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    return { promise, release };
+  });
   let dispatched = 0;
   const propose: GeneralImageWorkerBackend['propose'] = async request => {
    const ordinal = dispatched++;
@@ -76,13 +80,13 @@ describe('shared assignment model spend', () => {
   try {
    await vi.waitFor(() => expect(dispatched).toBe(2));
    expect(snapshot()).toMatchObject({ allowanceMicros: cap, heldMicros: 400_000, settledMicros: 0 });
-   gates[0]!.resolve();
+   gates[0]!.release();
    await vi.waitFor(() => expect(snapshot().settledMicros).toBe(150_000));
    expect(dispatched).toBe(2);
-   gates[1]!.resolve();
+   gates[1]!.release();
    await vi.waitFor(() => expect(dispatched).toBe(3));
    expect(snapshot()).toMatchObject({ heldMicros: 200_000, settledMicros: 300_000, remainingMicros: 0 });
-   gates[2]!.resolve();
+   gates[2]!.release();
    const responses = await Promise.all(requests);
    expect(responses.map(response => response.status).sort()).toEqual([200, 200, 409, 502]);
    expect(dispatched).toBe(3);
@@ -90,7 +94,7 @@ describe('shared assignment model spend', () => {
     ? { blocked: true, heldMicros: 0, settledMicros: 520_000 }
     : { blocked: true, heldMicros: 0, settledMicros: 300_000, unconfirmedMicros: 200_000 });
   } finally {
-   for (const gate of gates) gate.resolve();
+   for (const gate of gates) gate.release();
    await Promise.allSettled(requests);
   }
  });

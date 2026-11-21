@@ -203,9 +203,10 @@ describe('bounded collection runtime', () => {
       totalMicros: allowance.totalMicros - reserved.totalMicros,
     });
     f.updateSnapshot({ parentReceipt: previous, stopped: true, remainingBudget: allowance });
-    const stagingGate = Promise.withResolvers<void>();
+    let releaseStaging!: () => void;
+    const stagingGate = new Promise<void>(resolve => { releaseStaging = resolve; });
     const stage = f.registry.stage.getMockImplementation()!;
-    f.registry.stage.mockImplementation(async (...args) => { await stagingGate.promise; return stage(...args); });
+    f.registry.stage.mockImplementation(async (...args) => { await stagingGate; return stage(...args); });
     f.updateCounts({ ready: 1, written: 1, unattempted: 5, active: 0 });
     f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
     vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, stopped: false, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: f.input.manifest.members.slice(1).map(member => member.memberId) });
@@ -240,13 +241,13 @@ describe('bounded collection runtime', () => {
       await vi.waitFor(() => expect(f.registry.stage).toHaveBeenCalledTimes(2));
       expect(f.store.reserveStage).toHaveBeenCalledTimes(capacity);
       expect(f.store.reserveAttempt).not.toHaveBeenCalled();
-      stagingGate.resolve();
+      releaseStaging();
       await vi.waitFor(() => expect(finish.size).toBe(capacity));
       finish.get('member-1')!();
       await vi.waitFor(() => expect(finish.size).toBe(capacity + 1));
       expect(finish.has('member-2')).toBe(true);
     } finally {
-      stagingGate.resolve();
+      releaseStaging();
       await f.controller.stop();
       finish.forEach(release => release());
     }
