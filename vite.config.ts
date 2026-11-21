@@ -2,8 +2,9 @@ import { sharedCodecWorkers, sharedCodecWorkersInWorkerPass, isSharedCodecWorker
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
@@ -77,7 +78,32 @@ import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
-import { exportJpegEncoderModuleId, exportJpegEncoderPlugin, exportJpegEncoderSpecifier } from './scripts/jpeg-encoder-plugin';
+
+const exportJpegEncoderSpecifier = 'jpeg-js/lib/encoder.js';
+const exportJpegEncoderModuleId = '\0export-jpeg-encoder';
+const require = createRequire(import.meta.url);
+
+/** Expose the pinned JPEG encoder as ESM without its decoder or a browser Buffer global. */
+function exportJpegEncoderPlugin(): Plugin {
+  return {
+    name: 'export-jpeg-encoder',
+    enforce: 'pre',
+    resolveId(id) {
+      return id === exportJpegEncoderSpecifier ? exportJpegEncoderModuleId : null;
+    },
+    load(id) {
+      if (id !== exportJpegEncoderModuleId) return null;
+      const path = require.resolve(exportJpegEncoderSpecifier);
+      this.addWatchFile(path);
+      const source = readFileSync(path, 'utf8');
+      return `const module = {};
+const Buffer = { from: bytes => Uint8Array.from(bytes) };
+${source}
+export default module.exports;
+`;
+    },
+  };
+}
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
