@@ -117,6 +117,22 @@ describe('structural edit scope for image-model edits', () => {
         explanation: 'Attempted unmasked image-model edit.',
       });
     });
+    const authorizeScope = vi.fn<NonNullable<GeneralImageWorkerPort['authorizeWholePhoto']>>(async request => ({
+      ...request, grantedBy: 'user-click', expiresAt: Date.now() + 60_000,
+    }));
+    worker.authorizeWholePhoto = authorizeScope;
+    vi.mocked(worker.imageEdit).mockResolvedValue({
+      pixels: pixels([
+        55, 55, 50, 255, 85, 85, 80, 255,
+        115, 115, 110, 255, 145, 145, 140, 255,
+      ]),
+      summary: 'Relit the photo.',
+      measurements: {},
+      chargedMicros: 50_000,
+      costStatus: 'actual',
+    });
+    vi.mocked(worker.propose).mockImplementation(async request =>
+      generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Relit the photo.', issues: [] }));
     try {
       await controller.start({
         goal: 'Make what you see through the locker glass look real.',
@@ -134,6 +150,13 @@ describe('structural edit scope for image-model edits', () => {
         imageHeldMicros: 0,
         question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, canAuthorizeWholePhoto: true },
       });
+      await controller.authorizeWholePhoto!();
+      expect(authorizeScope).toHaveBeenCalledOnce();
+      expect(worker.experiment).not.toHaveBeenCalled();
+      expect(worker.imageEdit).toHaveBeenCalledOnce();
+      const sent = vi.mocked(worker.imageEdit).mock.calls[0]![0];
+      expect(sent.mask).toBeNull();
+      expect(sent.singlePaneCrop).toBeUndefined();
     } finally {
       controller.dispose();
     }

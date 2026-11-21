@@ -5934,8 +5934,8 @@ export function createGeneralImageTaskController(
         catch { if (localRepairCandidate) workingInputs.fence(localRepairCandidate.id); if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.', null, requestRevision); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
-        const singlePaneCrop = glassContentsTask();
-        if (singlePaneCrop && (pendingMethod || proposal.reference || proposal.sourceAssetId !== source.id)) {
+        const glassFallback = glassContentsTask();
+        if (glassFallback && (pendingMethod || proposal.reference || proposal.sourceAssetId !== source.id)) {
           feedback = 'Use one original-source cubby mask for the glass contents fallback.';
           continue;
         }
@@ -6038,12 +6038,9 @@ export function createGeneralImageTaskController(
           pauseForEditScope(proposal, request, requestRevision);
           return;
         }
+        const singlePaneCrop = glassFallback && hasBoundedArea;
         if (singlePaneCrop && glassLocalFailures() < 2) {
           feedback = 'Try two on-device glass contents experiments before using the image service.';
-          continue;
-        }
-        if (singlePaneCrop && !hasBoundedArea) {
-          feedback = 'Select one tightly masked cubby interior for the cropped image edit.';
           continue;
         }
         dispatchedEditScope = hasBoundedArea ? Object.freeze({ kind: 'region' as const }) : wholePhotoScope!;

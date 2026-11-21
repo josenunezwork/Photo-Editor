@@ -3231,8 +3231,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const parsed = parseGeneralImageServiceRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
       if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || !grant.images || grant.imageBlocked || grant.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      if (grant.workingContext?.glassFallbackPending || grant.glassCropEpoch === grant.intentEpoch
-        && (!parsed.singlePaneCrop || grant.glassCropEpoch !== parsed.intentEpoch)) {
+      if (grant.glassCropEpoch === grant.intentEpoch && parsed.intentEpoch !== grant.intentEpoch) {
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
         return;
       }
@@ -3342,9 +3341,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       // by origin ('person' vs 'engine'), before consuming working input or reserving budget/slots.
       const preDispatchMask = targetMask ?? finalizedMask;
       const preDispatchOrigin: GeneralImageAreaOrigin = targetMask !== null ? 'engine' : maskOrigin;
-      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: preDispatchMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(preDispatchMask, preDispatchOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant), editScope: parsed.editScope })) {
+      const engineWholePhotoMask = isWholePhotoEngineMask(preDispatchMask, preDispatchOrigin);
+      const explicitWholePhotoGrant = hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant);
+      if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: preDispatchMask !== null, effectiveMaskIsWholePhotoEngineRegion: engineWholePhotoMask, hasWorkerWholePhotoGrant: explicitWholePhotoGrant, editScope: parsed.editScope })) {
         if (child) child.finish();
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+        return;
+      }
+      // The person's whole-photo click authorizes that scope independently of a cropped fallback.
+      const explicitWholePhotoEdit = !parsed.repairInput && !parsed.singlePaneCrop
+        && explicitWholePhotoGrant && (preDispatchMask === null || engineWholePhotoMask);
+      const glassFallbackBlocked = grant.workingContext?.glassFallbackPending || (grant.glassCropEpoch === parsed.intentEpoch && !parsed.singlePaneCrop);
+      if (glassFallbackBlocked && !explicitWholePhotoEdit) {
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
         return;
       }
       const inputRegistry=grant.working;
