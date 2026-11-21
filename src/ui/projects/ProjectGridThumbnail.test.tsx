@@ -33,7 +33,7 @@ it('reuses a loaded durable cover across refs to the same snapshot without decod
   expect(mocks.render).not.toHaveBeenCalled();
 });
 
-it('shows stored previews, skips hidden queued tiles, and retains completed derivatives after leaving', async () => {
+it.each([true, false])('skips hidden tiles and only persists a derivative when a stored preview is missing (%s)', async (hasStoredPreview) => {
   let notify!: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void;
   let watched!: Element;
   // Thumbnails share one observer, which routes each entry to its own thumbnail by target.
@@ -52,12 +52,12 @@ it('shows stored previews, skips hidden queued tiles, and retains completed deri
   });
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const photo: LibraryDocumentRef = { id: 'photo', title: 'Photo', addedAt: 1, width: 6000, height: 4000, layerCount: 1,
-    thumbnail: 'data:image/webp;base64,AA==', source: { kind: 'snapshot', tileDocumentId: 'offscreen' } };
+    thumbnail: hasStoredPreview ? 'data:image/webp;base64,AA==' : null, source: { kind: 'snapshot', tileDocumentId: 'offscreen' } };
   const view = render(<ProjectGridThumbnail projectId="project" photo={photo} square={false} />);
-  const image = view.container.querySelector('img')!;
-  expect(image.getAttribute('src')).toBe(photo.thumbnail);
+  const image = view.container.querySelector('img');
+  expect(image?.getAttribute('src') ?? null).toBe(photo.thumbnail);
   expect(mocks.render).not.toHaveBeenCalled();
-  fireEvent.load(image);
+  if (image) fireEvent.load(image);
   act(() => visibility([{ isIntersecting: true }]));
   await waitFor(() => expect(jobs).toHaveLength(1));
   act(() => visibility([{ isIntersecting: false }]));
@@ -70,10 +70,15 @@ it('shows stored previews, skips hidden queued tiles, and retains completed deri
   mocks.render.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   mocks.replace.mockResolvedValue({ status: 'unchanged' });
   const rendering = jobs[1]!();
-  view.unmount();
+  if (!hasStoredPreview) view.unmount();
   await act(async () => { finish(result); await rendering; });
   expect(mocks.render).toHaveBeenCalledOnce();
-  expect(mocks.replace).toHaveBeenCalledWith('project', photo, result.durableUrl);
+  if (hasStoredPreview) {
+    expect(view.container.querySelector('img')?.getAttribute('src')).toBe(result.displayUrl);
+    expect(mocks.replace).not.toHaveBeenCalled();
+  } else {
+    expect(mocks.replace).toHaveBeenCalledWith('project', photo, result.durableUrl);
+  }
 });
 
 it('reads a stored thumbnail only when its tile mounts, as an object URL, before any sharp render', async () => {

@@ -98,8 +98,9 @@ export function ProjectGridThumbnail({
         const rendered = await module.renderSharpGridThumbnail(photo, targetEdge);
         if (!rendered) return;
         if (active && cacheKey) setSharp({ key: cacheKey, url: rendered.displayUrl });
-        // Keep the guarded derivative even if navigation or an image load replaces this effect during decode.
-        if (rendered.durableUrl && rendered.durableUrl !== photo.thumbnail && currentEdge < Math.min(targetEdge, 320)) {
+        // Sharpening a stored preview is display-only. Rewriting the project row for each visible tile makes a scroll
+        // through a catalogue repeatedly copy every photo's metadata. A missing preview can still be filled in.
+        if (!durable && !waitingForDurable && rendered.durableUrl) {
           const result = await module.replaceGridThumbnail(projectId, photo, rendered.durableUrl);
           if (result.status === 'changed') useLibraryStore.getState().applySyncProjectPostimage(result.project);
         }
