@@ -23,6 +23,7 @@ export interface ProjectMethodKeepWork {
   readonly ordinal: number;
   readonly target: ProjectMethodTarget;
   readonly title: string;
+  readonly workingBytes: number;
   readonly sourceHandle?: FileSystemFileHandle;
 }
 

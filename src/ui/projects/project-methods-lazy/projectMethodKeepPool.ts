@@ -7,17 +7,30 @@ interface PoolCapacity {
   readonly hardwareConcurrency: number;
   readonly deviceMemory?: number;
   readonly heapLimit?: number;
+  readonly heapUsed?: number;
 }
 
-export function projectMethodKeepPoolLimits(count: number, maxPixels: number, capacity: PoolCapacity) {
+export function projectMethodKeepPoolLimits(count: number, capacity: PoolCapacity) {
   const deviceBudget = capacity.deviceMemory ? capacity.deviceMemory * GiB / 4 : Infinity;
   const heapBudget = capacity.heapLimit ? capacity.heapLimit * 0.45 : Infinity;
-  const available = Math.min(deviceBudget, heapBudget);
-  const budget = Math.min(1.2 * GiB, Number.isFinite(available) ? available : 768 * MiB);
-  // Reserve a whole working set for each ordinal in the window, including one waiting to publish.
-  const slots = Math.max(1, Math.floor(budget / (48 * MiB + 36 * maxPixels)));
-  const workers = Math.min(count, 4, Math.max(1, Math.floor((capacity.hardwareConcurrency || 4) / 2)), slots);
-  return { workers, window: Math.min(count, 2 * workers, slots) };
+  const headroom = capacity.heapLimit && capacity.heapUsed !== undefined
+    ? Math.max(0, capacity.heapLimit - capacity.heapUsed) : undefined;
+  // The larger budget requires both device capacity and measured page headroom.
+  const raised = Number.isFinite(deviceBudget) && headroom !== undefined;
+  const available = Math.min(deviceBudget, heapBudget, headroom === undefined ? Infinity : headroom * 0.6);
+  const budget = Math.min((raised ? 1.8 : 1.2) * GiB, Number.isFinite(available) ? available : 768 * MiB);
+  const workers = Math.min(count, 4, Math.max(1, Math.floor((capacity.hardwareConcurrency || 4) / 2)));
+  return { workers, window: Math.min(count, 2 * workers), budget };
+}
+
+export const projectMethodKeepWorkingBytes = (pixels: number) => 48 * MiB + 36 * pixels;
+
+function retainedBytes(result: ProjectMethodKeepWorkResult | null): number {
+  if (!result) return 0;
+  // Transferred CAS buffers stay charged through publication. Account for a copy
+  // during persistence and leave space for the small graph and thumbnail.
+  return 4 * MiB + 2 * [result.snapshot, result.originalSnapshot].reduce((total, snapshot) =>
+    total + (snapshot?.casWrites.reduce((bytes, entry) => bytes + entry.byteLength, 0) ?? 0), 0);
 }
 
 interface ActiveWorker {
@@ -32,12 +45,13 @@ export interface ProjectMethodKeepPreparation {
 
 export function createProjectMethodKeepPool(
   work: readonly (ProjectMethodKeepWork | null)[],
-  limits: { readonly workers: number; readonly window: number },
+  limits: { readonly workers: number; readonly window: number; readonly budget: number },
   signal?: AbortSignal,
   makeWorker = () => new Worker(new URL('./projectMethodKeep.worker.ts', import.meta.url), { type: 'module' }),
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
-  const pending = new Map<number, Promise<ProjectMethodKeepWorkResult | null>>();
+  const pending = new Map<number, { result: Promise<ProjectMethodKeepWorkResult | null>; bytes: number }>();
+  let reserved = 0;
   let next = 0;
   let lastTaken: number | undefined;
   let stopped = false;
@@ -52,15 +66,19 @@ export function createProjectMethodKeepPool(
     }
     active.clear();
     pending.clear();
+    reserved = 0;
   };
 
   const fill = () => {
     while (!stopped && next < work.length && pending.size < limits.window) {
       const request = work[next];
       if (!request) {
-        pending.set(next++, Promise.resolve(null));
+        pending.set(next++, { result: Promise.resolve(null), bytes: 0 });
         continue;
       }
+      // A single photo can run on tight devices. A second must fit beside all
+      // running workers and every bundle still held by the publisher.
+      if (reserved > 0 && reserved + request.workingBytes > limits.budget) return;
       let slot = [...active].find(candidate => !candidate.finish);
       if (!slot) {
         if (active.size >= limits.workers) return;
@@ -74,27 +92,36 @@ export function createProjectMethodKeepPool(
       }
       const workerSlot = slot;
       const { worker } = workerSlot;
-      pending.set(next++, new Promise(resolve => {
-        const finish = (result: ProjectMethodKeepWorkResult | null) => {
-          workerSlot.finish = undefined;
-          resolve(result);
-        };
-        const failed = () => {
-          worker.terminate();
-          active.delete(workerSlot);
-          finish(null);
-          // A worker that cannot load its entry point must not trigger a spawn for every photo.
-          dispose();
-        };
-        workerSlot.finish = finish;
-        worker.onmessage = (event: MessageEvent<ProjectMethodKeepWorkResult>) => {
-          finish(event.data);
-          fill();
-        };
-        worker.onerror = failed;
-        worker.onmessageerror = failed;
-        try { worker.postMessage(request); } catch { failed(); }
-      }));
+      const index = next++;
+      let resolve!: (result: ProjectMethodKeepWorkResult | null) => void;
+      const promise = new Promise<ProjectMethodKeepWorkResult | null>(finish => { resolve = finish; });
+      const entry = { bytes: request.workingBytes, result: promise };
+      pending.set(index, entry);
+      reserved += entry.bytes;
+      const finish = (result: ProjectMethodKeepWorkResult | null) => {
+        workerSlot.finish = undefined;
+        if (!stopped) {
+          const bytes = retainedBytes(result);
+          reserved += bytes - entry.bytes;
+          entry.bytes = bytes;
+        }
+        resolve(result);
+      };
+      const failed = () => {
+        worker.terminate();
+        active.delete(workerSlot);
+        finish(null);
+        // A worker that cannot load its entry point must not trigger a spawn for every photo.
+        dispose();
+      };
+      workerSlot.finish = finish;
+      worker.onmessage = (event: MessageEvent<ProjectMethodKeepWorkResult>) => {
+        finish(event.data);
+        fill();
+      };
+      worker.onerror = failed;
+      worker.onmessageerror = failed;
+      try { worker.postMessage(request); } catch { failed(); }
     }
   };
 
@@ -105,10 +132,13 @@ export function createProjectMethodKeepPool(
   return {
     async take(index) {
       // The caller holds the preceding bundle through commit, so keep it in the window until this call.
-      if (lastTaken !== undefined) pending.delete(lastTaken);
+      if (lastTaken !== undefined) {
+        reserved -= pending.get(lastTaken)?.bytes ?? 0;
+        pending.delete(lastTaken);
+      }
       lastTaken = index;
       fill();
-      const result = await pending.get(index) ?? null;
+      const result = await pending.get(index)?.result ?? null;
       return stopped ? null : result;
     },
     dispose,

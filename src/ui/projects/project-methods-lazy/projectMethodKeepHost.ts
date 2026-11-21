@@ -22,7 +22,7 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { createProjectMethodKeepPool, projectMethodKeepPoolLimits } from './projectMethodKeepPool';
+import { createProjectMethodKeepPool, projectMethodKeepPoolLimits, projectMethodKeepWorkingBytes } from './projectMethodKeepPool';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
@@ -142,7 +142,6 @@ const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, 
     || plan.version.definition.schema !== 'general-image-method-v6'
     || projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only') return null;
   const profile = plan.version.definition.artifact.targetProfile;
-  let maxPixels = profile.width * profile.height;
   const refs = new Map<number, LibraryDocumentRef>();
   const work = ordinals.map(ordinal => {
     const target = plan.scope.targets[ordinal];
@@ -153,15 +152,17 @@ const prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> = (jobId, 
     if (projectEditorSession(project.id, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document)) return null;
     refs.set(ordinal, ref);
     const source = projectMethodSource(target);
-    maxPixels = Math.max(maxPixels, source.width * source.height);
-    return { jobId, ordinal, target, title: ref.title,
+    const workingBytes = projectMethodKeepWorkingBytes(Math.max(profile.width * profile.height, source.width * source.height));
+    return { jobId, ordinal, target, title: ref.title, workingBytes,
       ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
   });
   if (!refs.size) return null;
-  const limits = projectMethodKeepPoolLimits(refs.size, maxPixels, {
+  const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
+  const limits = projectMethodKeepPoolLimits(refs.size, {
     hardwareConcurrency: navigator.hardwareConcurrency,
     deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
-    heapLimit: (performance as Performance & { memory?: { jsHeapSizeLimit: number } }).memory?.jsHeapSizeLimit,
+    heapLimit: memory?.jsHeapSizeLimit,
+    heapUsed: memory?.usedJSHeapSize,
   });
   const pool = createProjectMethodKeepPool(work, limits, signal);
   return {
