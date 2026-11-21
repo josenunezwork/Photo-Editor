@@ -919,13 +919,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
             return refused('unsupported');
           }
-          const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg;
-          const customDigest = customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null;
+          const customAlpha = confirmedTargetAlpha ?? draggedFace ?? replacementBg?.alpha8;
+          const customDigest = replacementBg?.precomputed?.digest
+            ?? (customAlpha ? reviewedSelectionAlpha8DigestV1(request.attempt.source.width, request.attempt.source.height, customAlpha) : null);
           let region = subjectBackgroundRegions.get(target.target);
           if (customDigest && region?.maskDigest !== customDigest) region = undefined;
           if (!region) {
-            const resolved: { readonly alpha8: Uint8Array; readonly precomputed?: Awaited<ReturnType<typeof preparation.resolvePrepared>> extends infer R ? R extends { precomputed?: infer P } ? P : undefined : undefined } | null = customAlpha
-              ? { alpha8: customAlpha }
+            const resolved = customAlpha
+              ? { alpha8: customAlpha, precomputed: replacementBg?.precomputed }
               : await preparation.resolvePrepared(target.target, signal);
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
@@ -942,9 +943,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               attempt: request.attempt,
               target: target.target,
               alpha8: resolved.alpha8,
-              forKeep: customAlpha
+              forKeep: replacementBg?.forKeep ?? (customAlpha
                 ? async () => customAlpha
-                : keepSignal => preparation.forKeep(target.target, keepSignal),
+                : keepSignal => preparation.forKeep(target.target, keepSignal)),
               ...(resolved.precomputed ? { precomputed: resolved.precomputed } : {}),
             }, signal);
             if (admitted.code !== 'accepted') return admitted;
