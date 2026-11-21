@@ -205,6 +205,9 @@ describe('computed subject and background replies', () => {
       operations: [{ ...fill, instanceId: 'regional', scope: { kind: 'region' as const, regionId: 'left-backdrop' } }] };
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'only the left side', before, after })?.text)
       .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
+    const retainedRegion = { ...after, regions: [{ ...after.regions[0]!, provenance: 'local-match' as const }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a bit less', before: EMPTY, after: retainedRegion, targetForRegion: () => 'left' })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
   });
   it('does not name one target for a mixed-scope change or a manually drawn region', () => {
     const after = regional({ kind: 'exposure', exposureMilliEv: -350 });

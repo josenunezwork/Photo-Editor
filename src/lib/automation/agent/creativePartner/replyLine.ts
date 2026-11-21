@@ -113,7 +113,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
-  colorRange: (range: string, change: string, amount: string, regional = false) => `Adjusted all ${range} in ${regional ? 'this area' : 'the photo'}: ${change}, ${amount}`,
+  colorRange: (range: string, change: string, amount: string, regional = false, target?: DraftScopeRegionTargetV1) =>
+    `Adjusted all ${range} ${target ? `on ${TARGET_LABEL[target]}` : regional ? 'in this area' : 'in the photo'}: ${change}, ${amount}`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
@@ -221,6 +222,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   saturationPermille: ['saturation boost', 'desaturation'], amountPermille: ['clarity boost', 'softening'],
   stdDevMilliPixels: ['blur', 'blur reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
   shadowsPermille: ['shadow lift', 'shadow deepening'], highlightsPermille: ['highlight brightening', 'highlight recovery'],
+  angleMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
   midPermille: ['midtone brightening', 'midtone darkening'], shoulderPermille: ['highlight brightening', 'highlight compression'],
   whitePermille: ['white brightening', 'white softening'], present: ['colour inversion', 'removal of the colour inversion'],
@@ -230,6 +232,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
 
 function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): string {
   const actions = changes.map(change => {
+    if (change.kind === 'crop') return 'crop change';
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
@@ -385,7 +388,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
-  const requestedSide = readDraftScopeFollowUpV1(repairedInput.text, 'local');
+  const requestedSide = target ?? readDraftScopeFollowUpV1(repairedInput.text, 'local');
   const backdropSide = requestedSide === 'left' || requestedSide === 'right' || requestedSide === 'top' || requestedSide === 'bottom'
     ? TARGET_LABEL[requestedSide] : undefined;
   const backgroundFillReplaced = (
@@ -489,24 +492,25 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     || recipeSpecs.every(spec => spec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind)));
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
+    const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
       const satField = fields.find(change => change.field.includes('Saturation'));
       const lightField = fields.find(change => change.field.includes('Lightness'));
       if (fields.length === 2 && satField && lightField && satField.to > 0 && lightField.to < 0) {
-        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region'));
+        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region', colourTarget));
         continue;
       }
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
-        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region');
+        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region', colourTarget);
       });
       descriptions.push(...details);
     }
     if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
-    return reply(descriptions.join('; '));
+    return reply(descriptions.join('; '), colourTarget === undefined);
   }
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe' && recipeMade) {
