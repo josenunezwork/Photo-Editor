@@ -337,8 +337,10 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const addDocumentsToProject = useLibraryStore((state) => state.addDocumentsToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const culling = useLibraryStore((state) => state.cullRequest !== null);
   const openCull = useLibraryStore((state) => state.openCull);
   const closeCull = useLibraryStore((state) => state.closeCull);
+  const [cullTooltipOpen, setCullTooltipOpen] = useState(false);
   const openProjectAutomation = useLibraryStore((state) => state.openProjectAutomation);
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
@@ -2142,13 +2144,16 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
             onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
             stackGridControls={titleRow.layout === 'stacked'}>
             {visibleDocuments.length > 0 ? (
-              <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)} side="bottom">
+              <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
+                open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
                 <button
+                  aria-haspopup="dialog"
                   aria-label="Cull documents"
                   className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   data-cull-open="true"
                   onClick={() => {
                     if (visibleDocuments.length === 0) return;
+                    setCullTooltipOpen(false);
                     if (grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length) {
                       openCull(project.id, 0, groupedOrderRef.current.map((ref) => ref.id));
                       return;
