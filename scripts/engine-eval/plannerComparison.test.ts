@@ -1,20 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeComparisonQuality, summarizeObservedProcesses } from './plannerComparison';
-import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
+import type { EvalTaskRunRecord } from './types';
 
 describe('planner comparison evidence', () => {
   it('keeps an engine-ready unjudged result and a missing trial out of the judge denominator', () => {
-    const task = { id: 'task' } as EvalTaskDefinition;
     const ready = { finalPhase: 'ready', resultFile: 'result.png' } as EvalTaskRunRecord;
-    const judged = {
+    const judged: EvalTaskRunRecord = {
       ...ready,
-      judge: { error: null, overallPass: false, checks: [{ pass: true }, { pass: false }] },
-      measures: [{ score: 1 }, { score: 0.4 }],
-    } as EvalTaskRunRecord;
+      judge: {
+        error: null, overallPass: false, model: 'judge', summary: '',
+        checks: [{ id: 'target', pass: true, reason: '' }, { id: 'preserve', pass: false, reason: '' }],
+        inputTokens: null, outputTokens: null, settledMicros: 0, durationMs: 10,
+      },
+      measures: [
+        { id: 'outside', kind: 'outside', full: 1, zero: 5, score: 1, value: 0, unit: '%' },
+        { id: 'margin', kind: 'margin', full: 2, zero: 12, score: 0.4, value: 8, unit: '%' },
+      ],
+    };
     expect(summarizeComparisonQuality([
-      { runKey: 'first', task, receipt: judged },
-      { runKey: 'second', task, receipt: ready },
-      { runKey: 'missing', task, receipt: null },
+      { receipt: judged },
+      { receipt: ready },
+      { receipt: null },
     ])).toMatchObject({
       planned: 3, recorded: 2, ready: 2, judged: 1, passes: 0,
       meanRubric: 0.5, meanMeasured: 0.7, fullChecks: 1, measuredChecks: 2,

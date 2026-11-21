@@ -27,7 +27,7 @@ function latency(values: readonly number[]) {
   };
 }
 
-export function summarizeComparisonQuality(trials: readonly Trial[]) {
+export function summarizeComparisonQuality(trials: readonly Pick<Trial, 'receipt'>[]) {
   const judges = trials.flatMap(({ receipt }) => judge(receipt) ?? []);
   const measures = trials.flatMap(({ receipt }) => receipt?.measures ?? []);
   return {
@@ -80,7 +80,7 @@ function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) 
   const matches = (pattern: RegExp) => errors.filter(error => pattern.test(error)).length;
   return {
     modelErrors: errors.length,
-    protocol: matches(/invalid-json|invalid-proposal|wrong-role|output-incomplete|binding-refused|protocol-error/),
+    protocol: matches(/invalid-json|invalid-proposal|invalid-model-receipt|wrong-role|output-incomplete|binding-refused|protocol-error/),
     transport: matches(/transport|ECONN|socket|provider-unavailable/),
     deadline: matches(/deadline|timeout/),
     judgeErrors: receipts.filter(receipt => receipt.judge?.error).length,
@@ -92,7 +92,7 @@ function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: string) 
 function summarizeAgreement(trials: readonly Trial[]) {
   const judgedReady = trials.filter(({ receipt }) => ready(receipt) && judge(receipt));
   const reviewed = judgedReady.flatMap(({ receipt }) => {
-    const turn = receipt!.plannerTurns.findLast(turn => turn.role === 'critic' && turn.verdict != null);
+    const turn = receipt!.plannerTurns.filter(turn => turn.role === 'critic' && turn.verdict != null).at(-1);
     return turn ? [{ accepted: turn.verdict === 'accept', passed: judge(receipt)!.overallPass }] : [];
   });
   return {
@@ -138,7 +138,7 @@ async function summarizeArm(root: string, arm: string, tasks: readonly EvalTaskD
   }]));
   return {
     arm,
-    stopReason: stopMarker?.reason ?? evalReport?.stopReason ?? null,
+    stopReason: stopMarker?.reason ?? evalReport?.stopReason ?? /^\[eval\] (?:Fatal error|Failed): (.*)$/m.exec(log)?.[1] ?? null,
     quality: summarizeComparisonQuality(trials),
     bySet: Object.fromEntries(EVAL_TASK_SETS.map(set => [set, summarizeComparisonQuality(trials.filter(trial => evalTaskSet(trial.task) === set))])),
     byFamily: Object.fromEntries([...new Set(tasks.map(task => task.category))]
@@ -196,7 +196,7 @@ async function main() {
     ['Last critic verdict vs judge', arm => `${arm.agreement.criticAcceptJudgeFail} accept / judge fail · ${arm.agreement.criticOtherJudgePass} other verdict / judge pass · n=${arm.agreement.judgedWithCriticVerdict}`],
     ['Failures', arm => `${arm.failures.modelErrors} model errors (${arm.failures.protocol} protocol, ${arm.failures.transport} transport, ${arm.failures.deadline} deadlines separately visible) · ${arm.failures.codexAppServerFailures} Codex app-server attempts failed · ${arm.failures.workerFailures} worker failures · ${arm.failures.judgeErrors} judge errors`],
     ['Sampled process starts / restarts', arm => arm.processes ? `${arm.processes.warmStarts} warm starts · ≥${arm.processes.warmRestarts} warm restarts · ≥${arm.processes.fallbackExecs} worker execs · ${arm.processes.samples} samples, ${arm.processes.sampleErrors} sample errors` : '—'],
-    ['Image calls and spending', arm => `${arm.imageCalls} calls · ${usd(arm.settledMicros)} accounted · ${arm.quality.recorded ? usd(arm.settledMicros / arm.quality.recorded) : '—'} / recorded trial`],
+    ['Image calls and spending', arm => `${arm.imageCalls} calls · ${usd(arm.settledMicros)} accounted · ${arm.quality.recorded ? `${fixed(arm.imageCalls / arm.quality.recorded)} calls and ${usd(arm.settledMicros / arm.quality.recorded)}` : '—'} / recorded trial`],
     ['Early stop', arm => arm.stopReason?.replaceAll('|', '\\|') ?? '—'],
   ] satisfies ReadonlyArray<readonly [string, (arm: typeof arms[number]) => string]>;
   const lines = [
@@ -218,6 +218,7 @@ async function main() {
     '',
     '## Receipts', '',
     ...arms.map(arm => `- ${arm.arm} · ${arm.quality.recorded ? `[per-trial quality, timing and files](${arm.arm}/report.md) · ` : ''}[runner log](${arm.arm}.log)`),
+    '- [Launch order and exit codes](orchestration.log)',
     '- [Per-trial image calls and ledger charges, role usage, and common-trial keys](comparison.json)',
   ];
   await writeFile(join(root, 'comparison.json'), JSON.stringify({ tasks: tasks.map(task => ({ id: task.id, set: evalTaskSet(task), category: task.category })), arms, commonReceipts, commonJudged, ledger }, null, 2) + '\n');

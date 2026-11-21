@@ -1434,11 +1434,14 @@ describe('eval runner flags and planner matrix comparison', () => {
 
   it('stops the opt-in comparison on a sent image rejection or judge process failure', () => {
     const image = createEvalQuotaStop(true);
-    image.observeImage('image', 'openai', new GeneralImageImageServiceError('content', 'sent'));
+    image.observeImage('image', 'openai', new GeneralImageImageServiceError('input', 'sent'));
     expect(image.block()).toMatchObject({ runKey: 'image', kind: 'provider-refusal' });
     const judge = createEvalQuotaStop(true);
     judge.observeJudgeProcessFailure('judge', 'codex-cli', 'exit');
     expect(judge.block()).toMatchObject({ runKey: 'judge', kind: 'provider-refusal' });
+    const unavailable = createEvalQuotaStop(true);
+    unavailable.observeModel('planner', 'agy-cli', new GeneralImageModelTurnError('model-provider-unavailable'));
+    expect(unavailable.block()).toMatchObject({ runKey: 'planner', kind: 'provider-refusal' });
   });
 });
 

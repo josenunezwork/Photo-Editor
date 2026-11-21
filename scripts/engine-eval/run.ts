@@ -156,15 +156,18 @@ export function createEvalQuotaStop(stopOnProviderRefusal = false) {
         : provider !== 'openai' ? null : failure.kind === 'billing' ? 402 : failure.kind === 'rate' ? 429 : null;
       if (status !== null) {
         record(runKey, status, `${provider ?? 'Image service'} HTTP ${status}${upstream === status ? '' : ' (inferred from refusal category)'} on ${runKey}`);
-      } else if (stopOnProviderRefusal && (upstream != null || ['auth', 'model-unavailable', 'content'].includes(failure.kind))) {
+      } else if (stopOnProviderRefusal && (upstream != null || ['auth', 'model-unavailable', 'content', 'input'].includes(failure.kind))) {
         record(runKey, upstream ?? null, `${provider ?? 'Image service'} refused ${runKey} (${upstream ?? failure.kind})`, 'provider-refusal');
       }
     },
     observeModel(runKey: string, provider: string, error: unknown): void {
       if (error instanceof GeneralImageModelTurnError && error.refusalCause === 'provider-rate-limited') {
         record(runKey, null, `${provider} reported a model usage or rate limit on ${runKey}`);
-      } else if (stopOnProviderRefusal && error instanceof GeneralImageModelTurnError && error.reason === 'provider-refused'
-        && !['request-too-large', 'call-over-limit', 'allowance-exhausted', 'turn-deadline'].includes(error.refusalCause ?? '')) {
+      } else if (stopOnProviderRefusal && error instanceof GeneralImageModelTurnError
+        && (error.reason === 'model-provider-unavailable' || (
+          error.reason === 'provider-refused'
+          && !['request-too-large', 'call-over-limit', 'allowance-exhausted', 'turn-deadline'].includes(error.refusalCause ?? '')
+        ))) {
         record(runKey, null, `${provider} refused a model turn on ${runKey} (${formatModelTurnError(error)})`, 'provider-refusal');
       }
     },
