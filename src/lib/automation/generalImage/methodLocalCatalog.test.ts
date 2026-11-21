@@ -38,12 +38,14 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '3b6e5893fb045363aae152dbc7bd20be1da67b35e22e05a27337d3acc1f721b1',
   }],
   ['src/lib/library/projectDocuments.ts', {
-    qualified: '4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4',
+    qualified: 'c0d64be3cbd0cf365f972f3d0086e3feca24d1af74bffe658961151107f82138',
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
   }],
 ]);
 
 const additionalPinnedSources = [
+  ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
+  ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
   ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '5e31ccd0953673f1c0df11a8d2f3b7daa83732fa521eef7ba0e4381b03f08d62'],
   ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
