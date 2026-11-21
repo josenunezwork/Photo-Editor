@@ -1,3 +1,4 @@
+import type { GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
 export interface EvalBox {
@@ -97,6 +98,7 @@ export interface RecordedPlannerTurn {
   readonly targetRegionId: string | null;
   readonly maskAssetId: string | null;
   readonly inspectViewsCount: number;
+  readonly branchCheck?: Readonly<{ requiredPairs: number; observedPairs: number; confidence: 'low' | 'medium' | 'high' | null }>;
   readonly error: string | null;
 }
 
@@ -284,6 +286,8 @@ export interface EvalTaskRunRecord {
   readonly autonomousAnswers: readonly Readonly<{ atMs: number; question: string; answer: string }>[];
   readonly cappedReason: string | null;
   readonly plannerTurns: readonly RecordedPlannerTurn[];
+  readonly roundTrajectory?: GeneralImageRoundTrajectory;
+  readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];
   readonly regions: readonly RecordedRegionCall[];
   readonly experiments: readonly RecordedExperimentCall[];
   readonly imageEdits: readonly RecordedImageEditCall[];
