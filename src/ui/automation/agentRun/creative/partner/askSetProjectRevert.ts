@@ -15,6 +15,8 @@ export type AskSetProjectRevertReceipt =
       readonly keptTileDocumentId: string;
       /** The version the Keep archived (the item as it was before the Keep). */
       readonly archivedVersionId: string;
+      readonly beforeThumbnail: string | null;
+      readonly beforeImportedSnapshot?: LibraryDocumentRef['importedSnapshot'];
     }
   | {
       readonly kind: 'handle';
@@ -66,8 +68,15 @@ export function planAskSetProjectRevert(
 
   if (receipt.kind === 'version') {
     // Restoring swaps the archived version and the kept head: both stay stored.
-    const plan = planRestoreProjectDocumentVersionV1(project, receipt.refId, receipt.archivedVersionId, archivedHeadId, now);
-    return plan.project ? { project: plan.project, refusal: null } : { project: null, refusal: 'version-missing' };
+    const plan = planRestoreProjectDocumentVersionV1(project, receipt.refId, receipt.archivedVersionId,
+      archivedHeadId, now, undefined, undefined, receipt.beforeThumbnail);
+    if (!plan.project) return { project: null, refusal: 'version-missing' };
+    const importedSnapshot = receipt.beforeImportedSnapshot;
+    return {
+      refusal: null,
+      project: importedSnapshot ? { ...plan.project, documents: plan.project.documents.map(ref =>
+        ref.id === receipt.refId ? { ...ref, importedSnapshot } : ref) } : plan.project,
+    };
   }
 
   const existing = target.versions ?? [];

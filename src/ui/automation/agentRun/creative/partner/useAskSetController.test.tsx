@@ -236,7 +236,7 @@ it('waits for the exact kept History command to hydrate before reporting Undo', 
     expect(command).toBeDefined();
     let undo: Promise<void> = Promise.resolve();
     await act(async () => { undo = result.current.undoTile('tab-1'); });
-    expect(undoExpectedCommand).toHaveBeenCalledExactlyOnceWith(command);
+    expect(undoExpectedCommand).toHaveBeenCalledExactlyOnceWith(command, { refusePendingEdits: true });
     expect(result.current.view.tiles[0]).toMatchObject({ status: 'kept', busyAction: 'undoing' });
     expect(useEditorStore.getState().history.undoStack).toEqual([command]);
     await act(async () => { release(); await undo; });

@@ -1189,8 +1189,9 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
    * Flushes any pending raster or slider draft first, then undoes `expectedCommand` only if it
    * still sits on top of History and owns the current document. Returns the verified preimage
    * document when replay restores that exact predecessor without intervening mutations.
+   * Callers can refuse while another edit is pending, including after a checkpoint loads.
    */
-  undoExpectedCommand: (expectedCommand: Command) => ExpectedCommandUndoOutcome;
+  undoExpectedCommand: (expectedCommand: Command, options?: { readonly refusePendingEdits?: boolean }) => ExpectedCommandUndoOutcome;
   redo: (replay?: IsolatedHistoryReplay) => void;
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
@@ -3738,12 +3739,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertEffectDraftSettled();
   };
 
-  const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
-    if (activeHistoryTransaction !== null) {
+  const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean, refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
+    const current = get();
+    if (activeHistoryTransaction !== null
+      || refusePendingEdits && (hasPendingRasterCommit() || current.opacityDraft || current.effectDraft)) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const historyAtRequest = get().history;
-    const outcome = undoExpectedCommandAfterPendingEdits(expectedCommand, allowHydration);
+    const outcome = undoExpectedCommandAfterPendingEdits(expectedCommand, allowHydration, refusePendingEdits);
     const historyNow = get().history;
     // Saving a pending stroke or slider change is the one History change a refusal can leave behind;
     // the caller must be able to say so rather than claim nothing changed.
@@ -3758,7 +3761,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return outcome;
   };
 
-  const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
+  const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean,
+    refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
     flushPendingRasterCommit();
     try {
       assertDocumentMutationAllowed();
@@ -3829,7 +3833,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         (releaseUnreplayed) => {
           let resumed: ExpectedCommandUndoOutcome;
           try {
-            resumed = runExpectedCommandUndo(expectedCommand, false);
+            resumed = runExpectedCommandUndo(expectedCommand, false, refusePendingEdits);
           } catch (error) {
             // A replay that fails after it started may already have moved the cursor and quarantined the
             // document; the resident path throws that same error, so it is never reported as a refusal.
@@ -5121,7 +5125,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         replay?.token,
       );
     },
-    undoExpectedCommand: (expectedCommand) => runExpectedCommandUndo(expectedCommand, true),
+    undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
     redo: (replay) => {
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));

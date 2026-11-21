@@ -2164,6 +2164,8 @@ export function useAskSetController(options: {
               refId: beforeRef.id,
               keptTileDocumentId: savedRef.source.tileDocumentId,
               archivedVersionId: archived.id,
+              beforeThumbnail,
+              beforeImportedSnapshot: beforeRef.importedSnapshot,
             };
           }
         } else if (beforeRef.source.kind === 'handle' && savedRef.source.kind === 'snapshot') {
@@ -2290,16 +2292,17 @@ export function useAskSetController(options: {
         if (!actions || !useDocumentTabsStore.getState().tabs.some(t => t.id === tabUndo.tabId)) throw new Error(COPY.noteUndoRefused);
         await actions.switchDocumentTab(tabUndo.tabId);
         const command = tabUndo.command;
-        if (!command) throw new Error(COPY.noteUndoRefused);
+        const state = useEditorStore.getState();
+        if (!command || !state.document || state.history.undoStack.at(-1) !== command
+          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
-          const state = useEditorStore.getState();
-          if (!state.document || state.history.undoStack.at(-1) !== command
-            || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()) throw new Error(COPY.noteUndoRefused);
           // Load the exact replay before the project transaction, whose callback must run synchronously.
           if (command.spill?.needsHydration() && !await command.spill.hydrate()) throw new Error(COPY.noteUndoFailed);
           const current = useEditorStore.getState();
           if (current.document !== state.document || current.history !== state.history
-            || current.documentReplacementEpoch !== state.documentReplacementEpoch || hasPendingRasterCommit()) throw new Error(COPY.noteUndoRefused);
+            || current.documentReplacementEpoch !== state.documentReplacementEpoch || hasPendingRasterCommit()
+            || current.opacityDraft || current.effectDraft) throw new Error(COPY.noteUndoRefused);
           const token = state.acquireDocumentIsolation(state.document.id);
           const transaction = deferProjectPhotoKeepHistory(token);
           liveUndo = {
@@ -2322,7 +2325,7 @@ export function useAskSetController(options: {
             },
           };
         } else {
-          const replay = useEditorStore.getState().undoExpectedCommand(command);
+          const replay = state.undoExpectedCommand(command, { refusePendingEdits: true });
           const settled = replay.code === 'hydrating' ? await replay.settled : replay;
           if (settled.code !== 'undone') throw new Error(COPY.noteUndoRefused);
         }
