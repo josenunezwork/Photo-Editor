@@ -176,11 +176,21 @@ export function createViewportSlice<State extends ViewportSliceState>(
           viewportFollowsCanvas: false,
         };
       }); },
-    fitToWindow: () => { assertWorkspaceMutationAllowed(); return set((state) => ({
-        viewport: fitViewport(state.document, state.canvasSize),
-        pendingInitialFit: false,
-        viewportFollowsCanvas: state.document !== null && hasMeasuredCanvas(state.canvasSize),
-      })); },
+    fitToWindow: () => {
+      assertWorkspaceMutationAllowed();
+      set((state) => {
+        const { canvasSize, document } = state;
+        const fitInsets = {
+          top: canvasSize.fitInsets?.top ?? 0,
+          bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
+        };
+        return {
+          viewport: fitViewport(document, { ...canvasSize, fitInsets }),
+          pendingInitialFit: false,
+          viewportFollowsCanvas: document !== null && hasMeasuredCanvas(canvasSize),
+        };
+      });
+    },
     actualSize: () => { assertWorkspaceMutationAllowed(); return set((state) => {
         if (!state.document) {
           return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false, viewportFollowsCanvas: false };
@@ -199,7 +209,11 @@ export function createViewportSlice<State extends ViewportSliceState>(
     setCanvasSize: (nextCanvasSize) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
-        const canvasSize = { ...nextCanvasSize, fitInsets: nextCanvasSize.fitInsets ?? state.canvasSize.fitInsets };
+        const canvasSize = {
+          ...nextCanvasSize,
+          fitInsets: nextCanvasSize.fitInsets ?? state.canvasSize.fitInsets,
+          transientFitBottom: nextCanvasSize.transientFitBottom ?? state.canvasSize.transientFitBottom,
+        };
         const measured = hasMeasuredCanvas(canvasSize);
         const shouldFit = state.pendingInitialFit && state.document !== null && measured;
         const previous = state.measuredCanvasSize ?? state.canvasSize;
