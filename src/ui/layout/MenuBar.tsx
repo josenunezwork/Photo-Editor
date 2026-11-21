@@ -3979,14 +3979,14 @@ export function MenuBar() {
     setCasDialogOpen(false);
   };
 
-  const submitNewGuide = (): string | undefined => {
-    if (!document || !guidePositionInBounds(newGuideOrientation, newGuidePosition, document)) {
+  const submitNewGuide = (position: number): string | undefined => {
+    if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
       actions?.showToast(NEW_GUIDE_ERROR_COPY.invalidPosition, 'error');
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
     }
 
     const duplicate = document.guides.some((guide) => (
-      guide.orientation === newGuideOrientation && Math.abs(guide.position - newGuidePosition) < 1e-6
+      guide.orientation === newGuideOrientation && Math.abs(guide.position - position) < 1e-6
     ));
 
     if (duplicate) {
@@ -3994,7 +3994,7 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
-    const guideId = addGuide(newGuideOrientation, newGuidePosition);
+    const guideId = addGuide(newGuideOrientation, position);
 
     if (!guideId) {
       actions?.showToast(NEW_GUIDE_ERROR_COPY.addFailed, 'error');
