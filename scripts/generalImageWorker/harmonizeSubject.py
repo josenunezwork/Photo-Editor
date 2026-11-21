@@ -99,13 +99,17 @@ def _hrm_extend_scene_edges(rgb, inside, scene, blocked, reach):
             cols = edge + 1 + _hrm_np.arange(reach + 5)
             valid = cols < width
             cols = _hrm_np.minimum(cols, width - 1)
-            similar = (abs(colors[rows, cols] - center).max(2) < tolerance)
+            color_difference = abs(colors[rows, cols] - center).max(2)
+            similar = color_difference < tolerance
             # A single specular or compression pixel is insufficient to locate the scene.
             transition = ~similar[:, :-2] & ~similar[:, 1:-1] & ~similar[:, 2:] & valid[:, 2:]
             supported = _hrm_ndi.maximum_filter1d(exterior[rows, cols], size=7, axis=1)
             boundary = transition.argmax(1)
             has_scene = transition.any(1) & supported[_hrm_np.arange(rows.size), boundary]
-            connected = _hrm_np.logical_and.accumulate(~stops[rows, cols] & valid, axis=1)
+            # A sustained edge locates the boundary, but an isolated contrasting
+            # pixel before it still interrupts evidence for extending the panel.
+            matches_subject = similar & (~exterior[rows, cols] | (color_difference <= 18))
+            connected = _hrm_np.logical_and.accumulate(~stops[rows, cols] & valid & matches_subject, axis=1)
             add = has_scene[:, None] & (_hrm_np.arange(cols.shape[1]) < boundary[:, None]) & connected
             add &= _hrm_np.arange(cols.shape[1]) < reach
             y, x = _hrm_np.nonzero(add)
