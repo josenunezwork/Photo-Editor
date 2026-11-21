@@ -1,5 +1,5 @@
 import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
-import type { GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
+import type { GeneralImagePreview, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
 
@@ -122,6 +122,11 @@ export interface RecordedPlannerTurn {
   readonly program: string | null;
   readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
   readonly reviewedCandidateIds?: readonly string[];
+  readonly criticCropViews?: readonly Readonly<{
+    assetId: string;
+    role: GeneralImagePreview['role'];
+    crop: NonNullable<GeneralImagePreview['crop']>;
+  }>[];
   readonly verdict: string | null;
   readonly issues: readonly string[];
   readonly metRequirementIds: readonly string[];

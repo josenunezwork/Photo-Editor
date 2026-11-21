@@ -1254,7 +1254,10 @@ async function runSingleTask(input: {
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
               verdict: p.kind === 'critique' ? p.verdict : null,
               ...(p.kind === 'critique' && p.preservationChecks ? { preservationChecks: p.preservationChecks } : {}),
-              ...(request.role === 'critic' ? { reviewedCandidateIds: request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId) } : {}),
+              ...(request.role === 'critic' ? {
+                reviewedCandidateIds: request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId),
+                criticCropViews: request.previews.flatMap(({ assetId, role, crop }) => crop ? [{ assetId, role, crop }] : []),
+              } : {}),
               issues: p.kind === 'critique' ? [...p.issues] : [],
               metRequirementIds: p.kind === 'critique' ? [...(p.metRequirementIds ?? [])] : [],
               unmetRequirementIds: p.kind === 'critique' ? [...(p.unmetRequirementIds ?? [])] : [],
