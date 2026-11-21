@@ -6,9 +6,9 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from './methodLocalCatalog';
 
-// The ordered CLI pool changes scheduling around the same pixel operations and evidence checks.
-// Only these exact source revisions retain the qualified hashes used by existing looks and run journals.
-const equivalentCliSources = new Map<string, { qualified: string; equivalent: string }>([
+// The CLI and detached Keep pools share the qualified pixel operations and evidence checks.
+// Only these exact source revisions retain the hashes used by existing looks and journals.
+const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
     equivalent: 'e020c98261f26134885cded643f642144a36f0a1961d71670be52631950eaebf',
@@ -17,15 +17,49 @@ const equivalentCliSources = new Map<string, { qualified: string; equivalent: st
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
     equivalent: '2fd442dd8be41aa6febae36f2476fae466bacc7fc5bc093622e0e66b272fff85',
   }],
+  ['src/lib/automation/project/jobs/database.ts', {
+    qualified: '5b3b1d59bae4409d38f90cf111d5af47d535b993f09542bb8816d5504d2df4cf',
+    equivalent: 'c55a398e05ea50b41ba95c3286d68c21a52fa33d4030b8c7ab77b06f8ae5b5b2',
+  }],
+  ['src/lib/automation/project/jobs/projectMethodKeep.ts', {
+    qualified: '4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132',
+    equivalent: 'a843ec8c8e4345cae7c8b39e24973a7471397fa11c567d3776bef5976bff1540',
+  }],
+  ['src/lib/automation/project/jobs/projectMethodResources.ts', {
+    qualified: 'b9cd5376dde80482f8f277c1d4e783004c95b43cd3d7ac0ee2d9116be79628c0',
+    equivalent: '8f564475bbf902a9fd3b372adc833e88094ca99e00fe25e7137e8309a20c981f',
+  }],
+  ['src/lib/automation/project/jobs/projectMethodSourceReader.ts', {
+    qualified: '0597e97fd7997ed7fca18bdfabf23056da4a46036572deca448efa65e78d6984',
+    equivalent: '84f91eed320ad5f7ed4152d566849bc67f5f0472635f281a2fff331b88d4c734',
+  }],
+  ['src/lib/automation/project/jobs/projectMethodStorage.ts', {
+    qualified: '4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d',
+    equivalent: 'b1be7467c2a8b039c2f92f3162236c1aecffc7743eefcb8687ff068dec835e41',
+  }],
+  ['src/lib/library/projectDocuments.ts', {
+    qualified: '4f1583a338514c9261022c42f66853117bf65c9c6be486bc55f65dc62e90e1b4',
+    equivalent: 'fd587d6f3854b8fd92f9e4750414664062610755984b6608ce6388e3c14d5a97',
+  }],
 ]);
+
+const additionalPinnedSources = [
+  ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
+  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '0af62ed316c56a73be4332b12d9220faea609a65a411b11027a8f89545051f9b'],
+  ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '0af72f27eedd537e3b81889c83dec9f246503d2c8275ec48698d411fd1bf8222'],
+  ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', 'd2e34743a5eee127b01786a14b3a082a6aef34514fe71f28773ae70e8adb5c2a'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '4f8149960c19b7a07607239fbaa80b721f60b3c39b0fcd82ae09e6ecad569898'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '5e0173148bdab2541f242d13730e288b46b712dddd582e86b75b5ed1c5cbfef0'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'cc0480730653a7720f9ee90e4509a277ee07a68d1ee76fd31d55db843d0e364b'],
+] as const;
 const digestFile = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
 
 describe('installed local helper and check identities', () => {
   it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
-    await expect(digestFile('scripts/catalogue/methodBatch.ts')).resolves.toBe('9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86');
+    for (const [file, digest] of additionalPinnedSources) expect(await digestFile(file), file).toBe(digest);
     const files = await Promise.all(LOCAL_METHOD_IMPLEMENTATION_FILES.map(async file => {
       const actual = await digestFile(file);
-      const compatible = equivalentCliSources.get(file);
+      const compatible = equivalentSourceRevisions.get(file);
       return [file, compatible?.equivalent === actual ? compatible.qualified : actual];
     }));
     const canonical = canonicalStableJson(files, { maxDepth: 4, maxNodes: 1000, maxStringCodeUnits: 30000, maxUtf8Bytes: 40000 });
