@@ -832,7 +832,8 @@ class RecolorToTarget(unittest.TestCase):
         panel[10:-10, 10:-10] = True
         yy, xx = np.mgrid[:height, :width]
         alpha = np.zeros((height, width))
-        for center in (44, 106, 168):
+        centers = (44, 106, 168)
+        for center in centers:
             for dy in np.arange(0.0625, 1, 0.125):
                 for dx in np.arange(0.0625, 1, 0.125):
                     y = yy + dy - 70
@@ -851,7 +852,12 @@ class RecolorToTarget(unittest.TestCase):
             image[panel, :3] = np.rint(255 * rgb[panel]).astype(np.uint8)
             return image
 
-        source, expected = composite((207, 177, 141)), composite(target)
+        paint = (207, 177, 141)
+        source, expected = composite(paint), composite(target)
+        # A thin dark source fringe three rows from the metal can turn into a detached dark stripe
+        # when recoloured as ordinary paint. The rim should transition to the surrounding blue.
+        fringe = (yy == 96) & np.logical_or.reduce([abs(xx - center) < 6 for center in centers])
+        source[fringe, :3] = np.rint(255 * encode(0.45 * linear(paint))).astype(np.uint8)
         result = recolor(source, panel, target, texture=0)
         out = result["pixels"]
         mixed = (alpha > 0) & (alpha < 1)
@@ -861,6 +867,7 @@ class RecolorToTarget(unittest.TestCase):
         np.testing.assert_array_equal(out[alpha == 1], expected[alpha == 1])
         paint_ring = ndi.binary_dilation(alpha > 0, iterations=2) & (alpha == 0)
         np.testing.assert_array_equal(out[paint_ring], expected[paint_ring])
+        np.testing.assert_array_equal(out[fringe], expected[fringe])
 
     def test_real_t11_and_t12_lockers_auto_protect_all_handles_and_number_plates(self):
         root = "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers"

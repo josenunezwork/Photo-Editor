@@ -1157,17 +1157,19 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             hardware_edge = hardware_reach[y0:y1, x0:x1][ys, xs]
             if explicit_keep is not None:
                 hardware_edge &= explicit_keep[y0:y1, x0:x1][ys, xs] == 0
-            hardware_edge &= (surface_cover >= _rct_MIN_COVER) & (kept_cover > 1e-6)
+            hardware_edge &= surface_cover >= _rct_MIN_COVER
             coverage = _rct_np.zeros(ys.size, _rct_np.float32)
-            metal_low = kept_mean @ _rct_LUMA
-            metal_high = metal_low.copy()
+            metal_y = kept_mean @ _rct_LUMA
+            metal_low = _rct_np.where(kept_cover > 1e-6, metal_y, 1.0)
+            metal_high = _rct_np.where(kept_cover > 1e-6, metal_y, 0.0)
             if hardware_edge.any():
                 hy, hx = ys[hardware_edge], xs[hardware_edge]
                 coverage[hardware_edge] = _rct_hardware_coverage(rgb_crop, hardware, ring, hy, hx, surface_mean[hardware_edge])
                 core = hardware & ~ring & visible[y0:y1, x0:x1]
                 luminance = _rct_Y(rgb_crop)
                 size = 2 * (_rct_HARDWARE_OUT + 1) + 1
-                # A mean across the rim can average a real dark bevel together with a specular highlight.
+                # Read the core even where the shorter kept-colour window cannot reach it. Its range
+                # also preserves a real dark bevel beside a specular highlight.
                 metal_low[hardware_edge] = _rct_np.minimum(metal_low[hardware_edge], _rct_ndi.minimum_filter(_rct_np.where(core, luminance, 1.0), size=size)[hy, hx])
                 metal_high[hardware_edge] = _rct_np.maximum(metal_high[hardware_edge], _rct_ndi.maximum_filter(_rct_np.where(core, luminance, 0.0), size=size)[hy, hx])
                 del core, luminance
