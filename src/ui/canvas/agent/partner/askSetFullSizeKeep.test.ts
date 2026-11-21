@@ -119,6 +119,26 @@ describe('square catalogue publication', () => {
     expect(uploads[1]!.pixels).toEqual(uploads[0]!.pixels);
   });
 
+  it('uses the requested pixel grid through inspection, full-size Keep and exact Undo', async () => {
+    const { document, renderer, cutout, data, uploads } = setup();
+    const request = { label: 'Exact catalogue size', operations: [],
+      backgroundFill: { ...white, frameToShorterSide: true, frameSize: { width: 1000, height: 1000 } }, cutout };
+    const original = data.slice();
+    const { renderAskSetInspectionPair } = await import('./askSetFullSizeKeep');
+    const pair = await renderAskSetInspectionPair(renderer, document, request);
+    expect([pair.width, pair.height]).toEqual([1000, 1000]);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, request);
+    expect(after).toMatchObject({ width: 1000, height: 1000 });
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]?.pixels.slice(0, 4)).toEqual(new Uint8Array([255, 255, 255, 255]));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(data).toEqual(original);
+  });
+
   it('keeps the framed subject correction as a masked adjustment above the replacement backdrop', async () => {
     const { document, renderer, cutout, uploadMaskDataTopDown } = setup();
     const after = await applyAskSetFullSizeToActiveDocument(renderer, {

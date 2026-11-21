@@ -19,6 +19,14 @@ function uniformStats(rgb: readonly [number, number, number], highlightRgb?: rea
 }
 
 describe('setRequestCompiler', () => {
+  it('routes an explicit open-tab header, white background, and exact dimensions as one local set', () => {
+    expect(readAskSetRequest('Do this to all open photos: white background, 1000×1000', {
+      hasOpenDocument: true, availableSetCount: 2,
+    })).toMatchObject({
+      scope: 'tabs', backgroundFill: { rgb: [255, 255, 255], frameSubject: true, frameSize: { width: 1000, height: 1000 } },
+      engineStepWords: null,
+    });
+  });
   it('compiles all canonical whole-set prompts and leaves single-photo requests to the single-photo compiler', () => {
     const consistent = readAskSetRequest('make all of these consistent: white background, same brightness', {
       hasOpenDocument: true,

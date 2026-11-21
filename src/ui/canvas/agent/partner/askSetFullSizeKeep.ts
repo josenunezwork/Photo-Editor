@@ -165,7 +165,7 @@ async function computeFullSizeBackgroundFillRgba(
     : null;
 
   return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
-    fill: bgFill, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
+    fill: bgFill, targetSize: bgFill.frameSize, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
     matteConfidence: cutout.matteConfidence, sweep, toneLuts, sourceAlphaCutout: cutout.sourceAlphaCutout,
     backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
 }
