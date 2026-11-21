@@ -20,12 +20,15 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
   listItems: readItems,
   readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
 } }));
-// The real Undo All loop runs; only the per-photo Undo beneath it is replaced.
+// Exercise the real bulk loop and its settlement boundary with controllable per-photo work.
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>(),
-  keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+  keepProjectMethodResults: keep,
+  undoProjectMethodResult: undo,
   createProjectMethodUndo: (id: string, given: unknown) => (ordinal: number) => undo(id, ordinal, given),
-  reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
+  reconcileProjectMethodKeep: vi.fn(),
+  reconcileProjectMethodUndo: vi.fn(),
+}));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, withBulkProjectMethodKeepPorts: (_: unknown, run: (given: unknown) => unknown) => run(ports), projectMethodRekeepCardState: ports.rekeepCardState }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
@@ -118,6 +121,7 @@ it('shows Undo progress before settlement and moves rows to Undone after the bat
   }
   await screen.findByText(COPY.undoAllSummary(4, 0));
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
+  expect(card('Photo a').getByText(COPY.undone)).toBeTruthy();
   expect(readItems).toHaveBeenCalledTimes(reads + 1);
 });
 
