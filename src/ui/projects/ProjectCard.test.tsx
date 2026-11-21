@@ -270,7 +270,7 @@ describe('ProjectCard waiting status', () => {
   it('surfaces newly dropped photos on the card ahead of lingering checks', async () => {
     vi.stubGlobal('crypto', webcrypto);
     localStorage.clear();
-    const docs = [photo(0), photo(1), photo(2)];
+    const docs = [photo(0), { ...photo(1), addedAt: 3 }, { ...photo(2), addedAt: 4 }];
     const job = {
       id: 'job-checks', status: 'succeeded', createdAt: 2, updatedAt: 2,
       plan: {

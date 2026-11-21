@@ -18,10 +18,12 @@ export const PROJECT_CARD_COPY = {
   newPhotos: (count: number, name?: string) => name
     ? `${countNoun(count, 'new photo')} ${count === 1 ? 'doesn’t' : 'don’t'} have “${name}” yet`
     : `${countNoun(count, 'new photo')} without a saved look`,
+  photosWaitingForLook: (count: number, name?: string) =>
+    `${countNoun(count, 'photo')} waiting to try ${name ? `“${name}”` : 'a saved look'}`,
   reviewWaiting: 'Review',
   viewWaiting: 'View',
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
-  dismissNewPhotos: 'Dismiss new photos reminder',
+  dismissNewPhotos: 'Dismiss photo reminder',
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',

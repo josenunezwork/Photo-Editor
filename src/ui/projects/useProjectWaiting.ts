@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { automationJobsDatabase, type AutomationJobItemsResult } from '@/lib/automation/project/jobs/database';
-import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectMethodArrivalPhotoIds, readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { readProjectLookLabels, type ProjectLookLabel } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -137,9 +137,10 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       });
       const { look, photoIds: rawPhotoIds } = projectNewLookPhotos(looks, coverage);
       const refsById = new Map(project.documents.map(ref => [ref.id, ref] as const));
-      const photoIds = replacedOnlyMode
-        ? rawPhotoIds.filter(id => photoReplacementEpoch(refsById.get(id)) > 0)
-        : rawPhotoIds;
+      const arrivals = projectMethodArrivalPhotoIds(project.documents, jobs, look?.methodId);
+      const arrivalIds = rawPhotoIds.filter(id => arrivals.has(id)
+        && (!replacedOnlyMode || photoReplacementEpoch(refsById.get(id)) > 0));
+      const photoIds = arrivalIds.length > 0 || replacedOnlyMode ? arrivalIds : rawPhotoIds;
       if (!current) return;
       if (!photoIds.length) { setNewPhotos(undefined); return; }
       const heads = new Map(project.documents.map(ref => [ref.id, [
@@ -150,7 +151,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
         photoReplacementEpoch(ref),
       ]]));
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
-      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: { label: COPY.newPhotos(photoIds.length, look?.name),
+      const label = arrivalIds.length ? COPY.newPhotos(photoIds.length, look?.name) : COPY.photosWaitingForLook(photoIds.length, look?.name);
+      if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: { label,
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature } } });
     })().catch(() => { if (current) setNewPhotos(undefined); });
     return () => { current = false; };

@@ -13,7 +13,7 @@ const listItems = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listItems } }));
 
 const project: LibraryProject = { id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
-  documents: ['old', 'fresh', 'fresh-2'].map((id) => ({ id, title: id, width: 10, height: 10, thumbnail: null, addedAt: 1,
+  documents: ['old', 'fresh', 'fresh-2'].map((id) => ({ id, title: id, width: 10, height: 10, thumbnail: null, addedAt: id === 'old' ? 1 : 3,
     layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id } })) };
 const looks = [{ methodId: 'white', name: 'White Catalogue', stale: false }];
 const lookApplication = { id: 'first', status: 'succeeded', createdAt: 2, updatedAt: 2, plan: { kind: 'project-method-v1',
@@ -72,13 +72,13 @@ it('uses the same review destination and follows Keep and Undo without using the
   expect(container.querySelectorAll('[data-project-waiting]')).toHaveLength(1);
 });
 
-it('surfaces newly dropped photos beside lingering checks and falls back cleanly after Dismiss across remounts', async () => {
+it('surfaces only the five arrivals beside earlier checks and leaves review reachable after Dismiss', async () => {
   const checkedIds = Array.from({ length: 16 }, (_, index) => `check-${index}`);
   const freshIds = Array.from({ length: 5 }, (_, index) => `fresh-${index}`);
   const catalogue: LibraryProject = {
     id: 'catalogue-live', name: 'Catalogue', createdAt: 1, updatedAt: 1,
-    documents: [...checkedIds, ...freshIds].map(id => ({
-      id, title: `${id}.jpg`, width: 1000, height: 1000, thumbnail: null, addedAt: 1,
+    documents: [...checkedIds, 'outside-1', 'outside-2', ...freshIds].map(id => ({
+      id, title: `${id}.jpg`, width: 1000, height: 1000, thumbnail: null, addedAt: freshIds.includes(id) ? 3 : 1,
       layerCount: 1, source: { kind: 'snapshot', tileDocumentId: id },
     })),
   };
@@ -123,6 +123,15 @@ it('surfaces newly dropped photos beside lingering checks and falls back cleanly
   render(<LiveNotice onOpen={onOpen} />);
   expect(await screen.findByRole('group', { name: COPY.checks(16) })).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.applyToPhotos(5) })).toBeNull();
+});
+
+it('offers first-run originals as waiting to try the look', async () => {
+  const onOpen = vi.fn();
+  render(<Notice inputs={{ looks }} onOpen={onOpen} />);
+  const notice = await screen.findByRole('group', { name: COPY.photosWaitingForLook(3, looks[0].name) });
+  expect(screen.queryByRole('group', { name: COPY.newPhotos(3, looks[0].name) })).toBeNull();
+  fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(3) }));
+  expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: project.documents.map(ref => ref.id) } });
 });
 
 it('opens a confirmation for exactly the uncovered photos and remembers when their reminder was dismissed', async () => {
@@ -240,7 +249,7 @@ it('offers the saved look again when a previously kept photo gets a replaced hea
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
 });
 
-it('drops a ready waiting prompt and re-offers the saved look as new when an unkept photo is edited', async () => {
+it('drops a ready waiting prompt and re-offers the saved look when an unkept photo is edited', async () => {
   const singleProject: LibraryProject = {
     id: 'catalogue', name: 'Catalogue', createdAt: 1, updatedAt: 1,
     documents: [{ id: 'sku-1', title: 'sku-1', width: 320, height: 320, thumbnail: null, addedAt: 1,
@@ -281,7 +290,7 @@ it('drops a ready waiting prompt and re-offers the saved look as new when an unk
     }],
   };
   rerender(<DynamicNotice current={edited} onOpen={onOpen} />);
-  const notice = await screen.findByRole('group', { name: COPY.newPhotos(1, looks[0].name) });
+  const notice = await screen.findByRole('group', { name: COPY.photosWaitingForLook(1, looks[0].name) });
   expect(screen.queryByRole('group', { name: COPY.ready(1) })).toBeNull();
   fireEvent.click(within(notice).getByRole('button', { name: COPY.applyToPhotos(1) }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: null, newPhotos: { methodId: 'white', photoIds: ['sku-1'] } });
