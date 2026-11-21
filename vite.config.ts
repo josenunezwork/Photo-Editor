@@ -1126,7 +1126,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodReviewRasters.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPrepareItem.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCandidate.ts' },
-  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodExecutor.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeep.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodLibrary.ts' },
@@ -1153,6 +1152,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
+  // Both execution and Review read these messages during initialization, even when opened in either order.
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
+  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStaleResult.ts' },
   // Pure source-digest manifest read by `methodLocalCompatibility.ts` to verify capability runtime freshness without loading the sandbox.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },
   // Carries runtime limits the pixel workers read (logo size bounds, keep-size fill): worker-safe, never beside the recipe parser.

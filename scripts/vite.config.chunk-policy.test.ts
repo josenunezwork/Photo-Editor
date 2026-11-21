@@ -383,6 +383,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method-catalog');
       }
+      for (const file of ['projectMethodCopy', 'projectMethodStaleResult']) {
+        expect(manualChunkForPinnedSource(`/project/src/lib/automation/project/jobs/${file}.ts`, mode))
+          .toBe('project-method-catalog');
+      }
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts', mode))
         .toBe('project-method-catalog');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodCapabilitySessions.ts', mode))
