@@ -274,6 +274,72 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('never registers an area after its request loses ownership during digest verification', async () => {
+    const width = 64, height = 64;
+    const { port } = createTestHost(width, height, makeRichPhoto(width, height));
+    const capture = await port.capture(new AbortController().signal, { selection: 'ignore' });
+    expect(capture).not.toBeNull();
+    const mask = new Uint8Array(width * height);
+    mask.fill(255, 0, width);
+    const region = await createCanonicalApprovedRegion(mask, width, height);
+    let current = true;
+    const registration = port.registerCanonicalRegion!({ binding: capture!.binding, region, isCurrent: () => current });
+    current = false;
+    expect(await registration).toBeNull();
+    expect(await port.registerCanonicalRegion!({ binding: capture!.binding, region })).toMatch(/^canonical-region-1-/);
+  });
+
+  it.each([
+    { mode: 'cropped', width: 240, height: 180, areaEdit: true },
+    { mode: 'scaled', width: 1800, height: 1200, areaEdit: false },
+  ])('keeps a $mode working-mask exclusion protected at document resolution', async ({ width, height, areaEdit }) => {
+    const { port, layerBuffers } = createTestHost(width, height, makeRichPhoto(width, height));
+    const left = Math.floor(width / 3), right = Math.floor(width * 2 / 3);
+    const top = Math.floor(height / 3), bottom = Math.floor(height * 2 / 3);
+    const data = new Float32Array(width * height);
+    for (let y = top; y < bottom; y += 1) data.fill(1, y * width + left, y * width + right);
+    const state = useEditorStore.getState();
+    state.setDocument({ ...state.document!, selection: {
+      id: 'protected-working-area', width, height, data, feather: 0,
+      bounds: { x: left, y: top, w: right - left, h: bottom - top },
+    } });
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal, {
+      selection: 'editable', areaEdit,
+      providerTarget: { provider: 'gemini', executionRevision: 'gemini-image-jpeg-v4' },
+    }))!;
+    expect(areaEdit ? capture.areaEdit?.cropped : capture.scaledPhoto?.downscaled).toBe(true);
+    const requestWidth = capture.asset.width, requestHeight = capture.asset.height;
+    const workingMask = new Uint8Array(requestWidth * requestHeight);
+    const halfway = Math.floor(requestWidth / 2);
+    for (let y = 0; y < requestHeight; y += 1) workingMask.fill(255, y * requestWidth, y * requestWidth + halfway);
+    const region = await createCanonicalApprovedRegion(workingMask, requestWidth, requestHeight);
+    const key = await port.registerCanonicalRegion!({ binding: capture.binding, region, workingCoordinates: true });
+    expect(key).toBeTruthy();
+
+    const edited = decodeGeneralImagePixels(capture.asset)!.slice();
+    for (let i = 0; i < edited.length; i += 4) edited[i] = 255 - edited[i]!;
+    const pixels = encodeGeneralImagePixels(requestWidth, requestHeight, edited)!;
+    const kept = await port.publish({ binding: capture.binding, pixels, name: 'Protected sample', form: 'replacement', areaEdit: true, canonicalRegionKey: key, signal });
+    expect(kept.status).toBe('published');
+    if (kept.status !== 'published') return;
+    expect(kept.pixelLockVerdict?.outsideChangedPixels).toBe(0);
+    const bounds = capture.areaEdit?.cropRect ?? { x: 0, width };
+    const layer = layerBuffers.get(kept.layerId)!;
+    let editedPixels = 0, protectedPixels = 0;
+    for (let y = 0; y < layer.height; y += 1) {
+      for (let x = 0; x < layer.width; x += 1) {
+        if (layer.data[(y * layer.width + x) * 4 + 3] === 0) continue;
+        editedPixels += 1;
+        const documentX = x + layer.offset.x, documentY = y + layer.offset.y;
+        const workingX = Math.floor((documentX - bounds.x + 0.5) * requestWidth / bounds.width);
+        if (workingX >= halfway || data[documentY * width + documentX] === 0) protectedPixels += 1;
+      }
+    }
+    expect(editedPixels).toBeGreaterThan(0);
+    expect(protectedPixels).toBe(0);
+  });
+
   it('strength-adjusted and follow-up Keep on a 4000x3000 -> 1194x896 photo inherit canonicalRegionKey and change 0 pixels outside the original 4000x3000 area', async () => {
     const docW = 4000;
     const docH = 3000;

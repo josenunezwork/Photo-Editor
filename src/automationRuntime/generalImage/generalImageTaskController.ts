@@ -3020,6 +3020,7 @@ export function createGeneralImageTaskController(
     }
     const measurement = native?.measurement ?? measured.measurement;
     if (measurement === null) return null;
+    const hardPassed = measurement.maxOutsideMaskDelta === 0 || batchCurrent === undefined && measurement.maxOutsideMaskDelta === null;
     const verifiedFacts = measured.verifiedFacts;
     const lockMask = comparison ? comparison.mask : mask;
     const effectiveMaskForRegion = followupPermission === undefined ? lockMask : followupPermission;
@@ -3050,7 +3051,8 @@ export function createGeneralImageTaskController(
       const inheritedKey = stagedCanonicalKey ?? parentCandidate?.canonicalRegionKey ?? input?.canonicalRegionKey ?? null;
       resolvedCanonicalRegionKey = inheritedKey;
       if (
-        stagedCanonicalKey === null
+        (batchCurrent === undefined || hardPassed)
+        && stagedCanonicalKey === null
         && effectiveMaskForRegion !== null
         && input?.binding
         && canvas.registerCanonicalRegion
@@ -3058,7 +3060,7 @@ export function createGeneralImageTaskController(
       ) {
         const canonicalDimsDiffer = input.canonicalRegion != null
           && (input.canonicalRegion.width !== effectiveMaskForRegion.width || input.canonicalRegion.height !== effectiveMaskForRegion.height);
-        if (!canonicalDimsDiffer) {
+        if (batchCurrent || !canonicalDimsDiffer) {
           const maskBytes = decodeGeneralImagePixels(effectiveMaskForRegion);
           if (maskBytes) {
             const region = await createCanonicalApprovedRegion(maskBytes, effectiveMaskForRegion.width, effectiveMaskForRegion.height);
@@ -3068,7 +3070,9 @@ export function createGeneralImageTaskController(
               region,
               baseRegionKey: inheritedKey,
               origin: candidateAreaOrigin,
+              ...(batchCurrent ? { workingCoordinates: true, isCurrent: batchCurrent } : {}),
             });
+            if (batchCurrent && registered === null) return null;
             if (registered !== null) resolvedCanonicalRegionKey = registered;
           }
         }
@@ -3090,7 +3094,6 @@ export function createGeneralImageTaskController(
     }
     routingReason = 'routine';
     placeholderRequirement = false;
-    const hardPassed = measurement.maxOutsideMaskDelta === 0 || batchCurrent === undefined && measurement.maxOutsideMaskDelta === null;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels: detached, summary: result.report.summary, measurement, ...(verifiedFacts ? { verifiedFacts } : {}), ...(pixelLock ? { pixelLock } : {}), ...(editScope ? { editScope } : {}), ...(isAreaEdit ? { areaEdit: true, canonicalRegionKey: resolvedCanonicalRegionKey, areaOrigin: candidateAreaOrigin } : {}),
       hardChecks: hardPassed ? 'passed' : 'failed',

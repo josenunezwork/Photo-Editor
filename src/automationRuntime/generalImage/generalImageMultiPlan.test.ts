@@ -16,6 +16,7 @@ import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from '@/lib/automation/gener
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
+import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageExperimentOutcome, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageTaskInput, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -1135,12 +1136,20 @@ describe('generalImage multi-plan hard-task controller flow', () => {
       imageEdit: vi.fn(),
       cancel: vi.fn(async () => undefined),
     };
-    const controller = makeController(worker, makeCanvas(source, mask));
-    await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask));
+    const registerCanonicalRegion = vi.fn(async () => 'protected-region');
+    const controller = makeController(worker, { ...makeCanvas(source, mask), registerCanonicalRegion });
+    const canonicalRegion = await createCanonicalApprovedRegion(new Uint8Array(16 * 16).fill(255, 0, 128), 16, 16);
+    await controller.start({
+      ...makeTaskInput('Make what you see through the locker glass look real.', source, mask),
+      canonicalRegionKey: 'original-region', canonicalRegion,
+    });
     expect(controller.getSnapshot()).toMatchObject({
       selectedCandidateId: 'candidate-2',
-      candidates: [{ hardChecks: 'failed', review: 'rejected' }, { hardChecks: 'passed', review: 'accepted' }],
+      candidates: [{ hardChecks: 'failed', review: 'rejected' }, { hardChecks: 'passed', review: 'accepted', canonicalRegionKey: 'protected-region' }],
     });
+    expect(registerCanonicalRegion).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      baseRegionKey: 'original-region', workingCoordinates: true, isCurrent: expect.any(Function),
+    }));
     expect(pixelsModule.decodeGeneralImagePixels(controller.followupMask!()!)![3]).toBe(0);
     expect(pixelsModule.decodeGeneralImagePixels(mask)![3]).toBe(255);
     controller.dispose();
