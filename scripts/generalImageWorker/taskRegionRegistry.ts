@@ -255,6 +255,14 @@ export class GeneralImageTaskRegionRegistry {
 
   reference(id: string,input?:WorkingInputAcceptedRasterWitness): GeneralImageRegionReference | null { return this.region(id,input)?.reference ?? null; }
 
+  /** Select only measured text detections on the original. Derived edit regions can include unrelated structure. */
+  overlayTextFootprint(): Uint8Array | null {
+    const detected = [...this.regions.values()].reverse().find(({ reference }) =>
+      reference.provenance === 'model' && reference.alreadyGrown && !reference.unreliable
+      && reference.sourceSha256 === this.sourceSha256 && reference.coverage < 0.35);
+    return detected ? this.getEffectiveMask(detected.reference.id) : null;
+  }
+
   /** Measurements follow the same live input gate as raw masks; cached observations retain no pixels. */
   coverageObservation(id: string, input?: WorkingInputAcceptedRasterWitness): GeneralImageRegionCoverageObservation | null {
     const region = this.region(id, input);

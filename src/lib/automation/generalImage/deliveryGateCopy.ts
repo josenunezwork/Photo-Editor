@@ -18,3 +18,5 @@ export function generalImageDeliveryGateNoteCopy(note: string): string {
   const capitalized = trimmed[0]!.toUpperCase() + trimmed.slice(1);
   return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
 }
+
+export const GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED = 'The edit changed original details such as seams, hardware, or labels.';

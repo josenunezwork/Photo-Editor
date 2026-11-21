@@ -131,7 +131,8 @@ describe('intent-split planner and critic guidance', () => {
 
     // Erase/reconstruct forbids preserving the marks being erased.
     expect(erase.turnGuidance).toContain('Intent: erase and reconstruct.');
-    expect(erase.turnGuidance).toContain('Do NOT tell the image model to preserve marks, lettering, logos');
+    expect(erase.turnGuidance).toContain('Describe the unmarked surface that replaces the overlay.');
+    expect(erase.turnGuidance).toContain("Keep the product's own surface and lettering intact");
     expect(erase.turnGuidance).not.toContain('explicitly preserve relevant internal landmarks and structure');
 
     expect(glass.turnGuidance).toContain('Intent: composite and glass realism.');

@@ -64,6 +64,11 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_SERVICE_FAILU
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import { verifyWorkerQualityReview, verifyWorkerQualitySourcePreviews, getVerifiedContinuationReview, copyVerifiedContinuationReview, bindVerifiedOverlayPlateReview, type RegisteredOutputOverlayPlates } from './workingInputReview';
+import { extractChromaStrokeMask, growTextOverlayMask, inferRequestedTextBadgeColour, overlayStrokeFootprint, type ChromaStrokeResult, type TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+export { extractChromaStrokeMask, inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+export type { TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+import { paidOverlayMask, paidOverlayStructurePasses } from './overlayPaidMask';
+import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
 import { findDisallowedPostEditUnmixCall } from '@/lib/automation/generalImage/overlayTextGuard';
 import { appendOverlayPlateSummary, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
@@ -107,7 +112,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
-import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
+import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
@@ -235,7 +240,6 @@ async function readBody(request: IncomingMessage, maximum: number, signal: Abort
   } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
 }
 
-export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
 
 export interface ParsedTextBadgePrompt {
   readonly colour: TextBadgeColour | null;
@@ -256,46 +260,6 @@ const COLOUR_ADJECTIVE_PATTERNS: readonly (readonly [TextBadgeColour, RegExp])[]
   ['orange', /\b(orange)\b/i],
   ['purple', /\b(purple|violet|magenta|pink)\b/i],
 ];
-const COLOUR_ADJECTIVE_SOURCE: readonly (readonly [TextBadgeColour, string])[] = [
-  ['red', '(?:red|crimson|scarlet|salmon|coral)'],
-  ['green', '(?:green|emerald|lime)'],
-  ['blue', '(?:blue|navy|cyan|azure)'],
-  ['yellow', '(?:yellow|gold|golden|amber)'],
-  ['orange', '(?:orange)'],
-  ['purple', '(?:purple|violet|magenta|pink)'],
-];
-const TEXT_NOUN_SOURCE = '(?:text|lettering|promo\\w*|words?|letters?|watermark|overlay|label|stamp|caption)';
-const BADGE_NOUN_SOURCE = '(?:badge|sticker|seal|logo|emblem)';
-
-/** Infers a named text/badge colour from the person's request when the planner omits the colour adjective in a SAM prompt. */
-export function inferRequestedTextBadgeColour(
-  texts: readonly (string | null | undefined)[],
-  intent: Pick<ParsedTextBadgePrompt, 'isText' | 'isBadge'>,
-): TextBadgeColour | null {
-  const nounParts: string[] = [];
-  if (intent.isText) nounParts.push(TEXT_NOUN_SOURCE);
-  if (intent.isBadge) nounParts.push(BADGE_NOUN_SOURCE);
-  if (nounParts.length === 0) return null;
-  const nounPattern = `(?:${nounParts.join('|')})`;
-  for (const raw of texts) {
-    if (typeof raw !== 'string' || raw.trim().length === 0) continue;
-    for (const [colour, adj] of COLOUR_ADJECTIVE_SOURCE) {
-      const pattern = new RegExp(`\\b${adj}\\b(?:\\s+(?!on\\b|of\\b|from\\b|in\\b|over\\b)[\\w'-]+){0,3}\\s+\\b${nounPattern}\\b`, 'i');
-      if (pattern.test(raw)) return colour;
-    }
-  }
-  return null;
-}
-
-const SRGB_TO_LINEAR_LUT = (() => {
-  const lut = new Float32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    const c = i / 255;
-    lut[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }
-  return lut;
-})();
-
 /** Parses a SAM text prompt for promotional text, lettering, badges, stickers, or seals while keeping hardware prompts untouched. */
 export function parseTextOrBadgePrompt(rawText: string): ParsedTextBadgePrompt | null {
   const trimmed = rawText.trim();
@@ -321,195 +285,6 @@ export function parseTextOrBadgePrompt(rawText: string): ParsedTextBadgePrompt |
   if (/\bcabinet/i.test(trimmed)) explicitHosts.push('cabinet');
   const hostHints = explicitHosts.length > 0 ? explicitHosts : (isBadge ? ['locker', 'mailbox'] : ['mailbox', 'locker']);
   return { colour, plainNoun, isText, isBadge, isPromo, hostHints };
-}
-
-function labF(t: number): number {
-  return t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116;
-}
-
-function matchesChromaColour(L: number, a: number, b: number, colour: TextBadgeColour, strict: boolean): boolean {
-  switch (colour) {
-    case 'red':
-      return strict
-        ? a > 24 && b > -8 && L > 15 && L < 92
-        : a > 14 && b > -10 && L > 12 && L < 95;
-    case 'green':
-      return strict
-        ? a < -20 && L > 15 && L < 92
-        : a < -12 && L > 12 && L < 95;
-    case 'blue':
-      return strict
-        ? b < -22 && L > 12 && L < 92
-        : b < -14 && L > 10 && L < 95;
-    case 'yellow':
-      return strict
-        ? b > 28 && a > -16 && a < 28 && L > 35 && L < 96
-        : b > 18 && a > -18 && a < 30 && L > 30 && L < 97;
-    case 'orange':
-      return strict
-        ? a > 16 && b > 24 && L > 25 && L < 92
-        : a > 10 && b > 16 && L > 20 && L < 95;
-    case 'purple':
-      return strict
-        ? a > 20 && b < -10 && L > 15 && L < 92
-        : a > 12 && b < -6 && L > 12 && L < 95;
-  }
-}
-
-export interface ChromaStrokeResult {
-  readonly alpha: Uint8Array;
-  readonly componentCount: number;
-  readonly pixelCount: number;
-}
-
-/**
- * Deterministic CIE Lab chroma/stroke mask for coloured promotional text or badges.
- * Uses hysteresis (strict seed core + relaxed antialiased fringe) so full strokes are captured without grabbing neutral product surfaces,
- * and chains components across the padded product bounds so overlays extending onto white margins stay intact.
- */
-export function extractChromaStrokeMask(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  colour: TextBadgeColour,
-  hostBounds?: Readonly<{ x: number; y: number; width: number; height: number }> | null,
-): ChromaStrokeResult | null {
-  const count = width * height;
-  if (width < 1 || height < 1 || rgba.length !== count * 4) return null;
-  const seed = new Uint8Array(count);
-  const fringe = new Uint8Array(count);
-  let totalSeed = 0;
-  for (let i = 0, off = 0; i < count; i += 1, off += 4) {
-    if (rgba[off + 3]! < 128) continue;
-    const r = SRGB_TO_LINEAR_LUT[rgba[off]!]!;
-    const g = SRGB_TO_LINEAR_LUT[rgba[off + 1]!]!;
-    const b = SRGB_TO_LINEAR_LUT[rgba[off + 2]!]!;
-    const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
-    const y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
-    const z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883;
-    const fx = labF(x);
-    const fy = labF(y);
-    const fz = labF(z);
-    const L = 116 * fy - 16;
-    const labA = 500 * (fx - fy);
-    const labB = 200 * (fy - fz);
-    if (matchesChromaColour(L, labA, labB, colour, false)) {
-      fringe[i] = 1;
-      if (matchesChromaColour(L, labA, labB, colour, true)) {
-        seed[i] = 1;
-        totalSeed += 1;
-      }
-    }
-  }
-  const minSeedPerComponent = count >= 40_000 ? 12 : 4;
-  if (totalSeed < minSeedPerComponent) return null;
-
-  interface ChromaComp {
-    readonly id: number;
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    seedCount: number;
-    area: number;
-  }
-  const labels = new Int32Array(count);
-  const stack = new Int32Array(count);
-  const comps: ChromaComp[] = [];
-  let nextId = 1;
-  for (let start = 0; start < count; start += 1) {
-    if (!fringe[start] || labels[start] !== 0) continue;
-    const id = nextId++;
-    let top = 0;
-    labels[start] = id;
-    stack[top++] = start;
-    let x0 = width;
-    let y0 = height;
-    let x1 = -1;
-    let y1 = -1;
-    let seedCount = 0;
-    let area = 0;
-    while (top > 0) {
-      const idx = stack[--top]!;
-      area += 1;
-      if (seed[idx]) seedCount += 1;
-      const px = idx % width;
-      const py = (idx - px) / width;
-      if (px < x0) x0 = px;
-      if (px > x1) x1 = px;
-      if (py < y0) y0 = py;
-      if (py > y1) y1 = py;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = py + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = px + dx;
-          if (nx < 0 || nx >= width) continue;
-          const next = ny * width + nx;
-          if (fringe[next] && labels[next] === 0) {
-            labels[next] = id;
-            stack[top++] = next;
-          }
-        }
-      }
-    }
-    if (seedCount >= minSeedPerComponent) {
-      comps.push({ id, x0, y0, x1, y1, seedCount, area });
-    }
-  }
-  if (comps.length === 0) return null;
-
-  // Reject a lone tiny hardware indicator dot (e.g. a small red lock dot on a 1000x1000 photo).
-  const survivingSeedTotal = comps.reduce((sum, item) => sum + item.seedCount, 0);
-  if (count >= 40_000 && comps.length === 1 && survivingSeedTotal < 250) return null;
-
-  let keptComps: ChromaComp[] = comps;
-  if (hostBounds) {
-    const pad = Math.max(16, Math.round(0.12 * Math.max(hostBounds.width, hostBounds.height)));
-    const hx0 = hostBounds.x - pad;
-    const hy0 = hostBounds.y - pad;
-    const hx1 = hostBounds.x + hostBounds.width + pad;
-    const hy1 = hostBounds.y + hostBounds.height + pad;
-    const kept = new Set<number>();
-    for (let i = 0; i < comps.length; i += 1) {
-      const c = comps[i]!;
-      if (c.x1 >= hx0 && c.x0 <= hx1 && c.y1 >= hy0 && c.y0 <= hy1) kept.add(i);
-    }
-    if (kept.size > 0) {
-      const chainGap = Math.max(48, Math.round(0.14 * Math.max(width, height)));
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (let i = 0; i < comps.length; i += 1) {
-          if (kept.has(i)) continue;
-          const a = comps[i]!;
-          for (const j of kept) {
-            const b = comps[j]!;
-            const gx = Math.max(0, Math.max(a.x0 - b.x1, b.x0 - a.x1));
-            const gy = Math.max(0, Math.max(a.y0 - b.y1, b.y0 - a.y1));
-            if (gx <= chainGap && gy <= chainGap) {
-              kept.add(i);
-              changed = true;
-              break;
-            }
-          }
-        }
-      }
-      keptComps = [...kept].map(i => comps[i]!);
-    }
-  }
-
-  const keptIds = new Set(keptComps.map(c => c.id));
-  const alpha = new Uint8Array(count);
-  let pixelCount = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (keptIds.has(labels[i]!)) {
-      alpha[i] = 255;
-      pixelCount += 1;
-    }
-  }
-  return pixelCount > 0 ? { alpha, componentCount: keptComps.length, pixelCount } : null;
 }
 
 /**
@@ -1528,16 +1303,23 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
 
           if (hasMask) {
+            // Neutral text keeps its detected contour for paid dispatch. The local-first route also needs
+            // the tight contour so its first experiment fits the same preservation boundary as the paid fallback.
+            const localOverlayFirst = imageServicePrefersLocalOverlay(grant.imageService)
+              && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? [])]);
+            const tight = !textBadgeIntent.isBadge && sourceRgba && (!textBadgeIntent.colour || localOverlayFirst)
+              ? overlayStrokeFootprint(sourceRgba, source.width, source.height, null, combined)
+              : null;
             const grown = textBadgeIntent.isBadge
               ? growBadgeOverlayMask(combined, sourceRgba, source.width, source.height)
-              : growTextOverlayMask(combined, sourceRgba, source.width, source.height, { isBadge: false });
+              : tight ?? growTextOverlayMask(combined, sourceRgba, source.width, source.height);
             const instances = Math.max(1, Math.min(128, combinedInstances));
             answers = [{
               alpha: grown.alpha,
               score: Math.max(0, Math.min(1, combinedScore || 0.85)),
               scoreKind: 'detector-confidence',
               detectionUnion: { basis: 'all-instances', instances, detectedCount: instances, inferredCount: 0 },
-              ...(!textBadgeIntent.isBadge && grown.radiusPx > 0 ? { alreadyGrown: true as const } : {}),
+              ...(!textBadgeIntent.isBadge && grown.radiusPx > 0 && (textBadgeIntent.colour !== null || tight !== null) ? { alreadyGrown: true as const } : {}),
             }];
             matchedCount = instances;
           } else {
@@ -2522,6 +2304,18 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         // Last-door edit-scope guarantee: judge scope by maskOrigin ('person' vs 'engine'), never inferring person-drawn
         // from mask presence; refuse unmasked or >= 90% engine-origin variants without a worker-held grant before any reservation.
         if (!isAdmittedImageEditScope({ taskId: generated.taskId, intentEpoch: generated.intentEpoch, hasEffectiveMask: effectiveVariantMask !== null, effectiveMaskIsWholePhotoEngineRegion: isWholePhotoEngineMask(effectiveVariantMask, variantMaskOrigin), hasWorkerWholePhotoGrant: hasValidWholePhotoGrant(generated.taskId, generated.intentEpoch, grant), editScope: generated.editScope })) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
+        const overlayTexts = [grant.workingContext?.goal ?? '', ...(grant.workingContext?.userDirections ?? []), ...generated.variants.map(variant => variant.prompt)];
+        const overlayEdit = isOverlayTextRemovalTask(overlayTexts);
+        if (overlayEdit) {
+          effectiveVariantMask = effectiveVariantMask && await runWorkerRaster(opSignal, () => paidOverlayMask(
+            regions.sourceAsset(), effectiveVariantMask!, overlayTexts, regions.overlayTextFootprint(),
+          ));
+          if (!effectiveVariantMask) {
+            send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'overlay-strokes-unavailable' }, origin);
+            return;
+          }
+        }
+        if (!current() || admittedRecord.revoked) { send(response,409,{code:'image-variants-unavailable'},origin); return; }
         const pins=working.reserveVariantOutputs(count);
         if(!pins){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const variantReservationIds = await paidCallRunner.reserveMany({ assignmentId: grant.assignmentId, taskId: generated.taskId, count, reservedMicrosPerCall: generated.maxCostMicrosPerCall });
@@ -2574,7 +2368,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
                 ? options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal, onPartial)
                 : options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal),
             } : {}),
-            prepareCandidate: (raw, signal) => runWorkerRaster(signal, () => clampVariantResult(raw)),
+            prepareCandidate: (raw, signal) => runWorkerRaster(signal, () => {
+              const candidate = clampVariantResult(raw);
+              if (overlayEdit && !paidOverlayStructurePasses(regions.sourceAsset(), candidate.pixels, overlayTexts, regions.overlayTextFootprint(), generated.mask)) {
+                throw new Error('Overlay structure changed');
+              }
+              return candidate;
+            }),
             ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}),
             acquireImage:signal=>scheduler.acquireImage(signal),
             verifyCurrent,
@@ -3541,12 +3341,34 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const dispatchPolicy=await routingPolicy(controller.signal);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
+      const overlayTexts = [grant.workingContext?.goal ?? '', ...(grant.workingContext?.userDirections ?? []), parsed.prompt];
+      const overlayEdit = isOverlayTextRemovalTask(overlayTexts);
+      // The working-input token binds the admitted scope. Narrow only the provider write mask, and keep
+      // the original authorization intact for descendant proof and later on-device repairs.
+      let writeMask = effectiveMask;
+      if (overlayEdit) {
+        const permission = effectiveMask;
+        writeMask = permission && await runWorkerRaster(controller.signal, () => paidOverlayMask(
+          registry.sourceAsset(), permission, overlayTexts, registry.overlayTextFootprint(),
+          currentPixels ? { pixels: currentPixels, findingScoped: parsed.repairInput?.footprint.kind === 'finding-scoped' } : undefined,
+        ));
+        if (!writeMask) {
+          if (child) child.finish();
+          send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'overlay-strokes-unavailable' }, origin);
+          return;
+        }
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch || (consumedInput && grant.working !== inputRegistry)) {
+          if (child) child.finish();
+          send(response, 409, { code: 'task-unavailable' }, origin);
+          return;
+        }
+      }
       const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
       const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
       const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
         ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
         : imageRequest.targetRects;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:effectiveMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...effectiveMask}:null};
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;
@@ -3567,8 +3389,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (grant.regionChain) grant.regionChain.targetRegionId = null;
       syncGrantCost(grant, parsed.taskId);
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const restoreMask=repairInput||parsed.singlePaneCrop?effectiveMask:(targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
-      const restoreSource=repairInput?{...parsed.source,...repairInput.pixels}:registry.sourceAsset();
+      const restoreMask=overlayEdit ? writeMask : repairInput || parsed.singlePaneCrop ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
+      const restoreSource=overlayEdit ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
       let ndjsonStarted = false;
       let nextPartialIndex = 0;
@@ -3593,7 +3415,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
         const partial = parseGeneralImagePartialPreview(rawPartial, { width: parsed.source.width, height: parsed.source.height });
         if (!partial || partial.index < nextPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) return;
-        const masked = effectiveMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...effectiveMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
+        const masked = writeMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...writeMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
         if (!masked || masked.kind !== 'candidate') return;
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
@@ -3742,10 +3564,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           sendImageOutcome(422, { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent', reason: 'boundary-spill-rejected', ...(observedReceipt ? { receipt: observedReceipt } : {}) });
           return;
         }
-        if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
-        if (child && (!child.current() || child.terminal || !await runWorkerRaster(controller.signal, () => child.candidate(result.pixels)) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
-          child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
-        }
         if (parsed.workingInput||parsed.repairInput) {
           try {
             const completedPolicy=await routingPolicy(controller.signal);
@@ -3758,8 +3576,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (
           !child
           && !method
-          && effectiveMask !== null
-          && isOverlayTextRemovalTask([grant.workingContext?.goal, ...(grant.workingContext?.userDirections ?? []), parsed.prompt])
+          && writeMask !== null
+          && overlayEdit
           && await options.runner.available()
           && beforeDeadline(grant)
           && liveGrant(parsed.taskId) === grant
@@ -3769,7 +3587,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             const checked = enforceEffectiveMask(
               { kind: 'candidate', pixels, report: { summary: '', measurements: {} } },
               restoreSource,
-              { id: 'mask', name: 'Mask', role: 'mask', ...effectiveMask },
+              { id: 'mask', name: 'Mask', role: 'mask', ...writeMask },
             );
             return checked?.kind === 'candidate' ? checked.pixels : null;
           };
@@ -3778,13 +3596,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             intentEpoch: parsed.intentEpoch,
             source: registry.sourceAsset(),
             editResult: finalResult.pixels,
-            mask: effectiveMask,
+            mask: writeMask,
             runner: options.runner,
             signal: controller.signal,
             restoreOutside: enforceOverlayMask,
           });
           if (plateRestore && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch) {
-            if (plateRestore.applied && (!currentPixels || verifyWorkingImagePreservation(parsed.source, currentPixels, plateRestore.pixels, parsed.mask, effectiveMask))) {
+            if (plateRestore.applied && (!currentPixels || verifyWorkingImagePreservation(parsed.source, currentPixels, plateRestore.pixels, parsed.mask, writeMask))) {
               finalResult = {
                 ...finalResult,
                 pixels: plateRestore.pixels,
@@ -3800,6 +3618,17 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             }
             overlayPlates = plateRestore.review;
           }
+        }
+        if (overlayEdit && !await runWorkerRaster(controller.signal, () => paidOverlayStructurePasses(
+          registry.sourceAsset(), finalResult.pixels, overlayTexts, registry.overlayTextFootprint(), parsed.mask,
+        ))) {
+          if (child) child.finish();
+          sendImageOutcome(422, { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent', reason: 'overlay-structure-changed' });
+          return;
+        }
+        if (child && result.costStatus === 'actual' && result.chargedMicros > ceiling) { sendImageOutcome(200, {...result,...(method?{method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest!}}:{})}); return; }
+        if (child && (!child.current() || child.terminal || !await runWorkerRaster(controller.signal, () => child.candidate(finalResult.pixels)) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
+          child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
         }
         const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
         const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:finalResult.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask,...(overlayPlates?{overlayPlates}:{})},controller.signal):null;

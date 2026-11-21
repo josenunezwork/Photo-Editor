@@ -340,6 +340,28 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(plannerContract.turnGuidance).not.toContain('ghost outlines at 100%');
   });
 
+  it('prefers the on-device overlay sequence for the paired image adapter, even with a different planner provider', () => {
+    const request: GeneralImageModelRequest = {
+      ...makeCriticRequest(removalGoal),
+      role: 'planner',
+      routing: { route: 'routine', reason: 'routine' },
+      imageServicesAllowed: true,
+      imageService: { provider: 'openai', model: 'fixture-image', executionRevision: 'fixture-image-v1', maxCostMicrosPerCall: 100 },
+    };
+    const toolkit = qualifiedGeneralImagePythonTools({
+      imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',
+      revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+    });
+    bindGeneralImagePythonToolContext(request, toolkit, () => true);
+    const { turnGuidance } = prepareGeneralImageModelContract(request);
+    const steps = ['unmix_overlay_text(src, mask, mode="auto")', 'refine_overlay_residue(unmixed["pixels"], src, mask)', 'base_rgba=refined["pixels"]', 'REPAIR image edit on those remaining strokes'];
+    const order = steps.map(step => turnGuidance.indexOf(step));
+    expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
+    expect(turnGuidance).toContain('region-only chain (edit: null)');
+    expect(turnGuidance).not.toContain('image-edit FIRST');
+    expect(turnGuidance).not.toContain('prefer one chain (segment -> optional derive -> image-edit');
+  });
+
   it('steers erase-reconstruct planner turns to image-edit first on grown text masks, then free on-device plateRects composite and white cleanup, gating unmix-first on no drop shadow', () => {
     const toolkit = qualifiedGeneralImagePythonTools({
       imageId: 'sha256:b644249f0df0e800436fd6bfa6bba8af0ec9b5b9eafb6fce15fada4664da4e81',

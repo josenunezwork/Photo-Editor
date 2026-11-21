@@ -43,7 +43,10 @@ function makeBytes(fill: (x: number, y: number) => readonly [number, number, num
   return bytes;
 }
 
-const sourceBytes = makeBytes((x, y) => (x >= 8 && x < 32 && y >= 8 && y < 32 ? [190, 75, 55, 255] : [80, 60, 45, 255]));
+const sourceBytes = makeBytes((x, y) => {
+  const stroke = x >= 16 && x < 22 && y >= 11 && y < 28;
+  return stroke ? [190, 75, 55, 255] : [80, 60, 45, 255];
+});
 const maskBytes = makeBytes((x, y) => (x >= 8 && x < 32 && y >= 8 && y < 32 ? [255, 255, 255, 255] : [0, 0, 0, 0]));
 const editBytes = makeBytes((x, y) => (x >= 8 && x < 32 && y >= 8 && y < 32 ? [120, 118, 116, 255] : [80, 60, 45, 255]));
 // Plate restore writes crisp white inside [14..24, 14..24] and also tries to touch outside the mask at (0,0) to test pixel-lock enforcement.
@@ -135,7 +138,7 @@ async function startFixture(goal: string, runnerExperiment: GeneralImageComputeR
 
 describe('worker post-edit deterministic overlay-text plate restoration', () => {
   it('automatically composites unmixed plates after image-edit on shadow-free overlay-text removals, records measurements, and keeps outside-mask pixels locked', async () => {
-    const { runner, call } = await startFixture(
+    const { backend, runner, call } = await startFixture(
       'Remove the red promotional text. Keep the mailbox exactly as it is.',
       async (req: GeneralImageExperimentRequest) => {
         expect(req.program).toContain("unmix_overlay_text(src, mask, mode='plates', base_rgba=base, edit_mask=mask, clean_white_backdrop=True)");
@@ -203,7 +206,14 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
     // Plate pixel inside [14..24, 14..24] came from plate restore.
     const plateOff = (18 * W + 18) * 4;
     expect([out[plateOff], out[plateOff + 1], out[plateOff + 2]]).toEqual([245, 245, 245]);
-    // Pixel (0, 0) outside mask remained locked to original source bytes (never [1, 2, 3]).
+    const sent = vi.mocked(backend.imageEdit).mock.calls[0]![0];
+    const sentMask = decodeGeneralImagePixels(sent.mask!)!;
+    expect(sentMask[plateOff + 3]).toBe(255);
+    const protectedInsideApproval = (12 * W + 10) * 4;
+    expect(maskBytes[protectedInsideApproval + 3]).toBe(255);
+    expect(sentMask[protectedInsideApproval + 3]).toBe(0);
+    expect(Array.from(out.subarray(protectedInsideApproval, protectedInsideApproval + 4))).toEqual([80, 60, 45, 255]);
+    // The source bytes outside the approved area survive the simulated plate helper's stray write.
     expect([out[0], out[1], out[2], out[3]]).toEqual([80, 60, 45, 255]);
   });
 
@@ -319,6 +329,20 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       plateRects: [{ x: 14, y: 14, width: 10, height: 10 }],
       flatPanelRects: [{ x: 8, y: 8, width: 22, height: 22 }],
     });
+  });
+
+  it('refuses a broad approval without stroke evidence before calling the image backend', async () => {
+    const { call, backend } = await startFixture('Remove the red promotional text.', async () => {
+      throw new Error('there is no overlay to restore');
+    });
+    const response = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'overlay-task', intentEpoch: 0,
+      prompt: 'Remove red promotional text.', source: { ...source, ...editPixels },
+      mask, maskOrigin: 'person', imageService: descriptor, maxCostMicros: 100,
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ dispatch: 'notSent', reason: 'overlay-strokes-unavailable' });
+    expect(backend.imageEdit).not.toHaveBeenCalled();
   });
 
   it('skips post-edit plate compositing on non-overlay-text tasks without invoking the runner', async () => {
@@ -440,7 +464,10 @@ describe('worker post-edit deterministic overlay-text plate restoration', () => 
       for (let y = 0; y < FH; y += 1) for (let x = 0; x < FW; x += 1) buf.set(fill(x, y), (y * FW + x) * 4);
       return buf;
     };
-    const fSourceBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [190, 75, 55, 255] : [80, 60, 45, 255]));
+    const fSourceBytes = frameBytes((x, y) => {
+      const stroke = x >= 10 && x < 17 && y >= 9 && y < 22 || x >= 40 && x < 48 && y >= 40 && y < 52;
+      return stroke ? [190, 75, 55, 255] : [80, 60, 45, 255];
+    });
     const fMaskBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [255, 255, 255, 255] : [0, 0, 0, 0]));
     const fEditBytes = frameBytes((x, y) => (x >= 6 && x < 54 && y >= 6 && y < 54 ? [120, 118, 116, 255] : [80, 60, 45, 255]));
     const fSource = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(FW, FH, fSourceBytes)! };

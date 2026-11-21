@@ -143,11 +143,11 @@ describe('refine_mask_edges and recolor_to_target catalog entries', () => {
     expect(unmix).toBeDefined();
     expect(unmix.revision).toBe(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION);
     expect(unmix.call).toContain('unmix_overlay_text(image_rgba, overlay_mask, *, mode="auto", base_rgba=None, plate_mask=None, edit_mask=None, overlay_color="auto", clean_white_backdrop=True)');
-    expect(unmix.useWhen).toContain('Run the bounded image-edit FIRST on the grown text mask');
+    expect(unmix.useWhen).toContain('For local-first work use mode="auto" on the original');
     expect(unmix.useWhen).toContain('mode="plates"');
     expect(unmix.useWhen).toContain('NEVER call unmix_overlay_text with mode="auto"');
     expect(unmix.useWhen).toContain('plateRects');
-    expect(unmix.useWhen).toContain('hasDropShadow == 0');
+    expect(unmix.useWhen).toContain('unmixFirstAllowed and hasDropShadow');
     expect(unmix.returns).toContain('plateRects');
     expect(unmix.returns).toContain('hasDropShadow');
     expect(unmix.returns).toContain('unmixFirstAllowed');
