@@ -1,10 +1,22 @@
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
-type DraftTile = Pick<AskSetTileView, 'status' | 'afterUrl' | 'skipped' | 'isReferenceSource'>;
+type DraftTile = Pick<AskSetTileView, 'status' | 'afterUrl' | 'skipped' | 'isReferenceSource' | 'subjectReview'>;
+
+export function needsSetProductChoice(tile: Pick<AskSetTileView, 'subjectReview'>): boolean {
+  return tile.subjectReview === 'choose-product' || tile.subjectReview === 'scene-photo';
+}
+
+export function canKeepSetTile(tile: DraftTile & Pick<AskSetTileView, 'busyAction'>): boolean {
+  return isReadySetDraft(tile) && tile.busyAction === null;
+}
+
+export function canKeepSetTileInBatch(tile: AskSetTileView): boolean {
+  return canKeepSetTile(tile) && tile.checked && !tile.smallerVersionAvailable;
+}
 
 export function isReadySetDraft(tile: DraftTile): boolean {
-  return tile.status === 'ready' && Boolean(tile.afterUrl) && !tile.skipped && !tile.isReferenceSource;
+  return tile.status === 'ready' && Boolean(tile.afterUrl) && !tile.skipped && !tile.isReferenceSource && !needsSetProductChoice(tile);
 }
 
 /** Tile state is the source of truth even while a cancelled preparation is settling. */

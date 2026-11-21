@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -73,6 +74,29 @@ describe('square catalogue publication', () => {
     useEditorStore.getState().setDocument(document);
     return { document, renderer, cutout, uploads, data, uploadMaskDataTopDown };
   }
+
+  it('keeps a cutout using its native fractional alpha and undoes in one step', async () => {
+    const { document, renderer, cutout, uploads, data } = setup();
+    for (let i = 0; i < cutout.workingAlpha.length; i += 1) data[i * 4 + 3] = cutout.workingAlpha[i]!;
+    const edge = (12 * document.width + 10) * 4;
+    data[edge + 3] = 96;
+
+    const after = await applyAskSetFullSizeToActiveDocument(renderer, {
+      label: 'White background', operations: [], backgroundFill: { ...white, frameSubject: false, shadow: 'none' },
+      cutout: { ...cutout, sourceAlphaCutout: true },
+    });
+    expect(after?.layers).toHaveLength(2);
+    expect([...uploads[0]!.pixels.slice(edge, edge + 4)]).toEqual([
+      ...[100, 40, 30].map(channel => Math.round(linearToSrgbChannel(
+        (96 * srgbToLinearChannel(channel / 255) + 159) / 255,
+      ) * 255)),
+      255,
+    ]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
 
   it('changes frame size and pixels with exactly one Keep and restores the original document on Undo', async () => {
     const { document, renderer, cutout, uploads, data } = setup();

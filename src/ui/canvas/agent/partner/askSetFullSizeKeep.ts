@@ -31,6 +31,7 @@ export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly workingAlpha: Uint8Array;
+  readonly sourceAlphaCutout?: boolean;
   readonly seed: Uint8Array | null;
   readonly seedGrid: SubjectCutoutGrid | null;
   readonly details: CutoutDetailMask | null;
@@ -100,20 +101,22 @@ async function computeFullSizeBackgroundFillRgba(
     ? workingSample.data
     : null;
 
-  const tightenedWorking = validWorkingPixels
+  const tightenedWorking = !cutout.sourceAlphaCutout && validWorkingPixels
     ? tightenSubjectEdgeSpill(cutout.workingWidth, cutout.workingHeight, validWorkingPixels, cutout.workingAlpha)
     : cutout.workingAlpha;
-  const shadowWorking = !bgFill.transparent && !cutout.hasFace && validWorkingPixels
+  const shadowWorking = !cutout.sourceAlphaCutout && !bgFill.transparent && !cutout.hasFace && validWorkingPixels
     ? extractGroundedContactShadowAlpha8(cutout.workingWidth, cutout.workingHeight, validWorkingPixels, cutout.workingAlpha, {
         hasFace: cutout.hasFace,
       })
     : null;
 
-  let fullAlpha: Uint8Array | null = null;
-  if (cutout.seed && cutout.seedGrid) {
+  let fullAlpha: Uint8Array | null = cutout.sourceAlphaCutout
+    ? Uint8Array.from({ length: width * height }, (_, i) => fullRgba[i * 4 + 3]!)
+    : null;
+  if (!cutout.sourceAlphaCutout && cutout.seed && cutout.seedGrid) {
     fullAlpha = await renderer.refineSubjectCutoutGpu(before, cutout.seed, cutout.seedGrid);
   }
-  const tightenedFull = upsampleAlpha8Bilinear(
+  const tightenedFull = cutout.sourceAlphaCutout ? null : upsampleAlpha8Bilinear(
     tightenedWorking,
     cutout.workingWidth,
     cutout.workingHeight,
@@ -121,8 +124,9 @@ async function computeFullSizeBackgroundFillRgba(
     height,
   );
   if (!fullAlpha || fullAlpha.length !== width * height) {
+    if (!tightenedFull) throw new Error(ASK_SET_SUBJECT_NOT_SEPARATED);
     fullAlpha = tightenedFull;
-  } else {
+  } else if (tightenedFull) {
     fullAlpha = fullAlpha.slice();
     if (cutout.details) {
       const { applyCutoutDetailMask } = await import('@/lib/marketplace/cutoutDetails');
@@ -153,7 +157,7 @@ async function computeFullSizeBackgroundFillRgba(
     import('@/lib/marketplace/toneMatch'),
   ]);
 
-  const sweep = validWorkingPixels
+  const sweep = !cutout.sourceAlphaCutout && validWorkingPixels
     ? estimateStudioSweepField({ width: cutout.workingWidth, height: cutout.workingHeight, data: validWorkingPixels })
     : null;
   const toneLuts = toneAdjustment && !toneAdjustment.regional && !toneAdjustment.identity
@@ -162,7 +166,7 @@ async function computeFullSizeBackgroundFillRgba(
 
   return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
     fill: bgFill, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
-    matteConfidence: cutout.matteConfidence, sweep, toneLuts,
+    matteConfidence: cutout.matteConfidence, sweep, toneLuts, sourceAlphaCutout: cutout.sourceAlphaCutout,
     backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
 }
 
@@ -373,6 +377,7 @@ export async function renderAskSetInspectionPair(
       width: beforeWidth, height: beforeHeight, rgba: beforeRgba,
       cutoutAlpha: request.cutout?.workingAlpha,
       cutoutWidth: request.cutout?.workingWidth, cutoutHeight: request.cutout?.workingHeight,
+      sourceAlphaCutout: request.cutout?.sourceAlphaCutout,
       hasFace: request.cutout?.hasFace, matteConfidence: request.cutout?.matteConfidence ?? 'none',
       sourceBorderContact: request.cutout?.sourceBorderContact ?? 0,
       backgroundFill: request.backgroundFill, toneAdjustment: request.toneAdjustment,
@@ -399,9 +404,12 @@ export async function renderAskSetInspectionPair(
   const afterRgba = !unframed && request.operations.length > 0
     ? applySetPreviewOperationsRgba(tonedRgba, width, height, request.operations)
     : tonedRgba;
+  const encode = request.cutout?.sourceAlphaCutout
+    ? (width: number, height: number, data: Uint8Array) => encodeRgba8Png({ width, height, data }, { level: 1 })
+    : encodeRgbaPngFast;
   const [beforePng, afterPng] = await Promise.all([
-    encodeRgbaPngFast(beforeWidth, beforeHeight, beforeRgba),
-    encodeRgbaPngFast(width, height, afterRgba),
+    encode(beforeWidth, beforeHeight, beforeRgba),
+    encode(width, height, afterRgba),
   ]);
   return { width, height, beforeWidth, beforeHeight, beforePng, afterPng };
 }

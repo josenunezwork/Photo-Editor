@@ -27,6 +27,8 @@ export interface SubjectBackgroundFillOptions {
   readonly allowNearBottomShadow?: boolean;
   /** Optional smooth studio-sweep illumination model (working or source resolution). */
   readonly sweep?: StudioSweepField | null;
+  /** The source already supplies straight foreground RGB and exact coverage. */
+  readonly sourceAlphaCutout?: boolean;
   /** Enables boundary transmission for a separately verified studio-glass contour. */
   readonly refractiveTrimap?: boolean;
   /** Optional per-channel 256-entry sRGB8 tone LUTs applied to foreground product pixels only. */
@@ -112,6 +114,7 @@ export function decontaminateSubjectForeground(input: {
   readonly subjectAlpha: Uint8Array;
   readonly background?: readonly [number, number, number];
   readonly sweep?: StudioSweepField | null;
+  readonly sourceAlphaCutout?: boolean;
   readonly refractiveTrimap?: boolean;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
@@ -120,6 +123,18 @@ export function decontaminateSubjectForeground(input: {
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
+  }
+  if (input.sourceAlphaCutout) {
+    const foreground = rgba.slice();
+    const alpha = Float32Array.from(subjectAlpha, coverage => coverage / 255);
+    if (toneLuts) {
+      for (let i = 0; i < foreground.length; i += 4) {
+        foreground[i] = toneLuts[0][foreground[i]!]!;
+        foreground[i + 1] = toneLuts[1][foreground[i + 1]!]!;
+        foreground[i + 2] = toneLuts[2][foreground[i + 2]!]!;
+      }
+    }
+    return { foreground, alpha };
   }
   const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
   const foreground = rgba.slice();
@@ -584,7 +599,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const background = options.background ?? [255, 255, 255];
   const n = width * height;
   const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
-    refractiveTrimap: options.refractiveTrimap });
+    refractiveTrimap: options.refractiveTrimap, sourceAlphaCutout: options.sourceAlphaCutout });
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
   const out = new Uint8Array(n * 4);
 
@@ -758,7 +773,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubje
 
   const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
-    refractiveTrimap: input.refractiveTrimap,
+    refractiveTrimap: input.refractiveTrimap, sourceAlphaCutout: input.sourceAlphaCutout,
   });
 
   const { width: dw, height: dh } = targetSize;

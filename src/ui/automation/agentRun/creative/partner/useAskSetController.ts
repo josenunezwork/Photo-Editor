@@ -1,6 +1,6 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
-import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { regionMaskIsAdmittedV1, type SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readEffectiveAskProjectScopeId, useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -43,6 +43,7 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
+import { canKeepSetTile, canKeepSetTileInBatch, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -70,6 +71,8 @@ interface AskSetUndoReceipt {
   readonly projectRestore?: AskSetProjectRevertReceipt;
 }
 
+export type AskSetSubjectReview = 'choose-product' | 'check-edges' | 'scene-photo';
+
 export interface AskSetTileView {
   readonly id: string;
   readonly ordinal: number;
@@ -86,6 +89,8 @@ export interface AskSetTileView {
   readonly hasFace: boolean;
   readonly isBlurry: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
+  readonly subjectReview?: AskSetSubjectReview | null;
+  readonly productChosen?: boolean;
   /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
   readonly pointRepairable?: boolean;
   readonly warmthScore: number;
@@ -187,6 +192,24 @@ const PREVIEW_THUMB_MAX_EDGE = 320;
 
 type SubjectCutoutModule = typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
 type WorkingPixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
+
+function cutoutFromSourceAlpha({ width, height, data }: WorkingPixels): AskSetWorkingCutoutSeed | null {
+  const pixels = width * height;
+  let clear = 0;
+  let solid = 0;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] === 0) clear += 1;
+    if (data[i]! >= 240) solid += 1;
+  }
+  // A stray transparent pixel or a uniformly translucent layer is not a cutout.
+  if (clear < pixels * 0.01 || solid < pixels * 0.01) return null;
+  const workingAlpha = Uint8Array.from({ length: pixels }, (_, i) => data[i * 4 + 3]!);
+  if (!regionMaskIsAdmittedV1(workingAlpha, width, height)) return null;
+  return {
+    workingWidth: width, workingHeight: height, workingAlpha, seed: null, seedGrid: null,
+    details: null, hasFace: false, matteConfidence: 'high', sourceBorderContact: 0, sourceAlphaCutout: true,
+  };
+}
 
 /** Runs the on-device cutout and builds the seed full-size Keep refines; a point guides it to one product. */
 async function cutTileSubject(
@@ -301,6 +324,7 @@ function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetCompiled
     cutoutAlpha: internal.cutout?.workingAlpha ?? null,
     cutoutWidth: internal.cutout?.workingWidth,
     cutoutHeight: internal.cutout?.workingHeight,
+    sourceAlphaCutout: internal.cutout?.sourceAlphaCutout,
     hasFace: internal.cutout?.hasFace ?? false,
     matteConfidence: internal.cutout?.matteConfidence ?? 'none',
     sourceBorderContact: internal.cutout?.sourceBorderContact ?? 0,
@@ -409,6 +433,14 @@ async function decodeFileWorkingPixels(
   file: File,
   maxEdge: number,
 ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }> {
+  if (file.type === 'image/png' || /\.png$/iu.test(file.name)) {
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (canDecodePngWithoutColorConversion(bytes)) {
+      const pixels = await decodePngPixels(bytes);
+      return downsampleBuffer(pixels.data, pixels.width, pixels.height, maxEdge);
+    }
+  }
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(file);
     try {
@@ -1153,12 +1185,12 @@ export function useAskSetController(options: {
           internal.workingHeight = working.height;
           internal.workingRgba = working.data;
 
-          let cutoutSeed: AskSetWorkingCutoutSeed | null = null;
+          let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
           let cutoutMethod: SubjectCutoutMethod | null = null;
           let cutoutRefusalReason: 'more-than-one-product' | null = null;
           let hasFace = false;
 
-          if (segmentationMod) {
+          if (segmentationMod && !cutoutSeed) {
             try {
               const cut = await cutTileSubject(segmentationMod, working, entry.id, abort.signal);
               if (abort.signal.aborted) return;
@@ -1178,6 +1210,7 @@ export function useAskSetController(options: {
               cutoutWidth: cutoutSeed?.workingWidth,
               cutoutHeight: cutoutSeed?.workingHeight,
               cutoutMethod,
+              sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
               cutoutRefusalReason,
               hasFace,
               needsCutout: Boolean(compiled.backgroundFill),
@@ -1216,6 +1249,7 @@ export function useAskSetController(options: {
           const isRefSource = entry.id === unchangedReferenceTileId;
 
           if (filteredBySubject || isRefSource) {
+            const rejectedForProduct = !isRefSource && compiled.subjectFilter === 'product' && hasFace;
             const skipNote = isRefSource
               ? COPY.noteReferenceSource
               : compiled.subjectFilter === 'product'
@@ -1227,7 +1261,8 @@ export function useAskSetController(options: {
               ...prev,
               status: 'ready',
               beforeUrl,
-              afterUrl: beforeUrl,
+              afterUrl: rejectedForProduct ? null : beforeUrl,
+              subjectReview: rejectedForProduct ? 'scene-photo' : null,
               checked: false,
               skipped: !isRefSource,
               isReferenceSource: isRefSource,
@@ -1240,6 +1275,27 @@ export function useAskSetController(options: {
             }));
             setPreparedCount(idx + 1);
             await new Promise<void>(resolve => setTimeout(resolve, 0));
+            continue;
+          }
+
+          const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
+          const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
+            && (hasFace || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
+          const chooseProduct = isProductCutout && (!cutoutSeed || analyzed.matteReason === 'more-than-one-product'
+            || analyzed.matteReason === 'no-subject');
+          if (scene || chooseProduct) {
+            const note = scene ? COPY.noteScenePhoto : COPY.noteChooseProduct;
+            internal.defaultNote = note;
+            internal.cutout = null;
+            patchTile(entry.id, prev => ({
+              ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
+              matteConfidence: 'low', subjectReview: scene ? 'scene-photo' : 'choose-product',
+              pointRepairable: !scene && analyzed.plainBackdrop,
+              warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
+              colorRangeFractions: analyzed.statistics?.colorRangeFractions,
+              note,
+            }));
+            setPreparedCount(idx + 1);
             continue;
           }
 
@@ -1262,6 +1318,7 @@ export function useAskSetController(options: {
               cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
               cutoutWidth: cutoutSeed?.workingWidth,
               cutoutHeight: cutoutSeed?.workingHeight,
+              sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
               hasFace,
               matteConfidence: analyzed.matteConfidence,
               sourceBorderContact: analyzed.sourceBorderContact,
@@ -1279,7 +1336,7 @@ export function useAskSetController(options: {
             setFirstPreviewMs(recordedFirstMs);
           }
 
-          const afterUrl = makePngUrl(rendered.afterPng);
+          const afterUrl = rendered.framingIssue ? null : makePngUrl(rendered.afterPng);
           const framingConfidence = rendered.framingIssue ? 'low' : analyzed.matteConfidence;
           if (rendered.framingIssue && internal.cutout) internal.cutout = { ...internal.cutout, matteConfidence: 'low' };
           const defaultNote = analyzed.matteReason === 'more-than-one-product'
@@ -1296,7 +1353,8 @@ export function useAskSetController(options: {
             skipped: false,
             hasFace,
             matteConfidence: framingConfidence,
-            pointRepairable: analyzed.plainBackdrop && !hasFace,
+            subjectReview: framingConfidence === 'low' ? 'check-edges' : null,
+            pointRepairable: isProductCutout && analyzed.plainBackdrop && !hasFace && !cutoutSeed?.sourceAlphaCutout,
             warmthScore: rendered.warmthScore,
             brightnessScore: rendered.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
@@ -1331,7 +1389,7 @@ export function useAskSetController(options: {
           adjustments: finalPlan.adjustments,
           provisionalAdjustments,
           internalMap: internalMapRef.current,
-          isTileFrozen,
+          isTileFrozen: id => isTileFrozen(id) || !tilesRef.current.find(tile => tile.id === id)?.afterUrl,
           compiled,
           referenceProfile,
           signal: abort.signal,
@@ -1415,7 +1473,7 @@ export function useAskSetController(options: {
       if (isTileFrozen(tileId) || liveBefore.busyAction !== null || liveBefore.status !== 'ready') {
         return isTileFrozen(tileId) ? 'frozen' : 'stale';
       }
-      if (!internal.workingRgba) return 'stale';
+      if (!internal.workingRgba || needsSetProductChoice(liveBefore)) return 'stale';
       const nextDraft = plan(internal, liveBefore);
       if (!nextDraft) return 'stale';
       const baseTileRevision = internal.revision;
@@ -1423,7 +1481,7 @@ export function useAskSetController(options: {
       const rendered = await askPreparationWorkerClient.renderSetTilePreview(
         tilePreviewInput(candidate, activeIntent, internal.workingRgba),
       );
-      if (!rendered || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+      if (!rendered || rendered.framingIssue || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
       const currentInternal = internalMapRef.current.get(tileId);
       const liveAfter = tilesRef.current.find(item => item.id === tileId);
       if (currentInternal !== internal || internal.revision !== baseTileRevision || !liveAfter) {
@@ -1484,8 +1542,7 @@ export function useAskSetController(options: {
         || liveInternal !== internal
         || (expected !== undefined && internal.revision !== expected.tileRevision)
         || !tileView
-        || tileView.status !== 'ready'
-        || tileView.busyAction !== null
+        || !canKeepSetTile(tileView)
       ) {
         return false;
       }
@@ -1511,8 +1568,9 @@ export function useAskSetController(options: {
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
       transientLeaseDepthRef.current += 1;
+      const subjectNote = tileView.productChosen ? COPY.chosenProductBadge : null;
       const applyRequest = {
-        label: activeIntent.summaryLabel,
+        label: subjectNote ? COPY.noteWithSubject(activeIntent.summaryLabel, subjectNote) : activeIntent.summaryLabel,
         operations: internal.operations,
         backgroundFill: activeIntent.backgroundFill,
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
@@ -1539,7 +1597,7 @@ export function useAskSetController(options: {
                       checked: false,
                       busyAction: null,
                       canUndo: true,
-                      note: COPY.noteKeptTab,
+                      note: COPY.noteWithSubject(COPY.noteKeptTab, subjectNote),
                     }
                   : item,
               ),
@@ -1669,7 +1727,7 @@ export function useAskSetController(options: {
                     checked: false,
                     busyAction: null,
                     canUndo: Boolean(projectRestore || tabUndoReceipt),
-                    note: COPY.noteKeptProject,
+                    note: COPY.noteWithSubject(COPY.noteKeptProject, subjectNote),
                   }
                 : item,
             ),
@@ -1868,7 +1926,7 @@ export function useAskSetController(options: {
     const batchIntent = intent;
     const batchFidelity = fidelity;
     const batchSnapshots = tilesRef.current.flatMap(tile => {
-      if (!tile.checked || tile.skipped || tile.isReferenceSource || tile.smallerVersionAvailable || tile.status !== 'ready') {
+      if (!canKeepSetTileInBatch(tile)) {
         return [];
       }
       const internal = internalMapRef.current.get(tile.id);
@@ -1958,7 +2016,7 @@ export function useAskSetController(options: {
   const toggleChecked = useCallback((tileId: string, checked: boolean) => {
     commitTiles(current =>
       current.map(tile => {
-        if (tile.id !== tileId || isTileFrozen(tile.id)) return tile;
+        if (tile.id !== tileId || isTileFrozen(tile.id) || (checked && !canKeepSetTile({ ...tile, skipped: false }))) return tile;
         const internal = internalMapRef.current.get(tileId);
         followUpStateRef.current = {
           ...followUpStateRef.current,
@@ -1987,7 +2045,7 @@ export function useAskSetController(options: {
         return {
           ...tile,
           skipped: nextSkipped,
-          checked: nextSkipped ? false : tile.matteConfidence !== 'low',
+          checked: !nextSkipped && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low',
           note: nextSkipped ? COPY.noteSkippedManual : internal?.defaultNote ?? tile.note,
         };
       }),
@@ -2020,12 +2078,14 @@ export function useAskSetController(options: {
         error: null,
       });
 
+      const originalOnly = !tile.afterUrl;
       const inspectReq = {
         label: intent.summaryLabel,
-        operations: internal.operations,
-        backgroundFill: intent.backgroundFill,
-        toneAdjustment: internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
-        cutout: internal.cutout,
+        operations: originalOnly ? [] : internal.operations,
+        backgroundFill: originalOnly ? null : intent.backgroundFill,
+        toneAdjustment: !originalOnly && (internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout))
+          ? internal.toneAdjustment : null,
+        cutout: originalOnly ? null : internal.cutout,
       };
 
       const wasHubOpen = useEditorStore.getState().hubOpen;
@@ -2065,7 +2125,7 @@ export function useAskSetController(options: {
         const { askSetInspectionRegions } = await import('./askSetInspectionRegions');
         const regions = askSetInspectionRegions(internal.cutout, intent.backgroundFill);
         const beforeUrl = makePngUrl(pair.beforePng);
-        const afterUrl = makePngUrl(pair.afterPng);
+        const afterUrl = originalOnly ? null : makePngUrl(pair.afterPng);
         setInspection(current =>
           current?.tileId === tile.id
             ? {
@@ -2118,7 +2178,7 @@ export function useAskSetController(options: {
       if (
         !intent?.backgroundFill || !internal || !rgba || !tile
         || preparingRef.current || keepAbortRef.current || isTileFrozen(tileId)
-        || tile.status !== 'ready' || tile.busyAction !== null || tile.skipped || tile.matteConfidence !== 'low'
+        || tile.status !== 'ready' || tile.busyAction !== null || tile.skipped || !tile.pointRepairable || tile.matteConfidence !== 'low'
         || !Number.isFinite(point.x) || !Number.isFinite(point.y)
       ) {
         return;
@@ -2204,7 +2264,7 @@ export function useAskSetController(options: {
           toneAdjustment,
           cutout: { ...cut.seed, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: [...internal.steerWords],
-          defaultNote: describeDefaultTileNote(activeIntent, 'high'),
+          defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
         compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
         const rendered = await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, rgba), signal);
@@ -2230,12 +2290,14 @@ export function useAskSetController(options: {
           busyAction: null,
           afterUrl: makePngUrl(rendered.afterPng),
           matteConfidence: 'high',
+          subjectReview: null,
+          productChosen: true,
           checked: true,
           hasFace: cut.hasFace,
           warmthScore: rendered.warmthScore,
           brightnessScore: rendered.brightnessScore,
           colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-          note: COPY.notePointFixed(candidate.defaultNote),
+          note: candidate.defaultNote,
         });
       } catch {
         // A failed attempt reads the same as a miss below; the earlier draft stays.
@@ -2402,14 +2464,17 @@ export function useAskSetController(options: {
               return {
                 ...tile,
                 skipped: false,
-                checked: true,
+                checked: canKeepSetTile({ ...tile, skipped: false }),
                 note: internal?.defaultNote ?? tile.note,
               };
             }),
           );
         }
+        const included = matchedTiles.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile({ ...tile, skipped: false }));
+        const pending = mutable.filter(ordinal => !included.some(tile => tile.ordinal === ordinal));
         const parts = [
-          ...(mutable.length > 0 ? [COPY.replyIncludedTiles(mutable)] : []),
+          ...(included.length > 0 ? [COPY.replyIncludedTiles(included.map(tile => tile.ordinal))] : []),
+          ...(pending.length > 0 ? [COPY.replyNeedsSubject(pending)] : []),
           ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
         ];
         reply?.(parts.join(' '), mutable.length > 0);

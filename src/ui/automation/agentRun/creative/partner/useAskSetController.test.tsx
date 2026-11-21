@@ -349,7 +349,8 @@ it('marks unavailable framing as needing a check and excludes it from Keep All',
   const analyzed = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20,
     rgba: new Uint8Array(1600).fill(160), needsCutout: true });
   if (!analyzed) throw new Error('Expected analysis');
-  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analyzed, matteConfidence: 'high' });
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analyzed, matteConfidence: 'high', matteReason: null });
+  segmentation.cutout = () => ({ alpha: new Uint8Array(400).fill(255), method: 'plain-background' });
   const { SET_FRAMING_COPY } = await import('@/lib/automation/agent/creativePartner/setFramingCopy');
   vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockResolvedValue({
     previewWidth: 20, previewHeight: 20, afterPng: analyzed.beforePng, warmthScore: 0, brightnessScore: 0,
@@ -540,6 +541,8 @@ it('redoes a needs-check cutout from the pointed product and makes the draft rea
   expect(fixed.status).toBe('ready');
   expect(fixed.matteConfidence).toBe('high');
   expect(fixed.checked).toBe(true);
+  expect(fixed.productChosen).toBe(true);
+  expect(fixed.subjectReview).toBeNull();
   expect(fixed.busyAction).toBeNull();
   expect(fixed.afterUrl).not.toBe(result.current.view.tiles[0]?.afterUrl);
   expect(fixed.note.endsWith(COPY.notePointFixed(''))).toBe(true);
@@ -1099,4 +1102,64 @@ it('applies the current photo’s reusable look across the whole project on "do 
   } finally {
     bindActiveAskDocumentConversations(null);
   }
+});
+
+it('keeps the original and refuses direct and batch publication of a people-only mask', async () => {
+  distinctPreviewUrls();
+  segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence: true,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  segmentation.cutout = () => ({ alpha: new Uint8Array(400).fill(255, 140, 260), method: 'portrait' });
+  const analysis = await askPreparationWorkerClient.analyzeSetTile({
+    tileId: 'sample', width: 20, height: 20, rgba: texturedPhoto(120),
+  });
+  if (!analysis) throw new Error('Expected analysis');
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({
+    ...analysis, plainBackdrop: false, matteConfidence: 'high',
+  });
+  const render = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
+  const visit = vi.fn(async () => project.documents[0]);
+  const { result } = renderHook(() => useAskSetController({
+    actions: { applyAskSetFullSize: vi.fn(), withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions,
+  }));
+
+  await act(() => result.current.startSetDraft(compile('make all the photos consistent on a pure white background')));
+  const tile = result.current.view.tiles[0]!;
+  expect(tile).toMatchObject({ subjectReview: 'scene-photo', afterUrl: null, checked: false, pointRepairable: false });
+  expect(tile.beforeUrl).toBeTruthy();
+  expect(render).not.toHaveBeenCalled();
+
+  await act(() => result.current.keepTile(tile.id));
+  act(() => result.current.toggleChecked(tile.id, true));
+  await act(() => result.current.handleFollowUp('include #1'));
+  expect(result.current.view.tiles[0]?.checked).toBe(false);
+  await act(() => result.current.keepAll());
+  expect(visit).not.toHaveBeenCalled();
+  act(() => result.current.toggleSkipTile(tile.id));
+  expect(result.current.view.tiles[0]).toMatchObject({ skipped: true, afterUrl: null, checked: false });
+});
+
+it('uses the source alpha on cutouts and distinguishes a missing studio product from an edge check', async () => {
+  const masked = texturedPhoto(120);
+  for (let i = 0; i < 400; i += 1) {
+    const x = i % 20, y = Math.floor(i / 20);
+    masked[i * 4 + 3] = x < 4 || x >= 16 || y < 4 || y >= 16 ? 0 : x === 4 ? 96 : 255;
+  }
+  const studio = new Uint8Array(1600).fill(240);
+  for (let i = 3; i < studio.length; i += 4) studio[i] = 255;
+  const model = vi.fn(() => null);
+  segmentation.cutout = model;
+  storage.composite = id => id === 'tile-1' ? masked : studio;
+  const analyze = vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile');
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all the photos consistent on a pure white background')));
+
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(analyze.mock.calls[0]?.[0]).toMatchObject({
+    sourceAlphaCutout: true, cutoutAlpha: Uint8Array.from({ length: 400 }, (_, i) => masked[i * 4 + 3]!),
+  });
+  expect(result.current.view.tiles[0]).toMatchObject({ matteConfidence: 'high', subjectReview: null, checked: true });
+  expect(result.current.view.tiles[1]).toMatchObject({
+    subjectReview: 'choose-product', checked: false, afterUrl: null, pointRepairable: true,
+  });
 });

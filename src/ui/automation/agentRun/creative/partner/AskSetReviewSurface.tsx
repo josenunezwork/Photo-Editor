@@ -7,7 +7,7 @@ import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalIm
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
-import { askSetProgress, isReadySetDraft } from './askSetProgress';
+import { askSetProgress, canKeepSetTile, canKeepSetTileInBatch, isReadySetDraft, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type {
@@ -75,6 +75,13 @@ function canPointFix(tile: AskSetTileView | undefined): boolean {
   );
 }
 
+function subjectReviewLabel(tile: AskSetTileView): string | null {
+  if (tile.subjectReview === 'scene-photo') return COPY.scenePhotoBadge;
+  if (tile.subjectReview === 'choose-product') return COPY.chooseProductBadge;
+  if (tile.subjectReview === 'check-edges' || tile.matteConfidence === 'low') return COPY.needsCheckBadge;
+  return null;
+}
+
 function InspectionOverlay({
   inspection,
   disabled,
@@ -93,11 +100,13 @@ function InspectionOverlay({
   const headingId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-  const [showingBefore, setShowingBefore] = useState(false);
+  const [beforeSelected, setShowingBefore] = useState(false);
   const [loadedImageKey, setLoadedImageKey] = useState<string | null>(null);
   const pan = useScrollViewportPan(scrollRef, !inspection.loading);
   const index = tiles.findIndex(tile => tile.id === inspection.tileId);
   const tile = index >= 0 ? tiles[index] : undefined;
+  const showingBefore = !inspection.afterUrl || beforeSelected;
+  const reviewLabel = tile ? subjectReviewLabel(tile) : null;
   const activeUrl = showingBefore ? inspection.beforeUrl : inspection.afterUrl;
   const activeImageKey = activeUrl ? `${inspection.tileId}:${showingBefore ? 'before' : 'after'}:${activeUrl}` : null;
   useEffect(() => {
@@ -115,8 +124,8 @@ function InspectionOverlay({
     if (previous.tileId === inspection.tileId && previous.needsCheck && fixed) setShowingBefore(false);
     checkRef.current = { tileId: inspection.tileId, needsCheck };
   }, [fixed, inspection.tileId, needsCheck]);
-  const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
-  const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && tile.afterUrl));
+  const previous = tiles.slice(0, index).reverse().find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
+  const next = tiles.slice(index + 1).find(tile => Boolean(tile.beforeUrl && (tile.status === 'ready' || tile.status === 'kept')));
   useEffect(() => { scrollRef.current?.focus(); }, []);
   // Framing can change the canvas, so Before and After are inspected at their own dimensions.
   const imageWidth = showingBefore ? inspection.beforeWidth ?? inspection.width : inspection.width;
@@ -170,14 +179,14 @@ function InspectionOverlay({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !previous} onClick={() => previous && onInspect(previous.id)}>{COPY.inspectPrevious}</button>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={inspection.loading || !next} onClick={() => next && onInspect(next.id)}>{COPY.inspectNext}</button>
-          <button
+          {inspection.afterUrl ? <button
             type="button"
             className={ASK_CONTROL_CLASS}
             aria-pressed={showingBefore}
             onClick={() => setShowingBefore(prev => !prev)}
           >
             {showingBefore ? COPY.beforeTag : COPY.afterTag}
-          </button>
+          </button> : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => jumpToRegion('top')}>
             {COPY.inspectTop}
           </button>
@@ -197,10 +206,11 @@ function InspectionOverlay({
           </button>
         </div>
       </header>
-      {needsCheck ? (
-        <div role="status" data-ask-set-point-hint="true" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">
-          <span>{tile?.busyAction === 'fixing' ? tile.note : COPY.inspectPointHint(showingBefore)}</span>
-          {!showingBefore && tile?.busyAction !== 'fixing' ? (
+      {reviewLabel && !tile?.skipped && tile?.status !== 'kept' ? (
+        <div role="status" data-ask-set-point-hint={needsCheck ? 'true' : undefined} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">
+          <strong>{reviewLabel}</strong>
+          <span>{!needsCheck || tile?.busyAction === 'fixing' ? tile?.note : COPY.inspectPointHint(showingBefore)}</span>
+          {needsCheck && !showingBefore && tile?.busyAction !== 'fixing' ? (
             <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setShowingBefore(true)}>
               {COPY.inspectShowBefore}
             </button>
@@ -283,12 +293,26 @@ function SetTileCard({
   }, [tile.beforeUrl]);
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const needsEngine = tile.status === 'needs-engine';
-  const ready = isReadySetDraft(tile);
-  const needsCheck = tile.matteConfidence === 'low' && !tile.skipped && tile.status !== 'kept';
+  const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
+  const originalOnly = needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
+  const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
+    : tile.productChosen ? COPY.keepChosenProduct : reviewLabel === COPY.needsCheckBadge ? COPY.keepAfterEdgeCheck : COPY.keepOne;
+  const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
+    <button
+      type="button"
+      data-ask-set-inspect={tile.ordinal}
+      aria-label={COPY.inspectPhoto(tile.ordinal, tile.name)}
+      disabled={disabled}
+      onClick={onInspect100}
+      className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
+    >
+      {COPY.inspect100}
+    </button>
+  ) : null;
   const pointable = Boolean(onPointFix && beforeLoaded) && canPointFix(tile) && !disabled && !keepLocked;
   const cardBorder = tile.status === 'kept'
     ? 'border-ask'
-    : needsCheck
+    : reviewLabel
       ? 'border-warn-border'
       : 'border-border';
 
@@ -296,7 +320,8 @@ function SetTileCard({
     <article
       data-ask-set-tile={tile.ordinal}
       data-ask-set-tile-status={tile.status}
-      data-ask-set-needs-check={needsCheck ? 'true' : undefined}
+      data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
+      data-ask-set-subject-review={tile.subjectReview ?? undefined}
       className={`flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-2.5 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -306,7 +331,7 @@ function SetTileCard({
             className="focus-ring h-4 w-4 shrink-0 accent-accent"
             aria-label={COPY.includeCheckboxLabel(tile.ordinal, tile.name)}
             checked={tile.checked}
-            disabled={disabled || tile.status !== 'ready' || !tile.afterUrl}
+            disabled={disabled || !canKeepSetTile({ ...tile, skipped: false })}
             onChange={event => onToggleChecked(event.currentTarget.checked)}
           />
         ) : null}
@@ -319,9 +344,9 @@ function SetTileCard({
         <span className="min-w-0 flex-1 truncate font-medium text-primary" title={tile.name}>
           {shortenName(tile.name, 24)}
         </span>
-        {needsCheck ? (
+        {reviewLabel ? (
           <span className="shrink-0 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[10px] font-medium text-primary">
-            {COPY.needsCheckBadge}
+            {reviewLabel}
           </span>
         ) : tile.status === 'kept' ? (
           <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[10px] font-medium text-primary">
@@ -338,8 +363,8 @@ function SetTileCard({
         ) : null}
       </div>
 
-      <div className={needsEngine ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
-        <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+      <div className={needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
+        <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded border border-border bg-panel-raised`}>
           {tile.beforeUrl ? (
             <img
               ref={beforeImageRef}
@@ -352,7 +377,7 @@ function SetTileCard({
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
-            {COPY.beforeTag}
+            {originalOnly ? COPY.originalTag : COPY.beforeTag}
           </span>
           {pointable ? (
             <button
@@ -374,8 +399,9 @@ function SetTileCard({
               </span>
             </button>
           ) : null}
+          {originalOnly ? inspectButton : null}
         </div>
-        {!needsEngine ? <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
+        {!needsEngine && !originalOnly ? <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.afterUrl ? (
             <img
               src={tile.afterUrl}
@@ -387,24 +413,13 @@ function SetTileCard({
           <span className="pointer-events-none absolute bottom-1 left-1 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm">
             {COPY.afterTag}
           </span>
-          {tile.status === 'ready' || tile.status === 'kept' ? (
-            <button
-              type="button"
-              data-ask-set-inspect={tile.ordinal}
-              aria-label={`Inspect #${tile.ordinal} ${tile.name} at 100%`}
-              disabled={disabled}
-              onClick={onInspect100}
-              className="focus-ring absolute right-1 top-1 min-h-6 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-primary shadow-sm hover:bg-hover disabled:opacity-50"
-            >
-              {COPY.inspect100}
-            </button>
-          ) : null}
+          {inspectButton}
         </div> : null}
       </div>
 
       {tile.note ? <p
         data-ask-set-note={tile.ordinal}
-        className={`${tile.smallerVersionAvailable || showToneReview ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
+        className={`${tile.smallerVersionAvailable || showToneReview || originalOnly ? 'whitespace-normal' : 'truncate'} text-[11px] leading-4 text-secondary`}
         title={tile.note}
       >
         {tile.note}
@@ -424,16 +439,16 @@ function SetTileCard({
           </button>
         ) : !tile.isReferenceSource ? (
           <>
-            <button
+            {!originalOnly ? <button
               type="button"
               data-ask-set-keep={tile.ordinal}
-              aria-label={`${tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne} #${tile.ordinal} ${tile.name}`}
-              disabled={disabled || keepLocked || !ready || tile.busyAction !== null}
+              aria-label={`${keepLabel} #${tile.ordinal} ${tile.name}`}
+              disabled={disabled || keepLocked || !canKeepSetTile(tile)}
               onClick={onKeep}
               className={ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne}
-            </button>
+              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+            </button> : null}
             <button
               type="button"
               data-ask-set-skip={tile.ordinal}
@@ -501,7 +516,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   if (!view.open || !view.intent) return null;
 
   const readyTiles = view.tiles.filter(isReadySetDraft);
-  const keepAllCount = readyTiles.filter(t => t.checked && !t.smallerVersionAvailable).length;
+  const keepAllCount = readyTiles.filter(canKeepSetTileInBatch).length;
   const awaitingEngineDrafts = readyTiles.length === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
 
   const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
