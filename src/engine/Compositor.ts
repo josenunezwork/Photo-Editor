@@ -471,6 +471,7 @@ const adjustmentMixFragmentShader = [
   'uniform float uOpacity;',
   'uniform int uHasMask;',
   'uniform int uPrecomposedMask;',
+  'uniform int uCutoutColorFill;',
   'uniform int uHasClipBase;',
   blendIfUniformsGLSL,
   'out vec4 outColor;',
@@ -490,6 +491,7 @@ const adjustmentMixFragmentShader = [
   // negative/HDR values without cancellation from evaluating an unnecessary interpolation.
   '  float coverage = clamp(uOpacity * clipBase * blendIf * mask, 0.0, 1.0);',
   '  if (coverage == 0.0) { outColor = base; return; }',
+  '  if (uCutoutColorFill == 1 && base.a < 0.9995) { outColor = adjusted; return; }',
   '  if (coverage == 1.0) { outColor = adjusted; return; }',
   // A straight-alpha mix here would reveal the hidden RGB of whichever operand is more
   // transparent (an alpha-changing effect such as Gradient Map makes them differ), so the
@@ -5945,7 +5947,16 @@ export class Compositor {
         && enabledEffects[0]!.params.subjectSafeMask === true
         && enabledEffects[0]!.params.transparent === true,
       );
+      const cutoutSolidColorFill = Boolean(
+        mask
+        && this.creativeSamplingMaskOnlyLayerId !== layer.id
+        && enabledEffects.length === 1
+        && enabledEffects[0]!.type === 'color-fill'
+        && enabledEffects[0]!.params.subjectSafeMask === true
+        && enabledEffects[0]!.params.transparent !== true,
+      );
       this.adjustmentMixProgram.setUniform('uPrecomposedMask', { kind: 'int', value: precomposedTransparentFill ? 1 : 0 });
+      this.adjustmentMixProgram.setUniform('uCutoutColorFill', { kind: 'int', value: cutoutSolidColorFill ? 1 : 0 });
       if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id && !precomposedTransparentFill) {
         mask.bind(3);
         this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });

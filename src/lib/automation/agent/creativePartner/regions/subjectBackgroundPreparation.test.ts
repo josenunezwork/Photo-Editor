@@ -85,7 +85,10 @@ describe('source-bound subject preparation', () => {
   });
   it.each(['empty', 'full', 'shape', 'transparent'] as const)('fails honestly for %s and caches the failure', async failure => {
     const f = fixture();
-    if (failure === 'transparent') f.rgba[3] = 0;
+    if (failure === 'transparent') {
+      // Empty / near-empty transparent layers (maxAlpha < 16) have no visible subject to separate.
+      for (let i = 3; i < f.rgba.length; i += 4) f.rgba[i] = 0;
+    }
     else f.cutout.mockResolvedValue(new Uint8Array(failure === 'shape' ? 1 : 600).fill(failure === 'full' ? 255 : 0));
     const first = f.cache.get('subject', 'local', new AbortController().signal); await vi.runAllTimersAsync();
     expect(await first).toBeNull();
@@ -380,5 +383,47 @@ it.each([false, true])('derives confidence from returned region guidance, not se
   const work = cache.getWorking(new AbortController().signal); await vi.runAllTimersAsync();
   expect((await work)?.guidedByRegion).toBe(guidedByRegion);
   expect(cache.isSubjectLowConfidence()).toBe(!guidedByRegion);
+  cache.dispose();
+});
+
+it('reuses source alpha directly for transparent cutout PNGs without running IS-Net and composites white without fringes', async () => {
+  const { replaceSubjectBackground } = await import('@/lib/selection/subjectBackgroundFill');
+  const width = 40, height = 60;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const inside = x >= 6 && x < 34 && y >= 4 && y < 56;
+      if (inside) {
+        rgba[i] = 45; rgba[i + 1] = 100; rgba[i + 2] = 180; rgba[i + 3] = 255;
+      } else {
+        // Garbage red RGB under alpha=0 must never bleed into the white backdrop.
+        rgba[i] = 255; rgba[i + 1] = 0; rgba[i + 2] = 0; rgba[i + 3] = 0;
+      }
+    }
+  }
+  const source = { identity: {}, width, height, revision: 1, sourceTier: 'S0' as const };
+  const cutout = vi.fn(async () => null);
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba, cutout });
+  const bgPending = cache.getReplacementBackground(new AbortController().signal);
+  await vi.runAllTimersAsync();
+  const bgMask = await bgPending;
+  expect(cutout).not.toHaveBeenCalled();
+  expect(cache.getStatus()).toBe('ready');
+  expect(cache.isSourceAlphaCutout()).toBe(true);
+  expect(cache.isSubjectLowConfidence()).toBe(false);
+  expect(bgMask).not.toBeNull();
+  expect(bgMask![0]).toBe(255);
+  expect(bgMask![30 * width + 20]).toBe(0);
+
+  const subjectPending = cache.get('subject', 'local', new AbortController().signal);
+  await vi.runAllTimersAsync();
+  const subjectMask = (await subjectPending)!;
+  const composited = replaceSubjectBackground({ width, height, rgba, subjectAlpha: subjectMask, background: [255, 255, 255], shadow: 'none' });
+  // Transparent corner with garbage red RGB becomes exact pure white with zero red fringe.
+  expect([composited.rgba[0], composited.rgba[1], composited.rgba[2], composited.rgba[3]]).toEqual([255, 255, 255, 255]);
+  // Interior subject stays exact blue.
+  const mid = (30 * width + 20) * 4;
+  expect([composited.rgba[mid], composited.rgba[mid + 1], composited.rgba[mid + 2], composited.rgba[mid + 3]]).toEqual([45, 100, 180, 255]);
   cache.dispose();
 });

@@ -230,6 +230,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const streamedSourceShape = streamedOnly && topology?.code === 'topology-supported'
     && topology.tier === 'S2' && topology.existingEffectCount === 0
     && topology.requiredMaskLayerIds.length === 0 && original.layers.length === 1;
+  // Single unlocked unmasked raster layers at full opacity and normal blend may be transparent cutout
+  // PNGs; admit valid [0, 1] alpha with visible interior coverage while keeping multi-layer S4 opaque.
+  const singleLayerCutoutCandidate = shape.layers.length === 1
+    && (simpleSource || (topology?.code === 'topology-supported' && topology.tier === 'S2' && !shape.layers[0]!.locked));
 
   const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
@@ -265,7 +269,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     // opaque raster at opacity 1 with normal blend and no mask, so its composite IS that layer, and
     // the streamed digest below examines every alpha sample of exactly those pixels. Skipping the
     // probe there removes a carrier without removing the opacity requirement.
-    if (!streamedSourceShape) {
+    if (!streamedSourceShape && !singleLayerCutoutCandidate) {
       for (const id of topology.opaqueRasterLayerIds) {
         if (streamedOnly) {
           const layer = original.layers.find(value => value.id === id)!;
@@ -278,13 +282,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     }
   }
   // Streamed admitted source: bounded tile reads and an incremental raw SHA over the composited
-  // graph, with no full-resolution CPU carrier. CP10's compositor parity proved the identity
-  // composite reproduces the historical raw base-layer SHA on both backends, so the recorded
-  // sourceDigest is unchanged. Shape eligibility is already decided above; the stream itself
-  // examines every alpha sample, so an unqualified translucent source still refuses here.
+  // graph, with no full-resolution CPU carrier. Single-layer unmasked cutouts allow valid [0, 1]
+  // alpha with visible interior pixels; empty rasters and non-cutout topologies still refuse here.
   const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
   const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
-    width: original.width, height: original.height, storage, localPreview: true, isCurrent: () => ports.readEnvironment()?.document === original });
+    width: original.width, height: original.height, storage, localPreview: true,
+    allowTranslucent: singleLayerCutoutCandidate, requireVisibleAlpha: singleLayerCutoutCandidate,
+    isCurrent: () => ports.readEnvironment()?.document === original });
   if (!streamedSource) return null;
   let sourceDigest = streamedSource.nativeDigest;
   const stableInitial = ports.readEnvironment();
@@ -629,11 +633,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
       let provenNativeDigest: string | null = null;
       if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+        sourceAllowsTranslucent: singleLayerCutoutCandidate,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
-      const allowTranslucent = built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
-        && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
-        && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
+      const allowTranslucent = singleLayerCutoutCandidate
+        || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
+          && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+          && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
       const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
         width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true, allowTranslucent,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
@@ -1172,6 +1178,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               height: published.height,
               storage,
               localPreview: true,
+              allowTranslucent: singleLayerCutoutCandidate,
               isCurrent: () => useEditorStore.getState().document === published,
             }))?.nativeDigest ?? null;
             if (!keptDigest) return { code: 'uncertain' as const };

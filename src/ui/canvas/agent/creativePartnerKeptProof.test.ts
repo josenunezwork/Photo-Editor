@@ -37,7 +37,7 @@ function fixture() {
   } as unknown as Compositor;
   const controller = new AbortController();
   const run = () => proveCreativePartnerKeptComplementV1({ renderer, compiled, masks, signal: controller.signal, isCurrent: () => true });
-  return { run, result, state, controller, compiled, document, renderer, masks };
+  return { run, baseline, result, state, controller, compiled, document, renderer, masks };
 }
 
 describe('kept regional complement proof', () => {
@@ -192,9 +192,26 @@ describe('kept regional complement proof', () => {
     leakedSubjectRgb.result[0] = 11;
     expect(await leakedSubjectRgb.run()).toBe(false);
 
-    // Solid color-fill (transparent !== true) still requires exact alpha everywhere, including inside mask > 0.
+    // Solid color-fill (transparent !== true) still requires exact alpha everywhere on opaque sources.
     const solidDroppedAlpha = makeCase(false);
     solidDroppedAlpha.result[15] = 0;
     expect(await solidDroppedAlpha.run()).toBe(false);
+
+    // On a translucent cutout source, solid color-fill admits alpha increasing inside the background
+    // mask (0 -> 255) while keeping opaque subject pixels (mask === 0) bit-exact.
+    const cutoutSolidFill = makeCase(false);
+    cutoutSolidFill.baseline[15] = 0;
+    cutoutSolidFill.result[12] = 255;
+    cutoutSolidFill.result[13] = 255;
+    cutoutSolidFill.result[14] = 255;
+    cutoutSolidFill.result[15] = 255;
+    expect(await proveCreativePartnerKeptComplementV1({
+      renderer: cutoutSolidFill.renderer,
+      compiled: cutoutSolidFill.compiled,
+      masks: cutoutSolidFill.masks,
+      sourceAllowsTranslucent: true,
+      isCurrent: () => true,
+      signal: new AbortController().signal,
+    })).toBe(true);
   });
 });

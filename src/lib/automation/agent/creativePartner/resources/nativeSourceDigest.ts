@@ -123,6 +123,8 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   localPreview?: boolean;
   /** Admits translucent alpha samples in [0, 1] for a proven transparent background cutout. */
   allowTranslucent?: boolean;
+  /** When `allowTranslucent` is true, refuses empty or near-empty layers (`maxAlpha < 16/255`). */
+  requireVisibleAlpha?: boolean;
   pool: CreativePartnerProofBufferPoolV1;
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -204,6 +206,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     const stripStorage = frame ? null : new Uint8Array(stripBytes);
     const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined);
     let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, sliceStart = performance.now();
+    let hasVisibleAlpha = !input.allowTranslucent || !input.requireVisibleAlpha;
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
       const strip = frame ? frame.subarray(frameOffset, frameOffset + usedBytes) : stripStorage!;
@@ -245,6 +248,10 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         if (storage === 'rgba8') {
           if (!input.allowTranslucent) {
             for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null;
+          } else if (!hasVisibleAlpha) {
+            for (let i = offset + 3; i < offset + count; i += 4) {
+              if (strip[i]! >= 16) { hasVisibleAlpha = true; break; }
+            }
           }
         } else {
           // The same test on the float32 bit patterns, a pixel at a time: a value is finite exactly
@@ -258,6 +265,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
               || (floats
                 ? ((words[i + 3]! & 0x7f800000) === 0x7f800000 || floats[i + 3]! < 0 || floats[i + 3]! > 1)
                 : words[i + 3] !== 0x3f800000)) return null;
+            if (floats && !hasVisibleAlpha && floats[i + 3]! >= 16 / 255) hasVisibleAlpha = true;
           }
         }
         // No await separates these chunks from the reads above or from each other, so nothing else can
@@ -272,7 +280,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
       }
       frameOffset += usedBytes;
     }
-    if (!resumed() || readPixels !== width * height || frameOffset !== frameBytes
+    if (!resumed() || !hasVisibleAlpha || readPixels !== width * height || frameOffset !== frameBytes
       || examinedBytes !== width * height * bytesPerPixel || tileCount !== rows * columns) return null;
     let sourceDigest: string | null;
     if (frame) {

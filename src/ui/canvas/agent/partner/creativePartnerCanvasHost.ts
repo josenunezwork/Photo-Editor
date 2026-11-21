@@ -233,9 +233,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return statistics;
   };
   /**
-   * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
-   * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
-   * same layer carrier the adapter's opacity proof reads, within the same allocation bound, and admits nothing.
+   * Asked only after the adapter refused: is the reason an empty or near-empty transparent single
+   * raster (`maxAlpha < 16/255`)? Valid single-layer transparent cutouts are admitted directly.
    */
   const translucentSource = (expected: Document): boolean => {
     try {
@@ -245,7 +244,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const storage = live.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
       if (!creativePreservationAllocationBudgetV1(expected.width, expected.height, storage,
         expected.width * expected.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return false;
-      return creativeSourcePixelsAreTranslucentV1(live.renderer.captureCreativeNativeSnapshot(expected, layer.id));
+      const snapshot = live.renderer.captureCreativeNativeSnapshot(expected, layer.id);
+      if (!creativeSourcePixelsAreTranslucentV1(snapshot) || !snapshot) return false;
+      const visibleFloor = snapshot.storage === 'rgba8' ? 16 : 16 / 255;
+      for (let i = 3; i < snapshot.data.length; i += 4) {
+        if (snapshot.data[i]! >= visibleFloor) return false;
+      }
+      return true;
     } catch { return false; }
   };
   /**

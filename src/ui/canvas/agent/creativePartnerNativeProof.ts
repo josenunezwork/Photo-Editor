@@ -33,6 +33,7 @@ export interface CreativePartnerStreamedNativeFrameV1 {
 export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   renderer: Compositor; document: Document; width: number; height: number; localPreview?: boolean;
   allowTranslucent?: boolean;
+  requireVisibleAlpha?: boolean;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage } = input;
@@ -74,7 +75,7 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
         reservedWorkingBytes: reduced.reservedWorkingBytes,
       });
     }
-    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview, allowTranslucent: input.allowTranslucent,
+    const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview, allowTranslucent: input.allowTranslucent, requireVisibleAlpha: input.requireVisibleAlpha,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,
       // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
