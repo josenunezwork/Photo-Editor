@@ -1,3 +1,4 @@
+import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { generalImageReceiptFromResult, isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
@@ -48,7 +49,7 @@ import { GENERAL_IMAGE_QUALITY_EVIDENCE_LIMITS } from '@/lib/automation/generalI
 import { createGeneralImageHostQualityReview, createGeneralImageHostQualityPlannerFeedback, retainGeneralImageHostQualityReview, type GeneralImageRetainedQualityReview } from './generalImageQualityReview';
 import { measureGeneralImagePartialApplication, formatPartialApplicationCriticFeedback, formatPartialApplicationPlannerFeedback, type PartialApplicationDiagnostics } from '@/lib/automation/generalImage/partialApplicationDiagnostics';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, expandRepeatedPartFindingBoxes, generalImageOpenFindingBoxMetadata, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { buildGeneralImagePlannerJournal, extractGeneralImageHelperNames, formatGeneralImageAttemptLedger, formatGeneralImageRefusalReason, type GeneralImageAttemptLedgerRecord } from './generalImageAttemptLedger';
 import {
   buildBatchQualityEvidenceForCandidate,
@@ -1773,7 +1774,8 @@ export function createGeneralImageTaskController(
     const partialText = partial ? formatPartialApplicationCriticFeedback(partial) : '';
     const targetCropText = candidateTargetCropNotes.get(candidate.pixels) ?? '';
     const coverage = criticCoverageOn ? criticCoverageNotes.get(candidate.pixels) ?? '' : '';
-    return [base, partialText, targetCropText, coverage].filter(Boolean).join('\n');
+    const composite = isCompositeGroundingGoal(view.goal, directionsFor('critic')) ? generalImageCollateralSentence(candidate.summary, 'composite') : '';
+    return [base, partialText, targetCropText, coverage, composite].filter(Boolean).join('\n');
   };
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
@@ -2710,12 +2712,16 @@ export function createGeneralImageTaskController(
           }
           const prior = generalImagePriorFindingRects(priorFindingCandidate(candidate.id)?.qualityEvidence, width, height, maxAutoRects);
           const partialCrops = partial && partial.surfacedFindings.length > 0 ? partial.recommendedCropRects : [];
-          const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, partialCrops, coverageSlots) : null;
+          const compositeBoxes = isCompositeGroundingGoal(view.goal, directionsFor('critic'))
+            ? parseGeneralImageCollateralBoxes(candidate.summary, 'composite').slice(0, 3).filter(box => box.width > 0 && box.height > 0 && box.x + box.width <= width && box.y + box.height <= height)
+            : [];
+          const suspectCrops = [...generalImageCoveringRects(compositeBoxes, width, height, maxAutoRects), ...partialCrops];
+          const coverageViews = coverage ? generalImageAutoEvidenceRects(prior, suspectCrops, coverageSlots) : null;
           const covered = coverageViews ? await criticCoverageFor(evidenceBinding.source, candidate, coverageViews, coverageSlots - coverageViews.length) : null;
           if (batchCurrent?.() === false) return 'stale';
           if (!live(run)) return null;
           if (reviewRevision !== view.intentRevision) return 'stale';
-          const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, partialCrops, maxAutoRects);
+          const ordinary = covered && coverageViews ? coverageViews : generalImageAutoEvidenceRects(prior, suspectCrops, maxAutoRects);
           if (covered) criticCoverageNotes.set(candidate.pixels, criticCoverageFeedback(covered, candidate.summary));
           const autoRects = covered ? generalImageAutoEvidenceRects(ordinary, [], coverageSlots, [...covered.atlasPairs, ...covered.sweepPairs]) : ordinary;
           if (autoRects.length > 0) {

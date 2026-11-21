@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { blendCompositeRepairNearPeople, compositeQualitySummary, inspectCompositeQuality } from './compositeQuality';
+
+const width = 220, height = 180;
+const base = (x: number) => 130 - Math.floor(x / 9);
+
+function scene() {
+  const subject = new Uint8Array(width * height);
+  const person = new Uint8Array(width * height);
+  const source = new Uint8Array(width * height * 4);
+  const candidate = new Uint8Array(source.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    const product = x >= 20 && x < 158 && y >= 20 && y <= base(x);
+    const trousers = x >= 176 && x < 193 && y >= 63 && y < 155;
+    subject[p] = product ? 255 : 0;
+    person[p] = trousers ? 255 : 0;
+    const v = product ? 70 : trousers ? 48 : 170;
+    const d = y - base(x);
+    const edited = product ? v + 15 : !trousers && x >= 20 && x < 158 && d > 0 ? Math.round(v - 34 * Math.exp(-d / 11)) : v;
+    source.set([v, v, v, 193], p * 4);
+    candidate.set([edited, edited, edited, 193], p * 4);
+  }
+  return { frame: { width, height, source, candidate }, subject, person };
+}
+
+describe('composite inspection', () => {
+  it('finds a gap in an otherwise continuous diagonal contact shadow', () => {
+    const { frame, subject, person } = scene();
+    expect(inspectCompositeQuality(frame, subject, [person])).toEqual([]);
+    for (let x = 75; x < 103; x++) for (let y = base(x) + 1; y < base(x) + 15; y++) {
+      const p = (y * width + x) * 4;
+      frame.candidate.set(frame.source.subarray(p, p + 4), p);
+    }
+    const finding = inspectCompositeQuality(frame, subject, [person]).find(item => item.kind === 'base-seam');
+    expect(finding).toMatchObject({ box: { x: expect.any(Number), y: expect.any(Number) } });
+    expect(finding!.box.x).toBeGreaterThan(60);
+    expect(finding!.box.x).toBeLessThan(103);
+  });
+
+  it('locates inconsistent relighting on one panel and accepts a smooth gradient', () => {
+    const { frame, subject, person } = scene();
+    for (let y = 55; y < 73; y++) for (let x = 88; x < 105; x++) frame.candidate.set([70, 70, 70], (y * width + x) * 4);
+    const finding = inspectCompositeQuality(frame, subject, [person]).find(item => item.kind === 'panel-blotch');
+    expect(finding?.strength).toBeGreaterThan(10);
+    expect(finding?.box).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+    const srcPixels = encodeGeneralImagePixels(width, height, frame.source)!;
+    const candidatePixels = encodeGeneralImagePixels(width, height, frame.candidate)!;
+    expect(parseGeneralImageCollateralBoxes(compositeQualitySummary('Relit the panel.', srcPixels, candidatePixels, subject, [person]), 'composite')).toContainEqual(finding?.box);
+    for (let p = 0; p < subject.length; p++) {
+      if (!subject[p]) continue;
+      const value = 75 + Math.round((p % width) / 10);
+      frame.candidate.set([value, value, value], p * 4);
+    }
+    expect(inspectCompositeQuality(frame, subject, [person]).some(item => item.kind === 'panel-blotch')).toBe(false);
+  });
+
+  it('detects a new pale cuff rim even with every person pixel intact and blends it into the surrounding floor', () => {
+    const { frame, person } = scene();
+    const mask = new Uint8Array(frame.source.length);
+    for (let y = 159; y < height; y++) for (let x = 161; x < 204; x++) {
+      const p = (y * width + x) * 4;
+      frame.candidate.set([111, 111, 111, 193], p);
+      mask[p + 3] = 255;
+    }
+    const finding = inspectCompositeQuality(frame, null, [person])[0];
+    expect(finding).toMatchObject({ kind: 'person-halo' });
+    expect(finding!.box.y).toBeGreaterThan(145);
+    const pixels = (rgba: Uint8Array) => encodeGeneralImagePixels(width, height, rgba)!;
+    const output = decodeGeneralImagePixels(blendCompositeRepairNearPeople(pixels(frame.source), pixels(frame.candidate), pixels(mask), [person]))!;
+    expect(inspectCompositeQuality({ ...frame, candidate: output }, null, [person])).toEqual([]);
+    for (let i = 0; i < person.length; i++) {
+      const p = i * 4;
+      expect(output[p + 3]).toBe(frame.source[p + 3]);
+      if (!mask[p + 3] || person[i]) expect(output[p]).toBe(frame.candidate[p]);
+    }
+    expect(output[(177 * width + 180) * 4]).toBe(111);
+  });
+});

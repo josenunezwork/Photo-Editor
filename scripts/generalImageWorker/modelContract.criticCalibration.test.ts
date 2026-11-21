@@ -316,6 +316,17 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
     expect(recolor.turnGuidance).toContain('metallic handles, pulls, locks, and number plates');
   });
 
+  it('projects only the composite inspection coordinates into the independent critic metadata', () => {
+    const feedback = 'Composite inspection found possible defects: free-form candidate claim at x 100-140, y 110-160; bad box at x 1300-1800, y 0-24. Judge each location against the original at native scale.';
+    const request = makeCriticRequest(groundingGoal, { feedback });
+    const contract = prepareGeneralImageModelContract(request);
+    expect(JSON.parse(contract.turnMetadata).compositeInspection).toEqual([{ x: 100, y: 110, width: 40, height: 50 }]);
+    expect(contract.turnMetadata).not.toContain('free-form candidate claim');
+    expect(contract.turnGuidance).toContain('pale person rim');
+    const withheld = prepareGeneralImageModelContract({ ...request, shareEvidence: false });
+    expect(JSON.parse(withheld.turnMetadata).compositeInspection).toBeUndefined();
+  });
+
   it('tells the critic to inspect a 100% target crop before accepting when no paired native crop is attached on a downsampled image', () => {
     const noCrops = prepareGeneralImageModelContract(makeCriticRequest(glassGoal, {
       previews: [fullSourcePreview, fullCandPreview],
