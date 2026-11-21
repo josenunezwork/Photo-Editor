@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { createSelectionFromMask } from '@/model/Selection';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -25,6 +28,7 @@ const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
     cutPixelsToClipboard?: (scale?: number) => Promise<void>;
+    commitSmartObjectContents?: () => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
     saveProject?: () => Promise<boolean>;
@@ -387,6 +391,7 @@ describe('named tone adjustments', () => {
       useAgentWorkspaceStore.setState(previousAsk);
     }
   });
+
 });
 
 describe('Window panel commands under the Essentials focus dock', () => {
@@ -955,6 +960,32 @@ describe('menu information architecture', () => {
       disabled: false,
       onSelect: expect.any(Function),
     });
+  });
+
+  it('asks for an explicit flatten-and-commit before closing layered Smart Object contents', async () => {
+    const tabs = useDocumentTabsStore.getState();
+    const commitSmartObjectContents = vi.fn(async () => undefined);
+    canvasActionsMock.current = { commitSmartObjectContents };
+    const child = { ...createEmptyDocumentTab('child'), smartObjectEdit: {
+      parentTabId: 'parent', parentDocumentId: 'parent-photo', layerId: 'object', layerName: 'Product',
+    } };
+    useDocumentTabsStore.setState({ tabs: [child], activeTabId: child.id });
+    try {
+      renderMenusWithDocument();
+      const command = registeredCommands.current.find(candidate => candidate.id === 'editor.layer.commit-contents');
+      act(() => { void command?.run(); });
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      const confirm = () => fireEvent.click(screen.getByRole('button', { name: smartObjectPreviewCopy.commitConfirm }));
+      act(() => useEditorStore.setState({ document: { ...useEditorStore.getState().document! } }));
+      confirm();
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(smartObjectPreviewCopy.changed));
+      expect(commitSmartObjectContents).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      act(() => { void command?.run(); });
+      confirm();
+      await waitFor(() => expect(commitSmartObjectContents).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(tabs); }
   });
 
   it('exposes the grounded contact shadow as a separate layer command', () => {

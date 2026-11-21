@@ -9664,7 +9664,7 @@ export function CanvasView() {
       placeFilePicker,
       replaceContentsFilePicker,
       editSmartObjectContents: () => void editSmartObjectContents(),
-      commitSmartObjectContents: () => void commitSmartObjectContents(),
+      commitSmartObjectContents,
       openImageFile: openImageInDocumentTab,
       withTransientImageDocument,
       withRevertedDocumentState,

@@ -286,7 +286,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Open a Smart Object's pixels as their own document tab. */
   editSmartObjectContents: () => void;
   /** Flatten a contents tab back into the Smart Object it came from, then close it. */
-  commitSmartObjectContents: () => void;
+  commitSmartObjectContents: () => Promise<void>;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
   /**
    * Opens one image into an automation-owned transient tab and guarantees that

@@ -157,6 +157,8 @@ import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
+import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import type { SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -625,6 +627,17 @@ export function MenuBar() {
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
+  const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
+    document: NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
+    tabId: string;
+    link: SmartObjectContentsEdit;
+  } | null>(null);
+  const openSmartObjectCommitReview = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    const tab = tabs.tabs.find(candidate => candidate.id === tabs.activeTabId);
+    if (document && tab?.smartObjectEdit) setSmartObjectCommitReview({ document, tabId: tab.id, link: tab.smartObjectEdit });
+  }, []);
   const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
@@ -3057,13 +3070,15 @@ export function MenuBar() {
                     onSelect: () => actions?.editSmartObjectContents(),
                   },
                   {
-                    label: 'Commit Contents',
+                    label: smartObjectPreviewCopy.commitMenu,
+                    commandId: 'editor.layer.commit-contents',
+                    opensDialog: true,
                     sideEffect: 'reversible-edit',
                     disabled: !editingSmartObjectContents,
                     disabledReason: editingSmartObjectContents
                       ? undefined
                       : 'This tab is not editing Smart Object contents',
-                    onSelect: () => actions?.commitSmartObjectContents(),
+                    onSelect: openSmartObjectCommitReview,
                   },
                   {
                     // Undo restores the marker and the pixels never changed, so this is reversible.
@@ -3672,7 +3687,7 @@ export function MenuBar() {
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
-    openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
+    openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked,
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
@@ -4538,6 +4553,22 @@ export function MenuBar() {
           title={pendingFlattenImage.title}
         />
       ) : null}
+      {smartObjectCommitReview && (
+        <ConfirmDialog
+          open
+          title={smartObjectPreviewCopy.commitTitle}
+          body={smartObjectPreviewCopy.commitBody}
+          confirmLabel={smartObjectPreviewCopy.commitConfirm}
+          onOpenChange={open => { if (!open) setSmartObjectCommitReview(null); }}
+          onConfirm={() => {
+            const tabs = useDocumentTabsStore.getState();
+            const tab = tabs.tabs.find(candidate => candidate.id === smartObjectCommitReview.tabId);
+            if (!actions || tabs.activeTabId !== smartObjectCommitReview.tabId || tab?.smartObjectEdit !== smartObjectCommitReview.link
+              || useEditorStore.getState().document !== smartObjectCommitReview.document) throw new Error(smartObjectPreviewCopy.changed);
+            return actions.commitSmartObjectContents();
+          }}
+        />
+      )}
       {layeredExportMounted ? (
         <Suspense fallback={null}>
           <LayeredExportDialog request={layeredExportRequest} onClose={closeLayeredExport} />
