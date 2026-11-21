@@ -100,24 +100,8 @@ export function useProjectSampleSubjectChecks(
             publish();
           };
           const currentProject = latestProject.current;
-          const controller = new AbortController();
           nextSession.running = id;
-          nextSession.readingPrep = controller;
-          void (async () => {
-            if (!markSet?.templates.length && !markSet?.overlayTemplates?.length) {
-              const prep = await readValidPhotoPrep(currentProject, id, { signal: controller.signal });
-              if (controller.signal.aborted || sessionRef.current !== nextSession) return;
-              const prepared = prep?.sampleSubjects?.[anchorClipped ? 1 : 0];
-              if (prepared) {
-                results.set(id, prepared);
-                nextSession.running = undefined;
-                publish();
-                nextSession.pump();
-                return;
-              }
-            }
-            if (controller.signal.aborted || sessionRef.current !== nextSession) return;
-            nextSession.readingPrep = null;
+          const dispatch = () => {
             if (!nextSession.worker) {
               try {
                 const worker = new Worker(new URL('./projectMethodSampleSubject.worker.ts', import.meta.url), { type: 'module' });
@@ -152,7 +136,24 @@ export function useProjectSampleSubjectChecks(
               publish();
               nextSession.pump();
             }
-          })().catch(unavailable);
+          };
+          // Preserve the foreground reader in browsers where a prep cache cannot exist.
+          if (!globalThis.indexedDB || markSet?.templates.length || markSet?.overlayTemplates?.length) {
+            dispatch();
+            return;
+          }
+          const controller = new AbortController();
+          nextSession.readingPrep = controller;
+          void readValidPhotoPrep(currentProject, id, { signal: controller.signal }).then(prep => {
+            if (controller.signal.aborted || sessionRef.current !== nextSession) return;
+            nextSession.readingPrep = null;
+            const prepared = prep?.sampleSubjects?.[anchorClipped ? 1 : 0];
+            if (!prepared) { dispatch(); return; }
+            results.set(id, prepared);
+            nextSession.running = undefined;
+            publish();
+            nextSession.pump();
+          }).catch(unavailable);
         },
       };
       session = nextSession;
