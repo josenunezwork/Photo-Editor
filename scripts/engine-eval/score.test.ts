@@ -8,7 +8,6 @@ import { createEvalQuotaStop, parseCliArgs, planEvalQueueItems, projectDevBudget
 import { formatFamilyScores, parseScoreBaseline, summarizeFamilyScores } from './score';
 import { artifactRootFor, assertPrivateEvalLedger, prepareEvalArtifactRoots } from './splitArtifacts';
 import { loadEvalTaskSelection } from './tasks';
-import type { EvalTaskRunRecord } from './types';
 
 it('requires complete cohorts, a known provider recipe and a declared score budget', () => {
   const args = ['--score', '--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local'];
@@ -112,12 +111,12 @@ it('compares task repeats and prints only family totals for the holdout', async 
         durationMs: 10,
         checks: item.task.rubric.map(check => ({ id: check.id, pass: item.photoIndex !== 8, reason: 'PRIVATE' })),
       },
-      measures: [{ id: 'size', kind: 'size', value: 0, score: 1, full: 0, zero: 1, unit: 'px error' }],
+      measures: [{ id: 'size', kind: 'size' as const, value: 0, score: 1, full: 0, zero: 1, unit: 'px error' }],
       firstDraftMs: 1000 + item.photoIndex * 100,
       settledImageMicros: 180_000,
       heldImageMicros: 0,
       sourceFile: 'private.png',
-    } as EvalTaskRunRecord,
+    },
   }));
   const scores = summarizeFamilyScores(rows);
   expect(scores).toMatchObject([

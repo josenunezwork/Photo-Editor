@@ -5,7 +5,7 @@ import type { EvalMeasure } from './measures';
 import type { EvalReportTrial } from './report';
 import { evalTaskSplit, isFreshHoldout } from './taskSets';
 import { nearMissPath, resolveEvalPhotoPath } from './tasks';
-import type { EvalTaskDefinition, EvalTaskSplit } from './types';
+import type { EvalTaskDefinition, EvalTaskRunRecord, EvalTaskSplit } from './types';
 
 type Family = EvalTaskDefinition['category'];
 export type ScoreCohort = EvalTaskSplit | 'heldout-fresh';
@@ -51,6 +51,10 @@ export interface EvalScore {
   readonly families: readonly FamilyScore[];
 }
 
+type ScoreTrial = Pick<EvalReportTrial, 'item'> & {
+  readonly record: Pick<EvalTaskRunRecord, 'judge' | 'measures' | 'firstDraftMs' | 'settledImageMicros' | 'heldImageMicros'> | null;
+};
+
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const key = (row: FamilyScore) => `${row.cohort}/${row.family}`;
 
@@ -60,8 +64,8 @@ function median(values: readonly number[]): number | null {
   return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
 }
 
-export function summarizeFamilyScores(trials: readonly EvalReportTrial[]): readonly FamilyScore[] {
-  const groups = new Map<string, { cohort: ScoreCohort; family: Family; trials: EvalReportTrial[] }>();
+export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly FamilyScore[] {
+  const groups = new Map<string, { cohort: ScoreCohort; family: Family; trials: ScoreTrial[] }>();
   for (const trial of trials) {
     const { task } = trial.item;
     const cohorts: ScoreCohort[] = [evalTaskSplit(task)];
@@ -74,7 +78,7 @@ export function summarizeFamilyScores(trials: readonly EvalReportTrial[]): reado
     }
   }
   return [...groups.values()].map(({ cohort, family, trials: rows }) => {
-    const byTaskRepeat = new Map<string, EvalReportTrial[]>();
+    const byTaskRepeat = new Map<string, ScoreTrial[]>();
     const measurements = new Map<string, { observed: number; scores: number[] }>();
     for (const row of rows) {
       const { item, record } = row;
@@ -91,7 +95,7 @@ export function summarizeFamilyScores(trials: readonly EvalReportTrial[]): reado
       }
     }
     const runs = [...byTaskRepeat.values()];
-    const judge = (row: EvalReportTrial) => row.record?.judge?.error === null ? row.record.judge : null;
+    const judge = (row: ScoreTrial) => row.record?.judge?.error === null ? row.record.judge : null;
     const drafts = rows.flatMap(({ record }) => record?.firstDraftMs == null ? [] : [record.firstDraftMs]);
     const rubricFractions = runs.map(members => mean(members.map(row =>
       (judge(row)?.checks.filter(check => check.pass).length ?? 0) / row.item.task.rubric.length)));
