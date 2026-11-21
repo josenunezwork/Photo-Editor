@@ -16,7 +16,7 @@ it('scales a set tile from its last named change even after another relative cor
     words: ['a bit less', 'more', 'brighter'], undo: [initial, less, more],
   });
   expect(lessBright).toEqual([
-    { kind: 'exposure', exposureMilliEv: 292 },
     { kind: 'temperature', temperaturePermille: 640, tintPermille: 0 },
+    { kind: 'exposure', exposureMilliEv: 292 },
   ]);
 });

@@ -141,7 +141,8 @@ export function askCompoundHandoffs(
   const pending = steps.filter(step => unmet.some(clause => sameText(step, clause.wording)));
   const upscaleWords = pending.find(wording => parseGeneralImageUpscaleRequest(wording) !== null) ?? null;
   const engineSteps = pending.filter(wording => isGenerationOnlyRequest(wording)
-    && imageEngineFallbackKind(wording) !== 'extension' && !readRetouchRemoveTarget(wording)?.toolsOnly
+    && imageEngineFallbackKind(wording) !== 'extension'
+    && (!readRetouchRemoveTarget(wording)?.toolsOnly || readMarkRemovalRequest(wording) !== null)
     && parseGeneralImageUpscaleRequest(wording) === null);
   if ((pending.length === steps.length && !upscaleWords) || (engineSteps.length === 0 && !upscaleWords)) return null;
   const clauseIds = unmet.filter(clause => (upscaleWords !== null && sameText(upscaleWords, clause.wording))

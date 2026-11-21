@@ -115,6 +115,7 @@ function compileDirectWords(
   const graph = (operations: Operations = []): CreativeAssignmentGraphV1 => ({
     version: 'creative-assignment-graph-v1', sourceDigest: digest, regions: [], protection: null,
     operations: operations.map(value => ({ ...value, instanceId: value.kind, scope: { kind: 'whole-photo' } })),
+    ...(operations.length > 1 ? { operationOrder: 'request' } : {}),
   });
   try {
     const interpreted = interpretCreativeAssignmentLocallyV1({

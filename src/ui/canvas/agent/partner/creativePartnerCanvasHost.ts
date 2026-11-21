@@ -631,6 +631,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
       const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text) : null;
       if (markRemoval) {
+        // A repair proof owns a single raster change. One unsupported step still leaves the other drafts available.
+        if (stepOffset !== undefined) return refused('unsupported');
         const adapter = native;
         const markRemovalReady = request.scope.kind === 'whole-photo' && !hasMarkedAskArea
           && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
@@ -696,7 +698,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const scopeOrder = (value: typeof operations[number]['scope']): number =>
           value.kind === 'whole-photo' ? -1 : activeRegions.findIndex(region => region.regionId === value.regionId);
         const ordered = stepOffset !== undefined || request.graph.operationOrder === 'request';
-      if (!ordered) {
+        if (!ordered) {
           operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
         }
         const submittedIds = new Set([clauseId]);
@@ -1204,9 +1206,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               },
             };
           }
-          const geometry = interpreted.graph.operations.some(operation =>
+          const framedCompound = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
             operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow');
-          if ((!geometry || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
+          if ((!framedCompound || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
             && interpreted.graph.operations.some(operation => operation.scope.kind === 'whole-photo' && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind))
@@ -1230,7 +1232,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
-          if ((!geometry || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite);
+          if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite);
         }
       }
       return interpreted;

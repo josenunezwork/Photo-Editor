@@ -657,7 +657,8 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const referent = target && !targetChanged && conversation?.baselineGraph && request.currentDraft
     ? { before: conversation.baselineGraph, after: request.graph } : prior;
   // Nothing changed on this visit yet: the words refer to what an earlier visit kept, if the photo remembers one.
-  if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return earlierFollowUp(kind, small, request, conversation.earlierKeep);
+  if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return target && scope.kind !== 'whole-photo'
+    ? failure('unsupported') : earlierFollowUp(kind, small, request, conversation.earlierKeep, target);
   const before = referent ? parseCreativeAssignmentGraphV1(referent.before) : null;
   const after = referent ? parseCreativeAssignmentGraphV1(referent.after) : null;
   // Nothing to refer to, or only a kept change to undo: the reply says what to ask instead (`replyLine.ts`).
@@ -753,7 +754,7 @@ function earlierKeptOperations(earlier: CreativeAssignmentEarlierKeepV1): readon
  * carries the kept look, the draft stacks only the difference on top of it; when it does not,
  * the draft carries the whole aimed-for value.
  */
-function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1): readonly ParsedItem[] {
+function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1, target?: readonly Step[]): readonly ParsedItem[] {
   const kept = earlierKeptOperations(earlier);
   if (kept.length === 0) return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
   if (kind === 'undo' && !earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
@@ -767,10 +768,13 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
   for (const operation of kept) {
     const keptValues = valuesOf(operation)!;
     const neutral = NEUTRAL[operation.kind];
+    const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
+    const fields = target ? amounts.filter(field => target.some(([kind, name]) => operation.kind === kind && field === name)) : amounts;
+    if (fields.length === 0) continue;
     // Shape fields (a radius, a threshold) stay as kept; only the amounts start from no change.
-    const neutralAmounts = Object.fromEntries(CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].map(field => [field, neutral[field] ?? 0]));
+    const neutralAmounts = Object.fromEntries(amounts.map(field => [field, neutral[field] ?? 0]));
     const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
-    for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind]) {
+    for (const field of fields) {
       const from = neutral[field] ?? 0, to = keptValues[field] ?? from, delta = to - from;
       if (delta === 0) continue;
       let aim = kind === 'half' ? from + delta / 2 : kind === 'double' ? from + delta * 2 : to + delta * factor;
@@ -783,7 +787,7 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
     if (!value) { items.push({ operation: null, scope: wholePhoto(), support: 'unsupported' }); continue; }
     items.push({ operation: value, scope: wholePhoto(), support: supportAt(request, value, wholePhoto()) });
   }
-  return items;
+  return items.length > 0 ? items : one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
 }
 
 /**

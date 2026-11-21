@@ -66,6 +66,14 @@ describe('compound Ask request classes', () => {
     });
   });
 
+  it('offers a separate sharing review for a corner logo when the other step can draft', () => {
+    const text = 'Warm it and remove the small corner logo';
+    expect(askCompoundHandoffs(text, compile(text).brief.clauses)).toMatchObject({
+      engineWords: 'remove the small corner logo',
+      upscaleWords: null,
+    });
+  });
+
   it('holds words whose protection cannot be mapped to a local step', () => {
     expect(readCreativeAssignmentCompoundStepsV1('Warm it, but keep the labels unchanged')).toEqual({
       steps: ['Warm it'], unboundProtection: 'keep the labels unchanged',

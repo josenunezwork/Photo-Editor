@@ -117,6 +117,16 @@ describe('a reopened photo builds on what it kept', () => {
     expect(value(interpret('a bit more', clarity), 'clarity', 'radiusPixels')).toBe(24);
     expect(value(interpret('a bit more', clarity), 'clarity', 'amountPermille')).toBe(50);
   });
+  it('steers only the named quality on a reopened photo with a compound Keep', () => {
+    const earlier: CreativeAssignmentEarlierKeepV1 = { operations: [
+      { kind: 'temperature', temperaturePermille: 480, tintPermille: 150 },
+      { kind: 'exposure', exposureMilliEv: 300 },
+    ], wordings: ['warmer and brighter'], onPhoto: true };
+    const result = interpret('less on the warmth', earlier);
+    expect(result.graph.operations).toEqual([
+      expect.objectContaining({ kind: 'temperature', temperaturePermille: -160, tintPermille: 0 }),
+    ]);
+  });
   it('has nothing to undo when the photo no longer carries the kept look', () => {
     const result = interpret('undo the warm look', WARM_KEPT(false));
     expect(result.graph.operations).toEqual([]);

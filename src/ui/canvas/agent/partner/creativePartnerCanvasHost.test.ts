@@ -120,6 +120,23 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
 
+it('keeps a compound native draft available when a logo step requires a separate repair', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  const text = 'Remove the small logo, warm it and darken the background';
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).not.toHaveBeenCalled();
+  expect(f.session.client.getView().currentDraft?.graph.operations).toEqual([
+    expect.objectContaining({ kind: 'temperature' }),
+  ]);
+  expect(f.session.client.getView().brief?.clauses).toContainEqual(expect.objectContaining({
+    wording: 'Remove the small logo', support: 'unsupported',
+  }));
+});
+
 describe('source-bound subject proposals through the canvas host', () => {
   it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
