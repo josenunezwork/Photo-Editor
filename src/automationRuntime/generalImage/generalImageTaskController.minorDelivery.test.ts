@@ -42,7 +42,7 @@ function setup(script: Script, clock = { at: 0 }) {
     imageEdit: vi.fn(async () => { edits += 1; script.onEdit?.(edits); return { pixels: pixels(60 + edits), summary: 'Edited', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const }; }),
   };
   const canvas = { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) };
-  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at, maxFruitlessOnDeviceExperiments: null });
+  const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock.at, maxFruitlessOnDeviceExperiments: null, maxStalledReviseRounds: null });
   calls = () => controller.getSnapshot().modelCalls;
   if (script.pace) controller.setPace(script.pace);
   const start = () => controller.start({ goal: 'Improve appearance', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 10_000, maxModelCostMicros: 10_000_000 });

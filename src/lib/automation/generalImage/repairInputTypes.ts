@@ -67,7 +67,7 @@ export type GeneralImageRepairFootprintBase = Readonly<{ kind: 'task-permission'
  */
 export type GeneralImageRepairFootprintPayload =
   | GeneralImageRepairFootprintBase
-  | Readonly<{ kind: 'finding-scoped'; base: GeneralImageRepairFootprintBase; boxes: readonly GeneralImageInspectionRect[]; outwardPx: number }>;
+  | Readonly<{ kind: 'finding-scoped'; base: GeneralImageRepairFootprintBase; boxes: readonly GeneralImageInspectionRect[]; outwardPx: number; verifiedCleanBoxes?: readonly GeneralImageInspectionRect[] }>;
 /** The task's source/mask stay immutable; these host-resolved pixels retain the exact parent footprint. */
 export interface GeneralImageRepairServiceInput {
   readonly purpose: typeof GENERAL_IMAGE_REPAIR_INPUT_PURPOSE;

@@ -889,7 +889,7 @@ function localizedPythonRepairGuidance(
   return ` When REPAIR is a lossless on-device candidate that already solved global tone or recolouring and only localized regions failed (such as a floor contact shadow or local rim), prefer a crop-focused image-edit on sourceAssetId REPAIR${referenceNote} — automatically scoped to the open finding boxes — over restarting image-edit from source across the whole object. Keep source as the image-edit base when REPAIR has a global introduced defect across the whole subject or window bank.`;
 }
 
-const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal (from either an image-edit or an on-device Python attempt) for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null (optionally passing maskRegionIds for read-only SAM helper masks from regions, arriving as images["<regionId>"], while write permission stays clamped to the inherited repair support) to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. When images["REPAIR"] is already mostly right, refine images["REPAIR"] as the base and use images[context["sourceAssetId"]] as the map within localRepairInput.findings boxes (when present) rather than starting over from source. Choose a suitable local integration when useful (such as merge_candidate_regions or a bounded helper call), without a fixed repair recipe. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
+const LOCAL_REPAIR_PLANNER_GUIDANCE = ' localRepairInput offers a useful but unaccepted canonically reviewed REVISE proposal (from either an image-edit or an on-device Python attempt) for an ordinary Python experiment. Set input to repair-integration and targetRegionId to null (optionally passing maskRegionIds for read-only SAM helper masks from regions, arriving as images["<regionId>"], while write permission stays clamped to the inherited repair support or finding_mask) to combine images["REPAIR"] with its actual parent: images[context["sourceAssetId"]] for parentAssetId source, or images["REPAIR_PARENT"] otherwise. ORIGINAL remains immutable at context["sourceAssetId"]; no duplicate ORIGINAL array is supplied. These arrays are host-resolved inputs, not candidate selectors. When images["REPAIR"] is already mostly right, refine images["REPAIR"] as the base and use images[context["sourceAssetId"]] as the map within localRepairInput.findings boxes (when present) rather than starting over from source. Choose a suitable local integration when useful (such as merge_candidate_regions or a bounded helper call), without a fixed repair recipe. When localized open findings are present, Python also receives images["finding_mask"] (and images["verified_clean_mask"] when verified-clean plates exist) plus context["openFindingBoxes"] in working-image pixels; by default (repairScope "finding-boxes") pixels outside finding_mask stay bit-exact to REPAIR so localized fixes cannot damage clean areas. Set repairScope to "full-mask" only when leveling a flat panel genuinely requires full inherited mask support. Use the inherited images["mask"] alpha when supplied; never replace it. Preserve parent bytes outside inherited support, ORIGINAL outside task permission and ORIGINAL alpha. Do not invent masks, reuse ORIGINAL regions on changed pixels, or chain unreviewed intermediates. The composed final still requires fresh independent expert review and explicit Keep; the proposal feedback grants no acceptance or met status. This adds no image call or allowance.';
 
 /** Open review findings (normalized boxes), added to the request by the controller; read defensively until every caller sends it. */
 type PriorOpenFinding = { readonly bbox: GeneralImageQualityBox; readonly severity: string; readonly category: string };
@@ -1131,7 +1131,10 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
   const plan = closedObject({ kind: { type: 'string', enum: ['plan'] }, requirements: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } }, methodRequirements: { type: 'array', maxItems: 2, items: methodRequirement }, summary: { type: 'string' }, initialAction }, ['kind', 'requirements', 'methodRequirements', 'summary', 'initialAction']);
   const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' }, targetRegionId: { type: ['string', 'null'], pattern: '^[A-Za-z0-9_-]{1,80}$' }, requirementIds: nullableRequirementIds }, ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds']);
   const localRepairExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } }, [...experiment.required, 'input']);
-  const localRepairRegionMaskExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' }, maskRegionIds: { type: 'array', minItems: 1, maxItems: Math.max(1, localRepairRegionMaskCap), items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } }, [...experiment.required, 'input', 'maskRegionIds']);
+  const localRepairScopedExperiment = closedObject({ ...localRepairExperiment.properties, repairScope: { type: 'string', enum: ['finding-boxes', 'full-mask'] } }, [...localRepairExperiment.required, 'repairScope']);
+  const localRepairRegionMaskField = { maskRegionIds: { type: 'array', minItems: 1, maxItems: Math.max(1, localRepairRegionMaskCap), items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } };
+  const localRepairRegionMaskExperiment = closedObject({ ...localRepairExperiment.properties, ...localRepairRegionMaskField }, [...localRepairExperiment.required, 'maskRegionIds']);
+  const localRepairScopedRegionMaskExperiment = closedObject({ ...localRepairScopedExperiment.properties, ...localRepairRegionMaskField }, [...localRepairScopedExperiment.required, 'maskRegionIds']);
   const currentRegionExperiment = closedObject({ ...experiment.properties, input: { type: 'string', enum: [GENERAL_IMAGE_CURRENT_ASSET_ID] }, targetRegionId: ASSET_ID }, [...experiment.required, 'input']);
   const regionMaskExperiment = closedObject({ ...experiment.properties, targetRegionId: { type: 'null' }, maskRegionIds: { type: 'array', minItems: 1, maxItems: Math.max(1, regionMaskCapacity), items: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' } } }, [...experiment.required, 'maskRegionIds']);
   const imageVariants = closedObject({ kind: { type: 'string', enum: ['image-edit-variants'] }, sourceAssetId: { type: 'string', enum: ['source'] }, maskAssetId: variantsMask === null ? { type: 'null' } : { type: 'string', enum: [variantsMask] }, variants: { type: 'array', minItems: 2, maxItems: variantsMax, items: closedObject({ prompt: { type: 'string', minLength: 1, maxLength: 4000 }, explanation: { type: 'string', minLength: 1, maxLength: 4000 } }, ['prompt', 'explanation']) }, explanation: { type: 'string', minLength: 1, maxLength: 4000 }, requirementIds: nullableRequirementIds }, ['kind', 'sourceAssetId', 'maskAssetId', 'variants', 'explanation', 'requirementIds']);
@@ -1148,7 +1151,7 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     type: 'object',
     additionalProperties: false,
     ...(role === 'planner' && regionsAllowed ? { $defs: { geometricRegionPrompt: geometric, geometricUnlabelledRegionPrompt: geometricUnlabelled } } : {}),
-    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [critique, ...(inspectableIds.length ? [inspect] : [])] : reconciliation.length ? [...reconciliation, question, unsupported] : planRequired ? [plan, question, unsupported] : [...(planAllowed ? [plan] : []), ...(regionsAllowed ? regionVariants : []), ...(regionChainCapacity > 0 ? [chain] : []), compose, ...nativeAdjustmentSchemas(composition, nativeAdjustment, currentRequirementIds), experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : []), ...(localRepairAllowed ? [localRepairExperiment, localRepairScopedExperiment, ...(localRepairRegionMaskCap > 0 ? [localRepairRegionMaskExperiment, localRepairScopedRegionMaskExperiment] : [])] : []), ...(currentRegionIds?.length ? [currentRegionExperiment] : []), ...diagnostics, ...(expertAuthor ? methods : methods.slice(1)), ...(variantsMax >= 2 ? [imageVariants] : []), ...(imageServicesAllowed ? [imageEdit, ...(currentAllowed ? [currentImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_CURRENT_ASSET_ID) ? [originalReferenceSchema(currentImageEdit)] : [])] : []), ...(repairAllowed ? [repairImageEdit, ...(originalReferenceTargets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID) ? [originalReferenceSchema(repairImageEdit)] : [])] : [])] : []), ...(inspectableIds.length ? [inspect] : []), question, finish] } },
     required: ['proposal'],
   };
 }
@@ -1710,6 +1713,19 @@ function compactContractPreviews(
   return out;
 }
 
+const POST_CANDIDATE_REPAIR_PROGRAM_LIMIT = 8_000;
+const POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE = ' Post-candidate repairs compose built-in helpers and masks in <= 80 lines; never write bespoke pixel solvers from scratch.';
+
+function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolean {
+  return request.role === 'planner'
+    && request.routing.route === 'repair'
+    && (
+      request.localRepairInput !== undefined
+      || request.repairInput !== undefined
+      || request.previews.some(preview => preview.role === 'candidate')
+    );
+}
+
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
@@ -1763,6 +1779,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
+    (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (overlayResiduePlanning(request, pythonTools) ? OVERLAY_RESIDUE_PLANNER_GUIDANCE : ''),
     (subjectHelperPlanning(request, pythonTools, SUBJECT_HARMONY_FEEDBACK_RE) ? harmonizePlannerGuidance() : ''),
@@ -1813,6 +1830,9 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   if (request.role === 'planner' && (upscaleExceedsSourceDimensions(request) !== null || isRecolorPerimeterFleckRepair(request) || isCornerBadgeFleckRepair(request))
     && (proposal.kind === 'image-edit' || proposal.kind === 'image-edit-variants' || chainProposal?.edit != null)) {
     throw notAllowed(proposal);
+  }
+  if (isPostCandidateRepairRequest(request) && proposal.kind === 'experiment' && proposal.program.length > POST_CANDIDATE_REPAIR_PROGRAM_LIMIT) {
+    throw new GeneralImageModelTurnError('invalid-proposal', null, 'post-candidate repair program exceeds 8000 characters');
   }
   if (!criteriaRevisionProposalAllowed(request, proposal)) throw notAllowed(proposal);
   if (!diagnosticCandidateProposalAllowed(request, proposal) || !diagnosticRasterProposalAllowed(request, proposal)) throw notAllowed(proposal);

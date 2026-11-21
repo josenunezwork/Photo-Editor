@@ -50,7 +50,7 @@ describe('separate canonically reviewed REPAIR wire contracts', () => {
       { ...scoped, boxes: [{ x: 4, y: 5, width: 0, height: 6 }] },
       { ...scoped, boxes: [{ x: 4.5, y: 5, width: 10, height: 6 }] },
       { ...scoped, boxes: [] },
-      { ...scoped, boxes: Array(5).fill(box) },
+      { ...scoped, boxes: Array(13).fill(box) },
       { ...scoped, boxes: [{ ...box, normalized: true }] },
       { ...scoped, outwardPx: 3 },
       { ...scoped, outwardPx: 21 },

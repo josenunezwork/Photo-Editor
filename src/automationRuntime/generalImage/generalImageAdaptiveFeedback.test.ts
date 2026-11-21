@@ -202,14 +202,14 @@ describe('general image adaptive feedback boundaries', () => {
     const nextPlanner = calls.find(([request]) => request.role === 'planner' && request.feedback.includes('PROJECTION_NOTE_SENTINEL'))![0];
     const boundedAttemptLine = nextPlanner.feedback
       .split('\n')
-      .find(line => line.startsWith('experiment/candidate/revise attempted req-1: '));
-    expect(boundedAttemptLine).toContain('experiment/candidate/revise attempted req-1');
+      .find(line => line.startsWith('#1 candidate-1 '));
+    expect(boundedAttemptLine).toContain('crit=revise');
     expect(boundedAttemptLine).toContain('PROJECTION_NOTE_SENTINEL');
     expect(boundedAttemptLine!.length).toBeLessThanOrEqual(240);
     expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
     expect(JSON.stringify(criticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
-    expect(JSON.stringify(criticRequest)).not.toContain('attempted requirement');
-    expect(JSON.stringify(laterCriticRequest)).not.toContain('experiment/candidate/revise attempted req-1');
+    expect(JSON.stringify(criticRequest)).not.toContain('Attempt ledger');
+    expect(JSON.stringify(laterCriticRequest)).not.toContain('#1 candidate-1 ');
     expect(JSON.stringify(laterCriticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(vi.mocked(worker.experiment).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(vi.mocked(worker.imageEdit).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');

@@ -7,7 +7,7 @@ import type { GeneralImageOrdinaryInspectionLimit } from './ordinaryTaskPolicy';
 import type { GeneralImageCurrentRegionInputCapability, GeneralImageCurrentRegionInput } from './currentRegionInputTypes';
 import type { GeneralImageLocalRepairInputCapability, GeneralImageLocalRepairInputPlanningContext, GeneralImageLocalRepairInput, GeneralImageLocalRepairActivationRequest, GeneralImageLocalRepairActivation } from './localRepairInputTypes';
 import type { GeneralImageContinuationReviewCapability, GeneralImageContinuationReviewBinding } from './continuationReviewTypes';
-import type { GeneralImageQualityEvidenceCapability, GeneralImageQualityReviewContext, GeneralImageQualityEvidence, GeneralImageQualityBox, GENERAL_IMAGE_QUALITY_CATEGORIES } from './qualityEvidenceTypes';
+import type { GeneralImageQualityEvidenceCapability, GeneralImageQualityReviewContext, GeneralImageQualityEvidence, GeneralImageQualityBox, GENERAL_IMAGE_QUALITY_CATEGORIES, GENERAL_IMAGE_QUALITY_ORIGINS } from './qualityEvidenceTypes';
 import type { GeneralImageRepairInputCapability, GeneralImageRepairInputPlanningContext, GeneralImageRepairReviewReceipt, GeneralImageRepairActivationRequest, GeneralImageRepairActivation, GeneralImageRepairServiceInput, GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from './repairInputTypes';
 import type { GeneralImageNativeAdjustmentStep, GeneralImageNativeAdjustmentStepProposal, GeneralImageNativeAdjustmentStepCapability, GeneralImageNativeAdjustmentStepPlanningContext, GeneralImageNativeAdjustmentBaseRequest, GeneralImageNativeAdjustmentBaseAttestation, GeneralImageNativeAdjustmentBaseConsumeRequest, GeneralImageNativeAdjustmentBaseConsumption, GeneralImageNativeAdjustmentStageInput, GeneralImageStagedNativeAdjustmentStep } from './nativeAdjustmentStepTypes';
 import type { GeneralImageGenerativeReviewCapability } from './featureCapabilities';
@@ -137,8 +137,8 @@ export type GeneralImageExperimentOutcome =
   | Readonly<{ kind: 'observation'; report: GeneralImageProgramReport }>
   | Readonly<{ kind: 'refused'; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageObservation =
-  | Readonly<{ sequence: number; report: GeneralImageProgramReport }>
-  | Readonly<{ sequence: number; diagnostic: GeneralImageExperimentDiagnostic }>;
+  | Readonly<{ sequence: number; candidateId?: string; report: GeneralImageProgramReport }>
+  | Readonly<{ sequence: number; candidateId?: string; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-critic';
 export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'collection-canary' | 'generative-review';
 export type GeneralImageReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -203,6 +203,13 @@ export interface GeneralImageModelCallCapacity {
   readonly expertCriticCeilingMicros: number;
   readonly remainingExpertCriticCallsAfterPlanner: number;
 }
+/** Working-pixel open critic finding box passed to Python experiments as context["openFindingBoxes"]. */
+export interface GeneralImageOpenFindingBox extends GeneralImageInspectionRect {
+  readonly severity: 'minor' | 'major' | 'critical';
+  readonly category: (typeof GENERAL_IMAGE_QUALITY_CATEGORIES)[number];
+  readonly origin: (typeof GENERAL_IMAGE_QUALITY_ORIGINS)[number];
+}
+export type GeneralImageLocalRepairScope = 'finding-boxes' | 'full-mask';
 export type GeneralImagePriorOpenFinding = Readonly<{ bbox: GeneralImageQualityBox; severity: 'minor' | 'major' | 'critical'; category: (typeof GENERAL_IMAGE_QUALITY_CATEGORIES)[number] }>;
 export interface GeneralImageModelRequest {
   /** Negotiated on the turn URL. The worker replaces it with its admitted step capacity. */
@@ -341,14 +348,14 @@ export type GeneralImageProposal =
   | Readonly<{ kind: 'method-request'; purpose: string; repairMethodId: string | null }>
   | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; initialAction?: GeneralImageInitialAction }>
   | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; requirementIds?: readonly string[]; zeroMatchFallback?: GeneralImageRegionFallback }>
-  | Readonly<{ kind: 'experiment'; input?: 'repair-integration' | 'CURRENT'; program: string; explanation: string; targetRegionId?: string; /** One to three task region handles whose masks the program also receives, each as images[<id>]; never combined with targetRegionId or input. */ maskRegionIds?: readonly string[]; requirementIds?: readonly string[] }>
+  | Readonly<{ kind: 'experiment'; input?: 'repair-integration' | 'CURRENT'; repairScope?: GeneralImageLocalRepairScope; program: string; explanation: string; targetRegionId?: string; /** One to three task region handles whose masks the program also receives, each as images[<id>]; never combined with targetRegionId or input. */ maskRegionIds?: readonly string[]; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'image-edit'; reference?: GeneralImageOriginalReferenceSelection; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'compose'; plan: GeneralImageCompositionPlan; explanation: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
   | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
   | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
-export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readonly string[]; readonly currentRegionInput?: GeneralImageCurrentRegionInput; readonly localRepairInput?: GeneralImageLocalRepairInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
+export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readonly string[]; readonly currentRegionInput?: GeneralImageCurrentRegionInput; readonly localRepairInput?: GeneralImageLocalRepairInput; readonly repairScope?: GeneralImageLocalRepairScope; readonly openFindingBoxes?: readonly GeneralImageOpenFindingBox[]; readonly verifiedCleanBoxes?: readonly GeneralImageInspectionRect[]; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 /** Image-service candidates retain the narrow pixel-only result contract. */
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 /** Person-attached reference photo explicitly disclosed at send time; absent by default so no reference bytes leave. */

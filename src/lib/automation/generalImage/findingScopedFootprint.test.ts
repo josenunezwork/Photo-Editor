@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskRing, generalImageOpenFindingBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
@@ -40,7 +40,7 @@ describe('finding-scoped repair footprint', () => {
     expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: [{ x: 70, y: 0, width: 5, height: 5 }], outwardPx: 6, width: W, height: H })).toBeNull();
     expect(deriveGeneralImageFindingScopedMask({ base: null, permission: null, citedBoxes: [box], outwardPx: 6, width: W, height: H })).not.toBeNull();
     for (const outwardPx of [3, 21, 6.5]) expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: [box], outwardPx, width: W, height: H })).toBeNull();
-    expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: Array(5).fill(box), outwardPx: 6, width: W, height: H })).toBeNull();
+    expect(deriveGeneralImageFindingScopedMask({ base, permission, citedBoxes: Array(LIMITS.maxBoxes + 1).fill(box), outwardPx: 6, width: W, height: H })).toBeNull();
   });
 
   it('grows the outward radius only as far as a reachable box needs and reports the rest unreachable', () => {
@@ -60,10 +60,45 @@ describe('finding-scoped repair footprint', () => {
     expect(both.scope.bounds).toEqual({ x: 32, y: 8, width: both.scope.outwardPx + 8, height: 38 });
   });
 
-  it('turns open localized findings into at most four source-pixel boxes, most severe first', () => {
+  it('turns open localized findings into source-pixel boxes up to maxBoxes, most severe first, and keeps nonissue clean boxes separate', () => {
     const finding = (severity: GeneralImageQualityFinding['severity'], x: number, disposition: GeneralImageQualityFinding['disposition'] = 'defect', width = 0.1): GeneralImageQualityFinding => ({ requirementId: 'r1', viewIds: ['a', 'b'], bbox: { x, y: 0.5, width, height: 0.1 }, category: 'matte-edge', sourceObservation: 's', candidateObservation: 'c', origin: 'inherited', disposition, severity, confidence: 'high', suggestedIntervention: 'bounded-image-repair' });
-    const boxes = generalImageOpenFindingBoxes([finding('minor', 0.0), finding('none', 0.1), finding('major', 0.2, 'nonissue'), finding('critical', 0.3), finding('minor', 0.4, 'uncertain'), finding('major', 0.5, 'defect', 0), finding('major', 0.6), finding('minor', 0.7), finding('minor', 0.8)], 200, 100);
-    expect(boxes).toEqual([{ x: 60, y: 50, width: 20, height: 10 }, { x: 120, y: 50, width: 20, height: 10 }, { x: 0, y: 50, width: 20, height: 10 }, { x: 80, y: 50, width: 20, height: 10 }]);
+    const findings = [finding('minor', 0.0), finding('none', 0.1), finding('major', 0.2, 'nonissue'), finding('critical', 0.3), finding('minor', 0.4, 'uncertain'), finding('major', 0.5, 'defect', 0), finding('major', 0.6), finding('minor', 0.7), finding('minor', 0.8)];
+    const boxes = generalImageOpenFindingBoxes(findings, 200, 100);
+    expect(boxes).toEqual([
+      { x: 60, y: 50, width: 20, height: 10 },
+      { x: 120, y: 50, width: 20, height: 10 },
+      { x: 0, y: 50, width: 20, height: 10 },
+      { x: 80, y: 50, width: 20, height: 10 },
+      { x: 140, y: 50, width: 20, height: 10 },
+      { x: 160, y: 50, width: 20, height: 10 },
+    ]);
+    expect(generalImageOpenFindingBoxMetadata(findings, 200, 100)).toHaveLength(6);
+    expect(generalImageVerifiedCleanBoxes(findings, 200, 100)).toEqual([{ x: 40, y: 50, width: 20, height: 10 }]);
+  });
+
+  it('subtracts eroded verified-clean boxes from finding_mask unless directly overlapped by an open defect box', () => {
+    const W = 60, H = 40;
+    const base = alphaMask(W, H, () => 255);
+    const defect = { x: 10, y: 10, width: 10, height: 10 };
+    const clean = { x: 22, y: 8, width: 16, height: 16 };
+    const mask = deriveGeneralImageFindingScopedMask({ base, permission: null, citedBoxes: [defect], verifiedCleanBoxes: [clean], outwardPx: 6, width: W, height: H })!;
+    const a = alpha(mask);
+    // Inside defect box stays editable.
+    expect(a[15 * W + 15]).toBe(255);
+    // Clean box interior (eroded by 2 px: x=24..35, y=10..21) falls inside defect's 12 px pad, yet stays locked out.
+    expect(a[15 * W + 26]).toBe(0);
+    // Border pixel of clean box (outside the 2 px erosion) inside defect pad remains editable for feathering.
+    expect(a[15 * W + 22]).toBe(255);
+    // When a clean box overlaps an open defect box directly, the defect box wins inside its raw bounds.
+    const overlappingClean = { x: 12, y: 10, width: 14, height: 10 };
+    const overlapMask = deriveGeneralImageFindingScopedMask({ base, permission: null, citedBoxes: [defect], verifiedCleanBoxes: [overlappingClean], outwardPx: 6, width: W, height: H })!;
+    const oa = alpha(overlapMask);
+    expect(oa[15 * W + 16]).toBe(255); // inside raw defect box
+    expect(oa[15 * W + 22]).toBe(0);   // inside eroded clean box outside raw defect box
+    const cleanMask = buildGeneralImageVerifiedCleanMask([clean], W, H)!;
+    expect(alpha(cleanMask)[15 * W + 26]).toBe(255);
+    expect(generalImageMaskCoverageRatio(mask, base, W, H)).toBeGreaterThan(0);
+    expect(generalImageMaskCoverageRatio(mask, base, W, H)).toBeLessThan(0.5);
   });
 
   it('property: support stays inside padded boxes and permission, never above permission alpha (240 trials)', () => {

@@ -72,6 +72,15 @@ describe('isolated Docker lifecycle', () => {
     expect(sent.program).toBe(input.program);
     expect(sent.methodContext).toEqual({ parameters: { label: invocation.parameters[0]!.value }, referenceBindings: {} });
   });
+  it('transports openFindingBoxes and verifiedCleanBoxes as JSON data to bootstrap', async () => {
+    const fake = fakeDocker(); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const openFindingBoxes = [{ x: 0, y: 0, width: 1, height: 1, severity: 'major' as const, category: 'other' as const, origin: 'inherited' as const }];
+    const verifiedCleanBoxes = [{ x: 0, y: 0, width: 1, height: 1 }];
+    await expect(runner.experiment({ ...input, openFindingBoxes, verifiedCleanBoxes }, new AbortController().signal)).resolves.toMatchObject({ kind: 'candidate' });
+    const sent = JSON.parse(fake.inputs.join('')) as { openFindingBoxes?: unknown; verifiedCleanBoxes?: unknown };
+    expect(sent.openFindingBoxes).toEqual(openFindingBoxes);
+    expect(sent.verifiedCleanBoxes).toEqual(verifiedCleanBoxes);
+  });
   it('waits for in-flight creation on every cancellation caller and never starts it', async () => {
     const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     const controller = new AbortController(); const result = runner.experiment(input, controller.signal).catch(error => error as Error);

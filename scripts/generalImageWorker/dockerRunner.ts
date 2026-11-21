@@ -118,7 +118,13 @@ export class GeneralImageDockerRunner {
       let result: CommandResult;
       try {
         result = await this.command(['start', '--attach', '--interactive', job.containerId], {
-          input: JSON.stringify({ program: prepared.program, assets: request.assets, ...(request.method ? { methodContext: methodContext(request) } : {}) }),
+          input: JSON.stringify({
+            program: prepared.program,
+            assets: request.assets,
+            ...(request.method ? { methodContext: methodContext(request) } : {}),
+            ...(request.openFindingBoxes?.length ? { openFindingBoxes: request.openFindingBoxes } : {}),
+            ...(request.verifiedCleanBoxes?.length ? { verifiedCleanBoxes: request.verifiedCleanBoxes } : {}),
+          }),
           timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
           maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
           allowFailure: true,

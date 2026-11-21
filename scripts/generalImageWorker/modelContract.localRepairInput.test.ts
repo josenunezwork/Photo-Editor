@@ -71,9 +71,11 @@ describe('reviewed local repair integration model contract', () => {
     expect(modelText(contract)).toContain('fresh independent expert review and explicit Keep');
     expect(modelText(contract)).toContain('no image call or allowance');
     expect(validateGeneralImageModelProposal(integrate, request)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
-    const schemas = integrationSchemas(request); expect(schemas).toHaveLength(1);
+    expect(validateGeneralImageModelProposal({ proposal: { ...integrate.proposal, repairScope: 'full-mask' } }, request)).toMatchObject({ kind: 'experiment', input: 'repair-integration', repairScope: 'full-mask' });
+    const schemas = integrationSchemas(request); expect(schemas).toHaveLength(2);
     expect(schemas[0]).toMatchObject({ additionalProperties: false, properties: { input: { type: 'string', enum: ['repair-integration'] }, targetRegionId: { type: 'null' } } });
     expect(schemas[0]).toHaveProperty('required', ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds', 'input']);
+    expect(schemas[1]).toMatchObject({ additionalProperties: false, properties: { input: { type: 'string', enum: ['repair-integration'] }, repairScope: { type: 'string', enum: ['finding-boxes', 'full-mask'] }, targetRegionId: { type: 'null' } } });
     expect(JSON.stringify(schemas)).not.toMatch(/activationId|outputId|parentId|rgbaBase64|modelId|scopeDigest/);
   });
 
@@ -89,11 +91,11 @@ describe('reviewed local repair integration model contract', () => {
   it('requires local context independently of optional image recipient readiness or remaining image spend', () => {
     for (const changes of [{ imageServicesAllowed: false, imageService: undefined, maxImageCostMicros: 0 }, { imageServicesAllowed: true, imageService: undefined, maxImageCostMicros: 0 }, { imageServicesAllowed: true, imageService: { provider: 'service', model: 'image', executionRevision: 'fixed', maxCostMicrosPerCall: 1000 }, maxImageCostMicros: 1 }]) {
       const request = { ...ready, ...changes };
-      expect(integrationSchemas(request)).toHaveLength(1);
+      expect(integrationSchemas(request)).toHaveLength(2);
       expect(validateGeneralImageModelProposal(integrate, request)).toMatchObject({ input: 'repair-integration' });
     }
     const nativeCapability = { version: 'general-image-native-adjustment-step-v1' as const, bases: ['CURRENT' as const], remainingOperations: 4 };
-    expect(integrationSchemas({ ...ready, nativeAdjustmentStep: nativeCapability })).toHaveLength(1);
+    expect(integrationSchemas({ ...ready, nativeAdjustmentStep: nativeCapability })).toHaveLength(2);
   });
 
   it('requires a valid current planning hint and matching full proposal preview before offering local integration', () => {
@@ -125,7 +127,7 @@ describe('reviewed local repair integration model contract', () => {
       const metadata = modelMetadata(prepareGeneralImageModelContract(request));
       expect(metadata.methods).toEqual([method]);
       expect(metadata.methodLearning).toEqual(methodLearning);
-      expect(integrationSchemas(request)).toHaveLength(1);
+      expect(integrationSchemas(request)).toHaveLength(2);
       expect(validateGeneralImageModelProposal(integrate, request)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
       unavailable({ ...request, loadedMethod: version });
       expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: { parameters: [], referenceBindings: [] }, requirementIds: ['req-1'], input: 'repair-integration' } }, request)).toThrow();
@@ -214,5 +216,20 @@ describe('reviewed local repair integration model contract', () => {
       feedback: 'req=req-1 box=[0.0,0.0,0.9,0.8] lighting origin=introduced defect major/high downsampled',
     }));
     expect(wideDefectText).not.toContain('prefer a crop-focused image-edit on sourceAssetId REPAIR');
+  });
+
+  it('adds <= 80 lines guidance and rejects oversized (> 8000 char) Python scripts on post-candidate repair turns', () => {
+    const postCandidateRepair: GeneralImageModelRequest = {
+      ...ready,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+    };
+    const contract = prepareGeneralImageModelContract(postCandidateRepair);
+    expect(contract.turnGuidance).toContain('<= 80 lines');
+    const shortProgram = { proposal: { ...integrate.proposal, program: 'def edit(images, context):\n    return images["REPAIR"].copy()' } };
+    expect(validateGeneralImageModelProposal(shortProgram, postCandidateRepair)).toMatchObject({ kind: 'experiment', input: 'repair-integration' });
+    const hugeProgram = { proposal: { ...integrate.proposal, program: `def edit(images, context):\n    # ${'a'.repeat(8100)}\n    return images["REPAIR"].copy()` } };
+    let thrown: unknown;
+    try { validateGeneralImageModelProposal(hugeProgram, postCandidateRepair); } catch (error) { thrown = error; }
+    expect(thrown).toMatchObject({ reason: 'invalid-proposal', detail: expect.stringContaining('8000') });
   });
 });

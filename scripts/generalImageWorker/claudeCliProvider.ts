@@ -157,7 +157,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
           if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
-          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : null);
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null);
         }
         stage = 'admission';
         const admission = admitClaudeStream(result.stdout, request, model);
@@ -170,7 +170,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         }
         if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:usage');
         if (signal.aborted) throw aborted();
-        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:deadline');
+        if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:deadline', 'turn-deadline');
         delivered = true; stage = 'validated';
         turnResult = { proposal: admission.proposal, receipt };
       } finally {

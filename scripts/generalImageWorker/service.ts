@@ -100,7 +100,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
-import { GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { buildGeneralImageVerifiedCleanMask, deriveGeneralImageFindingScopedMask, GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, growTextOverlayMask, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
 import { classifyGeneralImageTaskIntent } from './modelContract';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
@@ -818,6 +818,88 @@ function enforceEffectiveMask(outcome: GeneralImageExperimentOutcome, source: Ge
   for (let offset = 0; offset < clamped.length; offset += 4) { if (support[offset + 3] === 0) clamped.set(before.subarray(offset, offset + 4), offset); clamped[offset + 3] = before[offset + 3]!; }
   const pixels = encodeGeneralImagePixels(source.width, source.height, clamped);
   return pixels ? { ...outcome, pixels } : null;
+}
+
+/** Appends read-only finding_mask / verified_clean_mask reference assets when they fit the runner pixel budget. */
+function appendExperimentFindingScopeAssets(
+  baseAssets: readonly GeneralImageAsset[],
+  parsed: GeneralImageExperimentRequest,
+  sourceAsset: GeneralImageAsset,
+  localRepair: { readonly effectiveMask: GeneralImagePixels | null; readonly findingScoped?: boolean } | null,
+  effectiveMask: GeneralImagePixels | null,
+  permissionMask: GeneralImageAsset | null,
+): readonly GeneralImageAsset[] {
+  const openBoxes = parsed.openFindingBoxes;
+  const cleanBoxes = parsed.verifiedCleanBoxes ?? (parsed.localRepairInput?.footprint.kind === 'finding-scoped' ? parsed.localRepairInput.footprint.verifiedCleanBoxes : undefined);
+  const findingMaskPixels: GeneralImagePixels | null = localRepair?.findingScoped && localRepair.effectiveMask
+    ? localRepair.effectiveMask
+    : openBoxes && openBoxes.length > 0
+      ? deriveGeneralImageFindingScopedMask({
+          base: effectiveMask,
+          permission: permissionMask,
+          citedBoxes: openBoxes.map(({ x, y, width, height }) => ({ x, y, width, height })),
+          ...(cleanBoxes && cleanBoxes.length > 0 ? { verifiedCleanBoxes: cleanBoxes } : {}),
+          outwardPx: GENERAL_IMAGE_FINDING_SCOPE_LIMITS.outwardPx,
+          width: sourceAsset.width,
+          height: sourceAsset.height,
+        })
+      : null;
+  const cleanMaskPixels: GeneralImagePixels | null = cleanBoxes && cleanBoxes.length > 0
+    ? buildGeneralImageVerifiedCleanMask(cleanBoxes, sourceAsset.width, sourceAsset.height)
+    : null;
+  if (!findingMaskPixels && !cleanMaskPixels) return baseAssets;
+  const assets: GeneralImageAsset[] = [...baseAssets];
+  let totalPixels = assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+  const tryPush = (id: string, name: string, pixels: GeneralImagePixels | null) => {
+    if (!pixels || assets.some(asset => asset.id === id)) return;
+    const area = pixels.width * pixels.height;
+    if (assets.length >= GENERAL_IMAGE_LIMITS.maxAssets || totalPixels + area > GENERAL_IMAGE_LIMITS.maxTotalPixels) return;
+    assets.push({ ...pixels, id, name, role: 'reference' });
+    totalPixels += area;
+  };
+  tryPush('finding_mask', 'Open finding mask', findingMaskPixels);
+  tryPush('verified_clean_mask', 'Verified clean mask', cleanMaskPixels);
+  return assets;
+}
+
+/** Enforces a finding-scoped local repair by locking pixels outside finding_mask bit-exact to REPAIR. */
+function preserveLocalRepairOutcome(
+  result: GeneralImageExperimentOutcome | null,
+  sourceAsset: GeneralImageAsset,
+  localRepair: { readonly pixels: GeneralImagePixels; readonly proposal: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly findingScoped?: boolean },
+  permissionMask: GeneralImageAsset | null,
+): GeneralImageExperimentOutcome | null {
+  if (!result || result.kind !== 'candidate') return result;
+  if (localRepair.findingScoped && localRepair.effectiveMask) {
+    const proposalAsset: GeneralImageAsset = { ...sourceAsset, ...localRepair.proposal };
+    const maskAsset: GeneralImageAsset = { ...sourceAsset, id: 'mask', name: 'Mask', role: 'mask', ...localRepair.effectiveMask };
+    const clamped = enforceEffectiveMask(result, proposalAsset, maskAsset);
+    if (!clamped || clamped.kind !== 'candidate') return null;
+    return verifyWorkingImagePreservation(sourceAsset, localRepair.proposal, clamped.pixels, permissionMask, localRepair.effectiveMask) ? clamped : null;
+  }
+  return verifyWorkingImagePreservation(sourceAsset, localRepair.pixels, result.pixels, permissionMask, localRepair.effectiveMask) ? result : null;
+}
+
+/** Cap on post-candidate planner repair turns so runaway thinking settles promptly when a candidate exists. */
+export const GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS = 90_000;
+
+/** Bounds the deadline handed to a model turn, capping post-candidate planner repair turns to 90 s. */
+function resolveModelTurnDeadline(
+  requestDeadline: number,
+  grant: { readonly expires: number; readonly successfulImageCalls: number; readonly experiments: number },
+  parsed: GeneralImageModelRequest,
+): number {
+  const base = Math.min(requestDeadline, grant.expires);
+  const isPostCandidateRepair = parsed.role === 'planner'
+    && parsed.routing.route === 'repair'
+    && (
+      grant.successfulImageCalls > 0
+      || grant.experiments > 0
+      || parsed.localRepairInput !== undefined
+      || parsed.repairInput !== undefined
+      || parsed.previews.some(preview => preview.role === 'candidate')
+    );
+  return isPostCandidateRepair ? Math.min(base, Date.now() + GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS) : base;
 }
 
 function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageRegionCapability[] {
@@ -2646,7 +2728,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         grant.repairCalls += Number(parsed.routing.route === 'repair');
         armTaskDeadline(grant);
         try {
-          const rawResult=await options.backend.propose(backendRequest, opSignal, Math.min(requestDeadline, grant.expires));
+          const rawResult=await options.backend.propose(backendRequest, opSignal, resolveModelTurnDeadline(requestDeadline, grant, parsed));
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);
@@ -2883,7 +2965,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(child||!inputRegistry||!grant.images||!grant.sharing||!localRepairInputAvailable()){send(response,409,{code:'working-input-unavailable'},origin);return;}
           const policy=await routingPolicy(controller.signal), runtime=await options.runner.available();
           if(!authorizationCurrent()||!policy||!runtime||grant.modelPolicy!==JSON.stringify(policy.policy)||policy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(policy.imageService)||grant.calls+grant.heldModelCalls>=generalImageModelCallCap(grant.maxModelCalls)||grant.modelCost+grant.heldModelMicros+policy.policy['expert-critic'].maxCostMicrosPerCall>grant.maxModelCost){send(response,409,{code:'working-input-unavailable'},origin);return;}
-          localRepair=await inputRegistry.consumeLocalRepair(parsed,controller.signal);
+          const cachedPersonMasks = grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null;
+          localRepair=await inputRegistry.consumeLocalRepair(parsed,controller.signal, cachedPersonMasks && cachedPersonMasks.length > 0 ? { masks: cachedPersonMasks, marginPx: GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX } : undefined);
           if(localRepair)workingExecution={registry:inputRegistry,token:localRepair.token};
           if(!localRepair||!authorizationCurrent()||grant.working!==inputRegistry){send(response,409,{code:'working-input-unavailable'},origin);return;}
         }
@@ -2916,21 +2999,28 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const executionAssets=localRepair?[...parsed.assets,{...localRepair.proposal,id:'REPAIR',name:'Repair proposal',role:'reference' as const},...(parsed.localRepairInput!.parent.kind==='registered-parent'?[{...localRepair.pixels,id:'REPAIR_PARENT',name:'Repair parent',role:'reference' as const}]:[])]:pythonReference?parsed.assets.map(asset=>asset===references[0]?pythonReference.asset:asset):parsed.assets;
         const localMask=localRepair?.effectiveMask;
-        const assets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks) : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
+        const baseRunnerAssets = currentRegion ? [{...registry.sourceAsset(),...currentRegion.pixels},...(currentRegion.effectiveMask?[{...currentRegion.effectiveMask,id:'mask',name:'Mask',role:'mask' as const}]:[])] : localRepair ? assembleLocalRepairExperimentAssets(parsed.assets, executionAssets, localMask, regionMasks) : targetMask === null ? [...executionAssets, ...regionMasks] : [...executionAssets.filter(asset => asset.role !== 'mask'), targetMask];
+        const permissionMaskAsset = parsed.assets.find(asset => asset.role === 'mask') ?? null;
+        const assets = !child && !parsed.method ? appendExperimentFindingScopeAssets(baseRunnerAssets, parsed, registry.sourceAsset(), localRepair, localMask ?? targetMask ?? permissionMaskAsset, permissionMaskAsset) : baseRunnerAssets;
         operation.computeStarted = true;
         let rawExperiment: unknown;
         // The runner parses its request again: by now the named region masks are assets, so the handles are not sent a second time.
-        const {localRepairInput:_localRepairInput,currentRegionInput:_currentRegionInput,maskRegionIds:_maskRegionIds,...ordinaryExperiment}=parsed;
-        try { rawExperiment = await options.runner.experiment({ ...ordinaryExperiment, assets }, controller.signal); } catch (error) { if (child) child.finish(); throw error; }
+        const {localRepairInput:_localRepairInput,currentRegionInput:_currentRegionInput,maskRegionIds:_maskRegionIds,repairScope:_repairScope,...ordinaryExperiment}=parsed;
+        const fallbackOpenBoxes = !ordinaryExperiment.openFindingBoxes && parsed.localRepairInput?.footprint.kind === 'finding-scoped'
+          ? parsed.localRepairInput.footprint.boxes.map(box => ({ x: box.x, y: box.y, width: box.width, height: box.height, severity: 'major' as const, category: 'other' as const, origin: 'inherited' as const }))
+          : undefined;
+        const runnerRequest = fallbackOpenBoxes ? { ...ordinaryExperiment, openFindingBoxes: fallbackOpenBoxes, assets } : { ...ordinaryExperiment, assets };
+        try { rawExperiment = await options.runner.experiment(runnerRequest, controller.signal); } catch (error) { if (child) child.finish(); throw error; }
         if(currentRegion){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         if(localRepair){const settledPolicy=await routingPolicy(controller.signal);if(!settledPolicy||!authorizationCurrent()||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||settledPolicy.imageService!==null&&JSON.stringify(grant.imageService)!==JSON.stringify(settledPolicy.imageService)){send(response,409,{code:'working-input-unavailable'},origin);return;}}
         const result = parseGeneralImageExperimentOutcome(rawExperiment);
-        const preserved = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,currentRegion.effectiveMask)?result:null : localRepair ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),localRepair.pixels,result.pixels,parsed.assets.find(asset=>asset.role==='mask')??null,localRepair.effectiveMask)?result:null : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
+        const preserved = currentRegion ? result?.kind!=='candidate'?result:verifyWorkingImagePreservation(registry.sourceAsset(),currentRegion.pixels,result.pixels,permissionMaskAsset,currentRegion.effectiveMask)?result:null : localRepair ? preserveLocalRepairOutcome(result, registry.sourceAsset(), localRepair, permissionMaskAsset) : result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
         // Local programs restore lost input texture under their edit, except inside the target mask on removal, uniform fill, or recolour intents.
-        const localGuardMaskAsset = currentRegion?.effectiveMask ?? localRepair?.effectiveMask ?? targetMask ?? parsed.assets.find(asset => asset.role === 'mask') ?? null;
+        const localGuardMaskAsset = currentRegion?.effectiveMask ?? localRepair?.effectiveMask ?? targetMask ?? permissionMaskAsset;
         const localGuardMask = localGuardMaskAsset ? decodeGeneralImagePixels(localGuardMaskAsset) : null;
         const localGuardPrompt = grant.workingContext ? [grant.workingContext.goal, ...grant.workingContext.userDirections] : undefined;
-        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, currentRegion?.pixels ?? localRepair?.pixels ?? registry.sourceAsset(), { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) }) : preserved;
+        const localGuardBaseline = currentRegion?.pixels ?? (localRepair?.findingScoped ? localRepair.proposal : localRepair?.pixels) ?? registry.sourceAsset();
+        const enforced = !child && !parsed.method && preserved?.kind==='candidate' ? applyLocalDetailGuard(preserved, localGuardBaseline, { ...(localGuardPrompt ? { prompt: localGuardPrompt } : {}), ...(localGuardMask ? { mask: localGuardMask } : {}) }) : preserved;
         if (enforced?.kind==='candidate'&&enforced.workingOutput) { if(child) child.finish(); send(response,502,{code:'invalid-worker-result'},origin); return; }
         if (child) {
           if (enforced?.kind === 'candidate') {
@@ -2939,8 +3029,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             }
           } else child.finish();
         }
-        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||pythonReference!==null)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),parsed.assets.find(asset=>asset.role==='mask')??null):null;
-        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??parsed.assets.find(asset=>asset.role==='mask')??null},controller.signal):null;
+        const working=enforced?.kind==='candidate'&&!child&&!parsed.method&&(references.length===0||pythonReference!==null)?await outputRegistry(grant,parsed.taskId,registry.sourceAsset(),permissionMaskAsset):null;
+        const workingOutput=enforced?.kind==='candidate'&&working?await working.registerOutput({kind:'python',pixels:enforced.pixels,input:currentRegion?.pixels??localRepair?.pixels??registry.sourceAsset(),...(currentRegion?{inputToken:currentRegion.token}:localRepair?{inputToken:localRepair.token,...(localRepair.findingScoped?{findingScopedProposal:localRepair.proposal}:{})}:{}),...(pythonReference?{pythonReference:pythonReference.asset,pythonReferenceToken:pythonReference.token}:{}),effectiveMask:currentRegion?currentRegion.effectiveMask:localRepair?localRepair.effectiveMask:targetMask??permissionMaskAsset},controller.signal):null;
         if((localRepair||currentRegion)&&(!authorizationCurrent()||enforced?.kind==='candidate'&&working!==grant.working)){send(response,409,{code:'task-unavailable'},origin);return;}
         if((localRepair||currentRegion)&&enforced?.kind==='candidate'&&!workingOutput){send(response,502,{code:'invalid-worker-result'},origin);return;}
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch && (!child || child.current() && (enforced?.kind !== 'candidate' || !child.terminal))) {
