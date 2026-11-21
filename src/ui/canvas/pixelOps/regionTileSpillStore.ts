@@ -1,4 +1,4 @@
-export type RegionTileSpillBackend = 'opfs' | 'idb' | 'unavailable';
+export type RegionTileSpillResult = 'opfs' | 'idb' | 'quota' | 'unavailable';
 
 type Storage = typeof import('./regionTileSpillStorage');
 let loaded: Storage | null = null;
@@ -22,7 +22,7 @@ export function createRegionTileSpillId(): string {
   return `spill-${spillSessionPrefix}-${nextSpillSequence.toString(36)}`;
 }
 
-export async function writeRegionTileSpillRecord(spillId: string, payload: Uint8Array): Promise<RegionTileSpillBackend> {
+export async function writeRegionTileSpillRecord(spillId: string, payload: Uint8Array): Promise<RegionTileSpillResult> {
   try { return await (await storage()).writeRegionTileSpillRecord(spillId, payload); }
   catch { return 'unavailable'; }
 }

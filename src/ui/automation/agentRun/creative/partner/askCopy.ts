@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -101,7 +102,7 @@ export const ASK_COPY = Object.freeze({
   withdraw: 'Remove',
   draftPreview: 'Draft Preview', checkedDraft: 'Checked Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
-  export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: 'Export could not open. Try File → Export for Web.',
+  export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   noDraftToKeep: 'Make a draft first, then keep the result you want.',

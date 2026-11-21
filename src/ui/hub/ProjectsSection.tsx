@@ -216,7 +216,8 @@ export function ProjectsSection() {
   const [importingFolder, setImportingFolder] = useState(false);
   const importingFolderRef = useRef(false);
   const duplicate = useProjectDuplicateWorkflow();
-  const creation = useProjectCreationWorkflow('hub');
+  const creationFocusProject = useRef<string | null>(null);
+  const creation = useProjectCreationWorkflow('hub', id => { creationFocusProject.current = id; });
   useEffect(() => {
     if (!hydrated) return;
     // Strict Mode replays mount effects; consume the gesture only after that replay.
@@ -672,7 +673,7 @@ export function ProjectsSection() {
     try {
       project = await useLibraryStore.getState().createProject(reservation.name, staged, reservation);
     } catch (error) {
-      const cause = await bulkIngest.ingestSaveFailureSentence(error);
+      const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
       clearLanding();
       projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
@@ -786,6 +787,7 @@ export function ProjectsSection() {
   };
 
   useEffect(() => {
+    if (creationFocusProject.current !== hubProjectId) creationFocusProject.current = null;
     if (hubProjectId !== null) {
       returnFocusProjectIdRef.current = hubProjectId;
       return;
@@ -972,6 +974,7 @@ export function ProjectsSection() {
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
+            focusAfterCreation={creationFocusProject.current === selectedProject.id}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
             initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
             onBack={() => { setCullEntry(null); selectHubProject(null); }}
@@ -1148,6 +1151,7 @@ export function ProjectsSection() {
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={openProject}
+                      onOpenIntent={ProjectDetailLazy.preload}
                       onDuplicate={duplicate.begin}
                       onStopIngest={
                         ingestState[project.id]

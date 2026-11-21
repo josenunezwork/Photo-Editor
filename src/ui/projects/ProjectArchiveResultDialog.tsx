@@ -6,7 +6,7 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_C
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import type { ProjectArchiveReceipt } from './projectArchiveReceiptModel';
-import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveReceiptSummary, projectArchiveRequestCopy, projectArchiveSourceCounts } from './projectArchiveReceiptCopy';
+import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveReceiptSummary, projectArchiveRequestCopy, projectArchiveSourceCounts, projectArchiveExcludedReason } from './projectArchiveReceiptCopy';
 
 interface ProjectArchiveResultDialogProps {
   actionLabel: string;
@@ -84,7 +84,7 @@ export function ProjectArchiveResultDialog({
           {shownExcluded.map((item, index) => (
             <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
               <p className="truncate font-medium text-primary">{item.title}</p>
-              <p className="mt-0.5 text-secondary">{item.reason}</p>
+              <p className="mt-0.5 text-secondary">{projectArchiveExcludedReason(item.reason)}</p>
             </li>
           ))}
           </ul>

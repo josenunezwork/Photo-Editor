@@ -3,21 +3,26 @@ import { describe, expect, it, vi } from 'vitest';
 import { CROP_PRESETS } from '@/tools/cropPresets';
 import { TOOL_LABELS } from '@/model/toolRegistry';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
+import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { askEditorCommands } from './askEditorCommands';
 import { commandPaletteToolTitle } from './commandPaletteCore';
 import { commandAliasKeywords } from './commandAliases';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 
-interface Item { label: string; commandId?: string; menuOnly?: boolean; children?: Item[] }
+interface Item { label: string; commandId?: string; menuOnly?: boolean; humanOnly?: boolean; children?: Item[] }
 interface Surface { surface: string; menus: { label: string; items: Item[] }[] }
 const surfaces = JSON.parse(readFileSync('src/ui/layout/MenuBar.menuTreePin.json', 'utf8')) as Surface[];
 const commands: PaletteCommand[] = [];
+const fileCommandsWithPinnedTitles = new Set(['editor.file.save-project', 'editor.file.export-as']);
 function visit(items: Item[], group: string) {
   for (const item of items) {
     if (item.children) { visit(item.children, group); continue; }
-    if (item.label === '-' || item.menuOnly) continue;
-    const title = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
-    const id = item.commandId ?? editorCommandAutomationMeta(group, title).id;
+    if (item.label === '-' || item.menuOnly || item.humanOnly) continue;
+    const menuTitle = item.label.replace(/^✓\s*/u, '').replace(/…$/u, '').trim();
+    const id = item.commandId ?? editorCommandAutomationMeta(group, menuTitle).id;
+    const title = fileCommandsWithPinnedTitles.has(id)
+      ? PINNED_EDITOR_COMMANDS.find(command => command.id === id)!.title
+      : menuTitle;
     commands.push({ id, title, group, keywords: commandAliasKeywords(title), enabled: true, run: () => {} });
   }
 }

@@ -15,6 +15,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- **Ask removes small logos and watermarks on this device.** Review the repair on the photo, then **Keep** to add an editable repair layer in one step with **Undo**.
+- **Copy selected pixels** copies the marked area. **Match Color to Reference**, **Replace Background** and **Add Contact Shadow** add editable treatments, **Refine Edge** can refine part of a selection, and Exposure, Saturation and White Balance are available as adjustment layers.
+- **Import Folder as Project…** in the Project Hub opens a folder as a project with linked originals. An existing project can add a folder alongside individual photos.
+- **Catalogue export** offers JPEG, PNG and WebP, long-edge presets, background settings and a filename preview with optional suffixes. Review what was delivered and resume an interrupted folder export using the same filenames.
+- The [saved-look CLI](docs/manual/saved-look-cli.md) plans a folder batch with `--dry-run`, reports results and exit status for scripts, and verifies existing outputs before continuing with `--resume`.
+- **Pending integration — Save to Projects** saves an open standalone photo as an editable local project. Later saves update that project photo. **Save Project File** is available for an archive copy.
 - **Image engine sets** prepare separate drafts across photos under one confirmed allowance. A Collection starts with one test photo and can work on up to four at once after you continue.
 - **Keep editable Ask results across photos.** Keep native adjustments, editable layer compositions, and edits limited to a selected area. Each open photo has its own Undo, and closed project photos save an editable version you can undo independently.
 - When configured with both image providers, Ask can offer **New Request** with OpenAI after an eligible Gemini refusal. The new Send card names OpenAI and requires fresh sharing consent and a sufficient spending limit.
@@ -51,10 +57,19 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Ask shows compound drafts step by step.** Follow up on a named step or keep the steps that can run on this device while reviewing what still needs the image engine.
+- Explicit image-engine and glass-reconstruction requests in **Ask** open Send review. The card names the image service and says when it can receive the whole photo and approved references.
+- **Apply Look** in Projects prepares the full selected set on this device, including selections above 256 photos. One **Review** brings the results together for **Keep All Ready** and **Undo All Kept**. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
+- **Keep All Ready** prepares several photos in the background before saving each result. Review keeps navigation in view, can show only smaller results, and moves focus to the Undo All receipt.
+- **Saved Looks** opens **Teach a Step** directly and can re-teach an existing step using a reviewed replacement.
+- Project export starts with the visible filtered photos and names photos whose unsaved edits are excluded. Grid **Cull** returns to the last viewed photo, and Hub search includes archived projects.
+- Press Enter in the **New Guide** position field to add a guide. Brush options let you choose what pen pressure controls, and committing Smart Object contents asks for confirmation when it would flatten layers.
+- **Pending integration — Keyboard navigation** reaches project photos, Cull and look review, and **Ask** returns focus to its composer after **Keep** and **Undo**.
+- **Pending integration — Ask background drafts** appear before full-size mask refinement, which runs on **Keep**. Starting points show live previews on the open photo.
+- **Pending integration — Editor startup** loads editor controls when opening a photo and defers the image task panel until it is needed. The configurable export action is named **Export Image**.
 - **Engine evaluation** sends paired native-scale preservation crops to the selected judge.
-- **Pending integration — Engine evaluation** stops new dispatch after a sent OpenAI Images billing or rate-limit refusal.
+- **Engine evaluation** adds everyday requests, a difficulty ladder and follow-ups. It checks that managed workers are ready before dispatch and stops starting new work after qualifying billing or quota refusals while calls already sent settle.
 - **Project photos** can be prepared on this device while the grid is idle. Review updates as each Keep settles.
-- **Pending integration — Keep All Ready** prepares several photos in the background before saving each result.
 - The **image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
 - **Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
 - **Teach a Step** asks again before sharing when the sample list or engine recipient changes. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
@@ -62,7 +77,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask** follows the requested set when you say “every photo” and carries the displayed or kept edit to other photos when you ask for the same change. **Match to Others** names the matching product group and what it adjusted. Set review distinguishes edge checks, photos that need you to choose the product, and scene photos you can skip.
 - Returning to the **Project Hub** keeps unsaved photo tabs open. Dropping multiple photos into the Hub opens the full project grid with **Make These Consistent** available.
 - The **image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
-- **Pending integration — Apply Look** prepares photos in parallel on this device. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
 - In **Ask**, “pure white” requests a solid white backdrop. If a square crop would clip the product, Ask can warn and offer a full-product framing draft alongside the requested crop.
 - On-device looks send photos with overlay text, clipped captions at the frame edge, or stray fragments to **Need a check**, and older saved looks are retried on samples before applying.
 - Each saved look row has one **Apply…** button that opens the scope step with the most useful scope preselected, an **Apply to N New Photos** shortcut when newly added or replaced photos need that look, and secondary look actions under **More**.
@@ -114,7 +128,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 - Local image-engine edits separate neighbouring glass panes, keep reflections coherent, and seat objects on their shelves. Composite repairs smooth the floor seam and reduce halos near protected people. Recolouring with detail preservation keeps silver handle rims continuous.
-- The **image engine** checks that overlay text removal preserves underlying seams, locks and original plates before offering a result to Keep. Local cleanup fits the overlay's shadow to the source photo to reduce leftover lettering.
+- The **image engine** checks that overlay text removal preserves underlying seams, locks and original plates before offering a result to Keep. Local cleanup fits the overlay shadow to the source photo and reduces traces beside protected edges.
+- Switching Ask candidates keeps the selected result on the photo, and the selection controls clear the draft bar. Local cutouts remove more studio background spill at the edges.
+- Duplicate review leaves differently sized files unchecked for removal. Batch export includes supported PNG variants and shows incomplete photos first in its receipt.
+- When storage fills during import, project review or export, the editor explains what was saved and where to clear space. A refusal to write the CSV leaves completed folder exports available.
+- **Pending integration — Editor recovery.** **Image Size** refits the photo, success notices clear when their edit is undone, and file, project and confirmation errors explain how to recover.
 - An initial, standalone request **Ask** cannot fulfil stays in the conversation without leaving an unrelated **Still to Address** item on the next draft. Inline **Undo** reopens the draft for refinement, and keyboard or menu Undo restores the photo and opens Ask ready for a new edit.
 - **Ask** shows engine starting points only while connected. A small corner mark leads straight to **Healing Brush** and **Clone**. Larger retouch requests can also open a fresh Send review.
 - The project title and its actions stay on one row with Ask open. The compact **Add Photos** button meets the touch target minimum on phones.

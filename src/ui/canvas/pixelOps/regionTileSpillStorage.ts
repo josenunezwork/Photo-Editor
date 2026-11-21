@@ -11,11 +11,13 @@ const SPILL_NAMESPACE = 'gimpshop-undo-spill';
 const SPILL_IDB_STORE = 'spills';
 const SPILL_OPEN_TIMEOUT_MS = 4_000;
 
-import type { RegionTileSpillBackend } from './regionTileSpillStore';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import type { RegionTileSpillResult } from './regionTileSpillStore';
 
 interface OpfsWritableLike {
   write: (data: Uint8Array) => Promise<void>;
   close: () => Promise<void>;
+  abort?: () => Promise<void>;
 }
 
 interface OpfsFileHandleLike {
@@ -61,7 +63,11 @@ async function resolveOpfsDirectory(): Promise<OpfsDirectoryHandleLike | null> {
         }).storage;
         const root = await storage.getDirectory();
         return await root.getDirectoryHandle(SPILL_NAMESPACE, { create: true });
-      } catch {
+      } catch (error) {
+        if (isQuotaExceededError(error)) {
+          cachedOpfsDirPromise = null;
+          throw error;
+        }
         opfsDisabledForSession = true;
         return null;
       }
@@ -129,7 +135,7 @@ async function writeIdbSpill(spillId: string, payload: Uint8Array): Promise<void
   await new Promise<void>((resolve, reject) => {
     try {
       const tx = db.transaction(SPILL_IDB_STORE, 'readwrite');
-      tx.objectStore(SPILL_IDB_STORE).put(payload, spillId);
+      const request = tx.objectStore(SPILL_IDB_STORE).put(payload, spillId);
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -138,8 +144,8 @@ async function writeIdbSpill(spillId: string, payload: Uint8Array): Promise<void
         db.close();
         reject(tx.error ?? new Error('Undo spill transaction aborted.'));
       };
-      tx.onerror = () => {
-        reject(tx.error ?? new Error('Undo spill write failed.'));
+      tx.onerror = (event) => {
+        reject(tx.error ?? (event.target === request ? request.error : null) ?? new Error('Undo spill write failed.'));
       };
     } catch (error) {
       db.close();
@@ -213,23 +219,31 @@ const backendBySpillId = new Map<string, 'opfs' | 'idb'>();
 export async function writeRegionTileSpillRecord(
   spillId: string,
   payload: Uint8Array,
-): Promise<RegionTileSpillBackend> {
-  const opfsDir = await resolveOpfsDirectory();
+): Promise<RegionTileSpillResult> {
+  let quota = false;
+  const opfsDir = await resolveOpfsDirectory().catch((error: unknown) => {
+    quota = isQuotaExceededError(error);
+    return null;
+  });
   if (opfsDir) {
+    const name = `${spillId}.bin`;
+    let writable: OpfsWritableLike | undefined;
     try {
-      const fileHandle = await opfsDir.getFileHandle(`${spillId}.bin`, { create: true });
-      if (typeof fileHandle.createWritable === 'function') {
-        const writable = await fileHandle.createWritable();
-        await writable.write(payload);
-        await writable.close();
-        backendBySpillId.set(spillId, 'opfs');
-        return 'opfs';
+      const fileHandle = await opfsDir.getFileHandle(name, { create: true });
+      if (!fileHandle.createWritable) throw new Error('Undo spill writing is unavailable.');
+      writable = await fileHandle.createWritable();
+      await writable.write(payload);
+      await writable.close();
+      backendBySpillId.set(spillId, 'opfs');
+      return 'opfs';
+    } catch (error) {
+      try { await writable?.abort?.(); } catch { /* The browser may already have aborted the writer. */ }
+      if (backendBySpillId.get(spillId) !== 'opfs') await opfsDir.removeEntry(name).catch(() => undefined);
+      quota = isQuotaExceededError(error);
+      if (!quota) {
+        opfsDisabledForSession = true;
+        cachedOpfsDirPromise = null;
       }
-      opfsDisabledForSession = true;
-      cachedOpfsDirPromise = null;
-    } catch {
-      opfsDisabledForSession = true;
-      cachedOpfsDirPromise = null;
     }
   }
 
@@ -238,19 +252,19 @@ export async function writeRegionTileSpillRecord(
       await writeIdbSpill(spillId, payload);
       backendBySpillId.set(spillId, 'idb');
       return 'idb';
-    } catch {
-      return 'unavailable';
+    } catch (error) {
+      quota ||= isQuotaExceededError(error);
     }
   }
 
-  return 'unavailable';
+  return quota ? 'quota' : 'unavailable';
 }
 
 export async function readRegionTileSpillRecord(spillId: string): Promise<Uint8Array | null> {
   const preferred = backendBySpillId.get(spillId);
 
   if (preferred === 'opfs' || preferred === undefined) {
-    const opfsDir = await resolveOpfsDirectory();
+    const opfsDir = await resolveOpfsDirectory().catch(() => null);
     if (opfsDir) {
       try {
         const fileHandle = await opfsDir.getFileHandle(`${spillId}.bin`, { create: false });
@@ -282,7 +296,7 @@ export async function deleteRegionTileSpillRecord(spillId: string): Promise<void
   backendBySpillId.delete(spillId);
 
   if (backend === 'opfs' || backend === undefined) {
-    const opfsDir = await resolveOpfsDirectory();
+    const opfsDir = await resolveOpfsDirectory().catch(() => null);
     if (opfsDir) {
       try {
         await opfsDir.removeEntry(`${spillId}.bin`);

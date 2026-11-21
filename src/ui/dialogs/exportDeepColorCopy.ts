@@ -16,10 +16,5 @@ export const EXPORT_DEEP_COLOR_TOOLTIP =
   'Deep color: a 16-bit TIFF with the embedded sRGB profile, at native size. '
   + 'The float16 pipeline fills roughly 11–12 effective bits — better than 8, not 16 independent bits.';
 
-/**
- * Byte-identical to the sentence this option has always shown on an RGBA8
- * fallback engine. `ToggleGroup` folds a disabled option's tooltip into its
- * accessible name, so changing it would move a name the suite matches.
- */
 export const EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP =
-  "16-bit output needs the float compositing pipeline, which this device's WebGL2 lacks";
+  'This device cannot export at 16-bit color. Choose 8-bit to export here.';

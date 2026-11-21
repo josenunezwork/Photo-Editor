@@ -14,7 +14,7 @@ import { STUDIO_GLASS_MAX_BACKGROUND_RESIDUAL } from '@/lib/automation/agent/cre
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { parseStoredGeneralImageMethodDefinition, digestGeneralImageMethodDefinition } from './methodProtocol';
 import { verifyMethodCapabilityBindingDigests } from './methodRecipeProtocol';
-import { computeInstalledCapabilityRuntimeDigest, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
+import { computeInstalledCapabilityRuntimeDigest, localMethodCatalogForArtifact, SUPPORTED_METHOD_CAPABILITY_STD_REVISIONS } from './methodLocalCompatibility';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from './methodInvocation';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -23,11 +23,12 @@ import {
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodCapabilityOutputKind,
   type GeneralImageMethodNumberBinding,
+  type GeneralImageMethodProjectReferenceTone,
   type GeneralImageMethodRecipeCheck,
 } from './methodRecipeTypes';
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
-import { localMethodCatalog } from './methodLocalCatalog';
+import { buildLocalMethodMarkEvidence, type BrandMarkSet } from './methodBrandMarks';
 import {
   admittedMatteConfidence,
   analyzeLocalMethodPhotoMarks,
@@ -38,6 +39,7 @@ import {
   CAPABILITY_SUBJECT_ROUTE,
   clearMarkFromAlpha,
   consolidateCapabilitySubjectMatte,
+  deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   localMethodWorkingSource,
@@ -45,6 +47,7 @@ import {
   resampleAlphaArea,
   resampleSubjectExcludedMasks,
   STUDIO_GLASS_SUBJECT_ROUTE,
+  validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
   type LocalMethodMarkEvidence,
   type LocalMethodMarkNotCheckedReason,
@@ -113,6 +116,40 @@ export interface LocalMethodLogoLayer {
   readonly rgba: Uint8Array;
   readonly box: Rect;
 }
+export interface LocalProjectReferenceTone {
+  readonly profileDigest: string;
+  readonly tone: GeneralImageMethodProjectReferenceTone;
+}
+
+/** Freeze a lighting target using the same subject and sweep measurements the runner makes on each photo. */
+export async function measureLocalProjectReferenceTone(photoId: string, source: LocalMethodSource,
+  markSet?: BrandMarkSet | null): Promise<LocalProjectReferenceTone | null> {
+  const { width, height, rgba } = source;
+  if (source.profile !== 'srgb' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+    || width < 1 || height < 1 || rgba.length !== width * height * 4) return null;
+  const digest = sha256Bytes(rgba);
+  let measurementPixels = rgba;
+  if (markSet?.templates.length) {
+    const pixelDigest = await digest;
+    const markEvidence = await buildLocalMethodMarkEvidence(source, markSet, pixelDigest);
+    const checked = validateLocalMethodMarkEvidence(source, pixelDigest, markEvidence);
+    if (checked.ok && checked.mark?.cleanedRgba) measurementPixels = checked.mark.cleanedRgba;
+  }
+  const { evidence, working } = deriveClassicalSubject({ width, height, rgba: measurementPixels }, true);
+  if (!evidence.alpha) return null;
+  const { subjectLuminance, neutralPoint, neutralSource } = measureProductToneSample({
+    id: photoId, width, height, rgba: measurementPixels, subjectAlpha: evidence.alpha, sweep: estimateStudioSweepField(working),
+  });
+  if (subjectLuminance === null) return null;
+  const max = Math.max(...neutralPoint);
+  const tone: GeneralImageMethodProjectReferenceTone = {
+    mode: 'reference', evidence: 'project-photo', photoId, luminance: subjectLuminance,
+    linearRgb: neutralSource === 'identity' ? null : [neutralPoint[0] / max, neutralPoint[1] / max, neutralPoint[2] / max],
+  };
+  const profileDigest = await sha256Text(canonicalStableJson({ tone, width, height, pixelDigest: await digest }));
+  return { profileDigest, tone };
+}
+
 export interface LocalMethodCandidate {
   readonly source: LocalMethodSource;
   readonly width: number;
@@ -120,7 +157,8 @@ export interface LocalMethodCandidate {
   readonly mask: Uint8Array;
   readonly transform: LayoutTransform;
   readonly background: readonly [number, number, number] | null;
-  readonly shadow: 'keep' | 'none';
+  readonly shadow: 'keep' | 'none' | 'add';
+  /** Retained shadows use the source grid. Synthesized shadows use the output grid. */
   readonly shadowAlpha: Uint8Array | null;
   readonly effects: readonly AdjustmentNode[];
   readonly logo?: LocalMethodLogoLayer;
@@ -165,7 +203,7 @@ export function localMethodPlanPayload(input: {
   readonly maskDigest: string | undefined;
   readonly transform: LayoutTransform;
   readonly background: readonly [number, number, number] | null;
-  readonly shadow: 'keep' | 'none';
+  readonly shadow: 'keep' | 'none' | 'add';
   readonly effects: readonly AdjustmentNode[];
   readonly derived: Pick<LocalMethodDerivedSummary, 'enlargement' | 'marginAdjusted' | 'effectiveMargin' | 'marginTextLeftOut' | 'markAction' | 'markNotCheckedReason'>;
   readonly logo?: { readonly width: number; readonly height: number; readonly box: Rect; readonly rgbaDigest: string };
@@ -506,8 +544,9 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
-type Raster = Pick<ReturnType<typeof renderLocalMethodFrame>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof renderLocalMethodFrame>, 'shadowFootprint' | 'shadowStrokeDetected'>>;
+type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected'>>
+  & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
 function measureLocalMethodRaster<T>(name: string, run: () => T): T {
@@ -525,11 +564,82 @@ function localMethodToneLuts(operations: LocalMethodDerivedSummary['operations']
   return [0, 1, 2].map(c => Uint8Array.from({ length: 256 }, (_, i) => mapped[i * 4 + c]!)) as [Uint8Array, Uint8Array, Uint8Array];
 }
 
+/** A lower silhouette column can cast a shadow only if it reaches the contact band. */
+function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRasterCandidate, source: Size): Uint8Array | null {
+  const { width, height, alpha } = raster;
+  const { mask, transform: { placedBox, scale, translateX, translateY } } = candidate;
+  const subjectHeight = placedBox.bottom - placedBox.top;
+  const left = Math.max(0, Math.floor(placedBox.left));
+  const right = Math.min(width, Math.ceil(placedBox.right));
+  const bottom = Math.min(height - 1, Math.ceil(placedBox.bottom));
+  const top = Math.max(0, bottom - Math.max(2, Math.ceil(subjectHeight * 0.04)));
+  const feet = new Int32Array(width).fill(-1);
+  for (let x = left; x < right; x++) {
+    for (let y = bottom; y >= top; y--) {
+      if (alpha[y * width + x]! >= 0.5) { feet[x] = y; break; }
+    }
+  }
+  const sigma = Math.max(1.5, Math.min(72, subjectHeight * 0.015));
+  const horizontalReach = Math.ceil(sigma * 3.2);
+  const nearestRight = new Int32Array(width);
+  let next = width + horizontalReach;
+  for (let x = width - 1; x >= 0; x--) {
+    if (feet[x]! >= 0) next = x;
+    nearestRight[x] = next;
+  }
+  let preceding = -horizontalReach - 1;
+  let shadow: Uint8Array | null = null;
+  for (let x = Math.max(0, left - horizontalReach); x < Math.min(width, right + horizontalReach); x++) {
+    if (feet[x]! >= 0) preceding = x;
+    const next = nearestRight[x]!;
+    const contact = x - preceding <= next - x ? preceding : next;
+    const distance = Math.abs(x - contact);
+    if (distance >= horizontalReach) continue;
+    const floor = feet[contact]!;
+    const horizontalFalloff = Math.exp(-0.5 * (distance / (sigma * 1.25)) ** 2);
+    const sourceX = (x + 0.5 - translateX) / scale;
+    const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
+    const x0 = Math.floor(u), x1 = Math.ceil(u);
+    for (let y = Math.max(0, floor - Math.floor(sigma)); y < Math.min(height, floor + Math.ceil(sigma * 2.7)); y++) {
+      const i = y * width + x;
+      if (alpha[i]! > 0) continue;
+      const sourceY = (y + 0.5 - translateY) / scale;
+      // The kept layer uses a bilinear mask even where the area-filtered preview has zero coverage.
+      if (sourceX >= 0 && sourceX < source.width && sourceY >= 0 && sourceY < source.height) {
+        const v = Math.max(0, Math.min(source.height - 1, sourceY - 0.5));
+        const row0 = Math.floor(v) * source.width, row1 = Math.ceil(v) * source.width;
+        if (mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]) continue;
+      }
+      const dy = (y - floor) / sigma;
+      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * Math.min(1, 1 + dy));
+      if (opacity > 0) {
+        shadow ??= new Uint8Array(width * height);
+        shadow[i] = opacity;
+      }
+    }
+  }
+  return shadow;
+}
+
+function compositeLocalContactShadow({ rgba, addedShadowAlpha }: Raster, background: LocalMethodRasterCandidate['background']) {
+  if (!addedShadowAlpha) return;
+  // A black layer with this opacity multiplies the backdrop in linear light when the result is kept.
+  const channels = background.map(value => Uint8Array.from({ length: 256 }, (_, opacity) =>
+    Math.round(255 * linearToSrgbChannel(srgbToLinearChannel(value / 255) * (1 - opacity / 255)))));
+  for (let i = 0; i < addedShadowAlpha.length; i++) {
+    const opacity = addedShadowAlpha[i]!;
+    if (!opacity) continue;
+    for (let c = 0; c < 3; c++) rgba[i * 4 + c] = channels[c]![opacity]!;
+  }
+}
+
 function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
-  sweep: ReturnType<typeof estimateStudioSweepField>, toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean) {
+  sweep: ReturnType<typeof estimateStudioSweepField>, toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean): Raster {
   const { mask, width, height, transform, background, shadow } = candidate;
-  return frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background, shadow, sweep,
+  const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
+    shadow: shadow === 'add' ? 'none' : shadow, sweep,
     toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true }, false);
+  return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
 export function localMethodReviewSize({ width, height }: Size): Size {
@@ -553,6 +663,7 @@ function renderLocalMethodReview(candidate: LocalMethodRasterCandidate, cleanSou
       translateX: transform.translateX * scale, translateY: transform.translateY * scale,
       placedBox: { left: left * scale, top: top * scale, right: right * scale, bottom: bottom * scale } },
   }, { ...cleanSource, width: working.width, height: working.height, rgba: working.data }, sweep, toneLuts, refractiveTrimap);
+  compositeLocalContactShadow(rendered, candidate.background);
   if (!logo) return rendered;
   const x = Math.min(canvas.width - 1, Math.round(logo.box.x * scale));
   const y = Math.min(canvas.height - 1, Math.round(logo.box.y * scale));
@@ -584,7 +695,7 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
   const footprint = rendered.shadowFootprint;
   for (let y = 0; y < rendered.height; y++) for (let x = 0; x < rendered.width; x++) {
     const i = y * rendered.width + x;
-    if (rendered.alpha[i]! > 0.005 || footprint?.[i]) continue;
+    if (rendered.alpha[i]! > 0.005 || footprint?.[i] || rendered.addedShadowAlpha?.[i]) continue;
     const tile = Math.min(7, Math.floor(y * 8 / rendered.height)) * 8 + Math.min(7, Math.floor(x * 8 / rendered.width));
     for (let c = 0; c < 3; c++) { const d = rendered.rgba[i * 4 + c]! - background[c]!; square += d * d; tileSquares[tile]! += d * d; count++; tileCounts[tile]!++; }
   }
@@ -643,9 +754,10 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const failures = localMethodRasterFailures(finishedChecks, refractiveTrimap, inspection);
   const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures };
   if (failures.length) return { status: 'needs-check', receipt: finishedReceipt };
+  compositeLocalContactShadow(rendered, background);
   const rgba = full.logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, full.logo) : rendered.rgba;
   const shadowAlpha = full.shadow === 'keep'
-    ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : null;
+    ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : rendered.addedShadowAlpha ?? null;
   return { status: 'checks-passed', receipt: { ...finishedReceipt, outputPixelDigest: await sha256Bytes(rgba) }, candidate: {
     ...full, shadowAlpha, preview: { width: rendered.width, height: rendered.height, rgba },
   } };
@@ -793,7 +905,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // Snapshot before yielding; an open document may change while capability digests resolve.
     input = { ...input, rgba: input.rgba.slice() };
     parameters = { ...parameters };
-    const catalog = await localMethodCatalog();
+    const catalog = await localMethodCatalogForArtifact(artifact);
     const resolved: Record<string, number | boolean | string> = {};
     if (Object.keys(parameters).some(name => !method.parameters.some(p => p.name === name))) return refuse('unknown-parameter');
     for (const parameter of method.parameters) {
@@ -803,10 +915,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       resolved[parameter.name] = value;
     }
     const numeric = (binding: GeneralImageMethodNumberBinding): number => typeof binding === 'number' ? binding : resolved[binding.parameter] as number;
-    receipt = { ...receipt, methodDigest: await digestGeneralImageMethodDefinition(method), invocationDigest: await sha256Text(canonicalStableJson(resolved)), catalogDigest: await sha256Text(canonicalStableJson(catalog)) };
-    if (artifact.capabilityRevision !== catalog.revision
-      || artifact.helpers.some(h => !catalog.helpers.some(c => c.op === h.op && c.revision === h.revision && c.digest === h.digest))
-      || artifact.checks.some(h => !catalog.checks.some(c => c.metric === h.metric && c.revision === h.revision && c.digest === h.digest))) return refuse('local-capability-mismatch');
+    receipt = { ...receipt, methodDigest: await digestGeneralImageMethodDefinition(method), invocationDigest: await sha256Text(canonicalStableJson(resolved)), catalogDigest: catalog ? await sha256Text(canonicalStableJson(catalog)) : null };
+    if (!catalog) return refuse('local-capability-mismatch');
     const boundCapabilities = artifact.capabilities ?? [];
     if (boundCapabilities.length > 0) {
       const expectedRuntimeDigest = options?.expectedCapabilityRuntimeDigest ?? await computeInstalledCapabilityRuntimeDigest();
@@ -1208,17 +1318,29 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const operations: CreativeAssignmentOperationValueV1[] = [];
     if (target.tone.mode === 'reference') {
       const helper = artifact.helpers.find(h => h.op === 'reference-tone');
-      if (!helper || input.toneEvidence?.pixelDigest !== pixelDigest || input.toneEvidence.width !== source.width || input.toneEvidence.height !== source.height || input.toneEvidence.kind !== target.tone.evidence || input.toneEvidence.profileDigest !== artifact.referenceProfileDigest
+      const projectPhoto = target.tone.evidence === 'project-photo';
+      const boundEvidence = input.toneEvidence?.pixelDigest === pixelDigest && input.toneEvidence.width === source.width
+        && input.toneEvidence.height === source.height && input.toneEvidence.kind === target.tone.evidence
+        && input.toneEvidence.profileDigest === artifact.referenceProfileDigest;
+      // Choosing a project photo authorizes comparison against the runner's own fresh measurements.
+      if (!helper || (!projectPhoto && !boundEvidence)
         || tone.subjectLuminance === null || tone.subjectLuminance <= 0 || target.tone.luminance <= 0
-        || tone.neutralSource === 'identity') return refuse('comparable-tone-evidence-unavailable');
+        || (!projectPhoto && tone.neutralSource === 'identity')) return refuse('comparable-tone-evidence-unavailable');
       const ev = Math.log2(target.tone.luminance / tone.subjectLuminance);
-      const targetMean = target.tone.linearRgb.reduce((sum, v) => sum + v, 0) / 3;
-      if (targetMean <= 0) return refuse('reference-white-point-unavailable');
-      const gains = target.tone.linearRgb.map((v, c) => (v / targetMean) / Math.max(1e-8, tone.neutralPoint[c]!)) as [number, number, number];
+      const targetWhite = target.tone.linearRgb;
+      let gains: [number, number, number] = [1, 1, 1];
+      // Exposure still has a measured target when a coloured product provides no neutral patch.
+      if (targetWhite && tone.neutralSource !== 'identity') {
+        const targetMean = targetWhite.reduce((sum, v) => sum + v, 0) / 3;
+        if (targetMean <= 0) return refuse('reference-white-point-unavailable');
+        gains = targetWhite.map((v, c) => (v / targetMean) / Math.max(1e-8, tone.neutralPoint[c]!)) as [number, number, number];
+      }
       if (Math.abs(ev) > numeric(helper.maximumEv) || gains.some(g => g < 0.8 || g > 1.2)) return refuse('reference-tone-cap-exceeded');
       const controls = toneAdjustmentToShaderControls({ exposureEv: ev, wbGains: gains });
       if (controls.exposureMilliEv) operations.push({ kind: 'exposure', exposureMilliEv: controls.exposureMilliEv });
       if (controls.temperaturePermille || controls.tintPermille) operations.push({ kind: 'temperature', temperaturePermille: controls.temperaturePermille, tintPermille: controls.tintPermille });
+      // Temperature clamps intermediate highlights, so apply brightening after correcting the cast.
+      if (projectPhoto && controls.exposureMilliEv > 0) operations.reverse();
     } else if (artifact.helpers.some(h => h.op === 'reference-tone')) return refuse('reference-profile-required');
     const effects: AdjustmentNode[] = [];
     for (const [i, op] of operations.entries()) {
@@ -1229,7 +1351,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const shadowHelper = artifact.helpers.find(h => h.op === 'shadow');
     const preserveShadow = shadowHelper ? typeof shadowHelper.preserve === 'boolean' ? shadowHelper.preserve : resolved[shadowHelper.preserve.parameter] === true : target.shadow === 'keep';
     if (shadowHelper && preserveShadow !== (target.shadow === 'keep')) return refuse('shadow-policy-conflict');
-    const shadow = preserveShadow ? 'keep' : 'none';
+    const shadow = target.shadow === 'add' ? 'add' : preserveShadow ? 'keep' : 'none';
     const background = artifact.helpers.some(h => h.op === 'background-fill') ? parseHexBackgroundColor(target.background) : null;
     if (!background || !frame) return refuse('editing-plan-incomplete');
 
@@ -1254,9 +1376,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
     const rendered = measureLocalMethodRaster('prepare.render-candidate', () => deferred
       ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap)
-      : anchored ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
-    const raster = rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
-      fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow },
+      : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
+    const raster: Raster = rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
+      fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: target, transform, filterStudioShadowStrokes: true, includeResampledSource: false });
     const inspection = deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight);
@@ -1281,6 +1403,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       && transform.scale * (preservedBounds.y + preservedBounds.height) + transform.translateY <= target.height + 1e-5;
     values.set('source-preservation', admittedFitsFrame && transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
     const checks = artifact.checks.map(check => readLocalMethodCheck(check, values, numeric, refractiveTrimap, !!deferred));
+    if (!deferred) compositeLocalContactShadow(raster, background);
     const previewRgba = deferred ? raster.rgba : logo ? compositeLogoOverPreview(raster.rgba, raster.width, logo) : raster.rgba;
     const enlargement = transform.scale > 1.000001 ? Math.round(transform.scale * 1000) / 1000 : 1;
     const marginAdjusted = framingOptions ? isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions) : false;
@@ -1316,7 +1439,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     receipt = { ...receipt, checks, derived, outputPixelDigest: await sha256Bytes(previewRgba), ...(logoDigest ? { logoDigest } : {}) };
     const candidate: LocalMethodCandidate = {
       ...preflight,
-      shadowAlpha: !deferred && preserveShadow ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, mask, { hasFace: false }) : null,
+      shadowAlpha: deferred ? null : preserveShadow
+        ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, mask, { hasFace: false })
+        : raster.addedShadowAlpha ?? null,
       preview: { width: raster.width, height: raster.height, rgba: previewRgba },
       ...(deferred ? { deferredRaster: rasterPlan } : {}),
     };

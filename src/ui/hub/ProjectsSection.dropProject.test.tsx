@@ -453,7 +453,7 @@ describe('several photos dropped on the hub', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const message = showToast.mock.calls.at(-1)![0] as string;
     expect(message).toContain(START_SECTION_COPY.dropProjectFailed);
-    expect(message).toContain('This browser has no room left to save more photos');
+    expect(message).toContain('Storage is full');
     expect(document.querySelector('[data-hub-drop-project]')).toBeNull();
   });
 

@@ -129,14 +129,14 @@ function InstallActions({ actions }: { actions: CanvasActions }) {
   return null;
 }
 
-function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false) {
+function renderDetail(shown: LibraryProject, actions?: CanvasActions, strict = false, focusAfterCreation = false) {
   const Mode = strict ? StrictMode : Fragment;
   return render(
     <Mode><CanvasActionsProvider>
       {actions ? <InstallActions actions={actions} /> : null}
       <HostedAccessGate>
         <TooltipProvider>
-          <ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
+          <ProjectDetail focusAfterCreation={focusAfterCreation} onBack={() => undefined} onDialogOpenChange={() => undefined} project={shown} />
         </TooltipProvider>
       </HostedAccessGate>
     </CanvasActionsProvider></Mode>,
@@ -183,6 +183,16 @@ beforeEach(() => {
 });
 
 describe('Project Detail view controls', () => {
+  it('opens rename when the focused photo title is activated by keyboard', async () => {
+    const user = userEvent.setup();
+    const photo = versionedDocument();
+    renderDetail(project('project-1', [photo]));
+    const title = document.querySelector<HTMLButtonElement>('[data-project-doc-title]')!;
+    title.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: /rename/i })).toBeTruthy();
+  });
+
   it('closes the Cull trigger tooltip while the culling overlay is open', async () => {
     const shown = project();
     renderDetail(shown);
@@ -521,7 +531,7 @@ describe('Project Detail confirmation recovery', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Portrait from project' }));
     const confirm = await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
     await user.click(confirm);
-    expect((await screen.findByRole('alert')).textContent).toContain('Removal write failed.');
+    expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.removeDocumentFailed);
     expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }).textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Portrait', 'Portrait project'));
     expect(remove).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1');
 
@@ -592,7 +602,8 @@ describe('Project Detail confirmation recovery', () => {
     expect(screen.getByRole('alertdialog', { name: 'Restore Version' }).textContent).toContain(body);
 
     await user.click(screen.getByRole('button', { name: 'Restore Version' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Restore write failed.');
+    expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.restoreVersionUnconfirmed);
+    expect(screen.getByRole('alert').textContent).not.toContain('Restore write failed.');
     expect(restore).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1', 'version-1', expect.objectContaining({
       expectedProjectCreatedAt: original.createdAt, expectedVersionTileDocumentId: original.documents[0].versions![0].tileDocumentId,
     }), expect.any(Function));
@@ -795,6 +806,46 @@ describe('Project Detail title row and Options', () => {
 });
 
 describe('Project Detail entry focus ownership', () => {
+  it('moves from the canvas fallback into the project after creation', () => {
+    const frames = controlledAnimationFrames();
+    const workspace = document.createElement('section');
+    workspace.id = 'canvas-workspace';
+    workspace.tabIndex = -1;
+    document.body.append(workspace);
+    const view = renderDetail(project('project-1', []));
+    try {
+      workspace.append(view.container);
+      workspace.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+    } finally {
+      view.unmount();
+      workspace.remove();
+      frames.restore();
+    }
+  });
+
+  it('moves from the restored Projects rail into a newly created project', () => {
+    const frames = controlledAnimationFrames();
+    const hub = document.createElement('section');
+    hub.id = 'project-hub';
+    const rail = document.createElement('button');
+    rail.dataset.hubSectionFocus = 'projects';
+    hub.append(rail);
+    document.body.append(hub);
+    const view = renderDetail(project('project-1', []), undefined, false, true);
+    try {
+      hub.append(view.container);
+      rail.focus();
+      frames.flush();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+    } finally {
+      view.unmount();
+      hub.remove();
+      frames.restore();
+    }
+  });
+
   it('keeps the title out of entry focus and lets Tab reach its editable field', async () => {
     const user = userEvent.setup();
     const frames = controlledAnimationFrames();

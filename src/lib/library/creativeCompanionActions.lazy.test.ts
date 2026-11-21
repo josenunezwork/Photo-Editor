@@ -78,13 +78,17 @@ describe('creative companion first-use boundary', () => {
     const library = await import('./libraryDb');
     const context = { id: JSON.stringify(['context', 'project', 'direction']), projectId: 'project', assignmentId: null };
     const example = { id: JSON.stringify(['event', 'project', 'event']), kind: 'event', projectId: 'project', assignmentId: 'assignment' };
-    await library.runCreativeExampleTransactionV1('readwrite', (_projects, _values, store, _continuity, continuityStore) => {
+    const method = { id: JSON.stringify(['image-method', 'project', 'look', 'digest']), projectId: 'project' };
+    const journal = { id: ['project-method-journal-v1', 'project', 1, 'job', 0], jobId: 'job', ordinal: 0 };
+    await library.runCreativeExampleTransactionV1('readwrite', (_projects, _values, store, _continuity, continuityStore, _methods, methodStore) => {
       store.put(example);
       continuityStore.put(context);
+      methodStore.put(method);
+      methodStore.put(journal);
     });
     const snapshot = () => library.runCreativeExampleTransactionV1(
       'readonly',
-      (_projects, values, _store, continuity) => ({ values, continuity }),
+      (_projects, values, _store, continuity, _continuityStore, methods) => ({ values, continuity, methods }),
     );
     const before = await snapshot();
     const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
@@ -100,6 +104,7 @@ describe('creative companion first-use boundary', () => {
     await expect(snapshot()).resolves.toEqual({
       values: [{ id: 'lifecycle', kind: 'lifecycle', epoch: expect.any(String) }],
       continuity: [{ id: 'lifecycle', epoch: expect.any(String) }],
+      methods: [journal],
     });
   });
 

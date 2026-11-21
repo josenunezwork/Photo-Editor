@@ -8,9 +8,13 @@ import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalIm
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Dialog } from '@/ui/primitives/Dialog';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
+import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
@@ -61,6 +65,7 @@ function CompareUnavailable() {
 
 // Compare and its set measurements download on the first switch to Compare, not with the review.
 const AskSetCompareView = lazy(() => import('./AskSetCompareView').catch(() => ({ default: CompareUnavailable })));
+const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLookSave'), LOOK_COPY.title);
 
 type ReviewMode = 'results' | 'compare';
 
@@ -529,6 +534,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
+  const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
+  const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent?.engineStepWords;
@@ -554,9 +561,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     setPortalHost(host && !host.closest('[inert], [hidden], [aria-hidden="true"]') ? host : null);
   }, [inline, view.open]);
 
+  useEffect(() => {
+    if (lookOffer && (!view.open || !lookOffer.isCurrent())) setLookOffer(null);
+  }, [lookOffer, view]);
+
   if (!view.open || !view.intent) return null;
 
   const counts = countAskSetOutcomes(view.tiles);
+  const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
@@ -613,7 +625,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true">{target}</p>
-            <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span>
+            {!waitingForTiles ? <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span> : null}
           </div>
           <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view)}</p>
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
@@ -683,6 +695,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           )}
 
+          {view.projectLook && !view.preparing && !view.keepingAll ? (
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+              if (view.projectLook?.isCurrent()) setLookOffer(view.projectLook);
+            }}>{LOOK_COPY.action}</button>
+          ) : null}
           <button
             type="button"
             data-ask-set-close="true"
@@ -698,6 +715,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
+      {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
 
       {view.preparing && view.tiles.length > 0 ? (
         <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
@@ -708,12 +726,12 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
-      {engineWords ? (
+      {engineWords && (!view.engineStarted || view.engineSpend || view.engineSpendUnavailable) ? (
         <div
           data-ask-set-engine-cost="true"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
         >
-          <div className="grid gap-0.5">
+          {!view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
@@ -729,7 +747,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
               ) : null}
             </> : null}
-          </div>
+          </div> : null}
           {view.engineStarted ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : engineCost && canReviewEngine ? (
@@ -771,7 +789,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         data-ask-set-grid="true"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
-        {view.tiles.length === 0 ? (
+        {waitingForTiles ? null : view.tiles.length === 0 ? (
           <p className="p-4 text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
         ) : mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-4 text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
@@ -814,5 +832,15 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     </section>
   );
 
-  return portalHost ? createPortal(surface, portalHost) : surface;
+  return <>
+    {portalHost ? createPortal(surface, portalHost) : surface}
+    {lookOffer ? <Suspense fallback={<Dialog open title={LOOK_COPY.title} onOpenChange={open => { if (!open) setLookOffer(null); }}>
+      <p role="status" className="text-[12px]">{LOOK_COPY.preparing}</p>
+    </Dialog>}>
+      <AskSetProjectLookSave offer={lookOffer} onClose={() => setLookOffer(null)} onSaved={name => {
+        setSavedLook({ intent: view.intent, name });
+        setLookOffer(null);
+      }} />
+    </Suspense> : null}
+  </>;
 }

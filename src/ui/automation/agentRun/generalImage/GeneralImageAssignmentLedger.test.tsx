@@ -40,4 +40,9 @@ describe('GeneralImageAssignmentLedger', () => {
 });
 const entries: readonly GeneralImageTaskJournalEntry[] = Array.from({ length: 10 }, (_value, index) => ({ sequence: index + 1, stage: 'plan', summary: `Observable event ${String(index + 1)}`, at: 1_700_000_000_000 + index, event: 'plan', taskId: 'task-1', step: 1 }));
 const tasks: readonly GeneralImageTaskSummary[] = [{ taskId: 'task-1', step: 1, outcome: 'published', startedAt: 1, endedAt: 2, modelCalls: 2, experiments: 1, inspections: 0, candidates: 1, keptStep: 1, lateResultsIgnored: 1 }];
+it('does not expose exception text in activity failures', () => {
+  const failure = { ...entries[0]!, event: 'failure' as const, summary: 'RAW_PROVIDER_ERROR 409' };
+  render(<GeneralImageActivityTimeline entries={[failure]} tasks={[]} />);
+  expect(document.body.textContent).not.toContain(failure.summary);
+});
 describe('GeneralImageActivityTimeline', () => { it('shows the newest eight receipts first, then expands and presents factual task outcomes', () => { render(<GeneralImageActivityTimeline entries={entries} tasks={tasks} />); const list = screen.getByRole('list', { name: COPY.activity }); expect(list.children).toHaveLength(8); expect(screen.getByText('Observable event 10', { exact: true })).toBeTruthy(); expect(screen.queryByText('Observable event 1', { exact: true })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: COPY.showEarlier(2) })); expect(list.children).toHaveLength(10); expect(screen.getByText(COPY.taskOutcome(1, 'kept'))).toBeTruthy(); expect(screen.getByText(COPY.lateResults(1))).toBeTruthy(); }); });

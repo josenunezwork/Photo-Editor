@@ -79,12 +79,19 @@
             "label": "-"
           },
           {
-            "label": "Save Project",
+            "label": "Save to Projects",
             "shortcut": "Ctrl+S",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.save-project",
             "sideEffect": "external"
+          },
+          {
+            "label": "Save Project File",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "external",
+            "humanOnly": true
           },
           {
             "label": "Save Project As…",
@@ -135,7 +142,7 @@
             "sideEffect": "external"
           },
           {
-            "label": "Export for Web…",
+            "label": "Export Image…",
             "shortcut": "Shift+Ctrl+E",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2677,12 +2684,19 @@
             "label": "-"
           },
           {
-            "label": "Save Project",
+            "label": "Save to Projects",
             "shortcut": "Ctrl+S",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.save-project",
             "sideEffect": "external"
+          },
+          {
+            "label": "Save Project File",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "external",
+            "humanOnly": true
           },
           {
             "label": "Save Project As…",
@@ -2733,7 +2747,7 @@
             "sideEffect": "external"
           },
           {
-            "label": "Export for Web…",
+            "label": "Export Image…",
             "shortcut": "Shift+Ctrl+E",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -5266,11 +5280,17 @@
             "label": "-"
           },
           {
-            "label": "Save Project",
+            "label": "Save to Projects",
             "shortcut": "Ctrl+S",
             "disabled": false,
             "commandId": "editor.file.save-project",
             "sideEffect": "external"
+          },
+          {
+            "label": "Save Project File",
+            "disabled": false,
+            "sideEffect": "external",
+            "humanOnly": true
           },
           {
             "label": "Save Project As…",
@@ -5315,7 +5335,7 @@
             "sideEffect": "external"
           },
           {
-            "label": "Export for Web…",
+            "label": "Export Image…",
             "shortcut": "Shift+Ctrl+E",
             "disabled": false,
             "commandId": "editor.file.export-as",

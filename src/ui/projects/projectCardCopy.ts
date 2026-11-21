@@ -30,6 +30,7 @@ export const PROJECT_CARD_COPY = {
   applyToPhotos: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   dismissNewPhotos: 'Dismiss new photos reminder',
   dismissPhotosToTry: 'Dismiss photos to try reminder',
+  colorSaveFailed: (_name: string) => 'Could not confirm the color update. Check the project color before trying again.',
   colorLabel: 'Color Label',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',

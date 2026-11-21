@@ -1,3 +1,4 @@
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { EXPORT_WORKSPACE_COPY } from '@/ui/dialogs/exportWorkspaceCopy';
 import { access, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -182,7 +183,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const preferencesDialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
   await expect(preferencesDialog).toBeVisible();
   await expect(preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(preferencesDialog.getByRole('button', { name: 'dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(preferencesDialog.getByRole('button', { name: 'system', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(preferencesDialog.getByRole('checkbox', { name: 'Show rulers', exact: true })).toBeChecked();
   await expect(preferencesDialog.getByRole('checkbox', { name: /Show pixel grid/ })).not.toBeChecked();
   await assertNoViewportOverflow(page);
@@ -329,8 +331,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
+  const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: EXPORT_WORKSPACE_COPY.sourceOptions, exact: true }).click();
   await dialog.getByRole('radio', { name: 'Layer', exact: true }).click();
@@ -343,7 +345,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(exportPreview.locator('[data-export-preview-source]')).toHaveAttribute('data-export-preview-source', 'encoded');
   await expect.poll(() => exportPreview.getByRole('img').evaluate((element) =>
     element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0)).toBe(true);
-  const exportTitle = dialog.getByRole('heading', { name: 'Export for Web', exact: true });
+  const exportTitle = dialog.getByRole('heading', { name: EXPORT_IMAGE_COPY.title, exact: true });
   await exportTitle.scrollIntoViewIfNeeded();
   await expect(exportTitle).toBeInViewport();
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);

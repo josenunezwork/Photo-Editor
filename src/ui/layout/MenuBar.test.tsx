@@ -12,8 +12,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import type { ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -31,6 +33,7 @@ const canvasActionsMock = vi.hoisted(() => ({
     commitSmartObjectContents?: () => Promise<void>;
     previewSelectionOverlay?: (selection: unknown) => void;
     previewLookPreset?: (request: unknown) => boolean;
+    readProjectSaveDestination?: () => Pick<ProjectSaveDestination, 'kind'>;
     saveProject?: () => Promise<boolean>;
     saveCurrentDocument?: () => Promise<boolean>;
     showToast?: (message: string, tone?: string) => void;
@@ -171,6 +174,32 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   }),
 }));
 
+it('keeps the primary file save when the document has an opened project file', () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveCurrentDocument, readProjectSaveDestination: () => ({ kind: 'opened-file' }) };
+  render(<MenuBar />);
+
+  const save = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveOpenedProjectFile });
+  expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects })).toBeNull();
+  expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile })).toBeNull();
+  expect(save.getAttribute('data-command-id')).toBe('editor.file.save-project');
+  fireEvent.click(save);
+  expect(saveCurrentDocument).toHaveBeenCalledExactlyOnceWith();
+  expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.save-project'))
+    .toMatchObject({ title: 'Save Project', automation: { requiresConfirmation: true } });
+});
+
+it('offers configurable image export in File with its existing automation identity', () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  render(<MenuBar />);
+
+  expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.menu }).getAttribute('data-command-id'))
+    .toBe('editor.file.export-as');
+  expect([...registeredCommands.current].reverse().find(command => command.id === 'editor.file.export-as'))
+    .toMatchObject({ title: 'Export for Web', automation: { requiresConfirmation: true, requiresInput: true } });
+});
+
 it('routes operator Save to the project while registering the file writer under the existing bridge id', async () => {
   const document = createBlankDocument(64, 48, 'Photo');
   useEditorStore.setState({ document, hubOpen: false });
@@ -192,6 +221,25 @@ it('routes operator Save to the project while registering the file writer under 
     view.unmount();
     forgetProjectDocumentLink(document.id);
   }
+});
+
+it('offers a standalone photo a primary Projects save and a separate file download', async () => {
+  useEditorStore.setState({ document: createBlankDocument(64, 48, 'Photo'), hubOpen: false });
+  const saveProject = vi.fn().mockResolvedValue(true);
+  const saveCurrentDocument = vi.fn().mockResolvedValue(true);
+  canvasActionsMock.current = { saveProject, saveCurrentDocument };
+  render(<MenuBar />);
+
+  const projects = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveToProjects });
+  const file = screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveProjectFile });
+  expect(projects.getAttribute('data-shortcut')).toBeTruthy();
+  expect(file.hasAttribute('data-shortcut')).toBe(false);
+  fireEvent.click(projects);
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
+  expect(saveProject).not.toHaveBeenCalled();
+  fireEvent.click(file);
+  expect(saveProject).toHaveBeenCalledExactlyOnceWith();
+  expect(saveCurrentDocument).toHaveBeenCalledOnce();
 });
 vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (

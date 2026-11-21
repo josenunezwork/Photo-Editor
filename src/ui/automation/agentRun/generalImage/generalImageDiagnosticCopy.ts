@@ -20,9 +20,9 @@ export const GENERAL_IMAGE_DIAGNOSTIC_COPY = Object.freeze({
   provenance: 'Source and Computation Details',
   task: 'Request',
   intent: 'Intent revision',
-  sourceDigest: 'Source pixel digest',
-  permissionDigest: 'Original permission digest',
+  sourceDigest: 'Source pixel fingerprint',
+  permissionDigest: 'Original permission fingerprint',
   noPermission: 'No permission mask recorded',
-  rasterDigest: 'Computed raster digest',
+  rasterDigest: 'Computed raster fingerprint',
   diagnosticId: 'Diagnostic ID',
 });

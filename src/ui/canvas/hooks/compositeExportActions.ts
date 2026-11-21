@@ -9,9 +9,11 @@ import {
 } from '@/lib/clipboard/clipboardImage';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
-import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
-import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
@@ -111,7 +113,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       }
 
       if (!compositor || !currentDocument) {
-        const failure = new Error('The canvas export engine is still starting. Try again in a moment.');
+        const failure = new ExportRefusal(EXPORT_DELIVERY_COPY.unavailable);
         if (!delivery) showToast(failure.message, 'error');
         throw failure;
       }
@@ -119,8 +121,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
       let captureStarted = false;
+      let encodedBytes: number | undefined;
+      let handoffCompleted = false;
       try {
-        if (signal?.aborted) throw new Error('Export canceled.');
+        if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         validateExportMaxBytes(maxBytes);
         if (format === 'tiff' && bitDepth === 16) {
           // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
@@ -128,11 +132,11 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           // is no resampling — the dialog locks the size queue to 1x and this
           // branch fails closed rather than silently degrade.
           if (!compositor.deepColorReadbackSupported()) {
-            throw new Error("16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.");
+            throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepUnavailable);
           }
 
           if (scale !== undefined && Math.abs(scale - 1) > 0.0001) {
-            throw new Error('16-bit TIFF exports at the native document size only.');
+            throw new ExportRefusal(EXPORT_DELIVERY_COPY.deepNative);
           }
 
           if (sourceExpectation) {
@@ -149,15 +153,17 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
             ...(metadata ? { metadata } : {}),
             resolution: currentDocument.dpi,
           }, signal);
-          if (signal?.aborted) throw new Error('Export canceled.');
+          encodedBytes = deepBlob.size;
+          if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           assertExportByteLimit(deepBlob.size, maxBytes);
           const deepFileName = requestedFileName
             ? normalizeExportFileName(requestedFileName, format)
             : normalizeExportFileName(currentDocument.name, format);
           await beforeDownload?.();
-          if (signal?.aborted) throw new Error('Export canceled.');
+          if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
           if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
+          handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
           showToast(`Exported ${deepFileName}`, 'success');
@@ -180,7 +186,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
         const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, squareSize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true, signal);
-        if (signal?.aborted) throw new Error('Export canceled.');
+        encodedBytes = blob.size;
+        if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);
         const fileName = requestedFileName
           ? normalizeExportFileName(requestedFileName, format)
@@ -188,9 +195,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         // A long encode can outlive an automation lease. Re-establish its durable
         // fence before the browser download, recent entry and completion notice.
         await beforeDownload?.();
-        if (signal?.aborted) throw new Error('Export canceled.');
+        if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
+        handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
         if (typeof URL.createObjectURL === 'function') {
@@ -199,11 +207,15 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           showToast(`Exported ${fileName}`, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
         } else showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
+        const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
+        const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;
         // The human adapter publishes its classified receipt in the dialog.
-        if (delivery) throw signal?.aborted ? new Error('Export canceled.') : error;
+        if (delivery) throw signal?.aborted ? new ExportRefusal(EXPORT_DELIVERY_COPY.canceled) : refusal;
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
-        const failure = error instanceof Error && !(error instanceof ExportSourceChangedError) ? error : new Error('Export failed.');
-        showToast(failure.message, 'error');
+        const failure = refusal instanceof Error && !(refusal instanceof ExportSourceChangedError) ? refusal : new Error(EXPORT_DELIVERY_COPY.failed);
+        const message = exportDeliveryReason(failure);
+        if (quota) showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
+        else showToast(message, 'error');
         throw failure;
       }
     };
@@ -221,8 +233,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       } catch (error) {
         return {
           ...delivery.current,
-          reason: delivery.current.status === 'download-requested'
-            ? EXPORT_DELIVERY_COPY.publicationWarning : exportDeliveryReason(error),
+          reason: exportDeliveryReason(error, delivery.current.status),
+          ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
           ...(delivery.current.status === 'not-requested' && error instanceof ExportSourceChangedError ? { sourceChanged: true as const } : {}),
         };
       }
@@ -373,8 +385,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
       const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
       await copyImageBlobToClipboard(blob);
       showToast(selected ? CLIPBOARD_SELECTION_COPY.copied : clipboardImageSuccessMessage('copy-image', scale), 'success');
-    } catch (error) {
-      showToast(errorMessage(error, 'Copy to clipboard failed.'), 'error');
+    } catch {
+      showToast(EXPORT_DELIVERY_COPY.copyFailed, 'error');
     }
   };
 

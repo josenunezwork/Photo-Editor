@@ -1,5 +1,5 @@
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveSourceCounts, projectArchiveRowSize } from '@/ui/projects/projectArchiveReceiptCopy';
+import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveSourceCounts, projectArchiveRowSize, projectArchiveExcludedReason } from '@/ui/projects/projectArchiveReceiptCopy';
 import type { ProjectArchiveReceipt } from '@/ui/projects/projectArchiveReceiptModel';
 
 export interface ProjectArchiveReceiptDialogProps {
@@ -31,7 +31,7 @@ export function ProjectArchiveReceiptDialog({ receipt, recoveryAvailable, export
             {row.kind === 'included' ? <>
               <p className="text-secondary">{row.sourceKind === 'snapshot' ? COPY.snapshot : COPY.original} · {projectArchiveRowSize(row.width, row.height)}</p>
               <p className="text-secondary">{COPY.identity}: {row.id}</p>
-            </> : <p className="text-secondary">{row.reason}</p>}
+            </> : <p className="text-secondary">{projectArchiveExcludedReason(row.reason)}</p>}
           </li>)}
         </ul>
       </section> : null;

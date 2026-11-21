@@ -931,11 +931,6 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
     reason:
       'AppShell.tsx:102 defines it with lazy(); AppShell.tsx:642 renders <AutomationRoot /> inside <Suspense fallback={null}> with no gate, so the first render pass fetches it and its static closure — the automation bridge and job coordinator must exist before any user interaction.',
   },
-  {
-    chunkPathPrefix: 'assets/EditorChrome-',
-    reason:
-      'AppShell.tsx:461 calls prefetchEditorChrome() from a bare useEffect(..., []), which warms the barrel through requestIdleCallback with a 2000 ms timeout fallback (AppShell.tsx:121-128). Idle is a scheduling choice, not a condition: every cold load fetches it whether or not the visitor leaves the hub.',
-  },
 ];
 
 /**
@@ -3827,7 +3822,7 @@ export function formatBundleGuardReport(params: {
       : '  Precache -> first-use static import fence: N/A (hosted kill-switch service worker)',
   );
   lines.push(`  Entry / boot / shipped source-shape & preload fences: ${params.structuralStatus.shapeClean ? 'PASS' : 'FAIL'}`);
-  lines.push(`  Startup-resident dynamic roots (AutomationRoot, EditorChrome): ${params.structuralStatus.startupResidencyClean ? 'PASS' : 'FAIL'}`);
+  lines.push(`  Startup-resident dynamic roots: ${params.structuralStatus.startupResidencyClean ? 'PASS' : 'FAIL'}`);
   lines.push(
     `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
   );

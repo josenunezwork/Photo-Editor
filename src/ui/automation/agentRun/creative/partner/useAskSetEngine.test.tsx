@@ -13,7 +13,10 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import type { LibraryProject } from '@/lib/library/types';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { askSetProgress } from './askSetProgress';
 import { useAskSetController } from './useAskSetController';
 
 const transport = vi.hoisted(() => ({ worker: null as unknown }));
@@ -21,7 +24,7 @@ vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageWorke
 
 afterEach(() => { cleanup(); generalImageSessionSetup.clear(); vi.restoreAllMocks(); });
 
-it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superseded'] as const)('checks the set engine lifecycle (%s)', async scenario => {
+it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superseded', 'closed-project'] as const)('checks the set engine lifecycle (%s)', async scenario => {
   const first = createBlankDocument(1, 1, 'First');
   const second = createBlankDocument(1, 1, 'Second');
   useEditorStore.getState().setDocument(first);
@@ -35,6 +38,21 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superse
   ] });
   useLibraryStore.setState({ projects: [], hubProjectId: null });
   useAgentWorkspaceStore.setState({ projectScopeId: null });
+  const closed = scenario === 'closed-project';
+  const project: LibraryProject = { id: 'project', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: [first, second].map(doc => ({ id: doc.id, title: doc.name, width: 1, height: 1, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: doc.id } })) };
+  const save = vi.fn(async (_projectId: string, ref: LibraryProject['documents'][number]) => ref);
+  if (closed) {
+    useEditorStore.getState().setDocument(null);
+    useDocumentTabsStore.setState({ activeTabId: null, tabs: [] });
+    useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+    vi.spyOn(await import('@/ui/projects/saveProjectEdit'), 'saveProjectEdit').mockImplementation(save);
+    const documents = await import('@/lib/library/projectDocumentAccess');
+    vi.spyOn(documents, 'loadProjectDocuments').mockResolvedValue({
+      ...await documents.loadProjectDocuments(), projectSnapshotStorageHeadroom: async () => Infinity,
+    });
+  }
   const wholePhoto = scenario === 'whole-photo';
   const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const,
     provider: 'openai', model: 'model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
@@ -94,6 +112,19 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superse
   });
   const actions = {
     applyAskSetFullSize: vi.fn(),
+    withTransientLibrarySnapshotDocument: vi.fn(async (source: { tileDocumentId: string },
+      visit: (lease: { documentId: string; assertActive: () => void }) => Promise<unknown>) => {
+      const doc = source.tileDocumentId === first.id ? first : second;
+      const editor = useEditorStore.getState();
+      const previous = editor.captureDocumentSession();
+      editor.setDocument(doc);
+      try {
+        return await visit({ documentId: doc.id, assertActive: () => {} });
+      } finally {
+        if (previous) editor.restoreDocumentSession(previous);
+        else editor.setDocument(null);
+      }
+    }),
     generalImage: { capture: vi.fn(async () => {
       const doc = useEditorStore.getState().document!;
       if (scenario === 'superseded' && doc === second) {
@@ -110,10 +141,13 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superse
       useDocumentTabsStore.setState({ activeTabId: id });
     }),
   } as unknown as CanvasActions;
-  const intent = readAskSetRequest('replace the background in all open photos with a beach', { hasOpenDocument: true, availableSetCount: 2 });
+  const intent = readAskSetRequest(closed ? 'replace the background in all project photos with a beach'
+    : 'replace the background in all open photos with a beach', { hasOpenDocument: !closed, availableSetCount: 2 });
   if (!intent) throw new Error('No set request');
-  const { result } = renderHook(() => useAskSetController({ actions }));
-  await act(() => result.current.startSetDraft(intent));
+  const requestReply = vi.fn();
+  const actionReply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions, onReply: actionReply }));
+  await act(() => result.current.startSetDraft(intent, undefined, requestReply));
   if (scenario === 'stopped') {
     await act(async () => {
       const pending = result.current.startEngine(askSetEngineConsentKey(setup, status));
@@ -158,6 +192,21 @@ it.each(['unchanged', 'changed', 'stopped', 'clarified', 'whole-photo', 'superse
   }
   await act(() => result.current.startEngine(askSetEngineConsentKey(setup, status)));
   expect(publish).not.toHaveBeenCalled();
+  if (closed) {
+    expect(requestReply.mock.calls.map(([reply]) => reply)).toEqual([COPY.replyNeedsEngine]);
+    for (const tile of result.current.view.tiles) {
+      await act(() => result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
+    }
+    await act(() => result.current.keepAll());
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls.map(([, ref]) => ref.id)).toEqual([first.id, second.id]);
+    expect(requestReply).toHaveBeenLastCalledWith('', false);
+    expect(requestReply.mock.calls.flat()).not.toContain(COPY.noDraft);
+    expect(actionReply).toHaveBeenLastCalledWith(COPY.replyKeptSet(2, 2), false, expect.any(String),
+      project.documents.map(photo => ({ projectId: project.id, photoId: photo.id })));
+    expect(askSetProgress(result.current.view)).toBe(COPY.replyKeptSet(2, 2));
+    return;
+  }
   if (wholePhoto) {
     const [tile, other] = result.current.view.tiles;
     const question = tile!.engineWholePhotoQuestion!;

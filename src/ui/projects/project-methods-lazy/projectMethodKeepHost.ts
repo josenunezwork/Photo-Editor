@@ -5,11 +5,13 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectMethodLibraryPorts, stageProjectMethodSnapshot, type ProjectMethodPhotoContext, type ProjectMethodRekeepEditorState } from '@/lib/automation/project/jobs/projectMethodLibrary';
 import { projectMethodTargetCurrent, type readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
@@ -146,7 +148,7 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
       prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
         prepareKeep(jobId, ordinals, project, plan, signal, () => takeWarmWorker?.() ?? createProjectMethodKeepWorker(), true, reviewRasters),
       publish: (request, start) => immediate.publish(request, start, queueProject),
-      publishPrepared: (request, project, prepared, start) => immediate.publishPrepared(request, project, prepared, start, queueProject),
+      publishPrepared: (request, project, prepared, start, enter) => immediate.publishPrepared(request, project, prepared, start, enter, queueProject),
       undo: (request, start) => immediate.undo(request, start, queueProject),
     });
   } finally {
@@ -176,6 +178,8 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
       ...(ref.source.kind === 'handle' ? { sourceHandle: ref.source.handle } : {}) };
   });
   if (!refs.size) return null;
+  const priorThumbnails = stageSnapshots && refs.size <= PROJECT_METHOD_APPLY_CHUNK_SIZE ? measureProjectMethodTiming('keep.prior-thumbnails',
+    () => readLibraryThumbnailRecords([...refs.values()].map(ref => ref.thumbnail))).catch(() => null) : null;
   const memory = (performance as Performance & { memory?: { jsHeapSizeLimit: number; usedJSHeapSize: number } }).memory;
   const limits = projectMethodKeepPoolLimits(refs.size, {
     hardwareConcurrency: navigator.hardwareConcurrency,
@@ -185,26 +189,28 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
   });
   const stages = new Map<number, ProjectMethodStagedSnapshot>();
   const ready = new Map<number, ProjectMethodKeepWorkResult>();
-  let lastTaken: number | undefined;
   const stageReady = () => {
     if (signal?.aborted) return;
     for (const [index, result] of ready) {
-      // Keep at most two outputs staged. The worker pool still owns publication order.
-      if (stages.size >= 2) return;
+      // The worker window charges these bundles until the publisher releases them.
+      if (stages.size >= limits.workers) return;
       ready.delete(index);
       const request = work[index]!;
       // Prepared renders can write only reserved, unattached snapshots. Publication checks both fences.
       const { width, height } = result.snapshot.document;
       stages.set(index, stageProjectMethodSnapshot(result.snapshot,
-        () => refusePublication(project, request.target, { ...profile, width, height }, false, 'committed-only'), signal, result.originalSnapshot));
+        () => refusePublication(project, request.target, { ...profile, width, height }, false, 'committed-only'), signal, result.originalSnapshot, result.ordinal));
     }
   };
+  const reviewItems = reviewRasters && measureProjectMethodTiming('keep.review-bind-items',
+    () => automationJobsDatabase.loadItemsWithJob(jobId, ordinals)).catch(() => null);
   const getReviewRaster = reviewRasters && (async ({ ordinal }: ProjectMethodKeepWork) => {
-    const { job, item } = await automationJobsDatabase.loadItemWithJob(jobId, ordinal);
-    const draftDigest = item?.methodResult?.payloadDigest;
+    const read = await reviewItems;
+    const job = read?.job;
+    const draftDigest = read?.items.get(ordinal)?.methodResult?.payloadDigest;
     if (!job || !draftDigest || signal?.aborted) return undefined;
     const prepared = await reviewRasters.take(job.plan, { jobId, ordinal, payloadDigest: draftDigest });
-    return prepared?.kind === 'full' ? { draftDigest, record: prepared.record } : undefined;
+    return prepared?.kind === 'full' ? { draftDigest, plan: job.plan, record: prepared.record } : undefined;
   });
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {
     const request = work[index];
@@ -214,17 +220,24 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     stageReady();
   } : undefined, getReviewRaster);
   return {
-    async takeNext(remaining: ReadonlySet<number>) {
-      if (lastTaken !== undefined) {
-        await stages.get(lastTaken)?.discard();
-        stages.delete(lastTaken);
-      }
+    takeNext: (remaining: ReadonlySet<number>) => measureProjectMethodTiming('keep.host-take', async () => {
       stageReady();
       const { index, result } = await pool.takeNext(remaining);
-      lastTaken = index;
       ready.delete(index);
       const ref = result && refs.get(ordinals[index]!);
-      return { index, result: result && ref ? { ...result, ref, staged: stages.get(index) } : null };
+      if (!result || !ref) return { index, result: null };
+      const record = ref.thumbnail ? (await priorThumbnails)?.get(ref.thumbnail) : null;
+      const reference = parseLibraryThumbnailReference(ref.thumbnail);
+      // The fresh Library row must still name this exact revision before publishing.
+      const priorThumbnail = record && reference?.rev === record.rev ? storedThumbnailDataUrl(record) : undefined;
+      return { index, result: { ...result, ref, priorThumbnail, staged: stages.get(index) } };
+    }),
+    ...(stageSnapshots ? { lookahead: limits.workers } : {}),
+    async release(index: number) {
+      await stages.get(index)?.discard();
+      stages.delete(index);
+      pool.release(index);
+      stageReady();
     },
     async dispose() {
       pool.dispose();

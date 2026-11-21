@@ -73,7 +73,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         } catch (e) {
           if (!mounted.current || controller.signal.aborted) return;
           if (e instanceof MarketplaceSubjectNotFound) setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item: e.item, preview: e.preview, failed: true, cutoutReason: e.message } : current));
-          failures.push(e instanceof Error ? e.message : COPY.cutoutFailed);
+          const known = [COPY.cutoutEmpty, COPY.cutoutNeedsCheck, COPY.cutoutMoreThanOneProduct, COPY.cutoutTooLarge, COPY.cutoutChanged];
+          failures.push(e instanceof Error && known.some(message => message === e.message) ? e.message : COPY.cutoutFailed);
         }
       }
       if (failures.length) { setCutoutFailed(true); setError(failures.length === 1 ? failures[0]! : COPY.cutoutFailures(failures.length)); }
@@ -86,7 +87,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     try {
       const item = await keepMarketplaceBackground(entry.item, intake.current.signal);
       if (mounted.current) setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item, route: { route: 'local' }, failed: false, captured: true } : current));
-    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.cutoutFailed); }
+    } catch { if (mounted.current) setError(COPY.cutoutFailed); }
     finally { if (mounted.current) setPending(false); }
   }
   async function selectManually(entry: Listed, engine: boolean) {
@@ -101,7 +102,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       onClose();
       if (engine) canvasActions.openSamSelection?.();
       else useEditorStore.getState().setActiveTool('wand');
-    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.openFailed); }
+    } catch (e) { if (mounted.current) setError(e instanceof Error && e.message === COPY.tabLimit ? COPY.tabLimit : COPY.openFailed); }
     finally { if (mounted.current) setOpening(false); }
   }
 
@@ -128,7 +129,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         const found = await listOpenableFilesInDirectory(dir, name => /\.(png|jpe?g)$/i.test(name));
         if (!signal.aborted) await add(found.map(({ handle, path, file: { name } }) => ({ id: `file-${nextId++}`, name, path, origin: 'folder', async load() { return { kind: 'bytes', bytes: new Uint8Array(await (await handle.getFile()).arrayBuffer()) }; } })));
       }
-    } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)); }
+    } catch { if (mounted.current) setError(COPY.folderFailed); }
     finally { if (mounted.current) setPending(false); }
   }
 
@@ -137,7 +138,13 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   if (pending) invalid = COPY.classifying;
   else if (!items.length) invalid = COPY.noImages;
   else if (!profiles.length) invalid = COPY.noProfiles;
-  else if (profiles.includes('walmart')) { try { if (minimum === null || !Number.isSafeInteger(minimum)) throw new Error(COPY.walmart); resolveProfile('walmart', { walmartMin: minimum }); } catch (e) { invalid = e instanceof Error ? e.message : COPY.walmart; } }
+  else if (profiles.includes('walmart')) {
+    if (minimum === null) invalid = COPY.walmart;
+    else {
+      try { resolveProfile('walmart', { walmartMin: minimum }); }
+      catch { invalid = COPY.walmart; }
+    }
+  }
   if (!profiles.includes('walmart')) minimum = null;
   async function run() {
     abort.current = new AbortController(); setState('running'); setResult(null); setError(''); setCutoutFailed(false);
@@ -159,7 +166,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       }));
       finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(next); setState(next.stopped ? 'stopped' : 'done');
     }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); setState('idle'); }
+    catch { setError(COPY.runFailed); setState('idle'); }
   }
   async function openResult(blob: Blob, name: string) {
     if (!canvasActions || opening) return;
@@ -204,7 +211,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       {invalid && <p>{invalid}</p>}{error && !cutoutFailed && <p role="alert">{error}</p>}
       {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className="focus-ring font-semibold">{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
-        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded border p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{card.image.error}</p>}{card.output && <ul>{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
+        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded border p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{COPY.imageFailed}</p>}{card.output && <ul>{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
         <ul aria-label={COPY.results}>{result.report.images.map(image => {
           const entry = items.find(candidate => candidate.item.path === image.source.path);
           return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;

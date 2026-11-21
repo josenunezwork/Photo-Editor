@@ -6,6 +6,7 @@ import { learnBrandMarks, type BrandMarkSet } from '@/lib/automation/generalImag
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
+import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { ProjectMethodRequest } from './ProjectMethodRequest';
 import * as brandMarkUi from './projectMethodBrandMarkUi';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -50,23 +51,30 @@ function Request({
   measuringMargin = false,
   markSet = null,
   firstSample,
+  photoSize,
   sizeScope,
   initialSettings,
   onSettingsCapture,
+  documents = project.documents,
+  readSource = vi.fn(),
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
   measuringMargin?: boolean;
   markSet?: BrandMarkSet | null;
   firstSample?: LibraryDocumentRef;
+  photoSize?: Size;
   sizeScope?: readonly Size[];
   initialSettings?: Partial<HandBuiltMethodSettings>;
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
+  documents?: LibraryDocumentRef[];
+  readSource?: ProjectMethodSourceReader;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
-  return <ProjectMethodRequest project={{ ...project, brief }} samples={[]} readSource={vi.fn()}
+  return <ProjectMethodRequest project={{ ...project, brief, documents }} samples={[]} readSource={readSource}
     lastRun={null} onBusy={vi.fn()} onRunChange={vi.fn()} onAuthored={vi.fn()}
     firstSample={firstSample}
+    photoSize={photoSize}
     markSet={markSet}
     measuringMargin={measuringMargin}
     sampleCheckStatus={measuringMargin ? COPY.sampleCheckProgress(1, 3) : undefined}
@@ -75,6 +83,15 @@ function Request({
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
+
+it('keeps the next size option distinct from the automatic photo size', () => {
+  const photoSize = { width: 1000, height: 1000 };
+  const view = render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
+  const picker = within(view.getByRole('combobox', { name: COPY.resultSizeLabel }));
+  expect(picker.getByRole('option', { selected: true })).toHaveProperty('value', 'photos');
+  expect(picker.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
+  expect(picker.getAllByRole('option')[1]?.textContent).toBe(COPY.squareSize(1200));
+});
 
 it('shows the white-background instruction only for a valid non-white choice and still lets the person try it', () => {
   const onTry = vi.fn();
@@ -105,6 +122,32 @@ it('links Margin to the sample check status without blocking Try on Samples', ()
   expect(tryButton).toHaveProperty('disabled', false);
   fireEvent.click(tryButton);
   expect(onTry).toHaveBeenCalledOnce();
+});
+
+it('measures a chosen project photo on device, keeps concurrent settings edits and stores the lighting choice', async () => {
+  const photo: LibraryDocumentRef = { id: 'reference', title: 'Warehouse photo', width: 160, height: 160, layerCount: 1,
+    thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'ref-snapshot' } };
+  const rgba = new Uint8Array(160 * 160 * 4);
+  for (let y = 25; y < 135; y++) for (let x = 40; x < 120; x++) rgba.set([120, 118, 116, 255], (y * 160 + x) * 4);
+  const source = { width: 160, height: 160, rgba, identity: photo.id, revision: '1', orientation: 1, profile: 'srgb', decoder: 'test' } as const;
+  let finishRead!: (pixels: typeof source) => void;
+  const readSource = vi.fn(() => new Promise<typeof source>(resolve => { finishRead = resolve; }));
+  const capture = vi.fn();
+  const view = render(<Request documents={[photo]} readSource={readSource} onSettingsCapture={capture} />);
+  const selector = view.getByRole('combobox', { name: COPY.referenceToneLabel });
+  const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
+  expect(selector).toHaveProperty('value', '');
+  fireEvent.change(selector, { target: { value: photo.id } });
+  expect(readSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: project.id }), photo.id);
+  expect(tryButton).toHaveProperty('disabled', true);
+  fireEvent.click(view.getByRole('radio', { name: COPY.addShadow }));
+  finishRead(source);
+  await waitFor(() => expect(tryButton).toHaveProperty('disabled', false));
+  expect(capture).toHaveBeenLastCalledWith(expect.objectContaining({
+    shadow: 'add', referenceTone: { tone: expect.objectContaining({ photoId: photo.id }), profileDigest: expect.stringMatching(/^[a-f0-9]{64}$/) },
+  }));
+  fireEvent.change(selector, { target: { value: '' } });
+  expect(capture).toHaveBeenLastCalledWith(expect.objectContaining({ shadow: 'add', referenceTone: undefined }));
 });
 
 it('hides the logo question when no mark was found and builds a look carrying logos: keep', async () => {
@@ -397,7 +440,7 @@ it('has no blanket margin-text radio and shows approved marks with crops and per
   expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
 });
 
-it('offers Square · 1000 first, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
+it('offers the next distinct square preset, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
   const mixedScope: readonly Size[] = [
     { width: 1000, height: 1000 },
     { width: 1000, height: 1000 },
@@ -428,7 +471,7 @@ it('offers Square · 1000 first, distinguishes exact vs majority vs fitted photo
   expect(select.className).toContain('h-8');
   const options = within(select).getAllByRole('option');
   expect(options[0]?.textContent).toBe(COPY.mostPhotosSize(1000, 1000));
-  expect(options[1]?.textContent).toBe(COPY.squareSize(1000));
+  expect(options[1]?.textContent).toBe(COPY.squareSize(1200));
   for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
     expect(input.className).toContain('accent-accent');
   }

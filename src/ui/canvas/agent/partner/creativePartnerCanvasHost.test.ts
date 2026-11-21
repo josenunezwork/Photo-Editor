@@ -138,6 +138,47 @@ it('keeps a compound native draft available when a logo step requires a separate
 });
 
 describe('source-bound subject proposals through the canvas host', () => {
+  it('binds replacement refinement separately when a prior background draft has the same preview mask', async () => {
+    const f = fixture(60, 40);
+    const source = { ...f.adapter.getSource(), sourceTier: 'S1' as const };
+    f.adapter.getSource = () => source;
+    const pixels = (width: number, height: number) => {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = height / 4; y < height * 3 / 4; y++) {
+        for (let x = width / 3; x < width * 2 / 3; x++) data.set([60, 82, 170, 255], (y * width + x) * 4);
+      }
+      return { width, height, data };
+    };
+    f.environment.renderer = { deepColorReadbackSupported: () => false,
+      captureCompositeSample: (_document: Document, edge: number) => edge === 1500 ? pixels(30, 20) : pixels(60, 40),
+    } as unknown as Compositor;
+    const regions: CreativeAssignmentRegionV1[] = [];
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const index = regions.length;
+      const region: CreativeAssignmentRegionV1 = { regionId: `background-region-${index}`, acceptanceId: `background-acceptance-${index}`,
+        source: attempt.source, referenceBranchId: 'source-branch', referenceFrameId: 'source-frame',
+        width: source.width, height: source.height, mapping: 'identity-v1', maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(source.width, source.height, alpha8)!,
+        provenance: 'local-match', polarity: 'edit-inside' };
+      regions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, regions)!;
+      return { code: 'accepted', region, capability };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+    const send = (text: string) => f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    expect(send('Darken the background').code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    expect({ draft: f.session.client.getView().currentDraft !== null,
+      reply: f.session.client.getView().reply, adopted: regions.length }).toMatchObject({ draft: true, adopted: 1 });
+    expect(send('Make the background pure white').code).toBe('accepted');
+    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledTimes(2));
+    expect(regions[1]!.maskDigest).toBe(regions[0]!.maskDigest);
+    const latest = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
+    expect(latest.forKeep).toEqual(expect.any(Function));
+  });
+
   it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {
     const width = 40, height = 30;
     const f = fixture(width, height);

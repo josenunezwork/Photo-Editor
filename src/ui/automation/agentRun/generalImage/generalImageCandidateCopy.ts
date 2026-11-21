@@ -24,6 +24,6 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   },
   choose: 'Choose the option you like, then Keep.',
   insufficient: 'Three options exceed the remaining image spending limit. Choose one option or change the limit.',
-  unavailable: 'Three options are unavailable with this worker or request. Choose one option to continue.',
+  unavailable: 'Three options are unavailable with this engine or request. Choose one option to continue.',
   moreDirection: 'Make three more alternatives for the same request. Keep the original source and task permissions.',
 } as const;

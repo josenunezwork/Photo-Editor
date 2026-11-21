@@ -43,7 +43,7 @@ describe('startup recovery tells, it does not open the review', () => {
     const { result } = renderHook(() => useRecoveryReview(restoreSessions));
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
     expect(result.current.open).toBe(false);
-    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: 'Unsaved work from an earlier session: 3 documents.', actionLabel: copy.restore, busy: false });
+    expect(result.current.startupNotice).toMatchObject({ kind: 'read', message: copy.waiting(3), actionLabel: copy.restore, busy: false });
 
     act(() => { result.current.startupNotice!.onRestore(); });
     await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
@@ -73,7 +73,7 @@ describe('startup recovery tells, it does not open the review', () => {
     const restoreSessions = vi.fn(async (sessions: StoredSession[]) => { await held; return restored(sessions); });
     const { result } = renderHook(() => useRecoveryReview(restoreSessions));
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
-    expect(result.current.startupNotice?.message).toBe('Unsaved work from an earlier session: “Tote bag”, 23 hr ago.');
+    expect(result.current.startupNotice?.message).toBe(copy.single('Tote bag', '23 hr ago'));
 
     act(() => { result.current.startupNotice!.onRestore(); });
     expect(restoreSessions).toHaveBeenCalledTimes(1);
@@ -100,7 +100,7 @@ describe('startup recovery tells, it does not open the review', () => {
     act(() => { result.current.startupNotice!.onRestore(); });
     await waitFor(() => expect(result.current.phase).toBe('ready'));
     expect(result.current.open).toBe(false);
-    expect(result.current.startupNotice).toMatchObject({ busy: false, message: 'Unsaved work from an earlier session: “Tote bag”, 23 hr ago.' });
+    expect(result.current.startupNotice).toMatchObject({ busy: false, message: copy.single('Tote bag', '23 hr ago') });
   });
 
   it.each([
@@ -152,7 +152,7 @@ describe('startup recovery tells, it does not open the review', () => {
     await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
     expect(result.current.open).toBe(false);
     const [message, tone, action] = announce.mock.calls[0]!;
-    expect(message).toBe('Unsaved work from an earlier session: “Tote bag”, 23 hr ago.');
+    expect(message).toBe(copy.single('Tote bag', '23 hr ago'));
     expect(tone).toBe('info');
     expect(action.label).toBe(copy.restore);
 

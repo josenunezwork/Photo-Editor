@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
-import { countAskSetOutcomes } from './askSetProgress';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import * as sourceReader from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import * as markLearning from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
+import { readSavedProjectMethods } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
@@ -98,6 +106,13 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
 }
 
 describe('AskSetReviewSurface', () => {
+  it('shows preparation while the first tiles are still being committed', () => {
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ preparing: true, preparedCount: 0, tiles: [] }))} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_COPY.preparing);
+    expect(screen.queryByText(ASK_SET_COPY.empty)).toBeNull();
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.photoCount(0))).toBeNull();
+  });
+
   it('numbers visible tiles in order, excludes low-confidence mattes from Keep All until ticked, and routes per-tile actions', () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';
@@ -233,7 +248,7 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.outcomeCounts(countAskSetOutcomes(view.tiles)))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
@@ -242,6 +257,18 @@ describe('AskSetReviewSurface', () => {
     expect(screen.queryByRole('combobox', { name: ASK_SET_COPY.fidelity })).toBeNull();
     expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton })).toBeNull();
     expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
+  });
+
+  it('replaces engine send guidance with the kept outcome after delivery', () => {
+    const base = makeView();
+    const intent = { ...base.intent!, engineStepWords: 'replace the background with a beach' };
+    const tiles = base.tiles.slice(0, 2).map(tile => ({ ...tile, status: 'needs-engine' as const, afterUrl: null }));
+    const mounted = render(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles }))} />);
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
+    const kept = tiles.map(tile => ({ ...tile, status: 'kept' as const, engineDraft: true, afterUrl: 'blob:kept' }));
+    mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles: kept, engineStarted: true }))} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.replyKeptSet(2, 2));
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toBeNull();
   });
 
   it('offers per-photo Undo on kept tiles', () => {
@@ -358,6 +385,57 @@ function surfaceProps(view: AskSetSessionView) {
     onUndoTile: vi.fn(), onInspectTile100: vi.fn(), onFixTileAtPoint: vi.fn(), onCloseInspection: vi.fn(),
     onChangeScope: vi.fn(), onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
 }
+
+it.each(['current', 'changed in storage'] as const)('reviews three sources and gates saving on the project remaining current (%s)', async scenario => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const sources = await sampleTestSources(3);
+  const read = vi.spyOn(sourceReader, 'readProjectMethodSource').mockImplementation(async (_project, id) =>
+    sources.find(source => source.identity === id)!);
+  const learn = vi.spyOn(markLearning, 'learnProjectBrandMarks').mockResolvedValue({ templates: [], photos: 3, distinctPhotos: 3 });
+  try {
+    const project: LibraryProject = await saveProject({ id: 'proj-1', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+      documents: sources.map(source => ({ id: source.identity, title: source.identity, addedAt: 1, thumbnail: null,
+        layerCount: 1, width: source.width, height: source.height,
+        source: { kind: 'snapshot', tileDocumentId: source.identity } })) });
+    const before = await loadProjectStrict(project.id);
+    const originals = project.documents.map(photo => ({ ...photo, source: { kind: 'snapshot' as const, tileDocumentId: `before-${photo.id}` } }));
+    const view = makeView({ projectLook: { project, samples: originals.map(photo => ({ photo })), isCurrent: () => true,
+      settings: { name: 'White studio', request: 'Frame on white', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } } } });
+    render(<TooltipProvider><AskSetReviewSurface {...surfaceProps(view)} /></TooltipProvider>);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
+    const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
+    await waitFor(() => expect(accept.disabled).toBe(false));
+    expect(learn.mock.calls[0]?.[0].documents).toEqual(originals);
+    expect(read.mock.calls.map(([, id]) => id)).toEqual(sources.map(source => source.identity));
+    expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
+    fireEvent.change(screen.getByRole('textbox', { name: LOOK_COPY.name }), { target: { value: 'Shop white' } });
+    if (scenario === 'changed in storage') {
+      await mutateProject(project.id, current => ({ ...current, updatedAt: current.updatedAt + 1 }), undefined, false);
+    }
+    fireEvent.click(accept);
+    if (scenario === 'changed in storage') {
+      expect(await screen.findByText(LOOK_COPY.changed)).toBeTruthy();
+      expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
+      return;
+    }
+    expect(await screen.findByText(LOOK_COPY.saved('Shop white'))).toBeTruthy();
+    const saved = await readSavedProjectMethods(project.id);
+    expect(saved?.methods).toMatchObject([{ name: 'Shop white',
+      versions: [{ version: { version: 1 }, proof: { trials: expect.arrayContaining(sources.map(source =>
+        expect.objectContaining({ sample: expect.objectContaining({ sourceIdentity: source.identity }) }))) } }] }]);
+    expect(saved?.methods[0]?.versions[0]?.markLearningDocumentIds).toBeUndefined();
+    expect(await loadProjectStrict(project.id)).toEqual(before);
+  } finally {
+    cleanup();
+    context.mockRestore();
+    read.mockRestore();
+    learn.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('requires a visible confirmation before starting a set engine task', () => {
   const base = makeView();

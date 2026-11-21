@@ -36,7 +36,7 @@ describe('CanvasView displayed-frame terminal protocol', () => {
     // `canvasGeneration` is the first dependency and belongs to the effect.
     // Releasing the lazy renderer's initializer handle comes first; it is not a lease or a notification.
     const cleanup = callbackBody('return () => {\n      if (initializeRendererRef.current === initialize) initializeRendererRef.current = null;\n      renderHaltedRef.current = true;', '\n    };\n  }, [canvasGeneration,');
-    const renderFailure = callbackBody('} catch (error) {\n          renderHaltedRef.current = true;', '\n        }\n      }');
+    const renderFailure = callbackBody('} catch {\n          renderHaltedRef.current = true;', '\n        }\n      }');
     const generationCleanup = callbackBody('useEffect(() => () => {\n    renderHaltedRef.current = true;', '\n\n  // Dispose the GPU backup');
 
     for (const terminal of [contextLoss, initializationFailure, cleanup, renderFailure, generationCleanup]) {

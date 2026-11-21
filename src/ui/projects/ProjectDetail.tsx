@@ -18,8 +18,9 @@ import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDial
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
-import type { BatchExportReviewRequest } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
-import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -280,6 +281,7 @@ export interface ProjectDetailCardIngest {
 
 interface ProjectDetailProps {
   initialCullQuery?: ProjectPhotoQuery;
+  focusAfterCreation?: boolean;
   waitingInputs?: ProjectWaitingInputs;
   onLooksChanged?: () => void;
   cardIngest?: ProjectDetailCardIngest;
@@ -330,7 +332,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -501,7 +503,6 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   }, [triageResult, photoQuery.visibleDocuments]);
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
-  const lastBatchExportSettingsRef = useRef<BatchExportSettings | null>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -805,8 +806,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
   );
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
-  const reportNotesFailure = useCallback((error: unknown) => {
-    actions?.showToast(error instanceof Error ? error.message : PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
+  const reportNotesFailure = useCallback(() => {
+    actions?.showToast(PROJECT_DETAIL_COPY.notesSaveFailedToast, 'error');
   }, [actions]);
 
   const handleNotesChange = (value: string) => {
@@ -866,8 +867,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the project id only: re-seeding on every `project` identity change, such as a re-sort after this surface's own save, would clobber typing.
   }, [project.id]);
 
-  // A project card unmounts on navigation. Keep the keyboard in the new pane
-  // when the departing card leaves focus unclaimed.
+  // A project card or creation dialog can disappear before the lazy detail mounts.
   useEffect(() => {
     const projectId = project.id;
     const frame = window.requestAnimationFrame(() => {
@@ -875,11 +875,15 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       if (!back?.isConnected || shownProjectIdRef.current !== projectId || back.closest('[inert]')) return;
       const document = back.ownerDocument;
       const active = document.activeElement;
-      if (active?.isConnected && active !== document.body && active !== document.documentElement) return;
+      const workspaceFallback = active?.id === 'canvas-workspace' && active.contains(back);
+      // Closing the creation dialog can return to the Projects rail while Detail loads.
+      const creationFallback = focusAfterCreation && active?.matches('[data-hub-section-focus="projects"]')
+        && back.closest('#project-hub')?.contains(active);
+      if (active?.isConnected && active !== document.body && active !== document.documentElement && !workspaceFallback && !creationFallback) return;
       back.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [project.id]);
+  }, [focusAfterCreation, project.id]);
 
   useEffect(() => {
     if (!optionsOpen && !contextOpen) return;
@@ -977,8 +981,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_CLEANUP_COPY.deleteFailed;
+    } catch {
+      const message = PROJECT_CLEANUP_COPY.deleteFailed;
       throw new Error(message);
     } finally {
       setDeleteBusy(false);
@@ -1011,8 +1015,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     setWorking(true);
     try {
       await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+    } catch {
+      actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -1046,9 +1050,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       } else {
         actions.showToast(choice.message, 'error');
       }
-    } catch (error) {
+    } catch {
       if (request.phase === 'capturing' || (addCurrentRequestRef.current === request && shownProjectIdRef.current === request.projectId)) {
-        actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+        actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
       }
     } finally {
       if (addCurrentRequestRef.current === request) {
@@ -1143,8 +1147,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       didOpen = true;
       void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
+    } catch {
+      const message = PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
       if (!didOpen && hadTransitionFrame) {
@@ -1189,8 +1193,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         return;
       }
       documentOpenWorkflow.opened(attempt);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openVersionFailed;
+    } catch {
+      const message = PROJECT_DETAIL_COPY.openVersionFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
       if (documentOpenWorkflow.finish(attempt)) setWorking(false);
@@ -1252,9 +1256,9 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       if (!mayRestore()) return { status: 'retired' };
       if (typeof outcome === 'string') return { status: outcome === 'editor-busy' ? 'busy' : outcome };
       return outcome;
-    } catch (error) {
+    } catch {
       if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
-      return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
+      return { status: 'unconfirmed' };
     } finally { request.finish(); }
   };
   const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome | Promise<ProjectVersionViewOutcome> => {
@@ -1293,8 +1297,8 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         return;
       }
       downloadBlob(file, file.name);
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+    } catch {
+      actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
     } finally {
       setWorking(false);
     }
@@ -1348,9 +1352,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
-    settings: BatchExportSettings,
-    destination: BatchExportDestination,
-    scope: string,
+    { settings, destination, scope, names }: ConfirmedBatchExportReview,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1359,6 +1361,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       project,
       scope,
       refs,
+      names,
       settings,
       destination,
       resolveDocumentFile,
@@ -1374,9 +1377,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     void batchExportReview.review({ ...request, unsavedPhotoIds }).then(review => {
       if (!review || !selection.isCurrentView()) return;
-      lastBatchExportSettingsRef.current = review.settings;
-      selection.run({ kind: 'export', scope: review.scope }, review.documents,
-        runSelectedExportWithSettings(review.settings, review.destination, review.scope));
+      selection.run({
+        kind: 'export',
+        scope: review.scope,
+        resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+      }, review.documents, runSelectedExportWithSettings(review));
     });
   };
   const reviewSelectedExport = (
@@ -1417,10 +1422,13 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       scopeOptions,
     });
   };
-  const retrySelectedAvailable = !selection.result?.outcomes.some(outcome => outcome.target.removalGuard)
-    && (selection.result?.operation.kind !== 'export' || actions !== null)
-    && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
-      && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
+  const retryResult = selection.result;
+  const retrySelectedAvailable = retryResult !== null
+    && !retryResult.outcomes.some(outcome => outcome.target.removalGuard)
+    && (retryResult.operation.kind !== 'export' || actions !== null)
+    && retryResult.outcomes.some(outcome => isRetryableProjectDocumentOutcome(retryResult.operation, outcome)
+      && project.documents.some(ref => ref.id === outcome.target.id
+        && (retryResult.operation.kind !== 'export' || ref.source.kind !== 'placeholder')));
 
   // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
   const isCurrentIngest = useCallback((owner: DetailIngestOwner) => (
@@ -1515,12 +1523,12 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
           projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
         }
       }
-    } catch (error) {
+    } catch {
       if (isCurrentIngest(owner)) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
           stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
         if (!published) {
-          projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+          projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
       }
     } finally {
@@ -1541,11 +1549,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         if (picked && picked.length > 0 && isCurrentIngest(owner) && !owner.controller.signal.aborted) {
           await runIngest(owner, picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
         }
-      } catch (error) {
+      } catch {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
           const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
             reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
-          if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
+          if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.importFailed, 'error'));
         }
       } finally {
         releaseIngest(owner);
@@ -1593,11 +1601,11 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
       }
       await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
-    } catch (error) {
+    } catch {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
-        if (!published) projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error'));
+        if (!published) projectImportFeedback(() => actions?.showToast(PROJECT_IMPORT_RESULT_COPY.preparationFailed, 'error'));
       }
     } finally {
       releaseIngest(owner);
@@ -2370,10 +2378,14 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
           busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
           onRetry={() => {
-            if (selection.result?.operation.kind === 'export') {
-              if (!actions) return;
-              selection.retry(refs => reviewSelectedExport(refs, lastBatchExportSettingsRef.current ?? undefined,
-                undefined, PROJECT_BATCH_EXPORT_COPY.retryScope));
+            const operation = selection.result?.operation;
+            if (operation?.kind === 'export') {
+              selection.retry(refs => reviewExport({
+                documents: refs,
+                lookStates: photoLookStates,
+                scope: PROJECT_BATCH_EXPORT_COPY.retryScope,
+                resume: operation.resume,
+              }));
             } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
@@ -2979,7 +2991,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
       </div>
 
       <ConfirmDialog
-        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project"
+        body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}
         onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen} title="Delete Project"
       />
 
@@ -2987,6 +2999,7 @@ export function ProjectDetail({ project, cardIngest, importResults, initialCullQ
         <ConfirmDialog
           body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
           confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
+          failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
           key={`${project.id}:${removeTarget.id}`}
           onConfirm={confirmRemoveDocument}
           onOpenChange={(open) => {

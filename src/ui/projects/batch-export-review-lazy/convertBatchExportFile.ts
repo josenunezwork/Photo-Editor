@@ -1,5 +1,6 @@
-import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type PixelBuffer } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import type { ProjectExportFence } from '@/lib/library/batchExport';
 import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
@@ -65,9 +66,13 @@ export async function exportConfiguredProjectPhotoDetailed(
   fileName: string,
   settings: BatchExportSettings,
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
+  current: ProjectExportFence = () => true,
 ): Promise<DetailedConfiguredExportPhoto | null> {
+  if (!await current()) return null;
   const targetLongEdge = resolveBatchExportLongEdgePx(settings);
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
+  const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
+    : settings.background === 'white' ? [255, 255, 255] : undefined;
 
   let pixels: PixelBuffer | null = null;
 
@@ -81,14 +86,16 @@ export async function exportConfiguredProjectPhotoDetailed(
     }
   } else {
     const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
-    if (!sourceFile) return null;
+    if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
+    if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
     const decoded = await decodeFileToPixelBuffer(sourceFile, signature, png).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
     });
-    if (targetLongEdge === null && settings.format === 'png' && png) {
+    if (!await current()) return null;
+    if (targetLongEdge === null && settings.format === 'png' && png && !matte) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
         width: decoded.width,
@@ -101,16 +108,18 @@ export async function exportConfiguredProjectPhotoDetailed(
         : decoded;
   }
 
-  if (!pixels) return null;
+  if (!pixels || !await current()) return null;
 
   const encoded = await encodePixelsToBlob(
     pixels,
     {
       format: settings.format,
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
+      ...(matte ? { matte, flattenAlpha: true } : {}),
     },
     true,
   );
+  if (!await current()) return null;
   return {
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
     width: pixels.width,

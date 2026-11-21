@@ -20,6 +20,40 @@ function fixture() {
     change: () => { source = { ...source!, revision: source!.revision + 1 }; }, model: () => { local = false; } };
 }
 describe('local subject proposal host', () => {
+  it('shows a replacement from the working matte and reads exact source alpha only for Keep', async () => {
+    const source = { identity: {}, width: 60, height: 40, revision: 0, sourceTier: 'S1' as const };
+    let live = source;
+    const rgba = new Uint8Array(source.width * source.height * 4);
+    for (let y = 10; y < 30; y++) {
+      for (let x = 20; x < 40; x++) rgba[(y * source.width + x) * 4 + 3] = 255;
+    }
+    // The camera-resolution edge has detail the working matte cannot represent.
+    rgba[(10 * source.width + 20) * 4 + 3] = 127;
+    const preview = new Uint8Array(30 * 20 * 4);
+    for (let y = 5; y < 15; y++) {
+      for (let x = 10; x < 20; x++) preview[(y * 30 + x) * 4 + 3] = 255;
+    }
+    const capture = vi.fn(() => rgba);
+    const host = createCreativePartnerSubjectBackground({
+      read: () => live, capture, capturePreview: () => ({ width: 30, height: 20, data: preview }),
+      cutout: vi.fn(async () => null), isLocal: () => true,
+      createReview: () => null, cancelReview: vi.fn(),
+    });
+    const signal = new AbortController().signal;
+    const pending = host.resolveReplacementBackground(signal);
+    await vi.runAllTimersAsync();
+    const draft = await pending;
+    expect(capture).not.toHaveBeenCalled();
+    expect(draft?.alpha8[10 * source.width + 20]).toBe(0);
+    const keeping = draft?.forKeep(signal);
+    await vi.runAllTimersAsync();
+    expect(await keeping).toEqual(Uint8Array.from({ length: source.width * source.height }, (_, i) => 255 - rgba[i * 4 + 3]!));
+    expect(capture).toHaveBeenCalledOnce();
+    live = { ...source, revision: 1 };
+    expect(await draft?.forKeep(signal)).toBeNull();
+    host.dispose();
+  });
+
   it('resolves a typed mask without a displayed draft or a review', async () => {
     const f = fixture(), signal = new AbortController().signal;
     const pending = f.host.resolve('background', signal);

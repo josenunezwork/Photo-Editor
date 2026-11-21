@@ -16,6 +16,8 @@ type ReadSession = (id: string) => DocumentTabSession['session'];
 /** A tab is protected only while its document and saved selections still match the stored write. */
 async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixels: Pixels) {
   const session = tab.session;
+  // Project Keep can expose a tentative document while its Library write is pending.
+  if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
   if (!session?.document || !session.dirty) {
     void clearRecoverySession(tab.id);
     return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
@@ -25,7 +27,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, pixel
   const savedSelections = selections();
   const current = () => {
     const latest = readSession(tab.id);
-    return latest?.dirty === true && latest.document === document && selections() === savedSelections;
+    return !useEditorStore.getState().automationDocumentIsolationActive
+      && latest?.dirty === true && latest.document === document && selections() === savedSelections;
   };
   try {
     await pixels.prepareDocument?.(document);

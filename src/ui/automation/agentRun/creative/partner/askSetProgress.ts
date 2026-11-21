@@ -1,8 +1,8 @@
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 type DraftTile = Pick<AskSetTileView, 'status' | 'afterUrl' | 'skipped' | 'isReferenceSource' | 'subjectReview'>;
-type CountedTile = DraftTile & Pick<AskSetTileView, 'checked' | 'busyAction' | 'smallerVersionAvailable' | 'matteConfidence' | 'noChange'>;
+type CountedTile = DraftTile & Pick<AskSetTileView, 'checked' | 'busyAction' | 'smallerVersionAvailable' | 'matteConfidence' | 'noChange' | 'engineDraft'>;
 
 export function needsSetProductChoice(tile: Pick<AskSetTileView, 'subjectReview'>): boolean {
   return tile.subjectReview === 'choose-product' || tile.subjectReview === 'scene-photo';
@@ -39,11 +39,20 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
 export type AskSetReviewCounts = ReturnType<typeof countAskSetOutcomes>;
 
 /** The header and the conversation read the same outcomes even while preparation is settling. */
-export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress'> & { readonly tiles: readonly CountedTile[] }): string {
+export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning'> & { readonly tiles: readonly CountedTile[] }): string {
   if (view.keepingAll && view.keepProgress) return COPY.keepingAll(view.keepProgress.done, view.keepProgress.total);
+  const counts = countAskSetOutcomes(view.tiles);
+  if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   const prepared = view.tiles.filter(tile => tile.status !== 'preparing').length;
-  if (view.preparing && prepared < view.tiles.length) return COPY.preparingProgress(prepared, view.tiles.length);
-  return COPY.outcomeCounts(countAskSetOutcomes(view.tiles));
+  if (view.preparing && (prepared < counts.total || !counts.drafts)) return COPY.preparingProgress(prepared, counts.total);
+  if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine')) {
+    if (view.engineRunning) return COPY.enginePreparingDrafts;
+    if (!counts.kept) return COPY.replyNeedsEngine;
+  }
+  if (counts.kept > 0 && !counts.drafts && view.tiles.some(tile => tile.engineDraft)) {
+    return COPY.replyKeptSet(counts.kept, counts.total);
+  }
+  return COPY.outcomeCounts(counts);
 }
 
 export function askSetToneSummary(tiles: readonly Pick<AskSetTileView, 'toneOutcome' | 'skipped'>[]): string {

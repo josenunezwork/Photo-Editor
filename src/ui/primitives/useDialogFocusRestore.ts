@@ -137,8 +137,10 @@ function openerFor(active: Element | null): HTMLElement | null {
  * The caller must also render `onCloseAutoFocus={(event) => event.preventDefault()}` on its
  * content, or Radix's own dead-trigger restore races the frame this schedules.
  */
-export function useDialogFocusRestore(open: boolean): void {
+export function useDialogFocusRestore(open: boolean, returnFocusFallback?: () => HTMLElement | null): void {
   const restoreRef = useRef<HTMLElement | null>(null);
+  const fallbackRef = useRef(returnFocusFallback);
+  useLayoutEffect(() => { fallbackRef.current = returnFocusFallback; }, [returnFocusFallback]);
   // Starts `false` even when the dialog mounts open: a host that mounts the dialog on
   // demand would otherwise never record an opener at all.
   const openRef = useRef(false);
@@ -167,9 +169,11 @@ export function useDialogFocusRestore(open: boolean): void {
         && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
       if (claimed) return;
 
-      if (target?.isConnected) {
-        target.focus({ preventScroll: true });
-        return;
+      const fallback = fallbackRef.current?.();
+      for (const candidate of [target, fallback]) {
+        if (!candidate?.isConnected || candidate.matches(':disabled') || candidate.closest('[hidden], [inert]')) continue;
+        candidate.focus({ preventScroll: candidate === target });
+        if (globalThis.document.activeElement === candidate) return;
       }
       // The opener unmounted while the dialog was up. The workspace is the one
       // always-present landing site, and focusing it announces the canvas.

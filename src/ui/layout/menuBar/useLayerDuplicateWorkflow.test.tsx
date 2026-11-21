@@ -32,7 +32,8 @@ function setup(clipped = false) {
 }
 
 function toastUndo(): ToastAction {
-  expect(showToast).toHaveBeenLastCalledWith(expect.any(String), 'success', expect.objectContaining({ label: COPY.undo }));
+  expect(showToast).toHaveBeenLastCalledWith(expect.any(String), 'success', expect.objectContaining({ label: COPY.undo }), undefined,
+    expect.objectContaining({ undoCommand: expect.any(WeakRef) }));
   return showToast.mock.lastCall![2] as ToastAction;
 }
 

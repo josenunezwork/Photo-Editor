@@ -65,6 +65,8 @@
  *     text layers" shipped in the Layers panel's status ariaLabel, four lines
  *     from that same file's correct helper. `countNoun` is the helper; the noun
  *     list is the population the tree actually renders.
+ * 17. Copy modules use the terms people see in the editor, with no internal
+ *     implementation vocabulary or HTTP status codes in the prose.
  *
  * Rules 14 and 16 carry a two-way ratchet of their own (rule 15 needs none: it
  * landed at zero). What those record are identifiers — cache keys, a GL program
@@ -89,7 +91,8 @@ import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 //   8. Rule 12: Tooltips Over Disabled Children — Refusal sentences handed to a tooltip nothing can open, with the per-site signal-set exemption.
 //   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
 //  10. Rule 16's AST Arm: an Adjective Between the Count and the Noun — Counted plurals the line arm cannot see because a modifier sits between the count and the noun, with their own backlog ratchet.
-//  11. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
+//  11. Rule 17: Internal Terms in Copy Modules — Check literal copy without matching comments or machine keys.
+//  12. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
 // Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1524,7 +1527,43 @@ export function barePluralAfterAdjectiveViolations(
   return violations;
 }
 
-// ── 11. Collection and Entrypoint ────────────────────────────────────────────
+// ── 11. Rule 17: Internal Terms in Copy Modules ───────────────────────────────
+
+const COPY_MODULE = /(?:^|\/)(?:copy|[^/]*Copy)\.tsx?$/i;
+const INTERNAL_COPY_TERM = /\b(?:workers?|digests?|checksums?|GPU(?:[’']s)?[^.!?\n]{0,45}\btextures?|HTTP[-\s]+[45]\d{2}|status(?: code)?\s+[45]\d{2}|409(?!\s*(?:px\b|×|%|bytes?\b)))\b/i;
+const MACHINE_COPY_TOKEN = /^[@\w]+(?:[-./:][\w@]+)+$/;
+
+function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source: string }>): Violation[] {
+  const violations: Violation[] = [];
+  for (const { file, source } of files) {
+    if (!COPY_MODULE.test(file)) continue;
+    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
+        // A matching property name or a machine key never forms part of the sentence.
+        const key = (ts.isPropertyAssignment(node.parent) || ts.isPropertySignature(node.parent)) && node.parent.name === node;
+        const copy = ts.isTemplateExpression(node)
+          ? [node.head.text, ...node.templateSpans.map(({ literal }) => literal.text)].join(' ')
+          : node.text;
+        const match = !key && !MACHINE_COPY_TOKEN.test(copy) ? INTERNAL_COPY_TERM.exec(copy) : null;
+        if (match) {
+          const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+          violations.push({
+            file,
+            line: line + 1,
+            rule: 'copy modules must use plain language for internal implementation terms and HTTP errors',
+            excerpt: match[0],
+          });
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+  return violations;
+}
+
+// ── 12. Collection and Entrypoint ────────────────────────────────────────────
 
 /**
  * The AST rules, as data so the summary line cannot misreport them.
@@ -1533,7 +1572,7 @@ export function barePluralAfterAdjectiveViolations(
  * more rules were added beside it. That is this round's own defect class in this script's
  * own output, so the number is now derived from the list that actually executes.
  */
-const AST_RULE_COUNT = 6;
+const AST_RULE_COUNT = 7;
 
 export function collectUiContractViolations(
   rules: readonly Rule[],
@@ -1547,6 +1586,7 @@ export function collectUiContractViolations(
     tooltipOverDisabledViolations(files),
     elevatedProseViolations(files),
     barePluralAfterAdjectiveViolations(files),
+    internalCopyTermViolations(files),
   ];
 
   if (astRules.length !== AST_RULE_COUNT) {

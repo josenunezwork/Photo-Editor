@@ -1,3 +1,4 @@
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { expect, test, type Page } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -228,8 +229,8 @@ test('UX13 export preview replaces the decoded asset when JPEG quality changes',
   await openFreshEditor(page);
   await openLayeredSample(page);
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
+  await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
+  const dialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title, exact: true });
   const preview = dialog.locator('[data-export-preview]');
   await expect(preview).toHaveAttribute('data-export-preview', 'ready');
   await dialog.getByRole('combobox', { name: 'Export format', exact: true }).click();

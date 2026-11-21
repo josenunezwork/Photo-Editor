@@ -34,6 +34,7 @@
  * `MutationObserver` armed BEFORE the open, because a retrying matcher cannot
  * sample a sentence that expires.
  */
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
@@ -830,8 +831,8 @@ test.describe('UX7 at 1440 x 900 on a fine pointer', () => {
     // Escape it may still land on the canvas workspace. The contract asserted
     // here is only that focus is not dropped on the floor.
     await openMenu(page, 'File');
-    await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
-    const exportDialog = page.getByRole('dialog', { name: /Export for Web/ });
+    await page.getByRole('menuitem', { name: new RegExp(`^${EXPORT_IMAGE_COPY.menu}`, 'u') }).click();
+    const exportDialog = page.getByRole('dialog', { name: EXPORT_IMAGE_COPY.title });
     await expect(exportDialog).toBeVisible();
     await exportDialog.press('Escape');
     await expect(exportDialog).toBeHidden();

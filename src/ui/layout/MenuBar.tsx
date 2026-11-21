@@ -16,7 +16,7 @@ import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
-import { errorMessage } from '@/lib/platform/errors';
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -163,6 +163,8 @@ import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -482,6 +484,8 @@ export function MenuBar() {
   const document = useEditorStore((state) => state.document);
   const projectLinked = useProjectDocumentLinkStore(() => !!document && !!getProjectDocumentLink(document.id));
   const detachedProjectName = useProjectDocumentLinkStore(() => document && detachedProjectPhotos.get(document.id)?.projectName);
+  const saveDestination = actions?.readProjectSaveDestination?.().kind;
+  const hasOpenedProjectFile = saveDestination === 'opened-file' || saveDestination === 'correspondence-review';
   const fileCopyRequest = useProjectDocumentLinkStore(state => state.fileCopyRequest);
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
@@ -1870,8 +1874,8 @@ export function MenuBar() {
         saveTextFile('gimpshop-automation-recipes.json', text);
         actions?.showToast('Downloaded automation recipe pack', 'success');
       })
-      .catch((error: unknown) => {
-        actions?.showToast(errorMessage(error, 'Could not download automation recipe pack.'), 'error');
+      .catch(() => {
+        actions?.showToast(EDITOR_ERROR.downloadRecipes, 'error');
       });
   }, [actions, automationRecipePackText]);
   const copyActiveLayerStatus = useCallback(() => {
@@ -2019,7 +2023,7 @@ export function MenuBar() {
       }
       state.focusPanel(item.targetPanel);
     } catch (error) {
-      actions?.showToast(errorMessage(error, 'Could not open the sample project.'), 'error');
+      actions?.showToast(EDITOR_ERROR.openSample, 'error');
       throw error;
     }
   }, [actions]);
@@ -2447,8 +2451,12 @@ export function MenuBar() {
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
-          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu : 'Save Project', commandId: 'editor.file.save-project', sideEffect: 'external',
+          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu
+              : hasOpenedProjectFile ? PROJECT_LINKED_COPY.saveOpenedProjectFile : PROJECT_LINKED_COPY.saveToProjects,
+            commandId: 'editor.file.save-project', commandAliasTitle: PROJECT_LINKED_COPY.saveOpenedProjectFile, sideEffect: 'external',
             shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
+          ...(!hasOpenedProjectFile ? [{ label: PROJECT_LINKED_COPY.saveProjectFile, humanOnly: true,
+            sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
           {
@@ -2464,7 +2472,7 @@ export function MenuBar() {
           {
             commandAliasTitle: 'Export As',
             commandId: 'editor.file.export-as',
-            label: projectLinked ? PROJECT_LINKED_COPY.exportMenu : 'Export for Web…',
+            label: EXPORT_IMAGE_COPY.menu,
             sideEffect: 'external',
             opensDialog: true,
             shortcut: SHORTCUTS.export,
@@ -3662,7 +3670,7 @@ export function MenuBar() {
          * Record the menu's trigger at OPEN INTENT, before Radix closes the menu.
          *
          * A dialog can only ask who opened it when it mounts, and the lazy ones
-         * (Preferences, Export for Web, every other member of the
+         * (Preferences, Export Image, every other member of the
          * `menuBarDialogs` chunk) mount an `import()` later — by which time the
          * menu has unmounted and its trigger reports `aria-expanded="false"`, so
          * Escape dropped the user on the canvas instead of back on `Edit`. This
@@ -3711,7 +3719,7 @@ export function MenuBar() {
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
-    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked,
+    openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     openDocumentNavigator,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
@@ -3733,7 +3741,7 @@ export function MenuBar() {
   // document-scoped and would re-assert editor framing on the PM-first landing
   // surface. The File menu is further trimmed to its four library-relevant items
   // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
-  // group, Quick Export, Export for Web, and Place as Layer all drop out.
+  // group, Quick Export, Export Image, and Place as Layer all drop out.
   // The full command list remains registered while the Hub is open so search,
   // shortcuts, and automation can describe the product consistently. The
   // palette applies the same surface boundary below: only visible File/Help
@@ -4048,6 +4056,7 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.duplicate;
     }
 
+    const before = useEditorStore.getState();
     const guideId = addGuide(newGuideOrientation, position);
 
     if (!guideId) {
@@ -4056,7 +4065,7 @@ export function MenuBar() {
     }
 
     setNewGuideDialogOpen(false);
-    actions?.showToast('Added ' + newGuideOrientation + ' guide.', 'success');
+    showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
   };
 
   // Nine triggers need more label width than a 375 px row has, and the row's own
@@ -4638,6 +4647,7 @@ export function MenuBar() {
         <ConfirmDialog
           body={pendingClearRecent.body}
           confirmLabel={pendingClearRecent.confirmLabel}
+          failureMessage={RECENT_FILES_COPY.clearFailure}
           onConfirm={confirmClearRecent}
           onOpenChange={(open) => {
             if (!open) {

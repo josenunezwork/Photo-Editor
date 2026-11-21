@@ -43,6 +43,26 @@ function makeSavedCapability(samplesCount: number, distinctHeldOut: number): Sav
 }
 
 describe('ProjectMethodCapabilitySteps', () => {
+  it('opens editing for the named step without toggling or removing it', async () => {
+    const user = userEvent.setup();
+    const onEditCapability = vi.fn();
+    const onRemoveCapability = vi.fn();
+    const onToggleCapability = vi.fn();
+    const binding = makeBinding();
+    const { container } = render(<ProjectMethodCapabilitySteps
+      capabilities={[binding]}
+      onEditCapability={onEditCapability}
+      onRemoveCapability={onRemoveCapability}
+      onToggleCapability={onToggleCapability}
+    />);
+
+    const edit = container.querySelector<HTMLButtonElement>('[data-project-method-step-edit]');
+    expect(edit).toBeTruthy();
+    await user.click(edit!);
+    expect(onEditCapability).toHaveBeenCalledWith(binding.capabilityId, edit);
+    expect(onRemoveCapability).not.toHaveBeenCalled();
+    expect(onToggleCapability).not.toHaveBeenCalled();
+  });
   it('renders kind label, name, sentence, proven count, relative last change, Off badge, and accessible switch + Remove controls', async () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();

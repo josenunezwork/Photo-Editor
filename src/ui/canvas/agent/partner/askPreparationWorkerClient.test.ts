@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { analyseLightBackground, lightBackgroundSubjectMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
+import { prepareSubjectRecolor, readSubjectRecolor } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import {
@@ -10,6 +11,7 @@ import {
   type AskPreparationWorkerLike,
 } from './askPreparationWorkerClient';
 import {
+  buildFlippedFloatMaskFromAlpha8,
   executeAskPreparationRequest,
   type AskPreparationWorkerRequest,
   type AskPreparationWorkerResponse,
@@ -34,6 +36,28 @@ function createLoopbackWorker(): AskPreparationWorkerLike {
 }
 
 describe('askPreparationWorkerClient', () => {
+  it('prepares the exact recolor operation and mask off the interaction thread', async () => {
+    const width = 64, height = 48;
+    const alpha8 = Uint8Array.from({ length: width * height }, (_, i) => i % width < 32 ? 255 : 0);
+    const data = Uint8Array.from({ length: alpha8.length * 4 }, (_, i) => [180, 36, 22, 255][i % 4]!);
+    const request = readSubjectRecolor('Recolor the red shoe green')!;
+    const signal = new AbortController().signal;
+    const sample = { width, height, data };
+    const expected = prepareSubjectRecolor(request, sample, alpha8, signal, false)!;
+    const worker = createLoopbackWorker();
+    const post = vi.spyOn(worker, 'postMessage');
+    const client = createAskPreparationWorkerClient(() => worker);
+    const prepared = await client.prepareRecolor(request, sample, alpha8, signal, false);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ kind: 'prepare-recolor' }), [data.buffer, alpha8.buffer]);
+    expect(prepared?.operation).toEqual(expected.operation);
+    expect(prepared?.alpha8).toEqual(expected.alpha8);
+    expect(prepared?.digest).toBe(reviewedSelectionAlpha8DigestV1(width, height, expected.alpha8));
+    expect(prepared?.flippedFloatMask).toEqual(buildFlippedFloatMaskFromAlpha8(expected.alpha8, width, height));
+    const fallback = await createAskPreparationWorkerClient(() => { throw new Error('no worker'); })
+      .prepareRecolor(request, sample, alpha8, signal, false);
+    expect(fallback).toEqual(prepared);
+  });
+
   it('matches synchronous photo statistics and studio light-background detection exactly', async () => {
     const width = 32;
     const height = 24;

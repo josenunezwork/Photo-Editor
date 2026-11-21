@@ -110,6 +110,34 @@ describe('expected-command Undo of a disk-backed command', () => {
     expect(useEditorStore.getState().history.undoStack.at(-2)).toBe(keep);
   });
 
+  it('can refuse a pending raster edit even when it starts during checkpoint hydration', async () => {
+    const { registerPendingRasterCommit, useEditorStore } = await loadStore();
+    const before = createBlankDocument(4, 4, 'Uncropped');
+    useEditorStore.getState().setDocument(before);
+    const disk = checkpointSpill();
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Crop', before, { ...before, width: 2, height: 2 }, () => {}, undo, undefined, 1024,
+      { spillController: disk.spill },
+    );
+    const state = useEditorStore.getState();
+    const keep = state.history.undoStack.at(-1)!;
+    const outcome = state.undoExpectedCommand(keep, { refusePendingEdits: true });
+    if (outcome.code !== 'hydrating') throw new Error('Expected hydration.');
+    const flush = vi.fn(() => { useEditorStore.getState().addLayer({ name: 'Pending paint' }); });
+    const unregister = registerPendingRasterCommit(flush);
+    try {
+      expect(state.undoExpectedCommand(keep, { refusePendingEdits: true })).toEqual({ code: 'refused', reason: 'unavailable' });
+      disk.finishHydration();
+      await expect(outcome.settled).resolves.toEqual({ code: 'refused', reason: 'unavailable' });
+      expect(flush).not.toHaveBeenCalled();
+      expect(undo).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(state.document);
+      expect(useEditorStore.getState().history).toBe(state.history);
+      expect(disk.beginSpill).toHaveBeenCalledOnce();
+    } finally { unregister(); }
+  });
+
   it('leaves the checkpoint loaded for a newer Undo that still wants it', async () => {
     const { useEditorStore } = await loadStore();
     const before = createBlankDocument(4, 4, 'Uncropped');

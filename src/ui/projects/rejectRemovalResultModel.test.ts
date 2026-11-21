@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { removeRejectedDocumentsSequentially, rejectRemovalSummary } from './rejectRemovalResultModel';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 
 const documents = [
   { id: 'first', title: 'First reject' },
@@ -21,7 +22,7 @@ describe('removeRejectedDocumentsSequentially', () => {
     expect(attempted).toEqual(['first', 'second', 'third']);
     expect(result).toEqual({
       attempted: 3,
-      failed: [{ message: 'IndexedDB write failed.', title: 'Second reject' }],
+      failed: [{ message: PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, title: 'Second reject' }],
       removed: 2,
     });
     expect(rejectRemovalSummary(result)).toBe('Removed 2 of 3 rejected documents. 1 document needs attention.');

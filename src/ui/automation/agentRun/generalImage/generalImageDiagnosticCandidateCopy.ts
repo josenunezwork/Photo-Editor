@@ -13,8 +13,8 @@ export const GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_COPY = Object.freeze({
   stale: 'An earlier computed map no longer matches the current observation target and is not displayed.',
   outputId: 'Observed output ID',
   observationRevision: 'Observation revision',
-  scopeDigest: 'Output scope digest',
-  observedPixelDigest: 'Observed output pixel digest',
-  observedPngDigest: 'Observed output PNG digest',
+  scopeDigest: 'Output scope fingerprint',
+  observedPixelDigest: 'Observed output pixel fingerprint',
+  observedPngDigest: 'Observed output PNG fingerprint',
   basisId: 'Observation basis ID',
 });

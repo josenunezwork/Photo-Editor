@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -9,20 +9,20 @@ import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCa
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
-import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
 const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
-  readonly resume?: boolean; readonly jobs?: number;
+  readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
@@ -39,12 +39,32 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
+  readonly fallback?: 'smaller-frame';
+  readonly outputWidth?: number;
+  readonly outputHeight?: number;
 }
+
+const RETRYABLE_METHOD_FAILURES = new Set([
+  INTERNAL_METHOD_ERROR, 'execution-time-limit', 'local-segmenter-unavailable', 'local-object-model-unavailable',
+]);
+
+function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
+  return row.status === 'needs-check' && (row.outputs.length === 1
+    || row.failures.some(failure => failure.startsWith('capability-')
+      || failure.split('; ').some(reason => RETRYABLE_METHOD_FAILURES.has(reason)))
+    || (hasMattes && row.outputs.length === 0 && row.execution !== undefined));
+}
+
+const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;
+type MethodReportName = typeof METHOD_REPORT_NAMES[number];
+const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n');
+
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
 }
 async function readOriginal(path: string, maximumBytes: number): Promise<Uint8Array> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  // Inspect the open descriptor without blocking on a named pipe in the input folder.
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > maximumBytes) throw new Error('Source must be a regular file within the method byte limit.');
@@ -142,6 +162,89 @@ async function deliver(destination: string, path: string, bytes: Uint8Array, dig
   }
   await writeVerified(join(destination, path), bytes, digest);
 }
+
+function photoOutputBase(source: string, number: number, review: boolean) {
+  return join(review ? 'needs-check' : '', dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}`);
+}
+
+function resumeMismatch(reason: string, source?: string) {
+  const photo = source === undefined ? '' : ` for ${JSON.stringify(source)}`;
+  return new Error(`existing-output-hash-mismatch: ${reason}${photo}. Start a fresh run with a new --out directory and omit --resume.`);
+}
+
+async function readMethodJournal(
+  destination: string, journalPath: string, input: string, entries: ReadonlyMap<string, number>, maximumBytes: number,
+) {
+  const previous = new Map<string, MethodRunRow>();
+  const reports = new Map<MethodReportName, Uint8Array>();
+  for (const name of METHOD_REPORT_NAMES) {
+    if (await exists(join(destination, name))) reports.set(name, await readOutput(destination, name));
+  }
+  const receiptBytes = reports.get('receipt.json');
+  let receiptRows: readonly MethodRunRow[] | undefined;
+  if (receiptBytes) {
+    try {
+      const receipt = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(receiptBytes));
+      const ordered = [...entries.keys()];
+      if (Array.isArray(receipt?.rows) && receipt.rows.length === ordered.length
+        && receipt.rows.every((row: MethodRunRow | null, index: number) => row?.source === ordered[index])) {
+        receiptRows = receipt.rows;
+      }
+    } catch { /* An unparseable receipt cannot witness a journal state. */ }
+    if (!receiptRows) throw resumeMismatch('The input file list changed or the receipt is invalid');
+  }
+  const receiptRowJson = new Map(receiptRows?.map(row => [row.source, JSON.stringify(row)]));
+  const matching = new Set<string>();
+  let receiptWitnessed = receiptRowJson.size === 0;
+  const bytes = await exists(journalPath) ? await readOriginal(journalPath, Number.MAX_SAFE_INTEGER) : new Uint8Array();
+  const complete = bytes.lastIndexOf(10) + 1;
+  for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
+    let row: MethodRunRow;
+    try { row = JSON.parse(line); }
+    catch { throw resumeMismatch('Invalid journal row'); }
+    if (!row || typeof row.source !== 'string' || !['written', 'needs-check'].includes(row.status)
+      || (row.sourceSha256 !== null && (typeof row.sourceSha256 !== 'string' || !isDigest(row.sourceSha256)))
+      || !Array.isArray(row.failures) || row.failures.some(reason => typeof reason !== 'string') || !Array.isArray(row.outputs)) {
+      throw resumeMismatch('Invalid journal row');
+    }
+    if (!entries.has(row.source)) throw resumeMismatch('The input file list changed', row.source);
+    if (previous.get(row.source)?.status === 'written') throw resumeMismatch('A published row was replaced in the journal', row.source);
+    previous.set(row.source, row);
+    if (!receiptWitnessed) {
+      if (JSON.stringify(row) === receiptRowJson.get(row.source)) matching.add(row.source);
+      else matching.delete(row.source);
+      receiptWitnessed = matching.size === entries.size;
+    }
+  }
+  if (reports.size && previous.size !== entries.size) {
+    throw resumeMismatch('The input file list changed or the journal is incomplete');
+  }
+  if (!receiptWitnessed) throw resumeMismatch('The receipt does not match a complete journal state');
+  const retainedRows = [...previous.values(), ...(receiptRows ?? []).filter(row =>
+    JSON.stringify(previous.get(row.source)) !== receiptRowJson.get(row.source))];
+  for (const row of retainedRows) {
+    const { source } = row;
+    const original = await readOriginal(join(input, source), maximumBytes).catch(() => null);
+    if ((original && hash(original)) !== row.sourceSha256) throw resumeMismatch('resume-source-hash-mismatch', source);
+    const number = entries.get(source)!;
+    const accepted = photoOutputBase(source, number, false);
+    const review = photoOutputBase(source, number, true);
+    const expected = (base: string) => [base + '-result.png', base + '-result.gimpshop'];
+    const allowed = row.status === 'written' ? expected(accepted) : [...expected(review), ...expected(accepted)];
+    if ((row.status === 'written' && (row.outputs.length !== 2 || row.originalUnchanged !== true || !original))
+      || (!original && row.outputs.length > 0)) throw resumeMismatch('Invalid journal output', source);
+    const seen = new Set<string>();
+    for (const output of row.outputs) {
+      if (!output || !allowed.includes(output.path) || seen.has(output.path) || output.verified !== true
+        || typeof output.sha256 !== 'string' || !isDigest(output.sha256)) throw resumeMismatch('Invalid journal output', source);
+      const outputBytes = await readOutput(destination, output.path).catch(() => null);
+      if (!outputBytes || hash(outputBytes) !== output.sha256) throw resumeMismatch('resume-output-hash-mismatch', source);
+      seen.add(output.path);
+    }
+  }
+  return { previous, reports, receiptRows, truncateTo: complete === bytes.length ? undefined : complete };
+}
+
 function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>) {
   if (!('checks' in result.receipt)) return null;
   let distance = 0;
@@ -154,22 +257,50 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
   }
   return distance;
 }
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-export function methodContactSheet(rows: readonly MethodRunRow[]) {
-  const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
-    .sort((a, b) => (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source));
-  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Photos to check</title>'
-    + '<style>body{font:16px system-ui;margin:32px;background:#eee;color:#222}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}figure{margin:0;padding:16px;background:white}img{width:100%;height:220px;object-fit:contain}figcaption{overflow-wrap:anywhere}p{margin:8px 0}</style>'
-    + '<h1>Photos to check</h1><p>Drafts, closest to the method’s threshold first. Originals are preserved. These drafts are separate from the accepted output.</p><main>'
-    + drafts.map(row => { const png = row.outputs.find(output => output.path.endsWith('.png'))!;
-      const href = png.path.split(sep).map(encodeURIComponent).join('/');
-      return `<figure><a href="${href}"><img src="${href}" alt="Draft for ${escapeHtml(row.source)}"></a><figcaption>${escapeHtml(row.source)}<p>${escapeHtml(row.failures.join('; '))}</p><p>Threshold distance: ${row.thresholdDistance ?? 'unavailable'}</p></figcaption></figure>`;
-    }).join('') + '</main>';
+async function methodReportArtifacts(input: string, destination: string, receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }) {
+  const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
+  const { methodDigest, rows } = receipt;
+  const report = methodExceptionReport(methodDigest, rows);
+  return {
+    'exceptions.json': [jsonBytes(report), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
+    'needs-check.html': [methodContactSheet(rows, report, input, destination), legacyMethodContactSheet(rows)]
+      .map(html => new TextEncoder().encode(html)),
+    'receipt.json': [jsonBytes(receipt)],
+  };
 }
-/** Every photo that did not pass, in input order, with the first failed check and its measured value. */
-export function methodRunExceptions(rows: readonly MethodRunRow[]): MethodException[] {
-  return rows.filter(row => row.status === 'needs-check').map(row => methodExceptionFromReceipt(row.source, row.execution, row.failures));
+
+type MethodReportArtifacts = Awaited<ReturnType<typeof methodReportArtifacts>>;
+
+function matchesMethodReport(bytes: Uint8Array, accepted: readonly Uint8Array[]) {
+  const digest = hash(bytes);
+  return accepted.some(candidate => digest === hash(candidate));
 }
+
+async function publishMethodReports(destination: string, artifacts: MethodReportArtifacts, verified: ReadonlyMap<MethodReportName, Uint8Array>) {
+  // The receipt publishes last so it always names the previous complete state until both review aids land.
+  for (const name of METHOD_REPORT_NAMES) {
+    const before = verified.get(name);
+    const next = artifacts[name][0]!;
+    if (!before) {
+      await writeVerified(join(destination, name), next, hash(next));
+      continue;
+    }
+    if (hash(await readOutput(destination, name)) !== hash(before)) throw resumeMismatch('A report changed during the run', name);
+    if (matchesMethodReport(before, artifacts[name])) continue;
+    const staging = await mkdtemp(join(destination, '.method-report-'));
+    try {
+      const temporary = join(staging, name);
+      await writeVerified(temporary, next, hash(next));
+      if (hash(await readOutput(destination, name)) !== hash(before)) throw resumeMismatch('A report changed during the run', name);
+      await rename(temporary, join(destination, name));
+      const parent = await open(destination, constants.O_RDONLY);
+      try { await parent.sync(); } finally { await parent.close(); }
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  }
+}
+
 function formatPreparationError(error: unknown): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const cleaned = raw
@@ -243,6 +374,62 @@ async function reduceRunCapabilitySet(
   }
   return summaries;
 }
+
+async function resolveMethodPaths(options: MethodRunOptions) {
+  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
+  const input = await realpath(options.input);
+  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
+  const destination = await canonicalDestination(resolve(options.out));
+  assertMethodDestination(input, destination);
+  return { input, destination, existing: await exists(destination) };
+}
+
+async function resolveMethodInputs(options: MethodRunOptions, input: string) {
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
+  const entries = await sourceEntries(input);
+  const maximumBytes = invocation.method.artifact.limits.bytes;
+  const subjects = options.subjectMap
+    ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  }
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
+  if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
+  return { invocation, entries, maximumBytes, subjects, matteDirectory };
+}
+
+export async function planMethodFiles(options: MethodRunOptions) {
+  methodWorkerCount(options.jobs);
+  const { input, existing } = await resolveMethodPaths(options);
+  if (existing) throw new Error('Dry run requires a new --out directory.');
+  const { invocation, entries, maximumBytes } = await resolveMethodInputs(options, input);
+  const photos = [];
+  for (const source of entries) {
+    let reason: string | null = null;
+    if (!isSupportedInput(source)) {
+      reason = 'unsupported-input-format';
+    } else {
+      const info = await exists(join(input, source));
+      if (!info?.isFile()) reason = 'source-not-a-regular-file';
+      else if (info.size > maximumBytes) reason = 'source-exceeds-byte-limit';
+    }
+    photos.push({ source, status: reason ? 'needs-check' : 'planned', reason, outputPath: null });
+  }
+  const needsCheck = photos.filter(photo => photo.status === 'needs-check').length;
+  return {
+    methodDigest: invocation.methodDigest,
+    parameters: invocation.parameters,
+    count: photos.length,
+    planned: photos.length - needsCheck,
+    written: 0,
+    needsCheck,
+    photos,
+  };
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
   const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>
@@ -257,12 +444,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
 
 /** The journal is synced before progress is published. Output files are immutable across interrupted runs. */
 async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: readonly MethodWorkerSlot[]) {
-  if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
-  const input = await realpath(options.input);
-  if (!(await lstat(input)).isDirectory()) throw new Error('Input must be a directory.');
-  const destination = await canonicalDestination(resolve(options.out));
-  assertMethodDestination(input, destination);
-  const existing = await exists(destination);
+  const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
@@ -274,28 +456,33 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     }
   }
   const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
+  if (savedBinding && (JSON.parse(new TextDecoder().decode(savedBinding)).allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
+    throw resumeMismatch('The smaller-frame setting changed');
+  }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
   const subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
   const subjectAdmission = methodSubjectAdmission(subject?.support);
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
-    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
-    throw error;
-  });
-  const entries = await sourceEntries(input);
-  const subjects = options.subjectMap
-    ? await readSubjectMap(options.subjectMap, input, options.input, entries, invocation.method.artifact.limits.bytes) : undefined;
-  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
+  const folderCounts = new Map<string, number>();
+  const numbers = new Map<string, number>();
+  for (const source of entries) {
+    const folder = dirname(source);
+    const number = (folderCounts.get(folder) ?? 0) + 1;
+    folderCounts.set(folder, number);
+    numbers.set(source, number);
   }
+  const journalPath = join(destination, 'rows.ndjson');
+  const { previous, reports, receiptRows, truncateTo } = existing && options.resume
+    ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
+    : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
+  const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off';
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
-  const maximumBytes = invocation.method.artifact.limits.bytes;
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
     preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers);
@@ -324,19 +511,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       needsCheck: failedRows.length,
       rows: failedRows,
     };
-    const exceptions = {
-      schema: 'local-method-exceptions-v1',
-      methodDigest: invocation.methodDigest,
-      count: failedRows.length,
-      exceptions: methodRunExceptions(failedRows),
-    };
     await directory(destination);
-    const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-    await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-    const sheet = new TextEncoder().encode(methodContactSheet(failedRows));
-    await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
-    const receiptBytes = new TextEncoder().encode(JSON.stringify(failedReceipt, null, 2) + '\n');
-    await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+    const artifacts = await methodReportArtifacts(input, destination, failedReceipt);
+    if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
+    await publishMethodReports(destination, artifacts, reports);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
   const { markSet, setRasters } = preparedSet;
@@ -349,9 +527,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
-  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
@@ -359,57 +537,73 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
   if (savedBinding) {
-    if (hash(savedBinding) !== bindingDigest) throw new Error('existing-output-hash-mismatch');
+    if (hash(savedBinding) !== bindingDigest) throw resumeMismatch('The look, settings or prepared inputs changed');
   } else {
     await directory(destination);
     await writeVerified(bindingPath, bindingBytes, bindingDigest);
   }
-  const journalPath = join(destination, 'rows.ndjson');
-  const previous = new Map<string, MethodRunRow>();
-  if (options.resume && await exists(journalPath)) {
-    const bytes = await readOriginal(journalPath, Number.MAX_SAFE_INTEGER);
-    const complete = bytes.lastIndexOf(10) + 1;
-    for (const line of Buffer.from(bytes.subarray(0, complete)).toString('utf8').split('\n').filter(Boolean)) {
-      const row = JSON.parse(line) as MethodRunRow;
-      if (!entries.includes(row.source) || !Array.isArray(row.outputs) || !['written', 'needs-check'].includes(row.status)) throw new Error('Invalid journal row.');
-      previous.set(row.source, row);
+  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
+  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
+  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
+  const brandMarksReceipt = options.brandMarks === 'off'
+    ? 'off' as const
+    : {
+        mode: 'auto' as const,
+        photos: markSet!.photos,
+        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
+        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
+        templates: markSet!.templates.length,
+        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
+      };
+  const makeReceipt = (rows: readonly MethodRunRow[]) => ({
+    schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
+    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
+    written: rows.filter(row => row.status === 'written').length,
+    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows,
+  });
+
+  if (reports.size) {
+    const latest = await methodReportArtifacts(input, destination, makeReceipt(entries.map(name => previous.get(name)!)));
+    const committed = receiptRows && await methodReportArtifacts(input, destination, makeReceipt(receiptRows));
+    for (const [name, bytes] of reports) {
+      const accepted = name === 'receipt.json' ? committed?.[name] ?? [] : [...latest[name], ...(committed?.[name] ?? [])];
+      if (!matchesMethodReport(bytes, accepted)) throw resumeMismatch('A report does not match the journal', name);
     }
+    // Complete an interrupted report update before a new attempt can append anything else.
+    if (reports.size !== METHOD_REPORT_NAMES.length || [...reports].some(([name, bytes]) => !matchesMethodReport(bytes, latest[name]))) {
+      await publishMethodReports(destination, latest, reports);
+      for (const name of METHOD_REPORT_NAMES) reports.set(name, await readOutput(destination, name));
+    }
+  }
+  if (truncateTo !== undefined) {
     // A killed append can leave only an incomplete final record; committed rows remain intact.
-    if (complete !== bytes.length) { const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW); try { await file.truncate(complete); await file.sync(); } finally { await file.close(); } }
+    const file = await open(journalPath, constants.O_WRONLY | constants.O_NOFOLLOW);
+    try { await file.truncate(truncateTo); await file.sync(); } finally { await file.close(); }
   }
   const journal = await open(journalPath, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
-  const folderCounts = new Map<string, number>();
-  const numbers = entries.map(name => { const folder = dirname(name), number = (folderCounts.get(folder) ?? 0) + 1; folderCounts.set(folder, number); return number; });
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
     parameters: invocation.parameters,
+    ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
   };
 
   type PreparedPhoto =
-    | { readonly kind: 'prior'; readonly sourceSha256: string; readonly row: MethodRunRow }
+    | { readonly kind: 'prior'; readonly row: MethodRunRow }
     | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null }
     | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown };
 
-  const preparePhoto = async (name: string, worker: MethodWorkerSlot, index: number): Promise<PreparedPhoto> => {
+  const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
+    const prior = previous.get(name);
+    if (prior && !retryMethodHold(prior, matteDirectory !== undefined)) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
     try {
       const bytes = await readOriginal(path, maximumBytes);
       sourceSha256 = hash(bytes);
-      const prior = previous.get(name);
-      const outputBase = join(prior?.status === 'needs-check' ? 'needs-check' : '', dirname(name), `${String(numbers[index]).padStart(4, '0')}-${basename(name)}-result`);
-      if (prior && prior.sourceSha256 === sourceSha256 && prior.originalUnchanged === true && prior.outputs.length === 2
-        && ['.png', '.gimpshop'].every(extension => prior.outputs.some(output => output.path === outputBase + extension && output.verified === true && isDigest(output.sha256)))) {
-        return { kind: 'prior', sourceSha256, row: prior };
-      }
-      if (prior && prior.sourceSha256 !== sourceSha256) throw new Error('resume-source-hash-mismatch');
-      for (const output of prior?.outputs ?? []) {
-        if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
-      }
       if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
       const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
       const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
@@ -428,40 +622,42 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   };
 
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
+    if (photo.kind === 'prior') {
+      const digest = photo.row.sourceSha256;
+      if (digest !== null) {
+        await verifyMethodOriginal(join(input, source), digest, maximumBytes).catch(() => {
+          throw resumeMismatch('resume-source-hash-mismatch', source);
+        });
+      }
+      rows[index] = photo.row;
+      await options.onProgress?.({ completed: index + 1, count: entries.length, skipped: true, row: photo.row });
+      return;
+    }
     const path = join(input, source);
     const { sourceSha256 } = photo;
     const outputs: MethodRunRow['outputs'][number][] = [];
     let originalUnchanged: boolean | null = null;
     let execution: unknown;
     let row: MethodRunRow;
-    let skipped = false;
     try {
       if (photo.kind === 'failed') throw photo.error;
-      if (photo.kind === 'prior') {
-        for (const output of photo.row.outputs) {
-          if (hash(await readOutput(destination, output.path)) !== output.sha256) throw new Error('resume-output-hash-mismatch');
-        }
+      const { result } = photo;
+      execution = result.receipt;
+      await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      originalUnchanged = true;
+      // Numbering is per folder, so unrelated products do not move existing output paths.
+      const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
+      for (const output of result.outputs) {
+        const outputPath = `${outputBase}-${output.name}`;
         await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        row = photo.row;
-        skipped = true;
-      } else {
-        const { result } = photo;
-        execution = result.receipt;
-        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        originalUnchanged = true;
-        const prefix = result.status === 'checks-passed' ? '' : 'needs-check';
-        // Numbering is per folder, so unrelated products do not move existing output paths.
-        const number = numbers[index]!;
-        for (const output of result.outputs) {
-          const outputPath = join(prefix, dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}-${output.name}`);
-          await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-          await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
-          outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
-        }
-        await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-          failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance };
+        await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
+        outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
       }
+      await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
+        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
+      };
     } catch (error) {
       if (sourceSha256) {
         try { await verifyMethodOriginal(path, sourceSha256, maximumBytes); originalUnchanged = true; }
@@ -472,8 +668,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         ...(execution === undefined ? {} : { execution }) };
     }
     rows[index] = row;
+    const line = JSON.stringify(row);
+    const skipped = line === JSON.stringify(previous.get(source));
     if (!skipped) {
-      await journal.writeFile(JSON.stringify(row) + '\n');
+      await journal.writeFile(line + '\n');
       await journal.sync();
     }
     await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
@@ -484,30 +682,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   } finally {
     await journal.close();
   }
-  const markDistinctPhotos = markSet ? (markSet.distinctPhotos ?? markSet.photos) : 0;
-  const markUnreadablePhotos = markSet?.unreadablePhotos ?? 0;
-  const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
-  const brandMarksReceipt = options.brandMarks === 'off'
-    ? 'off' as const
-    : {
-        mode: 'auto' as const,
-        photos: markSet!.photos,
-        ...(markUnreadablePhotos > 0 || marksNotChecked ? { distinctPhotos: markDistinctPhotos } : {}),
-        ...(markUnreadablePhotos > 0 ? { unreadablePhotos: markUnreadablePhotos } : {}),
-        templates: markSet!.templates.length,
-        ...(marksNotChecked ? { checked: false as const, notCheckedReason: 'too-few-photos' as const } : {}),
-      };
-  const receipt = { schema: 'local-method-files-v1', methodDigest: invocation.methodDigest, parameters: invocation.parameters,
-    brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
-    written: rows.filter(row => row.status === 'written').length,
-    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows };
-  // The exceptions list is what an escalation reads; it is written before the receipt so a receipt implies it exists.
-  const exceptions = { schema: 'local-method-exceptions-v1', methodDigest: invocation.methodDigest, count: receipt.needsCheck, exceptions: methodRunExceptions(rows) };
-  const exceptionBytes = new TextEncoder().encode(JSON.stringify(exceptions, null, 2) + '\n');
-  await deliver(destination, 'exceptions.json', exceptionBytes, hash(exceptionBytes), !!options.resume);
-  const sheet = new TextEncoder().encode(methodContactSheet(rows));
-  await deliver(destination, 'needs-check.html', sheet, hash(sheet), !!options.resume);
-  const receiptBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2) + '\n');
-  await deliver(destination, 'receipt.json', receiptBytes, hash(receiptBytes), !!options.resume);
+  const receipt = makeReceipt(rows);
+  await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt), reports);
   return receipt;
 }

@@ -134,24 +134,25 @@ export function methodCapabilityBindingsSuperseded(
 export async function createProjectMethodSubmission(request: ProjectMethodEnqueueRequest): Promise<AutomationJobSubmission> {
   // Capture before any digest yields: later catalog or selection edits cannot change this invocation.
   const versionJson = methodJobJson(request.version), proofJson = methodJobJson(request.proof);
-  const project = structuredClone(request.project);
-  const selected = structuredClone(request.targets);
-  const targets: ProjectMethodTarget[] = selected.map(target => {
-    const ref = project.documents.find(row => row.id === target.documentRefId);
+  const { id: projectId, name: projectName, createdAt: projectCreatedAt } = request.project;
+  const refs = new Map(request.project.documents.map(row => [row.id, row]));
+  const targets: ProjectMethodTarget[] = request.targets.map(target => {
+    const ref = refs.get(target.documentRefId);
     if (!ref || ref.source.kind === 'placeholder') throw new Error(COPY.snapshotRequired);
     return { documentRefId: target.documentRefId, sourceJson: methodJobJson(target.source), headTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null, revisionAtAdd: ref.revisionAtAdd ?? null, versionCount: ref.versions?.length ?? 0 };
   });
+  const attachments = targets.map(target => ({ kind: 'project-document', id: `method:${target.documentRefId}`, projectId,
+    documentRefId: target.documentRefId, name: refs.get(target.documentRefId)!.title }));
   const version = parseStoredGeneralImageMethodVersion(JSON.parse(versionJson));
   if (!version || version.definition.schema !== 'general-image-method-v6') throw new Error(COPY.notLocal);
   await requireCurrentProjectLook(version);
   const plan = decodeAutomationJobPlan({ schemaVersion: 1, kind: PROJECT_METHOD_JOB_KIND, recipeId: version.methodId,
     recipeVersion: String(version.version), recipeSnapshot: { id: version.methodId, name: version.definition.name,
       description: version.definition.purpose, loop: 'product-cleanup', tags: ['project-method'], steps: [{ type: 'fit-to-window' }] },
-    target: { kind: 'project', projectId: project.id, projectName: project.name }, parameters: {},
-    attachments: targets.map(target => ({ kind: 'project-document', id: `method:${target.documentRefId}`, projectId: project.id,
-      documentRefId: target.documentRefId, name: project.documents.find(row => row.id === target.documentRefId)!.title })),
+    target: { kind: 'project', projectId, projectName }, parameters: {},
+    attachments,
     steps: [{ id: 'run-batch', label: COPY.prepareLabel, sideEffect: 'none' }, { id: 'record-report', label: COPY.recordLabel, sideEffect: 'none' }],
-    projectMethod: { versionJson, proofJson, projectCreatedAt: project.createdAt, targets,
+    projectMethod: { versionJson, proofJson, projectCreatedAt, targets,
       ...(request.browserOnly ? { browserOnly: true } : {}), ...(request.offlineOnly ? { offlineOnly: true } : {}),
       ...(request.reviewDrafts ? { reviewDrafts: true } : {}),
       ...(request.markLearningDocumentIds?.length ? { markLearningDocumentIds: [...request.markLearningDocumentIds] } : {}),

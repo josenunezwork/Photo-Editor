@@ -744,6 +744,8 @@ export interface DocumentMutationOptions {
    * document is isolated. Normal editor work deliberately does not need one.
    */
   readonly isolationToken?: DocumentIsolationToken;
+  /** A project Keep can still roll back until the Library transaction settles. */
+  readonly deferHistoryCleanup?: (cleanup: () => void) => void;
   /** Trusted local metadata for the History → recipe recorder; never provider input. */
   readonly recipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
@@ -757,6 +759,7 @@ export interface DocumentMutationOptions {
 export interface CompletedDocumentResourceCommandOptions extends DocumentMutationOptions {
   /** Refit when reorienting an image between portrait and landscape. */
   readonly fitViewportOnAspectChange?: boolean;
+  readonly fitViewportOnSizeChange?: boolean;
   readonly spillController?: CommandSpillController;
   /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
   readonly disposeRetainedSnapshots?: () => void;
@@ -1186,8 +1189,9 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
    * Flushes any pending raster or slider draft first, then undoes `expectedCommand` only if it
    * still sits on top of History and owns the current document. Returns the verified preimage
    * document when replay restores that exact predecessor without intervening mutations.
+   * Callers can refuse while another edit is pending, including after a checkpoint loads.
    */
-  undoExpectedCommand: (expectedCommand: Command) => ExpectedCommandUndoOutcome;
+  undoExpectedCommand: (expectedCommand: Command, options?: { readonly refusePendingEdits?: boolean }) => ExpectedCommandUndoOutcome;
   redo: (replay?: IsolatedHistoryReplay) => void;
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
@@ -1510,6 +1514,7 @@ interface CommandDocumentPublicationAttempt {
 interface IsolatedHistoryReplay {
   readonly token: DocumentIsolationToken;
   readonly command: Command;
+  readonly deferHistoryCleanup?: DocumentMutationOptions['deferHistoryCleanup'];
 }
 
 interface ActiveHistoryReplay {
@@ -2088,7 +2093,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || publication.direction !== direction
         || state.document !== publication.target
         || state.history !== settledHistory
-        || activeDocumentIsolation !== null) {
+        || (replay.isolationToken ? !isActiveIsolationToken(replay.isolationToken) : activeDocumentIsolation !== null)) {
         throw new Error('Document resource replay lost its verified publication boundary.');
       }
     };
@@ -2577,6 +2582,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
 
+  const settleHistoryCleanup = (plan: HistoryPushPlan, defer?: DocumentMutationOptions['deferHistoryCleanup']): void => {
+    if (defer) defer(() => disposeRetiredHistoryAfterPublish(plan));
+    else disposeRetiredHistoryAfterPublish(plan);
+  };
+
   let pendingHistoryHydrationEpoch = 0;
   const latestHydrationRequestByCommand = new WeakMap<Command, number>();
   const scheduleSpilledReplayContinuation = (
@@ -2761,6 +2771,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertHistoryTransactionIdle();
     flushPendingRasterCommit();
     assertDocumentMutationAllowed(options?.isolationToken);
+    if (options?.deferHistoryCleanup && !isActiveIsolationToken(options.isolationToken)) {
+      throw new Error('Only an isolated document can defer History cleanup.');
+    }
     if (savedSelectionMetadata) assertSavedSelectionMetadataAllowed();
     const contextual = commandWithFreshCanvasLifecycle(command, options);
     if (savedSelectionMetadata && contextual.command !== command) {
@@ -2856,10 +2869,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             return plan.history;
           })(),
-          historyThumbnailCaptureTarget: planRef.value
+          historyThumbnailCaptureTarget: options?.deferHistoryCleanup ? state.historyThumbnailCaptureTarget : planRef.value
             ? historyThumbnailTarget(document, planRef.value.history, contextual.command)
             : null,
-          historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+          historyMemoryWarning: options?.deferHistoryCleanup ? state.historyMemoryWarning : warningRef.warning ?? state.historyMemoryWarning,
           pendingInitialFit: false,
           dirty: document !== null,
         };
@@ -2895,7 +2908,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // history ownership. Its plan's retired commands are already detached and
       // must still be released below; the exact-document resolver intentionally
       // remains unset unless the outer document is still current.
-        if (commandRemainsReachable && !metadataPublished && plan) disposeRetiredHistoryAfterPublish(plan);
+        if (commandRemainsReachable && !metadataPublished && plan) settleHistoryCleanup(plan, options?.deferHistoryCleanup);
         if (!commandRemainsReachable || !metadataPublished) {
           throw error;
         }
@@ -2927,7 +2940,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           });
           settledOpacityTokens.add(completedOpacityDraft.token);
         }
-        disposeRetiredHistoryAfterPublish(plan);
+        settleHistoryCleanup(plan, options?.deferHistoryCleanup);
+        options?.deferHistoryCleanup?.(() => {
+          if (get().history !== plan.history || get().document !== publishedDocumentRef.value) return;
+          set(state => ({
+            historyThumbnailCaptureTarget: historyThumbnailTarget(state.document, plan.history, contextual.command),
+            historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+          }));
+        });
         if (savedSelectionMetadata) {
           const current = get();
           if (current.document !== publishedDocumentRef.value || current.history !== plan.history
@@ -3719,12 +3739,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     assertEffectDraftSettled();
   };
 
-  const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
-    if (activeHistoryTransaction !== null) {
+  const runExpectedCommandUndo = (expectedCommand: Command, allowHydration: boolean, refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
+    const current = get();
+    if (activeHistoryTransaction !== null
+      || refusePendingEdits && (hasPendingRasterCommit() || current.opacityDraft || current.effectDraft)) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const historyAtRequest = get().history;
-    const outcome = undoExpectedCommandAfterPendingEdits(expectedCommand, allowHydration);
+    const outcome = undoExpectedCommandAfterPendingEdits(expectedCommand, allowHydration, refusePendingEdits);
     const historyNow = get().history;
     // Saving a pending stroke or slider change is the one History change a refusal can leave behind;
     // the caller must be able to say so rather than claim nothing changed.
@@ -3739,7 +3761,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return outcome;
   };
 
-  const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean): ExpectedCommandUndoOutcome => {
+  const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean,
+    refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
     flushPendingRasterCommit();
     try {
       assertDocumentMutationAllowed();
@@ -3810,7 +3833,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         (releaseUnreplayed) => {
           let resumed: ExpectedCommandUndoOutcome;
           try {
-            resumed = runExpectedCommandUndo(expectedCommand, false);
+            resumed = runExpectedCommandUndo(expectedCommand, false, refusePendingEdits);
           } catch (error) {
             // A replay that fails after it started may already have moved the cursor and quarantined the
             // document; the resident path throws that same error, so it is never reported as a refusal.
@@ -4532,8 +4555,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
-      const refitViewport = options?.fitViewportOnAspectChange === true
-        && before.width * after.height !== after.width * before.height;
+      const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
+        || (options?.fitViewportOnAspectChange === true && before.width * after.height !== after.width * before.height);
       const replayRecovery = options?.resourceReplayRecovery
         ? Object.freeze({
           compensateRedo: options.resourceReplayRecovery.compensateRedo,
@@ -4555,7 +4578,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         before,
         after: committedAfter,
         refitViewport,
-        supportsIsolatedResourceReplay: options?.isolationToken !== undefined && !replayRecovery,
+        supportsIsolatedResourceReplay: options?.isolationToken !== undefined && (!replayRecovery || options.deferHistoryCleanup !== undefined),
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       };
@@ -4649,7 +4672,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                   || replayDirection !== direction
                   || state.document !== target
                   || state.history !== modelHistory
-                  || activeDocumentIsolation !== null) {
+                  || (replayToken ? !isActiveIsolationToken(replayToken) : activeDocumentIsolation !== null)) {
                   throw new Error('Document resource replay lost its model publication boundary.');
                 }
               };
@@ -5102,7 +5125,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         replay?.token,
       );
     },
-    undoExpectedCommand: (expectedCommand) => runExpectedCommandUndo(expectedCommand, true),
+    undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
     redo: (replay) => {
       assertHistoryTransactionIdle();
       if (replay) assertIsolatedHistoryReplay(replay, get().history.redoStack.at(-1));
@@ -5253,21 +5276,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 publishHistoryCleanupWarning();
               }
             }
-            initiateHistorySpills(result.spilledCommands);
             // Redo can push the far end of the undo stack past the depth/memory
             // bound. Release those commands here, after publication, so the
             // helper's re-check sees the timeline they were detached from;
             // dropping one without running its disposer strands its memory.
-            if (result.retiredCommands.length > 0) {
-              try {
-                disposeCommandsThatRemainDetached(result.retiredCommands);
-              } catch {
-                publishHistoryCleanupWarning();
-              }
-            }
+            settleHistoryCleanup(result, replay?.deferHistoryCleanup);
             // Redo-side memory eviction is spent work too; name it where the user is.
             if (result.trimSignal && result.trimSignal.evictedForMemory > 0) {
-              publishHistoryEvictionWarning();
+              if (replay?.deferHistoryCleanup) replay.deferHistoryCleanup(publishHistoryEvictionWarning);
+              else publishHistoryEvictionWarning();
             }
           }
         } finally {

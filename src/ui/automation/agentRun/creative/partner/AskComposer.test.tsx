@@ -17,6 +17,13 @@ function props(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
 }
 
 describe('AskComposer input and composition', () => {
+  it('gives the tabbable disabled Send explanation a focus ring', () => {
+    render(<AskComposer {...props()} />);
+    const reason = screen.getByRole('group', { name: ASK_COPY.writeRequest });
+    expect(reason.tabIndex).toBe(0);
+    expect(reason.classList.contains('ask-focus-ring')).toBe(true);
+  });
+
   it('keeps one readable example through focus and blur without changing words or submitting', () => {
     const input = props();
     render(<AskComposer {...input} />);

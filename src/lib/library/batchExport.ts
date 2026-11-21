@@ -16,6 +16,7 @@ import { photoReplacementEpoch } from './projectPhotoHead';
 import type { LibraryDocumentProductMetadata, LibraryDocumentRef } from './types';
 import { batchExportFirstFailureDetail, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from './batchExportCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 
 const PNG_EXTENSION = '.png';
 
@@ -51,10 +52,13 @@ export function batchExportBaseName(title: string): string {
   const withoutExtension = title
     .replace(EDGE_UNSAFE_OR_DOT_SPACE, '')
     .replace(TRAILING_EXTENSION, '');
-  const trimmedEdges = withoutExtension.replace(EDGE_UNSAFE_OR_DOT_SPACE, '');
-  const sanitized = trimmedEdges.replace(UNSAFE_FILENAME_CHARS, '_');
+  const sanitized = sanitizeBatchExportStem(withoutExtension);
   if (sanitized.length === 0) return 'document';
   return WINDOWS_RESERVED_STEM.test(sanitized) ? `_${sanitized}` : sanitized;
+}
+
+export function sanitizeBatchExportStem(value: string): string {
+  return value.replace(EDGE_UNSAFE_OR_DOT_SPACE, '').replace(UNSAFE_FILENAME_CHARS, '_');
 }
 
 /** A planned per-document export: its source ref id, title, and unique filename. */
@@ -133,6 +137,7 @@ export interface BatchExportFailure {
   id: string;
   title: string;
   reason: string;
+  storageFull?: true;
 }
 
 /** Aggregate outcome of a project export run. */
@@ -159,7 +164,7 @@ export function summarizeProjectExport(summary: BatchExportSummary): string {
 
   const firstFailure = summary.failed[0];
   const failureDetail = firstFailure
-    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason)
+    ? ' ' + batchExportFirstFailureDetail(firstFailure.title, firstFailure.reason, firstFailure.storageFull)
     : '';
 
   if (summary.succeeded === 0) {
@@ -190,6 +195,8 @@ export function projectExportTone(summary: BatchExportSummary): 'success' | 'err
 interface ProjectExportPreparation {
   /** A converted batch uses one explicit output suffix, independent of its source containers. */
   extension?: string;
+  /** Let independent photo preparation overlap the ordered writes. */
+  prepareAhead?: boolean;
   /** Optional custom filename planner (e.g. sequence/prefix patterns with format extension). */
   planFileNames?: (documents: readonly LibraryDocumentRef[]) => BatchExportPlanEntry[];
   /**
@@ -198,14 +205,16 @@ interface ProjectExportPreparation {
    * `projectDocumentToFile`; handle refs re-request read permission then
    * `getFile()`.
    */
-  resolveFile: (ref: LibraryDocumentRef) => Promise<File | null>;
+  resolveFile: (ref: LibraryDocumentRef, current: ProjectExportFence) => Promise<File | null>;
 }
 
 export type ProjectExportDeliveryKind = 'folder' | 'zip';
+export type ProjectExportManifestIssue = 'stopped' | 'failed' | { readonly storageFull: string };
+export type ProjectExportFence = () => boolean | Promise<boolean>;
 
 export interface ProjectExportWriter {
-  write: (file: File, fileName: string, current: () => boolean) => Promise<boolean>;
-  finish?: (current: () => boolean) => Promise<boolean>;
+  write: (file: File, fileName: string, current: ProjectExportFence) => Promise<boolean>;
+  finish?: (current: ProjectExportFence) => Promise<boolean>;
   dispose?: () => Promise<void>;
 }
 
@@ -240,6 +249,7 @@ export interface ControlledProjectExportResult {
   processed: number;
   termination: 'completed' | 'stopped';
   unrequested: number;
+  manifestIssue?: ProjectExportManifestIssue;
   delivery?: {
     kind: ProjectExportDeliveryKind;
     written: readonly string[];
@@ -250,6 +260,8 @@ export interface ControlledProjectExportResult {
 export interface ProjectExportControl {
   current: () => boolean;
   sourceCurrent: (ref: LibraryDocumentRef) => boolean;
+  /** An identity check that is still pending for this source, if any. */
+  pendingSourceCheck?: (ref: LibraryDocumentRef) => Promise<void> | undefined;
   sourceChangedReason: string;
   progress: (value: ControlledProjectExportProgress) => void;
 }
@@ -262,6 +274,9 @@ export function runControlledProjectExport(
 ): Promise<ControlledProjectExportResult> {
   return executeProjectExport(documents, deps, control);
 }
+
+const PREPARED_EXPORT_WINDOW = 3;
+type PreparedExport = { file: File | null } | { error: unknown };
 
 async function executeProjectExport(
   documents: readonly LibraryDocumentRef[],
@@ -276,7 +291,31 @@ async function executeProjectExport(
   let succeeded = 0;
   let processed = 0;
   let stopped = false;
+  let manifestIssue: ProjectExportManifestIssue | undefined;
   const current = () => !control || control.current();
+  const sourceCurrent = (ref: LibraryDocumentRef): boolean | Promise<boolean> => {
+    if (!current()) return false;
+    if (!control) return true;
+    const pending = control.pendingSourceCheck?.(ref);
+    if (pending) return pending.then(() => sourceCurrent(ref));
+    if (!control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
+    return true;
+  };
+  const prepare = async (ref: LibraryDocumentRef): Promise<PreparedExport> => {
+    try {
+      const canPrepare = () => sourceCurrent(ref);
+      return { file: await canPrepare() ? await deps.resolveFile(ref, canPrepare) : null };
+    } catch (error) {
+      return { error };
+    }
+  };
+  const prepared = new Map<BatchExportPlanEntry, Promise<PreparedExport>>();
+  const fillWindow = (start: number) => {
+    for (const entry of plan.slice(start, start + PREPARED_EXPORT_WINDOW)) {
+      const ref = byId.get(entry.id);
+      if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
+    }
+  };
   const publish = (entry: BatchExportPlanEntry | null) => control?.progress({
     total: documents.length, processed, requested: succeeded, failed: failed.length,
     current: entry ? { id: entry.id, title: entry.title } : null,
@@ -285,65 +324,106 @@ async function executeProjectExport(
   const skipped: BatchExportFailure[] = [];
   const written: BatchExportPlanEntry[] = [];
   let writer: ProjectExportWriter | undefined;
-  const reason = (error: unknown) => error instanceof Error ? error.message : DELIVERY_COPY.failed;
+  const failureDetail = (error: unknown) => ({
+    reason: error instanceof Error ? error.message : DELIVERY_COPY.failed,
+    ...(error instanceof StorageFullError ? { storageFull: true as const } : {}),
+  });
   const skip = (entry: BatchExportPlanEntry, reason: string) => {
     skipped.push({ id: entry.id, title: entry.title, reason });
   };
 
   try {
     if (deps.delivery && current()) writer = await deps.delivery.open();
-    for (const entry of plan) {
+    for (const [index, entry] of plan.entries()) {
       if (!current()) { stopped = true; break; }
       publish(entry);
       if (!current()) { stopped = true; break; }
       const ref = byId.get(entry.id);
       if (!ref) continue;
-      const sourceCurrent = () => {
-        if (!current()) return false;
-        if (control && !control.sourceCurrent(ref)) throw new Error(control.sourceChangedReason);
-        return true;
-      };
+      const canHandoff = () => sourceCurrent(ref);
 
       let handoffStarted = false;
+      let fileBytes: number | undefined;
       try {
-        if (!sourceCurrent()) { stopped = true; break; }
-        const file = await deps.resolveFile(ref);
-        if (!sourceCurrent()) { stopped = true; break; }
+        let file: File | null;
+        if (deps.prepareAhead) {
+          fillWindow(index);
+          const ready = await prepared.get(entry)!;
+          prepared.delete(entry);
+          if ('error' in ready) throw ready.error;
+          file = ready.file;
+        } else {
+          if (!await canHandoff()) { stopped = true; break; }
+          file = await deps.resolveFile(ref, canHandoff);
+        }
+        if (!await canHandoff()) { stopped = true; break; }
         if (!file) {
           if (writer) skip(entry, DELIVERY_COPY.unreadable);
           else failed.push({ id: ref.id, title: ref.title, reason: DELIVERY_COPY.unreadable });
         } else {
+          fileBytes = file.size;
           const hasLinkedOriginal = ref.source.kind === 'handle'
             || (Boolean(ref.originalHandle) && photoReplacementEpoch(ref) === 0);
           const fileName = !deps.extension && !deps.planFileNames && hasLinkedOriginal
             ? entry.fileName.slice(0, -PNG_EXTENSION.length) + linkedFileExportExtension(file.name)
             : entry.fileName;
-          if (!sourceCurrent()) { stopped = true; break; }
+          if (!await canHandoff()) { stopped = true; break; }
           handoffStarted = true;
           if (writer) {
-            if (!await writer.write(file, fileName, sourceCurrent)) { stopped = true; break; }
+            if (!await writer.write(file, fileName, canHandoff)) { stopped = true; break; }
             written.push(entry);
           } else {
             deps.download?.(file, fileName);
           }
-          if (!writer?.finish) succeeded += 1;
+          if (!writer?.finish || deps.delivery?.kind === 'folder') succeeded += 1;
         }
       } catch (error) {
         // A preparation rejected after revocation has no handoff outcome to report.
         if (!handoffStarted && !current()) { stopped = true; break; }
-        failed.push({ id: ref.id, title: ref.title, reason: reason(error) });
+        const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, fileBytes);
+        const detail = failureDetail(quota ?? error);
+        failed.push({ id: ref.id, title: ref.title, ...detail });
+        if (quota && deps.delivery?.kind === 'zip') {
+          for (const previous of written) failed.push({ id: previous.id, title: previous.title, ...detail });
+          written.length = 0;
+          processed += 1;
+          for (const remaining of plan.slice(processed)) skip(remaining, detail.reason);
+          publish(null);
+          break;
+        }
       }
       processed += 1;
       publish(null);
     }
 
-    if (writer?.finish && written.length) {
-      const canPublish = () => {
-        if (!current()) return false;
-        if (control && written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) {
-          throw new Error(control.sourceChangedReason);
+    if (deps.delivery?.kind === 'folder' && writer?.finish && written.length) {
+      // The folder already contains these photos. Only the optional CSV is still pending.
+      try {
+        if (!current() || !await writer.finish(current)) {
+          manifestIssue = 'stopped';
+          stopped = true;
         }
-        return true;
+      } catch (error) {
+        const quota = storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive');
+        manifestIssue = quota ? { storageFull: quota.message } : 'failed';
+      }
+    } else if (writer?.finish && written.length) {
+      const canPublish = async () => {
+        if (!control) return current();
+        while (current()) {
+          const pending = written.flatMap(entry => {
+            const check = control.pendingSourceCheck?.(byId.get(entry.id)!);
+            return check ? [check] : [];
+          });
+          if (pending.length > 0) {
+            // A different staged source can change while a native identity check is pending.
+            await Promise.all(pending);
+            continue;
+          }
+          if (written.some(entry => !control.sourceCurrent(byId.get(entry.id)!))) throw new Error(control.sourceChangedReason);
+          return true;
+        }
+        return false;
       };
       try {
         if (await writer.finish(canPublish)) succeeded = written.length;
@@ -353,16 +433,17 @@ async function executeProjectExport(
           written.length = 0;
         }
       } catch (error) {
-        for (const entry of written) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+        for (const entry of written) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
         written.length = 0;
       }
     }
   } catch (error) {
     if (!deps.delivery) throw error;
-    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, reason: reason(error) });
+    for (const entry of plan.slice(processed)) failed.push({ id: entry.id, title: entry.title, ...failureDetail(error) });
     processed = plan.length;
   } finally {
-    await writer?.dispose?.();
+    // Keep the reservation until already-started reads settle, even when Stop discards them.
+    await Promise.all([writer?.dispose?.(), ...prepared.values()]);
   }
 
   if (deps.delivery && stopped) {
@@ -372,6 +453,11 @@ async function executeProjectExport(
     summary: { total: documents.length, succeeded, failed }, processed,
     termination: stopped ? 'stopped' : 'completed',
     unrequested: documents.length - succeeded - failed.length,
-    ...(deps.delivery ? { delivery: { kind: deps.delivery.kind, written: written.map(entry => entry.id), skipped } } : {}),
+    ...(manifestIssue ? { manifestIssue } : {}),
+    ...(deps.delivery ? { delivery: {
+      kind: deps.delivery.kind,
+      written: written.map(entry => entry.id),
+      skipped,
+    } } : {}),
   };
 }

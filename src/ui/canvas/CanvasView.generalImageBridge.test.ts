@@ -59,8 +59,12 @@ describe('CanvasView lazy General Image facade', () => {
     expect(host.deferCanonicalRegion).toHaveBeenCalledWith(binding, 'canonical-region-1');
     expect(await facade.deferComposition('stage', signal)).toBe(restoreStage);
     expect(host.deferComposition).toHaveBeenCalledWith('stage', signal);
-    expect(await facade.publishComposition({ stagedId: 'stage', signal })).toEqual({ status: 'cancelled' });
-    expect(host.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage', signal });
+    const publicationInput = { stagedId: 'stage', signal };
+    expect(await facade.publishComposition(publicationInput)).toEqual({ status: 'cancelled' });
+    expect(host.publishComposition).toHaveBeenNthCalledWith(1, publicationInput, undefined);
+    const projectKeepMutation = { deferHistoryCleanup: vi.fn() };
+    expect(await facade.publishComposition(publicationInput, projectKeepMutation)).toEqual({ status: 'cancelled' });
+    expect(host.publishComposition).toHaveBeenNthCalledWith(2, publicationInput, projectKeepMutation);
     await facade.releaseComposition('stage');
     expect(host.releaseComposition).toHaveBeenCalledWith('stage');
     expect(load).toHaveBeenCalledOnce();

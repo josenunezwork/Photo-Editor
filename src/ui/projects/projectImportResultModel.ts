@@ -62,6 +62,7 @@ export interface ProjectImportResult {
   route: ProjectImportRoute;
   kind: 'returned' | 'incomplete';
   stopped: boolean;
+  stopReason?: ImportResultText;
   resolvedTotal: number | null;
   reportedAdded: number | null;
   alreadyInProject?: number;
@@ -100,6 +101,8 @@ export function projectImportResult(
       truncatedFields: truncatedFields + Number(failure.truncated), failure };
   }
   const { summary, sources } = settlement;
+  const stopReason = summary.storageFull ? importResultText(summary.storageFull.replace(/^Stopped\. /u, ''), PROJECT_IMPORT_RESULT_LIMITS.reason) : undefined;
+  truncatedFields += Number(stopReason?.truncated ?? false);
   const alreadyInProject = summary.alreadyInProject ?? 0;
   const tailStart = summary.added + alreadyInProject + summary.skipped.length;
   const unattempted = Math.max(0, sources.length - tailStart);
@@ -120,6 +123,7 @@ export function projectImportResult(
   return {
     ...common,
     resolvedTotal: summary.total,
+    ...(stopReason ? { stopReason } : {}),
     reportedAdded: summary.added,
     ...(alreadyInProject > 0 ? { alreadyInProject } : {}),
     skipped: summary.skipped.length,

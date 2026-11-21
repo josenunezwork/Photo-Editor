@@ -8,6 +8,9 @@
  * Pointer: threshold distance mirrors `thresholdDistance` in `scripts/catalogue/methodRun.ts`.
  */
 import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capability/capabilityProtocol';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
+import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -198,6 +201,45 @@ function normalizeNeedCheckLine(value: string): string {
   return value.trim().replace(/[.…]+$/u, '').toLowerCase();
 }
 
+export function formatNeedCheckCsv(
+  groups: readonly ProjectMethodNeedCheckGroup[],
+  photos: ReadonlyMap<string, LibraryDocumentRef>,
+  terminal: boolean,
+): string {
+  const lines = ['filename,reason,width,height,suggested next step'];
+  for (const group of groups) {
+    for (const row of group.rows) {
+      const photo = photos.get(row.documentRefId);
+      const filename = photo?.originalHandle?.name
+        ?? (photo?.source.kind === 'handle' ? photo.source.handle.name : undefined)
+        ?? photo?.importedSnapshot?.sourceFilename
+        ?? photo?.title
+        ?? row.documentRefId;
+      const size = row.failure?.sourceSize ?? photo;
+      const reason = needCheckReason(row, group.kind, terminal);
+      lines.push([
+        filename, reason, size && size.width > 0 ? String(size.width) : '',
+        size && size.height > 0 ? String(size.height) : '',
+        terminal && canRetryNeedCheckCutout(row) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
+      ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
+    }
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
+function needCheckReason(row: ProjectMethodResultRow, kind: ProjectMethodNeedCheckGroupKind, terminal: boolean): string {
+  if (row.state === 'stale') return PROJECT_METHODS_COPY.stalePhoto;
+  if (kind === 'capability-held' && row.state === 'needs-check' && !row.peerBusy && !row.missing) {
+    const specific = projectMethodCapabilityReasonText(row.failure);
+    if (specific) return specific;
+  }
+  return row.peerBusy ? PROJECT_METHODS_COPY.peerBusy : row.missing ? PROJECT_METHODS_COPY.noResult
+    : row.state === 'uncertain' ? PROJECT_METHODS_COPY.uncertain
+      : row.state === 'needs-check' ? row.reason ?? PROJECT_METHODS_COPY.checkFailed
+        : terminal ? PROJECT_METHODS_COPY.notProcessed
+          : row.state === 'running' ? PROJECT_METHODS_COPY.processing : PROJECT_METHODS_COPY.waiting;
+}
+
 /**
  * Per-card note under the thumbnail, or `null` when it merely repeats the group's
  * own heading/fix or the generic explanation shared by every photo in that group.
@@ -208,16 +250,10 @@ export function needCheckCardDetail(
   terminal: boolean,
 ): string | null {
   if (row.state === 'stale') return PROJECT_METHODS_COPY.stalePhoto;
+  const reason = needCheckReason(row, group.kind, terminal);
   if (group.kind === 'capability-held' && row.state === 'needs-check' && !row.peerBusy && !row.missing) {
-    const specific = projectMethodCapabilityReasonText(row.failure) ?? row.reason?.trim() ?? null;
-    if (specific) return specific;
+    return reason.trim() || null;
   }
-  const reason = row.peerBusy ? PROJECT_METHODS_COPY.peerBusy : row.missing ? PROJECT_METHODS_COPY.noResult
-    : row.state === 'uncertain' ? PROJECT_METHODS_COPY.uncertain
-      : row.state === 'needs-check' ? row.reason ?? PROJECT_METHODS_COPY.checkFailed
-        : terminal ? PROJECT_METHODS_COPY.notProcessed
-          : row.state === 'running' ? PROJECT_METHODS_COPY.processing : PROJECT_METHODS_COPY.waiting;
-
   const normalized = normalizeNeedCheckLine(reason);
   if (!normalized) return null;
   if (
@@ -244,6 +280,13 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'implausible-subject-size',
   'admitted-matte-required',
 ]);
+
+export function canRetryNeedCheckCutout(row: ProjectMethodResultRow): boolean {
+  const failure = row.failure;
+  return row.state === 'needs-check' && !row.missing && !row.peerBusy && failure !== undefined
+    && !failure.failedCapability && !failure.capabilityVerdicts?.some(verdict => !verdict.pass)
+    && isMethodPointCutoutFailure(failure.failures);
+}
 
 const NO_PRODUCT_TOKENS = new Set([
   'no-subject',

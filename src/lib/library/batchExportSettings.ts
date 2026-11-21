@@ -3,6 +3,7 @@ import { exportExtension } from '@/lib/export/encode';
 import {
   batchExportBaseName,
   decollideExportStems,
+  sanitizeBatchExportStem,
   type BatchExportPlanEntry,
   type NamedExportSubject,
 } from './batchExport';
@@ -17,6 +18,7 @@ export type BatchExportNamingPattern =
   | 'prefix-title'
   | 'prefix-seq';
 export type BatchExportSourceChoice = 'edited' | 'originals';
+export type BatchExportBackground = 'auto' | 'white' | 'black';
 
 export type BatchExportDestination =
   | { readonly kind: 'downloads' }
@@ -32,6 +34,8 @@ export interface BatchExportSettings {
   readonly quality: number;
   readonly namingPattern: BatchExportNamingPattern;
   readonly customPrefix: string;
+  readonly customSuffix?: string;
+  readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
 }
@@ -112,6 +116,8 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ADMITTED_SOURCE_CHOICES.find((item) => item === raw.sourceChoice)
       ?? DEFAULT_BATCH_EXPORT_SETTINGS.sourceChoice;
   const includeExportListCsv = raw.includeExportListCsv === true;
+  const customSuffix = typeof raw.customSuffix === 'string' ? raw.customSuffix.trim().slice(0, 64) : '';
+  const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
 
   return Object.freeze({
     format,
@@ -121,6 +127,8 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     namingPattern,
     customPrefix,
     sourceChoice,
+    ...(customSuffix ? { customSuffix } : {}),
+    ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
   });
 }
@@ -358,21 +366,43 @@ function buildStem(
   }
 }
 
+export interface BatchExportNamingPlan {
+  readonly settings: BatchExportSettings;
+  readonly names: readonly BatchExportPlanEntry[];
+}
+
+export type BatchExportResume = BatchExportNamingPlan & { readonly destination: BatchExportDestination['kind'] };
+
 export function planConfiguredBatchExportNames(
   subjects: readonly NamedExportSubject[],
   projectName: string,
   settings: BatchExportSettings,
+  previous?: BatchExportNamingPlan,
 ): BatchExportPlanEntry[] {
+  const suffix = sanitizeBatchExportStem(settings.customSuffix ?? '');
+  if (previous
+    && previous.settings.format === settings.format
+    && previous.settings.namingPattern === settings.namingPattern
+    && (!batchExportUsesPrefix(settings.namingPattern) || previous.settings.customPrefix === settings.customPrefix)
+    && sanitizeBatchExportStem(previous.settings.customSuffix ?? '') === suffix) {
+    const namesById = new Map(previous.names.map(entry => [entry.id, entry.fileName]));
+    const remaining = subjects.flatMap(({ id, title }) => {
+      const fileName = namesById.get(id);
+      return fileName ? [{ id, title, fileName }] : [];
+    });
+    if (remaining.length === subjects.length) return remaining;
+  }
   const extension = `.${exportExtension(settings.format)}`;
+  const suffixPart = suffix ? `_${suffix}` : '';
   if (settings.namingPattern === 'sku') {
-    return planSkuBatchExportNames(subjects, extension);
+    return planSkuBatchExportNames(subjects, suffixPart + extension);
   }
   const padWidth = Math.max(3, String(subjects.length).length);
   return decollideExportStems(
     subjects.map((subject, index) => ({
       id: subject.id,
       title: subject.title,
-      stem: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings),
+      stem: buildStem(subject.title, projectName, String(index + 1).padStart(padWidth, '0'), settings) + suffixPart,
     })),
     extension,
   );
