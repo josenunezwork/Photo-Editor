@@ -27,7 +27,7 @@ export const textPlacementCopy = {
   boxInLayer: 'Text box in layer',
   boxX: 'Box X',
   boxY: 'Box Y',
-  canvasPosition: 'Canvas position & transform',
+  canvasPosition: 'Canvas position',
   finishCurrentEdit: 'Finish the current edit before opening another text edit.',
 } as const;
 

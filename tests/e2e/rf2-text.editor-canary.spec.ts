@@ -279,6 +279,8 @@ for (const [width, height] of [[1440, 900], [1280, 720]] as const) {
     await expect(inspector.getByRole('spinbutton', { name: textPlacementCopy.boxX })).toHaveValue(String(created.text.x));
     await expect(inspector.getByRole('spinbutton', { name: textPlacementCopy.boxY })).toHaveValue(String(created.text.y));
     const canvasPosition = page.getByRole('button', { name: new RegExp('^' + textPlacementCopy.canvasPosition) });
+    const positionHeading = canvasPosition.getByText(textPlacementCopy.canvasPosition, { exact: true });
+    expect(await positionHeading.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await canvasPosition.click();
     await expect(page.getByRole('spinbutton', { name: transformGeometryCopy.x, exact: true })).toHaveValue(String(created.offset.x));
     await expect(page.getByRole('spinbutton', { name: transformGeometryCopy.y, exact: true })).toHaveValue(String(created.offset.y));
