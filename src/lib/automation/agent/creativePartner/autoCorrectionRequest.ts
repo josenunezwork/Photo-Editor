@@ -16,7 +16,9 @@ const AUTO_CORRECTION_ALL_RE = new RegExp(
 export function autoCorrectionKind(text: string): AutoCorrectionKind | null {
   const words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
   if (AUTO_CORRECTION_ALL_RE.test(words)) return 'all';
-  if (/^fix (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
-  if (/^(?:(?:fix|correct) (?:the )?(?:colou?rs|white balance)|remove (?:the |a )?colou?r cast|balance (?:the )?colou?rs)$/u.test(words)) return 'colour';
+  if (/^(?:fix|correct|balance|even out) (?:the )?(?:lighting|exposure)$/u.test(words)) return 'light';
+  if (
+    /^(?:(?:remove|fix|correct|clear|neutrali[sz]e|get rid of) (?:the |a |any )?(?:(?:colou?r|fluorescent|tungsten) )?cast|(?:fix|correct|balance|even out|neutrali[sz]e) (?:the )?(?:colou?rs?|white balance|colou?r balance)|(?:auto[- ]?)?white balance|(?:make (?:the )?)?colou?rs? (?:look )?true[- ]to[- ]life|true[- ]to[- ]life colou?rs?)$/u.test(words)
+  ) return 'colour';
   return null;
 }

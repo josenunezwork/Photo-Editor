@@ -13,7 +13,7 @@ import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateA
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
 
-async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>>; layers?: Layer[]; alpha?: number; mask?: boolean }> = {}) {
+async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}, options: Readonly<{ selection?: boolean; layer?: Partial<ReturnType<typeof createRasterLayer>>; layers?: Layer[]; alpha?: number; alphas?: readonly number[]; mask?: boolean }> = {}) {
   const created = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
     layers: options.layers ?? [{ ...createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }), ...options.layer }], activeLayerId: 'base' });
   const sourceDocument = options.selection ? { ...created, selection: rasterizeRectangle({ x: 1, y: 0, w: 1, h: 2 }, { width: 2, height: 2, antialias: false }) } : created;
@@ -24,6 +24,7 @@ async function harness(overrides: Partial<CreativePartnerCandidateAdapterDepende
   const raw = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
     storage: 'rgba8', data: new Uint8Array([50, 60, 70, 255, 60, 70, 80, 255, 70, 80, 90, 255, 80, 90, 100, 255]) };
   if (options.alpha !== undefined) for (let index = 3; index < raw.data.length; index += 4) raw.data[index] = options.alpha;
+  if (options.alphas !== undefined) for (let pixel = 0; pixel < options.alphas.length; pixel += 1) raw.data[pixel * 4 + 3] = options.alphas[pixel]!;
   let mask = options.mask ? { width: 2, height: 2, storageMutationGeneration: 1 } : null;
   // Native capture lease: one retained ticket at a time, tiles delivered in webgl-lower-left rows
   // from the same bytes the full-frame snapshot reports, so the streamed digest must agree with it.
@@ -684,6 +685,51 @@ describe('MAGIC1 T a photo with a selection', () => {
     useEditorStore.setState({ document: { ...live, selection: { ...live.selection!, data: live.selection!.data.slice() } } });
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
     expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
+    h.adapter.dispose();
+  });
+});
+
+describe('single-layer transparent cutout admission', () => {
+  it('admits a single-layer cutout PNG, drafts with 0 History steps, Keeps in 1 step, and restores on Undo', async () => {
+    // Empty single-layer transparent raster (maxAlpha === 0) is still refused.
+    await expect(harness({}, { alpha: 0 })).rejects.toThrow('Source admission');
+
+    // Valid single-layer cutout PNG with transparent corners (alpha=0) and opaque interior (alpha=255).
+    const h = await harness({}, { alphas: [0, 255, 255, 0] });
+    expect(h.adapter.getSource().sourceTier).toBe('S0');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const before = useEditorStore.getState().document!;
+
+    const attempt = {
+      sessionId: 's1', assignmentId: 'a1', intentRevision: 1, workEpoch: 1, attemptId: 'att-cutout',
+      source: h.adapter.getSource(), parentBranchId: null, origin: 'local' as const,
+    };
+    const draft = (await createCreativeAssignmentDraftV1({
+      assignmentId: 'a1', branchId: 'b-cutout', parentBranchId: null, intentRevision: 1,
+      graph: {
+        version: 'creative-assignment-graph-v1',
+        sourceDigest: h.adapter.getSource().sourceDigest,
+        operations: [{ kind: 'exposure', instanceId: 'exp-1', scope: { kind: 'whole-photo' }, exposureMilliEv: 350 }],
+        regions: [],
+        protection: null,
+      },
+    }))!;
+    const ac = new AbortController();
+    const pending = h.adapter.native.prepare(attempt, draft, ac.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1));
+    h.present();
+    const res = await pending;
+    expect(res.code).toBe('draft-ready');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    const review = h.adapter.preparePublicationReview(attempt, draft.branchId);
+    if ('code' in review) throw new Error(review.reason);
+    const keepOutcome = await h.adapter.keep(review);
+    expect(keepOutcome.code).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(before);
     h.adapter.dispose();
   });
 });

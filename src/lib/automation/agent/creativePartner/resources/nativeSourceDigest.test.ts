@@ -294,3 +294,17 @@ it('respects explicit bounded hash lengths independently of the legacy default',
   expect(overflow.update(new Uint8Array([1, 2, 3]))).toBe(false);
   expect(overflow.finish()).toBeNull();
 });
+
+it('admits valid translucent cutouts with visible interior and refuses empty layers when requireVisibleAlpha is set', async () => {
+  const cutout = fixture('rgba8', 8, 8);
+  for (let i = 3; i < cutout.raw.length; i += 4) cutout.raw[i] = i < 32 ? 0 : 255;
+  expect(await digestCreativePartnerNativeSourceV1({ ...cutout.input, allowTranslucent: true, requireVisibleAlpha: true })).not.toBeNull();
+
+  const empty = fixture('rgba8', 8, 8);
+  for (let i = 3; i < empty.raw.length; i += 4) empty.raw[i] = 0;
+  expect(await digestCreativePartnerNativeSourceV1({ ...empty.input, allowTranslucent: true, requireVisibleAlpha: true })).toBeNull();
+
+  const emptyFloat = fixture('rgba16f-float32', 4, 4);
+  for (let i = 3; i < emptyFloat.raw.length; i += 4) emptyFloat.raw[i] = 0;
+  expect(await digestCreativePartnerNativeSourceV1({ ...emptyFloat.input, allowTranslucent: true, requireVisibleAlpha: true })).toBeNull();
+});

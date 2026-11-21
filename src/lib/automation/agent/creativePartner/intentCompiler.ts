@@ -828,9 +828,11 @@ function planPhotoAwareValues(
   const studio = isStudioLightBackground(stats);
   const boost = strong || complaint && large ? 2 : 1;
 
+  const effectiveMedianLuminance = stats.subjectMedianLuminance ?? stats.medianLuminance;
+
   if (singleClause) {
     if ((property === 'exposure' || property === 'brightness') && direction > 0
-      && stats.medianLuminance >= 0.78 && stats.lowLuminance >= 0.14
+      && effectiveMedianLuminance >= 0.78 && stats.lowLuminance >= 0.14
       && (stats.darkFraction ?? 0) < 0.025 && (stats.safeHighlightByte ?? 0) >= 238) {
       return 'already-satisfied';
     }
@@ -861,7 +863,10 @@ function planPhotoAwareValues(
   if (property === 'exposure' && direction > 0) {
     const wanted = small ? 120 : 350 * boost;
     const ev = safePositiveExposureMilliEv(stats.safeHighlightByte, wanted);
-    if (ev >= wanted) return null;
+    const studioWhiteLift = singleClause && !small && studio
+      && effectiveMedianLuminance < 0.35
+      && (stats.gamutEdgeShadowFraction ?? 0) < 0.012;
+    if (ev >= wanted) return studioWhiteLift ? [opEx(Math.min(wanted, 180 * boost)), opSh(200)] : null;
     if (!singleClause) {
       return ev >= (small ? 80 : 180)
         ? [opEx(ev)]
@@ -1645,10 +1650,72 @@ export function isCreativeAssignmentInspectionQuestionV1(wording: string): boole
 
 type WordedItem = ParsedItem & Readonly<{ wording: string }>;
 
+function isNeutralOperationValue(operation: CreativeAssignmentOperationValueV1): boolean {
+  if (operation.kind === 'invert') return operation.enabled === false;
+  const values = valuesOf(operation);
+  return values !== null && CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].every(field => (values[field] ?? 0) === 0);
+}
+
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
 function combineClauses(words: readonly string[], request: InterpretInput, allowOverBudget = false): readonly WordedItem[] {
   const singleClause = words.length === 1;
   const siblingAddsGrain = !singleClause && words.some(w => readDenoiseIntentV1(w) === null && !isNoiseReductionRequest(w) && /\b(?:grain|grainy|film)\b/iu.test(w));
+  // Sequential compound step ("undo that and try warmer"): pop the prior step first, then compile the
+  // replacement clause against the stepped graph so same-slot replacements never conflict with the undo.
+  if (request.attempt.origin === 'local' && words.length >= 2) {
+    const leadWording = words[0]!;
+    const leadFollow = creativeAssignmentContextualFollowUpV1(leadWording, request);
+    if (leadFollow && (leadFollow.kind === 'undo' || leadFollow.kind === 'first' || leadFollow.kind === 'reset')) {
+      const leadRaw = parseClause(leadWording, request, false, siblingAddsGrain);
+      if (leadRaw.length > 0 && leadRaw.every(item => item.support === 'executable' && item.operation !== null)) {
+        const targetRaw = leadFollow.kind === 'undo'
+          ? request.conversation?.lastStep?.before
+          : leadFollow.kind === 'first'
+            ? request.conversation?.firstStep?.after
+            : request.conversation?.baselineGraph ?? request.conversation?.firstStep?.before;
+        const targetGraph = targetRaw ? parseCreativeAssignmentGraphV1(targetRaw) : null;
+        const leadItems: WordedItem[] = leadRaw.map(item => {
+          const op = item.operation!;
+          const remove = item.remove === true
+            || (isNeutralOperationValue(op) && (!targetGraph || !findOperation(targetGraph, op.kind, item.scope)));
+          return remove ? { wording: leadWording, ...item, remove: true } : { wording: leadWording, ...item };
+        });
+        const steppedOps = [...request.graph.operations];
+        for (let i = 0; i < leadItems.length; i += 1) {
+          const item = leadItems[i]!;
+          const op = item.operation!;
+          const slot = steppedOps.findIndex(existing => existing.kind === op.kind && sameScope(existing.scope, item.scope));
+          if (item.remove || isNeutralOperationValue(op)) {
+            if (slot >= 0) steppedOps.splice(slot, 1);
+          } else {
+            const instanceId = slot >= 0 ? steppedOps[slot]!.instanceId : `stepped-${request.attempt.intentRevision}-${i}`;
+            const built: CreativeAssignmentOperationV1 = { ...op, scope: { ...item.scope }, instanceId };
+            if (slot >= 0) steppedOps[slot] = built; else steppedOps.push(built);
+          }
+        }
+        const steppedConversation: CreativeAssignmentConversationV1 | null = request.conversation
+          ? {
+            ...request.conversation,
+            lastStep: null,
+            ...(leadFollow.kind === 'reset' ? { lastChange: null } : {}),
+          }
+          : null;
+        const steppedRequest: InterpretInput = {
+          ...request,
+          graph: { ...request.graph, operations: steppedOps },
+          conversation: steppedConversation,
+        };
+        const restItems = combineClauses(words.slice(1), steppedRequest, allowOverBudget);
+        const replacedSlots = new Set(
+          restItems
+            .filter(item => item.support === 'executable' && item.operation !== null)
+            .map(item => `${scopeKey(item.scope)}:${item.operation!.kind}`),
+        );
+        const keptLead = leadItems.filter(item => !replacedSlots.has(`${scopeKey(item.scope)}:${item.operation!.kind}`));
+        return [...keptLead, ...restItems];
+      }
+    }
+  }
   const parsed = words.flatMap(wording => parseClause(wording.replace(/\bsoft glow\b/giu, 'subtle glow'), request, singleClause, siblingAddsGrain).map(item => ({ wording, ...item })));
   if (!allowOverBudget && parsed.length > CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1) return parsed;
   const groups = new Map<string, WordedItem[]>();
@@ -1861,7 +1928,10 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  const followKind = route === 'local' && activeWords.length === 1 ? creativeAssignmentContextualFollowUpV1(activeWords[0]!, request)?.kind : undefined;
+  const leadFollowKind = route === 'local' && activeWords.length >= 1 ? creativeAssignmentContextualFollowUpV1(activeWords[0]!, request)?.kind : undefined;
+  const followKind = leadFollowKind !== undefined && !parsed.some(item => item.wording === activeWords[0] && item.support !== 'executable')
+    ? leadFollowKind
+    : undefined;
   if (followKind === 'first' || followKind === 'reset' || followKind === 'undo') {
     for (let i = clauses.length - 1; i >= 0; i -= 1) {
       const c = clauses[i]!;

@@ -9,6 +9,9 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -24,7 +27,7 @@ import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automatio
 import { createAskStarterAudition } from './askStarterAudition';
 import { createCreativePartnerPhotoStatistics } from './creativePartnerPhotoStatistics';
 import { isStudioLightBackground } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentConversationV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
@@ -40,7 +43,7 @@ import { proposeStraighten } from '@/tools/autoStraighten';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
-import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1,
   CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
@@ -170,6 +173,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackground: SubjectBackgroundHost | null = null;
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
+  let lastChosenBackgroundRgb: readonly [number, number, number] | null = null;
   let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
   const markedAreaAcceptanceIds = new Set<string>();
   // Automatic light-background protection: the private subject region, the mask it was expanded from
@@ -233,9 +237,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     return statistics;
   };
   /**
-   * UX14 A. Asked only after the adapter refused: is the reason a single raster's transparent pixels? A photo with
-   * transparency was answered as an unsupported request, which sent people looking for other words. This reads the
-   * same layer carrier the adapter's opacity proof reads, within the same allocation bound, and admits nothing.
+   * Asked only after the adapter refused: is the reason an empty or near-empty transparent single
+   * raster (`maxAlpha < 16/255`)? Valid single-layer transparent cutouts are admitted directly.
    */
   const translucentSource = (expected: Document): boolean => {
     try {
@@ -245,7 +248,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const storage = live.renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
       if (!creativePreservationAllocationBudgetV1(expected.width, expected.height, storage,
         expected.width * expected.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return false;
-      return creativeSourcePixelsAreTranslucentV1(live.renderer.captureCreativeNativeSnapshot(expected, layer.id));
+      const snapshot = live.renderer.captureCreativeNativeSnapshot(expected, layer.id);
+      if (!creativeSourcePixelsAreTranslucentV1(snapshot) || !snapshot) return false;
+      const visibleFloor = snapshot.storage === 'rgba8' ? 16 : 16 / 255;
+      for (let i = 3; i < snapshot.data.length; i += 4) {
+        if (snapshot.data[i]! >= visibleFloor) return false;
+      }
+      return true;
     } catch { return false; }
   };
   /**
@@ -694,10 +703,134 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           else interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite);
         }
       }
+      // Follow-up steering on an active frame-subject or floor-shadow draft ("more margin", "less margin", "stronger", "softer").
+      if (!interpreted && request.attempt.origin === 'local' && native && !targets) {
+        const activeFrame = request.graph.operations.find(op => op.kind === 'frame-subject');
+        const activeShadow = request.graph.operations.find(op => op.kind === 'floor-shadow');
+        const cleanedFollow = stripConversationalEdgesV1(request.text);
+        if (activeFrame && activeFrame.kind === 'frame-subject'
+          && /^(?:(?:a (?:bit|little|touch) )?(?:more|wider|bigger|larger) margins?|(?:a (?:bit|little|touch) )?(?:less|tighter|smaller|narrower) margins?)$/iu.test(cleanedFollow)) {
+          const more = /\b(?:more|wider|bigger|larger)\b/iu.test(cleanedFollow);
+          const step = /\b(?:bit|little|touch)\b/iu.test(cleanedFollow) ? 20 : 40;
+          const nextMargin = Math.max(20, Math.min(350, activeFrame.marginPermille + (more ? step : -step)));
+          targets = Object.freeze([{
+            target: 'subject' as const,
+            operations: Object.freeze([{ kind: 'frame-subject' as const, marginPermille: nextMargin, square: activeFrame.square }]),
+          }]);
+        } else if (activeShadow && activeShadow.kind === 'floor-shadow'
+          && /^(?:(?:a (?:bit|little|touch) )?(?:stronger|darker|deeper|more)(?: (?:floor |ground |contact )?shadow)?|(?:a (?:bit|little|touch) )?(?:softer|lighter|subtler|gentler|less)(?: (?:floor |ground |contact )?shadow)?)$/iu.test(cleanedFollow)) {
+          const stronger = /\b(?:stronger|darker|deeper|more)\b/iu.test(cleanedFollow);
+          const step = /\b(?:bit|little|touch)\b/iu.test(cleanedFollow) ? 120 : 200;
+          const nextStrength = Math.max(100, Math.min(1000, activeShadow.strengthPermille + (stronger ? step : -step)));
+          targets = Object.freeze([{
+            target: 'subject' as const,
+            operations: Object.freeze([{ kind: 'floor-shadow' as const, strengthPermille: nextStrength }]),
+          }]);
+        }
+      }
+      if (!interpreted && targets && native) {
+        const subjectFrameOp = targets.length === 1 && targets[0]!.operations.length === 1
+          && (targets[0]!.operations[0]!.kind === 'frame-subject' || targets[0]!.operations[0]!.kind === 'floor-shadow')
+          ? targets[0]!.operations[0]!
+          : null;
+        if (subjectFrameOp && (subjectFrameOp.kind === 'frame-subject' || subjectFrameOp.kind === 'floor-shadow')) {
+          if (subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
+            && request.attempt.source.width === request.attempt.source.height) {
+            const clauseId = `intent-${request.attempt.intentRevision}-0`;
+            const consolidated = consolidateCreativeAssignmentClausesV1({
+              clauses: [...request.brief.clauses, {
+                clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical',
+                operation: null, scope: { kind: 'whole-photo' }, support: 'already-satisfied',
+                assessment: 'unattempted', dependsOn: [], conflictsWith: [],
+              }],
+              operations: request.graph.operations,
+              submittedIds: new Set([clauseId]),
+            });
+            const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidated });
+            return brief
+              ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+              : refused('capacity');
+          }
+          const adapter = native;
+          const preparation = await loadSubjectBackground();
+          const working = await preparation.prepareWorking(signal);
+          if (signal.aborted) return refused('cancelled');
+          if (!working) {
+            if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
+              return faceNeedsAreaInterpretation();
+            }
+            return refused('unsupported');
+          }
+          const activeColorFill = request.graph.operations.find(
+            op => op.kind === 'color-fill' && op.opacityPermille > 0 && op.transparentPermille < 500,
+          );
+          if (activeColorFill && activeColorFill.kind === 'color-fill') {
+            lastChosenBackgroundRgb = [activeColorFill.redByte, activeColorFill.greenByte, activeColorFill.blueByte];
+          }
+          if (!working.sourceAlphaCutout && !lastChosenBackgroundRgb) {
+            const sample = await readSample();
+            if (signal.aborted) return refused('cancelled');
+            const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
+            const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
+            if (!border && !sweep) {
+              return refused('unsupported');
+            }
+          }
+          if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+          // Supersede any regional color-fill (its RGB is carried in lastChosenBackgroundRgb) so
+          // framing/shadow runs cleanly as a whole-photo single-command History draft.
+          const operations = request.graph.operations.filter(op => op.kind !== 'color-fill' && op.kind !== subjectFrameOp.kind);
+          const clauses = request.brief.clauses.filter(clause => clause.operation?.kind !== 'color-fill');
+          const previousClause = clauses.findIndex(clause => clause.operation?.kind === subjectFrameOp.kind && clause.scope.kind === 'whole-photo');
+          const clauseId = previousClause < 0 ? `intent-${request.attempt.intentRevision}-0` : clauses[previousClause]!.clauseId;
+          const existingOp = request.graph.operations.find(op => op.kind === subjectFrameOp.kind && op.scope.kind === 'whole-photo');
+          const nextOp = {
+            ...subjectFrameOp,
+            scope: { kind: 'whole-photo' as const },
+            instanceId: existingOp ? existingOp.instanceId : `owned-${request.attempt.intentRevision}-0`,
+          };
+          operations.push(nextOp);
+          const nextClause = {
+            clauseId,
+            wording: request.text,
+            required: true,
+            acceptanceMethod: 'mechanical' as const,
+            operation: { ...subjectFrameOp },
+            scope: { kind: 'whole-photo' as const },
+            support: 'executable' as const,
+            assessment: 'unattempted' as const,
+            dependsOn: [],
+            conflictsWith: [],
+          };
+          if (previousClause < 0) clauses.push(nextClause); else clauses[previousClause] = nextClause;
+          const referencedRegionIds = new Set(operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []));
+          const activeRegions = request.graph.regions.filter(region => referencedRegionIds.has(region.regionId));
+          const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
+          const scopeOrder = (scope: typeof operations[number]['scope']): number => (
+            scope.kind === 'whole-photo' ? -1 : activeRegions.findIndex(region => region.regionId === scope.regionId)
+          );
+          operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+          const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
+            clauses,
+            operations,
+            submittedIds: new Set([clauseId]),
+          });
+          const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
+          const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
+          interpreted = graph && brief
+            ? { code: 'interpreted', graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+            : refused('capacity');
+        }
+      }
       if (!interpreted && targets && native) {
         let studioLightBackground = false;
         let nearWhiteBackground = false;
         const replacementIntent = request.attempt.origin === 'local' ? readBackgroundReplacementRequestV1(request.text) : null;
+        if (replacementIntent && replacementIntent.kind === 'solid') {
+          lastChosenBackgroundRgb = replacementIntent.rgb;
+        } else if (replacementIntent && replacementIntent.kind === 'transparent') {
+          lastChosenBackgroundRgb = null;
+        }
         if ((targets.length > 1 || replacementIntent?.isWhiteStudio) && request.attempt.origin === 'local') {
           const sample = await readSample();
           if (signal.aborted) return refused('cancelled');
@@ -1248,6 +1381,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // Only the masked backdrop strategy can compile and prove a frozen reference, so the
     // native strategy follows the capability registry rather than a second constant.
     nativeStrategy: creativePartnerNativeStrategyV1(),
+    resolveSubjectFrameContext: () => ({
+      getWorking: async (signal) => (await loadSubjectBackground()).prepareWorking(signal),
+      getFullAlpha: async (signal) => (await loadSubjectBackground()).forKeep('subject', signal),
+      preferredBackgroundRgb: lastChosenBackgroundRgb,
+    }),
     ownerToken: createId('creative-partner-canvas'), presentation: { visualLabel: COPY.draftPreview, announceShown: COPY.draftShown, announceCleared: COPY.draftCleared },
     onDisplayedPreview: displayedPreview, onRecovery });
   const discardPrepared = () => {
@@ -1634,7 +1772,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const previousBound = bound;
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
-      subjectBackgroundRegions.clear(); markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      subjectBackgroundRegions.clear(); lastChosenBackgroundRgb = null; markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
         starterAudition.transferTo((graph, presentation, mask) => next.audition(graph, presentation, mask));

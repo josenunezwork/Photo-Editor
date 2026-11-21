@@ -495,21 +495,26 @@ describe('source-bound subject proposals through the canvas host', () => {
 });
 
 describe('private Creative Partner host boundaries (mock native adapter)', () => {
-  // UX14 A: a photo with transparent pixels was answered as an unsupported request. The refusal still refuses; it
-  // now says the photo is the reason, and only when the same layer carrier the adapter proves is valid and translucent.
-  it('names a refused single raster with transparent pixels as the reason, and nothing else', async () => {
+  // Empty / near-empty transparent single rasters (maxAlpha < 16) are still refused as translucent;
+  // valid single-layer cutouts with opaque interior pixels are admitted directly by the adapter.
+  it('names a refused empty transparent single raster as the reason, and nothing else', async () => {
     const f = fixture();
     const [layer] = f.document.layers;
     expect(f.document.layers).toHaveLength(1);
-    const snapshot = (alpha: number) => ({ version: 1 as const, role: 'resource-color' as const, width: 2, height: 1, origin: 'webgl-lower-left' as const,
-      storage: 'rgba8' as const, data: Uint8Array.from([9, 9, 9, 255, 9, 9, 9, alpha]) });
-    let alpha = 0;
-    const capture = vi.fn(() => snapshot(alpha));
+    const snapshot = (alpha0: number, alpha1: number) => ({ version: 1 as const, role: 'resource-color' as const, width: 2, height: 1, origin: 'webgl-lower-left' as const,
+      storage: 'rgba8' as const, data: Uint8Array.from([9, 9, 9, alpha0, 9, 9, 9, alpha1]) });
+    let alpha0 = 0;
+    let alpha1 = 0;
+    const capture = vi.fn(() => snapshot(alpha0, alpha1));
     f.environment.renderer = { deepColorReadbackSupported: () => false, captureCreativeNativeSnapshot: capture } as unknown as Compositor;
     mocked.create.mockResolvedValue(null);
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported', source: 'translucent' });
     expect(capture).toHaveBeenCalledWith(f.document, layer!.id);
-    alpha = 255;
+    // A valid cutout with opaque interior is not misclassified as an empty translucent layer.
+    alpha0 = 255;
+    alpha1 = 0;
+    expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported' });
+    alpha1 = 255;
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported' });
     capture.mockReturnValueOnce(null as unknown as ReturnType<typeof snapshot>);
     expect(await f.session.admitSource(f.document)).toEqual({ code: 'refused', reason: 'unsupported' });

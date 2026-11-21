@@ -463,6 +463,47 @@ describe('photo-aware complaint moderation and highlight/shadow roll-off', () =>
     const brighterOnSnow = interpretCreativeAssignmentLocallyV1({ ...request('Make it brighter'), photoStatistics: snowStats });
     expect(brighterOnSnow).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
 
+    // A dark grey (#3a3a3a) product centred at 25% scale on a pure #ffffff backdrop drafts Brighter and lifted shadows.
+    const darkOnWhiteStats = analysePhotoStatistics(makeSyntheticImage(100, 100, (x, y) =>
+      x >= 37 && x < 62 && y >= 37 && y < 62 ? [0x3a, 0x3a, 0x3a] : [255, 255, 255]), undefined, { width: 100, height: 100 })!;
+    const brighterOnDarkProduct = interpretCreativeAssignmentLocallyV1({ ...request('brighten it'), photoStatistics: darkOnWhiteStats });
+    expect(brighterOnDarkProduct.code).toBe('interpreted');
+    if (brighterOnDarkProduct.code === 'interpreted') {
+      expect(brighterOnDarkProduct.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      expect(brighterOnDarkProduct.graph.operations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: 'shadows-highlights', shadowsPermille: 200 }),
+      ]));
+      expect(describeCreativeAssignmentDraftReplyV1({ text: 'brighten it', before: EMPTY, after: brighterOnDarkProduct.graph })?.text)
+        .toBe('Brighter and lifted shadows');
+    }
+
+    // A medium-grey product on #ffffff with 0 darkFraction still brightens instead of returning "Already bright enough."
+    const midGreyOnWhiteStats = analysePhotoStatistics(makeSyntheticImage(100, 100, (x, y) =>
+      x >= 37 && x < 62 && y >= 37 && y < 62 ? [160, 160, 160] : [255, 255, 255]), undefined, { width: 100, height: 100 })!;
+    const brighterOnMidProduct = interpretCreativeAssignmentLocallyV1({ ...request('brighten it'), photoStatistics: midGreyOnWhiteStats });
+    expect(brighterOnMidProduct.code).toBe('interpreted');
+    if (brighterOnMidProduct.code === 'interpreted') {
+      expect(brighterOnMidProduct.brief.clauses.every(clause => clause.support === 'executable')).toBe(true);
+      expect(brighterOnMidProduct.graph.operations.length).toBeGreaterThan(0);
+    }
+
+    // A white ceramic product (subjectMedianLuminance >= 0.82) on #ffffff still answers "Already bright enough."
+    const whiteOnWhiteStats = analysePhotoStatistics(makeSyntheticImage(40, 40, (x, y) =>
+      x >= 12 && x < 28 && y >= 12 && y < 28 ? [238, 238, 238] : [255, 255, 255]), undefined, { width: 40, height: 40 })!;
+    const brighterOnWhiteProduct = interpretCreativeAssignmentLocallyV1({ ...request('brighten it'), photoStatistics: whiteOnWhiteStats });
+    expect(brighterOnWhiteProduct).toMatchObject({ code: 'interpreted', graph: EMPTY, brief: { clauses: [{ support: 'already-satisfied' }] } });
+
+    // Shop colour-cast phrasing compiles to white-balance correction (never clarify).
+    const warmCastStats = analysePhotoStatistics(makeSyntheticImage(20, 20, () => [145, 118, 96]), undefined, { width: 20, height: 20 })!;
+    for (const phrase of ['fix the colour cast', 'correct the color cast', 'clear any cast', 'fix fluorescent cast', 'has a colour cast', 'weird tint']) {
+      const castResult = interpretCreativeAssignmentLocallyV1({ ...request(phrase), photoStatistics: warmCastStats });
+      expect(castResult.code, phrase).toBe('interpreted');
+      if (castResult.code === 'interpreted') {
+        expect(castResult.brief.clauses.every(clause => clause.support === 'executable'), phrase).toBe(true);
+        expect(castResult.graph.operations.some(op => op.kind === 'temperature'), phrase).toBe(true);
+      }
+    }
+
     const monoStats = analysePhotoStatistics(makeSyntheticImage(20, 20, (x, y) => {
       const v = 40 + ((x * 9 + y * 5) % 180);
       return [v, v, v];

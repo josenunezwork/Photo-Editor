@@ -164,6 +164,10 @@ it('limits an unchanged lighting or colour reply to the requested correction', (
   expect(describeAlreadySatisfiedReplyV1('Increase contrast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyHighContrast);
   expect(describeAlreadySatisfiedReplyV1('too flat')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyHighContrast);
   expect(describeAlreadySatisfiedReplyV1('make the colours pop')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyVivid);
+  expect(describeAlreadySatisfiedReplyV1('fix the colour cast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+  expect(describeAlreadySatisfiedReplyV1('correct the color cast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+  expect(describeAlreadySatisfiedReplyV1('clear any cast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
+  expect(describeAlreadySatisfiedReplyV1('fix fluorescent cast')?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.balancedColour);
   expect(describeAlreadySatisfiedReplyV1('Make it warmer')).toBeNull();
 });
 

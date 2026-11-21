@@ -20,7 +20,7 @@ import {
   compileSetPhotoOperations,
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
-import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
@@ -35,10 +35,12 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink, recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
@@ -488,7 +490,8 @@ function isEngineOnlySetIntent(compiled: AskSetCompiledIntent): boolean {
       && !compiled.backgroundFill
       && compiled.toneMatch === 'none'
       && !compiled.referenceLook
-      && !compiled.directAdjustmentWords,
+      && !compiled.directAdjustmentWords
+      && !compiled.reusedOperations?.length,
   );
 }
 
@@ -799,7 +802,9 @@ export function useAskSetController(options: {
       setStorageNotice(null);
       const t0 = performance.now();
       const openDoc = useEditorStore.getState().document;
-      const linkedProjectId = openDoc ? getProjectDocumentLink(openDoc.id)?.projectId ?? null : null;
+      const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
+      const linkedProjectId = linkedLink?.projectId ?? null;
+      const linkedProjectRefId = linkedLink?.refId ?? null;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
       const referenceDocument = projectScopeId ? null : openDoc;
@@ -817,6 +822,55 @@ export function useAskSetController(options: {
         return doc ? [{ tabId: tab.id, name: tab.title, doc }] : [];
       });
 
+      if (compiled.reuseCurrentLook) {
+        const storageKey = openDoc ? projectAskPhotoStorageKey(openDoc.id, library.projects) : null;
+        const reusable = peekReusablePhotoLook(openDoc?.id ?? null, storageKey, openDoc);
+        if (!reusable || (reusable.requests.length === 0 && reusable.operations.length === 0)) {
+          reply(COPY.noReusableEdit, false);
+          return;
+        }
+        const reusableText = reusable.requests.join(' and ').trim();
+        const recompiled = reusableText
+          ? readAskSetRequest(reusableText, { hasOpenDocument: false, availableSetCount: 2 })
+          : null;
+        if (recompiled && !isEngineOnlySetIntent(recompiled)) {
+          compiled = Object.freeze({
+            ...recompiled,
+            originalText: compiled.originalText,
+            scope: compiled.scope,
+            subjectFilter: compiled.subjectFilter,
+            reuseCurrentLook: false,
+            ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
+          });
+        } else if (reusable.operations.length > 0) {
+          compiled = Object.freeze({
+            ...compiled,
+            reuseCurrentLook: false,
+            reusedOperations: reusable.operations,
+            summaryLabel: reusableText || compiled.summaryLabel,
+          });
+        } else if (recompiled) {
+          compiled = Object.freeze({
+            ...recompiled,
+            originalText: compiled.originalText,
+            scope: compiled.scope,
+            subjectFilter: compiled.subjectFilter,
+            reuseCurrentLook: false,
+          });
+        } else {
+          reply(COPY.noReusableEdit, false);
+          return;
+        }
+      }
+
+      // Double-clicking a tile in ProjectDetail leaves that 1 open photo selected; editor-mode
+      // auto-scope set requests must not collapse to that single open photo.
+      const implicitSingleOpenSelection = !projectScopeId
+        && !workspace.hubAskProjectId
+        && selectedIds.size === 1
+        && linkedProjectRefId !== null
+        && selectedIds.has(linkedProjectRefId);
+
       let chosenScope: AskSetResolvedScope = requestedScopeOverride ?? 'project';
       if (!requestedScopeOverride) {
         if (compiled.scope === 'tabs') chosenScope = 'tabs';
@@ -824,7 +878,7 @@ export function useAskSetController(options: {
         else if (compiled.scope === 'project' && project) chosenScope = 'project';
         // Opening Ask from the grid is a fresh subject choice. Scope changes inside that review can still persist.
         else if (previousChoice?.projectId === (project?.id ?? null) && previousChoice.hubFocusRequest === hubFocusRequest) chosenScope = previousChoice.scope;
-        else if (project && selectedIds.size > 0) chosenScope = 'selection';
+        else if (project && selectedIds.size > 0 && !implicitSingleOpenSelection) chosenScope = 'selection';
         else if (project && project.documents.some(d => d.source.kind !== 'placeholder')) chosenScope = 'project';
         else chosenScope = 'tabs';
       }

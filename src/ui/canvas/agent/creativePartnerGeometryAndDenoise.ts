@@ -3,16 +3,20 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
-import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import {
   cropRectFromOperationV1,
   type CropOperationValueV1,
   type DenoiseOperationValueV1,
   type StraightenOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createId } from '@/model/Layer';
+import { createId, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
@@ -37,11 +41,22 @@ export type DenoiseKernelRunnerV1 = (
   signal: AbortSignal,
 ) => Promise<Uint8Array | null>;
 
+export type FrameSubjectOperationValueV1 = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' }>;
+export type FloorShadowOperationValueV1 = Extract<CreativeAssignmentOperationValueV1, { kind: 'floor-shadow' }>;
+
+export interface SubjectFrameRenderContextV1 {
+  readonly getWorking: (signal: AbortSignal) => Promise<Readonly<{ width: number; height: number; alpha: Uint8Array; sourceAlphaCutout?: boolean }> | null>;
+  readonly getFullAlpha: (signal: AbortSignal) => Promise<Uint8Array | null>;
+  readonly preferredBackgroundRgb?: readonly [number, number, number] | null;
+}
+
 export interface SplitCreativeAssignmentGraphV1 {
   readonly mappedGraph: CreativeAssignmentGraphV1;
   readonly crop: CropOperationValueV1 | null;
   readonly straighten: StraightenOperationValueV1 | null;
   readonly denoise: DenoiseOperationValueV1 | null;
+  readonly frameSubject: FrameSubjectOperationValueV1 | null;
+  readonly floorShadow: FloorShadowOperationValueV1 | null;
   readonly hasGeometryOrDenoise: boolean;
 }
 
@@ -49,6 +64,8 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let crop: CropOperationValueV1 | null = null;
   let straighten: StraightenOperationValueV1 | null = null;
   let denoise: DenoiseOperationValueV1 | null = null;
+  let frameSubject: FrameSubjectOperationValueV1 | null = null;
+  let floorShadow: FloorShadowOperationValueV1 | null = null;
   const mappedOperations = graph.operations.filter(op => {
     if (op.kind === 'crop') {
       if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0) {
@@ -71,6 +88,16 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       }
       return false;
     }
+    if (op.kind === 'frame-subject') {
+      const { instanceId: _id, scope: _scope, ...value } = op;
+      frameSubject = value;
+      return false;
+    }
+    if (op.kind === 'floor-shadow') {
+      const { instanceId: _id, scope: _scope, ...value } = op;
+      floorShadow = value;
+      return false;
+    }
     return CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
   return {
@@ -78,7 +105,9 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     crop,
     straighten,
     denoise,
-    hasGeometryOrDenoise: crop !== null || straighten !== null || denoise !== null,
+    frameSubject,
+    floorShadow,
+    hasGeometryOrDenoise: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null,
   };
 }
 
@@ -409,6 +438,428 @@ export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
     return { code: 'refused', reason: 'publication-refused' };
   }
 
+  const publishedState = useEditorStore.getState();
+  const published = publishedState.document;
+  const publishedCommand = commandPublishedForDocument(published);
+  const publication = {
+    witness,
+    published,
+    publishedCommand,
+    topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+  };
+  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
+    return { code: 'uncertain' };
+  }
+  return { code: 'committed', historyCommand: publication.publishedCommand };
+}
+
+const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;
+
+function resolveBackdropRgbForSubjectFrame(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  sourceAlphaCutout: boolean,
+  preferredBackgroundRgb?: readonly [number, number, number] | null,
+  sweep?: ReturnType<typeof estimateStudioSweepField> | null,
+): readonly [number, number, number] | null {
+  if (preferredBackgroundRgb) return preferredBackgroundRgb;
+  if (sourceAlphaCutout) return [255, 255, 255];
+  const border = cutoutBorderStatistics({ width, height, data: rgba });
+  if (border) {
+    return [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)];
+  }
+  const resolvedSweep = sweep !== undefined ? sweep : estimateStudioSweepField({ width, height, data: rgba });
+  if (resolvedSweep) {
+    return [
+      Math.round(resolvedSweep.borderRgb[0]),
+      Math.round(resolvedSweep.borderRgb[1]),
+      Math.round(resolvedSweep.borderRgb[2]),
+    ];
+  }
+  return null;
+}
+
+function renderSubjectFrameOrShadowPixels(input: Readonly<{
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+  subjectAlpha: Uint8Array;
+  background: readonly [number, number, number];
+  sourceAlphaCutout: boolean;
+  frameSubject: FrameSubjectOperationValueV1 | null;
+  floorShadow: FloorShadowOperationValueV1 | null;
+  targetWidth: number;
+  targetHeight: number;
+  sweep?: ReturnType<typeof estimateStudioSweepField> | null;
+}>): Readonly<{ width: number; height: number; rgba: Uint8Array }> | null {
+  const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, frameSubject, floorShadow, targetWidth, targetHeight } = input;
+  const sweep = input.sweep !== undefined ? input.sweep : (sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba }));
+  const shadowStrength = floorShadow ? floorShadow.strengthPermille / 500 : 1;
+  try {
+    if (frameSubject) {
+      const targetFill = Math.max(0.3, Math.min(0.96, 1 - 2 * (frameSubject.marginPermille / 1000)));
+      const framed = frameSubjectOnBackground({
+        width,
+        height,
+        rgba,
+        subjectAlpha,
+        background,
+        targetSize: { width: targetWidth, height: targetHeight },
+        targetFill,
+        shadow: floorShadow ? 'rebuild' : (sourceAlphaCutout ? 'none' : 'keep'),
+        shadowStrength,
+        allowNearBottomShadow: floorShadow !== null,
+        sweep,
+      });
+      return { width: framed.width, height: framed.height, rgba: framed.rgba };
+    }
+    if (floorShadow) {
+      const bbox = wholeProductBounds(subjectAlpha, { width, height });
+      const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
+      // Tightly cropped cutouts touching the bottom edge need a subtle floor margin so the rebuilt shadow is visible.
+      if (bbox && sourceAlphaCutout && bbox.y + bbox.height - 1 >= height - borderBand) {
+        const framed = frameSubjectOnBackground({
+          width,
+          height,
+          rgba,
+          subjectAlpha,
+          background,
+          targetSize: { width: targetWidth, height: targetHeight },
+          targetFill: 0.88,
+          shadow: 'rebuild',
+          shadowStrength,
+          allowNearBottomShadow: true,
+          sweep: null,
+        });
+        return { width: framed.width, height: framed.height, rgba: framed.rgba };
+      }
+      const shadowed = replaceSubjectBackground({
+        width,
+        height,
+        rgba,
+        subjectAlpha,
+        background,
+        shadow: 'rebuild',
+        shadowStrength,
+        allowNearBottomShadow: true,
+        sweep,
+      });
+      return { width: shadowed.width, height: shadowed.height, rgba: shadowed.rgba };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readonly<{
+  compiledDocument: Document;
+  sourceDocument: Document;
+  renderer: Compositor;
+  frameSubject: FrameSubjectOperationValueV1 | null;
+  floorShadow: FloorShadowOperationValueV1 | null;
+  context: SubjectFrameRenderContextV1;
+  signal: AbortSignal;
+}>): Promise<Readonly<{ document: Document; previewLayerId: string }> | null> {
+  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, context, signal } = input;
+  const baseLayer = sourceDocument.layers[0];
+  if (!baseLayer || baseLayer.type !== 'raster') return null;
+  const working = await context.getWorking(signal);
+  if (!working || signal.aborted) return null;
+
+  const plainBase: Document = {
+    ...sourceDocument,
+    selection: null,
+    layers: [{ ...baseLayer, effects: [] }],
+  };
+  renderer.invalidate();
+  const sample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
+  if (signal.aborted || sample.width < 1 || sample.height < 1 || sample.data.length !== sample.width * sample.height * 4) {
+    return null;
+  }
+  const sourceAlphaCutout = working.sourceAlphaCutout === true;
+  const sweep = sourceAlphaCutout ? null : estimateStudioSweepField({ width: sample.width, height: sample.height, data: sample.data });
+  const background = resolveBackdropRgbForSubjectFrame(
+    sample.data,
+    sample.width,
+    sample.height,
+    sourceAlphaCutout,
+    context.preferredBackgroundRgb,
+    sweep,
+  );
+  if (!background) return null;
+
+  const subjectAlpha = working.width === sample.width && working.height === sample.height
+    ? working.alpha
+    : upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sample.width, sample.height);
+
+  const squareSide = Math.max(sourceDocument.width, sourceDocument.height);
+  const targetDocWidth = frameSubject?.square === 1 ? squareSide : sourceDocument.width;
+  const targetDocHeight = frameSubject?.square === 1 ? squareSide : sourceDocument.height;
+  const previewScale = Math.min(1, SUBJECT_FRAME_PREVIEW_MAX_EDGE / Math.max(targetDocWidth, targetDocHeight));
+  const previewW = Math.max(1, Math.round(targetDocWidth * previewScale));
+  const previewH = Math.max(1, Math.round(targetDocHeight * previewScale));
+
+  const rendered = renderSubjectFrameOrShadowPixels({
+    width: sample.width,
+    height: sample.height,
+    rgba: sample.data,
+    subjectAlpha,
+    background,
+    sourceAlphaCutout,
+    frameSubject,
+    floorShadow,
+    targetWidth: previewW,
+    targetHeight: previewH,
+    sweep,
+  });
+  if (!rendered || signal.aborted) return null;
+
+  const previewLayerId = createId('cp-subject-frame-preview');
+  renderer.uploadPixelsToLayer(previewLayerId, rendered.width, rendered.height, rendered.rgba);
+  const previewDocument: Document = {
+    ...compiledDocument,
+    width: targetDocWidth,
+    height: targetDocHeight,
+    activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
+    layers: compiledDocument.layers.map((layer, index) => (
+      index === 0 && layer.id === baseLayer.id
+        ? {
+            ...layer,
+            id: previewLayerId,
+            size: { w: targetDocWidth, h: targetDocHeight },
+            sourceSize: { w: rendered.width, h: rendered.height },
+          }
+        : { ...layer, size: { w: targetDocWidth, h: targetDocHeight } }
+    )),
+  };
+  return { document: previewDocument, previewLayerId };
+}
+
+export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
+  beforeDocument: Document;
+  afterModelDocument: Document;
+  graph: CreativeAssignmentGraphV1;
+  initialHistory: HistoryState;
+  renderer: Compositor;
+  bridge: LayerResourceBridge;
+  frameSubject: FrameSubjectOperationValueV1 | null;
+  floorShadow: FloorShadowOperationValueV1 | null;
+  context: SubjectFrameRenderContextV1;
+  hasModelAdjustments: boolean;
+  signal: AbortSignal;
+}>): Promise<
+  | Readonly<{ code: 'committed'; historyCommand: Command }>
+  | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
+  | Readonly<{ code: 'uncertain' }>
+> {
+  const {
+    beforeDocument, afterModelDocument, graph, initialHistory, renderer, bridge,
+    frameSubject, floorShadow, context, hasModelAdjustments, signal,
+  } = input;
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  const initial = useEditorStore.getState();
+  const baseLayer = beforeDocument.layers[0];
+  if (
+    initial.document !== beforeDocument
+    || initial.history !== initialHistory
+    || initial.resourceBridge !== bridge
+    || renderer.isContextLost()
+    || !baseLayer
+    || baseLayer.type !== 'raster'
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
+
+  const working = await context.getWorking(signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  if (!working) return { code: 'refused', reason: 'publication-refused' };
+  const sourceAlphaCutout = working.sourceAlphaCutout === true;
+
+  let fullAlpha: Uint8Array | null = null;
+  if (sourceAlphaCutout) {
+    fullAlpha = Uint8Array.from({ length: sourcePixels.width * sourcePixels.height }, (_, i) => sourcePixels.data[i * 4 + 3]!);
+  } else {
+    fullAlpha = await context.getFullAlpha(signal);
+    if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+    if (!fullAlpha || fullAlpha.length !== sourcePixels.width * sourcePixels.height) {
+      fullAlpha = upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sourcePixels.width, sourcePixels.height);
+    }
+  }
+
+  let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
+  if (!sourceAlphaCutout) {
+    if (sourcePixels.width * sourcePixels.height > 1_000_000) {
+      const plainBase: Document = {
+        ...beforeDocument,
+        selection: null,
+        layers: [{ ...baseLayer, effects: [] }],
+      };
+      const workingSample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
+      if (workingSample.width > 0 && workingSample.height > 0 && workingSample.data.length === workingSample.width * workingSample.height * 4) {
+        sweep = estimateStudioSweepField({ width: workingSample.width, height: workingSample.height, data: workingSample.data });
+      }
+    } else {
+      sweep = estimateStudioSweepField({ width: sourcePixels.width, height: sourcePixels.height, data: sourcePixels.data });
+    }
+  }
+
+  const background = resolveBackdropRgbForSubjectFrame(
+    sourcePixels.data,
+    sourcePixels.width,
+    sourcePixels.height,
+    sourceAlphaCutout,
+    context.preferredBackgroundRgb,
+    sweep,
+  );
+  if (!background) return { code: 'refused', reason: 'publication-refused' };
+
+  const squareSide = Math.max(beforeDocument.width, beforeDocument.height);
+  const targetWidth = frameSubject?.square === 1 ? squareSide : beforeDocument.width;
+  const targetHeight = frameSubject?.square === 1 ? squareSide : beforeDocument.height;
+
+  const rendered = renderSubjectFrameOrShadowPixels({
+    width: sourcePixels.width,
+    height: sourcePixels.height,
+    rgba: sourcePixels.data,
+    subjectAlpha: fullAlpha,
+    background,
+    sourceAlphaCutout,
+    frameSubject,
+    floorShadow,
+    targetWidth,
+    targetHeight,
+    sweep,
+  });
+  if (!rendered || signal.aborted) return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
+
+  const state = useEditorStore.getState();
+  if (
+    state.document !== beforeDocument
+    || state.history !== initialHistory
+    || state.resourceBridge !== bridge
+    || renderer.isContextLost()
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const label = creativeAssignmentHistoryLabelV1(graph);
+
+  // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
+  // and commit as one History command so Undo restores original dimensions and untouched source pixels.
+  if (targetWidth !== beforeDocument.width || targetHeight !== beforeDocument.height) {
+    const nextLayer = {
+      ...createRasterLayer({
+        name: baseLayer.name,
+        width: targetWidth,
+        height: targetHeight,
+        sourceSize: { w: rendered.width, h: rendered.height },
+      }),
+      effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
+    };
+    const extraLayers = hasModelAdjustments
+      ? afterModelDocument.layers.slice(beforeDocument.layers.length).map(layer => ({
+          ...structuredClone(layer),
+          size: { w: targetWidth, h: targetHeight },
+        }))
+      : [];
+    const afterDoc: Document = {
+      ...beforeDocument,
+      width: targetWidth,
+      height: targetHeight,
+      activeLayerId: nextLayer.id,
+      layers: [nextLayer, ...extraLayers],
+      revision: beforeDocument.revision,
+    };
+    const install = () => {
+      renderer.uploadPixelsToLayer(nextLayer.id, rendered.width, rendered.height, rendered.rgba);
+      renderer.invalidate();
+    };
+    const remove = () => {
+      useEditorStore.getState().resourceBridge?.disposeLayer(nextLayer.id);
+      renderer.invalidate();
+    };
+    try {
+      install();
+    } catch {
+      remove();
+      return { code: 'refused', reason: 'publication-refused' };
+    }
+    const witness = state.commitCompletedDocumentResourceCommand(
+      label,
+      beforeDocument,
+      afterDoc,
+      install,
+      remove,
+      [],
+      rendered.rgba.byteLength,
+    );
+    if (!witness) {
+      remove();
+      return { code: 'refused', reason: 'publication-refused' };
+    }
+    const publishedState = useEditorStore.getState();
+    const published = publishedState.document;
+    const publishedCommand = commandPublishedForDocument(published);
+    if (!published || !publishedCommand || commandPublishedForWitness(witness) !== publishedCommand
+      || publishedState.history.undoStack.at(-1) !== publishedCommand) {
+      return { code: 'uncertain' };
+    }
+    return { code: 'committed', historyCommand: publishedCommand };
+  }
+
+  // Same-size Keep: commit atomically through the verified whole-layer pixel transaction.
+  const copyLayerChecked = bridge.copyLayerChecked;
+  const restoreLayerChecked = bridge.restoreLayerChecked;
+  if (!copyLayerChecked || !restoreLayerChecked) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+  const backupId = createId('op-backup');
+  const finalId = createId('op-final');
+  const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
+  let witness;
+  try {
+    witness = commitWholeLayerPixelOpTransaction({
+      backupId,
+      finalId,
+      layerId: baseLayer.id,
+      expectedDocumentId: beforeDocument.id,
+      expectedRevision: beforeDocument.revision + 1,
+      original: sourcePixels,
+      expected: { width: rendered.width, height: rendered.height, data: rendered.rgba },
+      copyLayer: copyLayerChecked,
+      upload: () => renderer.uploadPixelsToLayer(baseLayer.id, rendered.width, rendered.height, rendered.rgba),
+      readback: () => renderer.readLayerPixelsSrgb(baseLayer),
+      restoreLayer: restoreLayerChecked,
+      disposeBackup: bridge.disposeBackup,
+      commit: () => (
+        hasModelAdjustments
+          ? state.commitCompletedDocumentResourceCommand(
+              label,
+              beforeDocument,
+              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
+              [finalId, backupId],
+              historyBytes,
+            )
+          : state.commitCompletedResourceCommand(
+              label,
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id),
+              [finalId, backupId],
+              historyBytes,
+            )
+      ),
+    });
+  } catch (error) {
+    if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
+    return { code: 'refused', reason: 'publication-refused' };
+  }
   const publishedState = useEditorStore.getState();
   const published = publishedState.document;
   const publishedCommand = commandPublishedForDocument(published);

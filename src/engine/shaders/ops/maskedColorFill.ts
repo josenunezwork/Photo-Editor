@@ -55,6 +55,16 @@ void main() {
   }
 
   vec3 fillLin = srgb_to_linear(clamp(uColor, 0.0, 1.0));
+  // Transparent cutout pixels carry straight-alpha foreground; composite the solid backdrop behind
+  // them in linear light (Porter-Duff source-over) so alpha=0 corners never leak garbage RGB fringes.
+  if (uTransparent == 0 && src.a < 0.9995) {
+    float bgA = clamp(uOpacity, 0.0, 1.0);
+    float outA = src.a + bgA * (1.0 - src.a);
+    vec3 premul = clamp(src.rgb, 0.0, 1.0) * src.a + fillLin * bgA * (1.0 - src.a);
+    vec3 outRgb = outA > 0.0001 ? premul / outA : vec3(0.0);
+    outColor = vec4(clamp(outRgb, vec3(0.0), vec3(1.0)), outA);
+    return;
+  }
   if (m >= 0.9995) {
     if (uTransparent == 1) {
       outColor = (uOpacity >= 0.9999) ? vec4(0.0) : vec4(src.rgb, src.a * (1.0 - uOpacity));

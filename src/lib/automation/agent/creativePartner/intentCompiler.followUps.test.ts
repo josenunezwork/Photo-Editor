@@ -197,6 +197,37 @@ describe('follow-up phrasing families in intentCompiler', () => {
     expect(reset.graph.operations).toEqual([]);
   });
 
+  it('sequentially pops the prior step before compiling a replacement clause in "undo that and try warmer"', () => {
+    const s1 = after('brighten it');
+    const s2 = interpret(request('a bit less', s1.graph, s1.result.brief, 2, s1.conversation));
+    const convAfterLess: CreativeAssignmentConversationV1 = {
+      lastChange: s1.conversation.lastChange,
+      lastStep: { before: s1.graph, after: s2.graph },
+      firstStep: s1.conversation.firstStep,
+      baselineGraph: EMPTY,
+    };
+    const replaced = interpret(request('undo that and try warmer', s2.graph, s2.brief, 3, convAfterLess));
+    expect(replaced.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(replaced.graph.operations.find(o => o.kind === 'exposure')).toMatchObject({ exposureMilliEv: 350 });
+    expect(temperature(replaced.graph)).toBe(480);
+
+    // Same-slot replacement after an unkept warmth step never triggers a direction conflict.
+    const warm1 = after('Make it warmer');
+    const swapped = interpret(request('undo that and try a bit warmer', warm1.graph, warm1.result.brief, 2, warm1.conversation));
+    expect(swapped.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(temperature(swapped.graph)).toBe(160);
+
+    const cooled = interpret(request('undo that and try cooler', warm1.graph, warm1.result.brief, 2, warm1.conversation));
+    expect(cooled.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(temperature(cooled.graph)).toBe(-480);
+
+    // Undoing a single prior step and switching to a different adjustment drops the undone operation cleanly.
+    const switched = interpret(request('undo that and try warmer', s1.graph, s1.result.brief, 2, s1.conversation));
+    expect(switched.brief.clauses.every(c => c.support === 'executable')).toBe(true);
+    expect(switched.graph.operations.find(o => o.kind === 'exposure')).toBeUndefined();
+    expect(temperature(switched.graph)).toBe(480);
+  });
+
   it('exploration family selects distinct creative directions on consecutive requests', () => {
     expect(isCreativeAssignmentExplorationRequestV1('try something else')).toBe(true);
     expect(isCreativeAssignmentExplorationRequestV1('something different')).toBe(true);

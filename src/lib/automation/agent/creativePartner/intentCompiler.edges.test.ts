@@ -26,7 +26,7 @@ describe('MAGIC1 L2 item 1: conversational words at a clause edge never change w
   it.each([
     'and warmer', 'And warmer.', 'also warmer', 'then warmer', 'now warmer', 'ok warmer', 'okay, warmer', 'please make it warmer',
     'can you make it warmer', 'could you make it warmer?', 'I want it warmer', 'I’d like it warmer', "let's make it warmer", 'lets make it warmer',
-    'just warmer', 'warmer please', 'warmer, please', 'warmer thanks', 'warmer, thank you!', 'ok can you please make it warmer thanks',
+    'just warmer', 'try warmer', 'try making it warmer', 'and try warmer', 'warmer please', 'warmer, please', 'warmer thanks', 'warmer, thank you!', 'ok can you please make it warmer thanks',
     'so, and warmer',
   ])('"%s" reads as "warmer"', text => {
     expect(ops(text)).toEqual(warmth);

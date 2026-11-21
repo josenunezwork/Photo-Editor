@@ -166,6 +166,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),
     isBackgroundFeatureless: () => cache.isBackgroundFeatureless(),
+    isSourceAlphaCutout: () => cache.isSourceAlphaCutout(),
     forKeep: (target: SubjectBackgroundTarget, signal: AbortSignal) => cache.forKeep(target, 'local', signal),
     clearFailure: () => { failure = null; },
     getFailure: () => failure,

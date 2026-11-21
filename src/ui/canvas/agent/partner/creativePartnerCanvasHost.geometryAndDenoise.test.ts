@@ -120,8 +120,8 @@ function createRealSessionHarness(options: {
     layerResourceAbsent: (id: string) => !layerStore.has(id),
     isContextLost: () => false,
     invalidate: vi.fn(),
-    captureCompositeSample: (_doc: Document, maxEdge: number) => {
-      const base = currentBase();
+    captureCompositeSample: (doc: Document, maxEdge: number) => {
+      const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
       return downsampleRgba8(base.data, base.width, base.height, maxEdge);
     },
     readLayerPixelsSrgb: (layer: { id: string }) => {
@@ -135,8 +135,8 @@ function createRealSessionHarness(options: {
     disposeLayerResource: vi.fn((layerId: string) => {
       layerStore.delete(layerId);
     }),
-    openCreativeNativeCapture: async () => {
-      const base = currentBase();
+    openCreativeNativeCapture: async (doc: Document) => {
+      const base = layerStore.get(doc.layers[0]?.id ?? 'base') ?? currentBase();
       const glBytes = flipTopLeftToGlLowerLeft(base.data, base.width, base.height);
       const ticket = {
         token: Object.freeze({}),
@@ -199,6 +199,9 @@ function createRealSessionHarness(options: {
       if (src) layerStore.set(targetId, { width: src.width, height: src.height, data: new Uint8Array(src.data) });
     }),
     disposeBackup: vi.fn((id: string) => {
+      layerStore.delete(id);
+    }),
+    disposeLayer: vi.fn((id: string) => {
       layerStore.delete(id);
     }),
   } as unknown as LayerResourceBridge;
@@ -587,5 +590,148 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(h.layerStore.get('base')!.data[0]).toBe(40);
     expect(h.layerStore.get('base')!.data[4]).toBe(220);
+  });
+
+  it('drafts "extend to square" on a transparent cutout PNG with 0 History steps, resizes on Keep in 1 step, and restores exact dimensions + alpha on Undo', async () => {
+    const width = 54, height = 100;
+    const pixels = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        const inside = x >= 4 && x < 50 && y >= 4 && y < 96;
+        if (inside) {
+          pixels[i] = 35; pixels[i + 1] = 95; pixels[i + 2] = 175; pixels[i + 3] = 255;
+        } else {
+          // Garbage red RGB under alpha=0 must stay clean white after extension.
+          pixels[i] = 255; pixels[i + 1] = 0; pixels[i + 2] = 0; pixels[i + 3] = 0;
+        }
+      }
+    }
+    const h = createRealSessionHarness({ width, height, pixels });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'extend to square',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.extendedSquareBackdrop);
+    expect(h.shownPreview()?.width).toBe(100);
+    expect(h.shownPreview()?.height).toBe(100);
+    expect(useEditorStore.getState().document!.width).toBe(54);
+    expect(useEditorStore.getState().document!.height).toBe(100);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+
+    const review = h.session.client.getView().publicationReview!;
+    const keepRes = await h.session.keep(review);
+    if (keepRes.code !== 'committed') throw new Error(`Expected committed Keep, got ${keepRes.code}`);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(1);
+    const keptDoc = useEditorStore.getState().document!;
+    expect(keptDoc.width).toBe(100);
+    expect(keptDoc.height).toBe(100);
+    const keptPixels = h.layerStore.get(keptDoc.layers[0]!.id)!;
+    // Top-left corner of the extended square must be exact opaque white (no red fringe).
+    expect([keptPixels.data[0], keptPixels.data[1], keptPixels.data[2], keptPixels.data[3]]).toEqual([255, 255, 255, 255]);
+
+    // One Undo restores original 54x100 dimensions and transparent cutout pixels.
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(useEditorStore.getState().document!.width).toBe(54);
+    expect(useEditorStore.getState().document!.height).toBe(100);
+    expect(h.layerStore.get('base')!.data[3]).toBe(0);
+  });
+
+  it('drafts "centre the product with an even margin" and "add a soft floor shadow" on-device with 1-step Keep and exact Undo', async () => {
+    const width = 100, height = 100;
+    const pixels = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        // Off-centre dark grey product on a pure white studio backdrop.
+        const inside = x >= 10 && x < 46 && y >= 15 && y < 75;
+        if (inside) {
+          pixels[i] = 60; pixels[i + 1] = 65; pixels[i + 2] = 75; pixels[i + 3] = 255;
+          alpha[y * width + x] = 255;
+        } else {
+          pixels[i] = 255; pixels[i + 1] = 255; pixels[i + 2] = 255; pixels[i + 3] = 255;
+        }
+      }
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const h = createRealSessionHarness({ width, height, pixels });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    // 1. Centre with an even margin.
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'centre the product with an even margin',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.framedEvenMargin);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+
+    // 2. Add a soft floor shadow on top (or standalone), Keep in 1 step, Undo cleanly.
+    expect(
+      h.session.client.dispatch({
+        type: 'steer',
+        text: 'add a soft floor shadow',
+        context: h.session.client.getView().inputContext!,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.addedFloorShadow);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+
+    const review = h.session.client.getView().publicationReview!;
+    const keepRes = await h.session.keep(review);
+    if (keepRes.code !== 'committed') throw new Error(`Expected committed Keep, got ${keepRes.code}`);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(1);
+
+    // Verify the product is now centred (pixel at centre 50,50 is dark grey instead of white) and Undo restores white at (50,50).
+    const centerOff = (50 * width + 50) * 4;
+    expect(h.layerStore.get('base')!.data[centerOff]!).toBeLessThan(120);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(h.layerStore.get('base')!.data[centerOff]!).toBe(255);
+  });
+
+  it('refuses "extend to square" honestly on a busy non-plain background without fabricating edges', async () => {
+    const width = 80, height = 100;
+    const pixels = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        // High-variance busy border (alternating bright/dark stripes) + centred subject.
+        pixels[i] = ((x + y) & 1) === 0 ? 20 : 230;
+        pixels[i + 1] = ((x * 3 + y) & 1) === 0 ? 190 : 40;
+        pixels[i + 2] = ((x + y * 5) & 1) === 0 ? 240 : 30;
+        pixels[i + 3] = 255;
+        if (x >= 20 && x < 60 && y >= 20 && y < 80) alpha[y * width + x] = 255;
+      }
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    const h = createRealSessionHarness({ width, height, pixels });
+    expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+
+    expect(
+      h.session.client.dispatch({
+        type: 'submit',
+        text: 'extend to square',
+        context: h.session.client.getView().inputContext,
+      }).code,
+    ).toBe('accepted');
+    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    expect(h.session.client.getView().publicationReview).toBeNull();
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(useEditorStore.getState().document!.width).toBe(80);
   });
 });

@@ -163,3 +163,34 @@ it.each([
     expect(reply.message).toContain(describeImageEngineFallback(requestText));
   }
 });
+
+it('keeps the image engine offer visible beside Heal and Clone tool offers on text or logo erasure', () => {
+  const first = decideAskEnginePrompt({
+    canConnect: true,
+    requestText: 'remove the red promotional text',
+    hasDraft: false,
+    hasTools: true,
+    onDeviceCannot: true,
+    alreadyPrompted: false,
+  });
+  expect(first).toEqual({
+    kind: 'full',
+    words: 'remove the red promotional text',
+    message: ASK_COPY.enginePromptForRequest('remove the red promotional text'),
+  });
+
+  const second = decideAskEnginePrompt({
+    canConnect: true,
+    requestText: 'remove the logo in the corner',
+    hasDraft: false,
+    hasTools: true,
+    onDeviceCannot: true,
+    alreadyPrompted: true,
+  });
+  expect(second).toEqual({
+    kind: 'one-line',
+    words: 'remove the logo in the corner',
+    linkLabel: ASK_COPY.engineOneLineLink('remove the logo in the corner'),
+    forCompoundRemainder: false,
+  });
+});

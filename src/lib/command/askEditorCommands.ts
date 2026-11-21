@@ -1,4 +1,4 @@
-import { isSpotHealRequest } from './spotHealRequest';
+import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
@@ -41,6 +41,11 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) return commands.filter(command => command.id === 'tool:heal' || command.id === 'tool.heal').slice(0, 1);
+  if (isRetouchRemoveRequest(words)) {
+    const heal = commands.find(command => command.id === 'tool:heal' || command.id === 'tool.heal');
+    const clone = commands.find(command => command.id === 'tool:clone' || command.id === 'tool.clone');
+    return [heal, clone].filter((command): command is PaletteCommand => command !== undefined);
+  }
   // Printing has no registered editor command.
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];

@@ -10,6 +10,7 @@ import { createCreativePartnerTileCoverageV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V
 export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
   renderer: Compositor; compiled: CreativeAssignmentCompiledV1; masks: readonly CreativePartnerAcceptedMaskV1[];
   baselineDocument?: Document; isCurrent: () => boolean; signal: AbortSignal;
+  sourceAllowsTranslucent?: boolean;
   onFinalNativeDigest?: (digest: string) => void;
 }>): Promise<boolean> {
   const { renderer, compiled, masks, signal } = input;
@@ -36,7 +37,13 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
       && candidate.effects[0]!.type === 'color-fill' && candidate.effects[0]!.params.subjectSafeMask === true
       && candidate.effects[0]!.params.transparent === true,
     );
-    const finalAllowsTranslucent = document.layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
+    const isSolidSubjectFillLayer = (candidate: Document['layers'][number] | undefined): boolean => Boolean(
+      candidate && candidate.type === 'adjustment' && candidate.effects.length === 1
+      && candidate.effects[0]!.type === 'color-fill' && candidate.effects[0]!.params.subjectSafeMask === true
+      && candidate.effects[0]!.params.transparent !== true,
+    );
+    const finalAllowsTranslucent = input.sourceAllowsTranslucent === true
+      || document.layers.some(candidate => candidate.visible && isTransparentFillLayer(candidate));
     const maxAlpha = storage === 'rgba8' ? 255 : 1;
     const first = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
     const second = storage === 'rgba8' ? new Uint8Array(maxTilePixels * 4) : new Float32Array(maxTilePixels * 4);
@@ -47,6 +54,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
       let afterDocument: Document;
       let coverageValues: Uint8Array | Float32Array;
       let stageAllowsAlphaReduction = false;
+      let stageAllowsAlphaIncrease = false;
       if (selection) {
         if (!input.baselineDocument || input.baselineDocument.width !== width || input.baselineDocument.height !== height
           || selection.width !== width || selection.height !== height || !(selection.data instanceof Float32Array)
@@ -68,6 +76,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
           || layer.opacity !== 1 || layer.adjustmentScope !== 'backdrop' || !nativeMask || nativeMask.width !== width || nativeMask.height !== height) return false;
         previousIndex = index;
         stageAllowsAlphaReduction = isTransparentFillLayer(layer);
+        stageAllowsAlphaIncrease = input.sourceAllowsTranslucent === true && isSolidSubjectFillLayer(layer);
         beforeDocument = { ...document, layers: document.layers.slice(0, index) };
         afterDocument = { ...document, layers: document.layers.slice(0, index + 1) };
         coverageValues = mask.alpha8;
@@ -91,7 +100,7 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
         if (!after || !current() || before.width !== width || before.height !== height || after.width !== width || after.height !== height
           || before.storage !== storage || after.storage !== storage) return false;
         const valid = () => current() && renderer.creativeNativeCaptureIsCurrent(before!) && renderer.creativeNativeCaptureIsCurrent(after!);
-        if (largeSource && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
+        if (largeSource && !stageAllowsAlphaIncrease && typeof renderer.verifyCreativeNativeComplementGpu === 'function') {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
           if (!valid()) return false;
           const verified = await renderer.verifyCreativeNativeComplementGpu(before, after, coverageValues, {
@@ -145,6 +154,8 @@ export async function proveCreativePartnerKeptComplementV1(input: Readonly<{
               if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
               if (channel === 3 && stageAllowsAlphaReduction && selected > 0) {
                 if (right < 0 || right > left || left > maxAlpha) return false;
+              } else if (channel === 3 && stageAllowsAlphaIncrease && selected > 0) {
+                if (left < 0 || right < left || right > maxAlpha) return false;
               } else if ((channel === 3 || selected === 0) && left !== right) {
                 return false;
               }

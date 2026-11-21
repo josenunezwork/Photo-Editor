@@ -103,6 +103,8 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535]],
   straighten: [['angleMillidegrees', -45000, 45000]],
   denoise: [['denoisePermille', 0, 1000]],
+  'frame-subject': [['marginPermille', 20, 350], ['square', 0, 1]],
+  'floor-shadow': [['strengthPermille', 100, 1000]],
   'color-fill': [
     ['redByte', 0, 255],
     ['greenByte', 0, 255],

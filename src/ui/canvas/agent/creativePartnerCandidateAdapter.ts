@@ -45,11 +45,14 @@ import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
   commitFullSizeDenoiseKeepV1,
+  commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
   prepareDenoisePreviewDocumentV1,
+  prepareSubjectFrameOrShadowPreviewDocumentV1,
   splitCreativeAssignmentGraphV1,
   type DenoiseKernelRunnerV1,
   type SplitCreativeAssignmentGraphV1,
+  type SubjectFrameRenderContextV1,
 } from './creativePartnerGeometryAndDenoise';
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
@@ -79,6 +82,7 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
   readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
+  readonly resolveSubjectFrameContext?: () => SubjectFrameRenderContextV1 | null;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
   readonly markDirty: () => void;
   readonly onRecovery: () => void;
@@ -230,6 +234,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const streamedSourceShape = streamedOnly && topology?.code === 'topology-supported'
     && topology.tier === 'S2' && topology.existingEffectCount === 0
     && topology.requiredMaskLayerIds.length === 0 && original.layers.length === 1;
+  // Single unlocked unmasked raster layers at full opacity and normal blend may be transparent cutout
+  // PNGs; admit valid [0, 1] alpha with visible interior coverage while keeping multi-layer S4 opaque.
+  const singleLayerCutoutCandidate = shape.layers.length === 1
+    && (simpleSource || (topology?.code === 'topology-supported' && topology.tier === 'S2' && !shape.layers[0]!.locked));
 
   const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   // The immutable source is the photo without the selection; `sourceModel` still binds the live one.
@@ -265,7 +273,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     // opaque raster at opacity 1 with normal blend and no mask, so its composite IS that layer, and
     // the streamed digest below examines every alpha sample of exactly those pixels. Skipping the
     // probe there removes a carrier without removing the opacity requirement.
-    if (!streamedSourceShape) {
+    if (!streamedSourceShape && !singleLayerCutoutCandidate) {
       for (const id of topology.opaqueRasterLayerIds) {
         if (streamedOnly) {
           const layer = original.layers.find(value => value.id === id)!;
@@ -278,13 +286,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     }
   }
   // Streamed admitted source: bounded tile reads and an incremental raw SHA over the composited
-  // graph, with no full-resolution CPU carrier. CP10's compositor parity proved the identity
-  // composite reproduces the historical raw base-layer SHA on both backends, so the recorded
-  // sourceDigest is unchanged. Shape eligibility is already decided above; the stream itself
-  // examines every alpha sample, so an unqualified translucent source still refuses here.
+  // graph, with no full-resolution CPU carrier. Single-layer unmasked cutouts allow valid [0, 1]
+  // alpha with visible interior pixels; empty rasters and non-cutout topologies still refuse here.
   const baselineMasksCurrent = () => baselineMasks.every(({ id, mask, generation }) => renderer.resources.getMask(id) === mask && mask.storageMutationGeneration === generation);
   const streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
-    width: original.width, height: original.height, storage, localPreview: true, isCurrent: () => ports.readEnvironment()?.document === original });
+    width: original.width, height: original.height, storage, localPreview: true,
+    allowTranslucent: singleLayerCutoutCandidate, requireVisibleAlpha: singleLayerCutoutCandidate,
+    isCurrent: () => ports.readEnvironment()?.document === original });
   if (!streamedSource) return null;
   let sourceDigest = streamedSource.nativeDigest;
   const stableInitial = ports.readEnvironment();
@@ -513,11 +521,36 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
         previewDocument = denoisedPreview.document;
       }
+      if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
+        const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
+        if (!frameContext) return refused('unsupported');
+        const framedPreview = await prepareSubjectFrameOrShadowPreviewDocumentV1({
+          compiledDocument: previewDocument,
+          sourceDocument,
+          renderer,
+          frameSubject: c.split.frameSubject,
+          floorShadow: c.split.floorShadow,
+          context: frameContext,
+          signal,
+        });
+        if (!framedPreview) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
+        c.previewOwners.push({
+          id: framedPreview.previewLayerId,
+          owner: {
+            prepare: () => true, redo: () => {}, undo: () => {}, isBlocked: () => false,
+            verifyInstalled: () => true, rollbackUnpublished: () => true,
+            disposeRetainedData: () => {}, retainedMemoryBytes: 0,
+          },
+        });
+        if (!visitCurrent()) { releasePreviewOwners(c); return refused('cancelled'); }
+        previewDocument = framedPreview.document;
+      }
       if (c.split.straighten) {
         previewDocument = applyStraightenPreviewTransformV1(previewDocument, c.split.straighten, c.split.crop !== null);
       }
+      const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local' },
+        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local', ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
@@ -629,11 +662,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
       let provenNativeDigest: string | null = null;
       if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+        sourceAllowsTranslucent: singleLayerCutoutCandidate,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
-      const allowTranslucent = built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
-        && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
-        && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
+      const allowTranslucent = singleLayerCutoutCandidate
+        || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
+          && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+          && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
       const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
         width: sourceDocument.width, height: sourceDocument.height, storage, localPreview: true, allowTranslucent,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
@@ -757,9 +792,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         const split = splitCreativeAssignmentGraphV1(draft.graph);
+        const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-          || ((split.crop !== null || split.straighten !== null) && draft.graph.regions.length > 0)
-          || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
+          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+          || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
+          || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
         }
         const nativeIds = ids(split.mappedGraph, false);
@@ -952,9 +989,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
+      const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
-        || ((split.crop !== null || split.straighten !== null) && draft.graph.regions.length > 0)
-        || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
+        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && draft.graph.regions.length > 0)
+        || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
+        || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
       }
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph,
@@ -1133,6 +1172,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
                 return { code: 'refused' as const, reason: 'publication-refused' as const };
               }
               historyCommand = commandPublishedForWitness(witness);
+            } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
+              const frameContext = ports.resolveSubjectFrameContext?.() ?? null;
+              if (!frameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
+              const frameOutcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
+                beforeDocument: claimed.anchor.document,
+                afterModelDocument: built.document,
+                graph: c.draft.graph,
+                initialHistory: claimed.anchor.history,
+                renderer,
+                bridge: initialBridge,
+                frameSubject: c.split.frameSubject,
+                floorShadow: c.split.floorShadow,
+                context: frameContext,
+                hasModelAdjustments,
+                signal: claimed.signal,
+              });
+              if (frameOutcome.code === 'refused') return frameOutcome;
+              if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+              historyCommand = frameOutcome.historyCommand;
             } else if (c.split.denoise !== null) {
               const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
                 beforeDocument: claimed.anchor.document,
@@ -1172,6 +1230,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               height: published.height,
               storage,
               localPreview: true,
+              allowTranslucent: singleLayerCutoutCandidate,
               isCurrent: () => useEditorStore.getState().document === published,
             }))?.nativeDigest ?? null;
             if (!keptDigest) return { code: 'uncertain' as const };
