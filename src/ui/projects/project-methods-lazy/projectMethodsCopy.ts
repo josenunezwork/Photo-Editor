@@ -212,6 +212,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   enlargementSliderLabel: 'Maximum enlargement',
   enlargementValue: (value: number) => `${Number(value.toFixed(2)) === Math.round(value * 10) / 10 ? value.toFixed(1) : value.toFixed(2)}×`,
   logoSectionTitle: 'Logo in the corner',
+  logoOverlapWiderMargin: 'Use a wider margin.',
   logoKeep: 'Keep it',
   logoRemove: 'Remove it',
   logoReplace: 'Replace it with…',
