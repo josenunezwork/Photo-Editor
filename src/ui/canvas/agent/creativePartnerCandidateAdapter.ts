@@ -541,8 +541,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (active && !clear(active)) return refused('recovery-required');
       if (!absent(c)) return refused('ownership-changed');
       const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
+      // A draft that has returned to the live photo uses the same display sampling as that photo.
+      const previewAtViewport = c.attempt.origin === 'local' && (previewDocument !== c.compiled.document || c.model !== anchorModel);
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local', ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
+        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport, ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
