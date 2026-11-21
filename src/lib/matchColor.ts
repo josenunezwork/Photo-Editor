@@ -1,5 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { CUBE_LUT_MAX_SIZE, type CubeLut3D } from '@/lib/pixelOps/lutCube';
+import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
+import { DOCUMENT_LUT_MAX_SIZE } from '@/model/LutAsset';
 
 /**
  * Match Color — statistical colour transfer (Reinhard, Ashikhmin, Gooch & Shirley,
@@ -299,7 +300,7 @@ export function createMatchColorCube(target: ColorImage, reference: ColorImage, 
   const targetStats = labStats(target.data, target.width, target.height);
   const referenceStats = labStats(reference.data, reference.width, reference.height);
   const apply = createColorTransfer(targetStats, referenceStats, encodeLinear);
-  const size = CUBE_LUT_MAX_SIZE;
+  const size = DOCUMENT_LUT_MAX_SIZE;
   const encodedInputs = Array.from({ length: size }, (_, i) => linearToSrgbChannel(i / (size - 1)));
   const data = new Float32Array(size ** 3 * 3);
   let offset = 0;

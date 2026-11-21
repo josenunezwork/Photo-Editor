@@ -1,4 +1,4 @@
-import { labelComponents } from '@/lib/marketplace/morphology';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 

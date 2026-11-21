@@ -133,13 +133,14 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/cutoutDetails.ts',
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/morphology.ts',
+  'src/lib/pixelOps/connectedComponents.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/color/color.ts',
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '7443337a53db48c6ad31975662ab6c2a90e914b4c8939af0608a34c31b6655e9';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 
 const helpers = {
   'measure-source': 'Fresh source bounds, exterior statistics and linear subject tone; unknown stays unavailable.',

@@ -1648,6 +1648,7 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/automationRuntime/creativePartner/assignmentCoordinator.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerMarkRemoval.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/creativePartnerNativeProof.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/series/seriesPersistence.ts')).toBe('agent-project');
