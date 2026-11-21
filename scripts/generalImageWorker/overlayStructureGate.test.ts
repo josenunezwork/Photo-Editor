@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { checkOverlayStructure, evaluateOverlayStructure } from '@/lib/automation/generalImage/overlayStructureGate';
 import { overlayStrokeFootprint } from '@/lib/automation/generalImage/overlayStrokeFootprint';
+import { prepareGeneralImageProgram } from './pythonPreludes';
 
 describe('overlay structure delivery check', () => {
   it.each(['T3-mailbox-text-02', 'T4-mailbox-text-04', 'T5-mailbox-text-39'])('preserves the observed pass and rejects the redraw on %s', task => {
@@ -21,6 +23,66 @@ describe('overlay structure delivery check', () => {
     expect(checkOverlayStructure(source, clipped, width, height, { colour: 'red' }, null).pass).toBe(false);
 
   });
+
+  it('recovers the offset shadow in Mailbox 02 while preserving its slot, plate and edit boundary', () => {
+    const path = new URL('./__fixtures__/overlay-structure/T3-mailbox-text-02/source.png', import.meta.url);
+    const { data: source, width, height } = PNG.sync.read(readFileSync(path));
+    const footprint = overlayStrokeFootprint(source, width, height, 'red')!.alpha;
+    const allowed = Buffer.from(footprint);
+    for (let y = 285; y < 290; y++) allowed.fill(0, y * width + 490, y * width + 495);
+    const caller = `
+import sys
+raw = sys.stdin.buffer.read()
+width, height = map(int, sys.argv[1:])
+count = width * height
+source = np.frombuffer(raw[:4 * count], dtype=np.uint8).reshape(height, width, 4)
+overlay = np.frombuffer(raw[4 * count:5 * count], dtype=np.uint8).reshape(height, width)
+allowed = np.frombuffer(raw[5 * count:], dtype=np.uint8).reshape(height, width)
+result = unmix_overlay_text(source, overlay, edit_mask=allowed, mode="auto")
+sys.stdout.buffer.write(result["pixels"].tobytes())
+`;
+    const program = prepareGeneralImageProgram(caller)!;
+    const result = execFileSync('python3', ['-I', '-c', program.program, String(width), String(height)], {
+      input: Buffer.concat([source, footprint, allowed]),
+      maxBuffer: source.length + 1024,
+      timeout: 20_000,
+      env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
+    });
+    expect(result.length).toBe(source.length);
+
+    const crop = (pixels: Buffer, x: number, y: number, w: number, h: number) =>
+      Buffer.concat(Array.from({ length: h }, (_, row) => {
+        const offset = ((y + row) * width + x) * 4;
+        return pixels.subarray(offset, offset + w * 4);
+      }));
+    const medianLuma = (pixels: Buffer) => {
+      const luma = Array.from({ length: pixels.length / 4 }, (_, i) =>
+        0.299 * pixels[i * 4]! + 0.587 * pixels[i * 4 + 1]! + 0.114 * pixels[i * 4 + 2]!);
+      return luma.sort((a, b) => a - b)[Math.floor(luma.length / 2)]!;
+    };
+    // These shadow-only samples sit between letters, below the outgoing slot and above the plate.
+    const shadow = (pixels: Buffer) => medianLuma(crop(pixels, 534, 409, 7, 4));
+    const panelLuma = medianLuma(crop(source, 635, 409, 12, 4));
+    expect(panelLuma - shadow(source)).toBeGreaterThan(50);
+    expect(Math.abs(shadow(result) - panelLuma)).toBeLessThan(10);
+    expect(crop(result, 455, 366, 162, 3)).toEqual(crop(source, 455, 366, 162, 3));
+    expect(crop(result, 510, 457, 55, 16)).toEqual(crop(source, 510, 457, 55, 16));
+    const structure = checkOverlayStructure(source, result, width, height, { colour: 'red' }, null);
+    expect(structure.pass).toBe(true);
+    expect(structure.damagedEdges).toBeLessThan(50);
+
+    let outsideChanges = 0;
+    let alphaChanges = 0;
+    let clippedPixels = 0;
+    for (let i = 0; i < footprint.length; i++) {
+      if (!allowed[i] && source.readUInt32LE(i * 4) !== result.readUInt32LE(i * 4)) outsideChanges++;
+      if (result[i * 4 + 3] !== source[i * 4 + 3]) alphaChanges++;
+      if (footprint[i] && !allowed[i]) clippedPixels++;
+    }
+    expect(clippedPixels).toBeGreaterThan(0);
+    expect(outsideChanges).toBe(0);
+    expect(alphaChanges).toBe(0);
+  }, 25_000);
 
   it('rejects a moved seam and altered original plate without any semantic detector', () => {
     const width = 180;

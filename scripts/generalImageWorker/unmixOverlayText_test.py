@@ -119,7 +119,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         unmix = load_helper()
         clean, composited, stroke = make_scene_with_translucent_red()
         res = unmix(composited, stroke)
-        self.assertEqual(res["revision"], "unmix-overlay-text-v4")
+        self.assertEqual(res["revision"], "unmix-overlay-text-v5")
         m = res["measurements"]
         self.assertLessEqual(len(m), 20)
         for k, v in m.items():
