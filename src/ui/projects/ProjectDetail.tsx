@@ -981,7 +981,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
-    } catch (error) {
+    } catch {
       const message = PROJECT_CLEANUP_COPY.deleteFailed;
       throw new Error(message);
     } finally {
@@ -1015,7 +1015,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     setWorking(true);
     try {
       await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
-    } catch (error) {
+    } catch {
       actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       setWorking(false);
@@ -1050,7 +1050,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       } else {
         actions.showToast(choice.message, 'error');
       }
-    } catch (error) {
+    } catch {
       if (request.phase === 'capturing' || (addCurrentRequestRef.current === request && shownProjectIdRef.current === request.projectId)) {
         actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
       }
@@ -1147,7 +1147,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       didOpen = true;
       void touchProjectOpened(requestedProject.id, guarded.ref.id);
       if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-    } catch (error) {
+    } catch {
       const message = PROJECT_DETAIL_COPY.openDocumentFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
@@ -1193,7 +1193,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       documentOpenWorkflow.opened(attempt);
-    } catch (error) {
+    } catch {
       const message = PROJECT_DETAIL_COPY.openVersionFailed;
       if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
@@ -1297,7 +1297,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       downloadBlob(file, file.name);
-    } catch (error) {
+    } catch {
       actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
     } finally {
       setWorking(false);
@@ -1511,7 +1511,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
         }
       }
-    } catch (error) {
+    } catch {
       if (isCurrentIngest(owner)) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
           stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
@@ -1537,7 +1537,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (picked && picked.length > 0 && isCurrentIngest(owner) && !owner.controller.signal.aborted) {
           await runIngest(owner, picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
         }
-      } catch (error) {
+      } catch {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
           const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
             reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;
@@ -1589,7 +1589,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
       }
       await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
-    } catch (error) {
+    } catch {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached }) ?? false;

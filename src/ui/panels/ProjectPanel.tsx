@@ -209,7 +209,7 @@ export function ProjectPanel() {
     if (!removeTarget || documentWorkBusy()) {
       return;
     }
-    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch((error: unknown) => {
+    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch(() => {
       actions?.showToast(PROJECT_DETAIL_COPY.removeDocumentFailed, 'error');
     });
     setRemoveTarget(null);
@@ -241,7 +241,7 @@ export function ProjectPanel() {
     try {
       const ref = await addCurrentDocument({ projectId: owner.project.id, document: owner.document, actions: owner.actions, addDocumentToProject, fidelity });
       if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(`Added “${ref.title}” to ${owner.project.name}.`, 'success');
-    } catch (error) {
+    } catch {
       if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       releaseAddCurrentOwner(owner);
@@ -269,7 +269,7 @@ export function ProjectPanel() {
       } else {
         owner.actions.showToast(choice.message, 'error');
       }
-    } catch (error) {
+    } catch {
       if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(PROJECT_DETAIL_COPY.addDocumentFailed, 'error');
     } finally {
       if (owner.phase !== 'confirming') releaseAddCurrentOwner(owner);
@@ -338,7 +338,7 @@ export function ProjectPanel() {
       }
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, guarded.ref.id);
-    } catch (error) {
+    } catch {
       actions.showToast(PROJECT_DETAIL_COPY.openDocumentFailed, 'error');
     } finally {
       setWorking(false);
