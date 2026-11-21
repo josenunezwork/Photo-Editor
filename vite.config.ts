@@ -801,6 +801,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localSamRaster.ts' },
   // Make These Consistent: sample proof, saved versions, run review and per-photo Keep load when the person opens it.
   { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/project-methods-lazy/' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoBrandRaster.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoPrepSubject.ts' },
+  // Idle prep can start on the grid without downloading the Look dialog.
+  { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepScheduler.ts' },
+  { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepStore.ts' },
+  { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepClassical.ts' },
   // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
@@ -1420,6 +1426,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (catalogueCheckRoot) return `${catalogueCheckRoot}/[name]-[hash].js`;
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
+  if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a

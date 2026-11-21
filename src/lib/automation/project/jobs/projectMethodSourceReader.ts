@@ -21,7 +21,7 @@ export type ProjectMethodReadPermission = (handle: FileSystemFileHandle) => Prom
 
 /** Resolve a linked File in the permission-owning tab. A worker receives only that local File. */
 export async function projectMethodSourceInput(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
-  ensureReadPermission?: ProjectMethodReadPermission): Promise<ProjectMethodSourceInput> {
+  ensureReadPermission?: ProjectMethodReadPermission, openedFile?: File): Promise<ProjectMethodSourceInput> {
   // Older rows can share a ref ID; reading the first match could bind a method to the wrong photo.
   const matches = project.documents.filter(row => row.id === documentRefId);
   if (matches.length !== 1) throw new ProjectMethodSourceError('source-unavailable', matches.length ? 'project-photo-ambiguous' : 'project-photo-missing');
@@ -30,7 +30,7 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
   if (ref.source.kind !== 'handle') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
   const handle = ref.source.handle;
   if (ensureReadPermission && !await ensureReadPermission(handle)) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
-  const file = await handle.getFile().catch((error: unknown) => {
+  const file = openedFile ?? await handle.getFile().catch((error: unknown) => {
     if (error instanceof DOMException && ['NotFoundError', 'NotAllowedError', 'SecurityError'].includes(error.name)) {
       throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: error });
     }
@@ -91,6 +91,6 @@ export async function readProjectMethodPixels(input: ProjectMethodSourceInput, o
 
 /** Reads one project photo on this device through the same decode path as Apply workers. */
 export async function readProjectMethodSource(project: Pick<LibraryProject, 'documents'>, documentRefId: string,
-  options: { readonly ensureReadPermission?: ProjectMethodReadPermission; readonly maxPixels?: number } = {}): Promise<LocalMethodSource> {
-  return readProjectMethodPixels(await projectMethodSourceInput(project, documentRefId, options.ensureReadPermission), options);
+  options: { readonly ensureReadPermission?: ProjectMethodReadPermission; readonly maxPixels?: number; readonly file?: File } = {}): Promise<LocalMethodSource> {
+  return readProjectMethodPixels(await projectMethodSourceInput(project, documentRefId, options.ensureReadPermission, options.file), options);
 }

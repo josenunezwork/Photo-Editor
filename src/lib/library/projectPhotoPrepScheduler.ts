@@ -1,0 +1,236 @@
+import { isAskInputPending, noteAskUserInput, shouldYieldAskSlice } from '@/lib/shell/askIdleScheduler';
+import { loadProjectStrict } from './libraryDb';
+import { subscribeLibraryChanges } from './libraryNotifications';
+import type { ProjectPhotoPrepRequest, ProjectPhotoPrepResponse } from './projectPhotoPrep.worker';
+import {
+  deleteProjectPrep, invalidateProjectPhotoPrep, projectPhotoPrepKey, pruneProjectPhotoPrep, readValidPhotoPrep, readValidPhotoPreps,
+  writeProjectPhotoPrep, type PreparedObjectProbability, type ProjectPhotoPreparation,
+} from './projectPhotoPrepStore';
+import { readCachedProjectThumbnail, writeCachedProjectThumbnail } from './projectThumbnailCache';
+import type { LibraryDocumentRef, LibraryProject } from './types';
+
+const INPUT_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
+const INPUT_COOLDOWN_MS = 300;
+const FALLBACK_SLICE_MS = 48;
+const REQUEST_TIMEOUT_MS = 30_000;
+const MAX_MODEL_PHOTOS = 16;
+
+export interface ProjectPhotoObjectPrepRequest {
+  readonly ref: LibraryDocumentRef;
+  readonly witness: ProjectPhotoPreparation['witness'];
+}
+
+interface ProjectIdlePrepOptions {
+  readonly visiblePhotoIds: () => readonly string[];
+  readonly viewPhoto?: (id: string) => LibraryDocumentRef | undefined;
+  readonly blocked?: boolean;
+  readonly workerFactory?: () => Worker;
+  readonly objectModel?: {
+    readonly cached: () => Promise<boolean>;
+    readonly workerFactory: () => Worker;
+  };
+}
+
+export interface ProjectIdlePrep {
+  setBlocked(blocked: boolean): void;
+  stop(): void;
+}
+
+type Pending = { readonly ref: LibraryDocumentRef; readonly kind: 'photo' | 'model' };
+
+function idleSlice(callback: (deadline?: IdleDeadline) => void): () => void {
+  if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+    const id = requestIdleCallback(callback);
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(callback, FALLBACK_SLICE_MS);
+  return () => clearTimeout(id);
+}
+
+function workerRequest<T>(worker: Worker, request: ProjectPhotoPrepRequest | ProjectPhotoObjectPrepRequest, signal: AbortSignal): Promise<T | null> {
+  return new Promise(resolve => {
+    const finish = (result: T | null) => {
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      signal.removeEventListener('abort', onAbort);
+      clearTimeout(timeout);
+      resolve(result);
+    };
+    const onAbort = () => finish(null);
+    const timeout = setTimeout(onAbort, REQUEST_TIMEOUT_MS);
+    signal.addEventListener('abort', onAbort, { once: true });
+    worker.onmessage = (event: MessageEvent<T | null>) => finish(event.data);
+    worker.onerror = event => { event.preventDefault(); finish(null); };
+    worker.onmessageerror = onAbort;
+    try { worker.postMessage(request); } catch { finish(null); }
+  });
+}
+
+export function startProjectIdlePrep(initial: LibraryProject, options: ProjectIdlePrepOptions): ProjectIdlePrep {
+  let project = initial;
+  let blocked = options.blocked ?? false;
+  let stopped = false;
+  let cancelScheduled: (() => void) | null = null;
+  let running: AbortController | null = null;
+  let worker: Worker | null = null;
+  let workerKind: Pending['kind'] | null = null;
+  let lastInput = -Infinity;
+  let refresh = true;
+  let checkModel = false;
+  let invalidating = Promise.resolve();
+  let pending: Pending[] = [];
+  const eligible = new Set<string>();
+
+  const retireWorker = () => {
+    worker?.terminate();
+    worker = null;
+    workerKind = null;
+  };
+  const cancel = () => {
+    cancelScheduled?.();
+    cancelScheduled = null;
+    running?.abort();
+    retireWorker();
+  };
+  const canRun = () => !stopped && !blocked && document.visibilityState === 'visible';
+
+  const dispatch = async (signal: AbortSignal) => {
+    if (refresh) {
+      await invalidating;
+      signal.throwIfAborted();
+      const current = await loadProjectStrict(project.id);
+      signal.throwIfAborted();
+      if (!current || current.deletedAt !== undefined || current.createdAt !== initial.createdAt) {
+        refresh = false;
+        pending = [];
+        checkModel = false;
+        await deleteProjectPrep(initial.id, initial.createdAt);
+        return;
+      }
+      project = current;
+      await pruneProjectPhotoPrep(project, signal);
+      const visible = new Set(options.visiblePhotoIds());
+      const refs = project.documents.filter(ref => projectPhotoPrepKey(project.id, ref));
+      const ordered = [...refs.filter(ref => visible.has(ref.id)), ...refs.filter(ref => !visible.has(ref.id))];
+      const cached = await readValidPhotoPreps(project, ordered.map(ref => ref.id), { signal });
+      signal.throwIfAborted();
+      eligible.clear();
+      for (const [id, prep] of cached) if (prep.objectModelEligible) eligible.add(id);
+      pending = ordered.filter(ref => !cached.has(ref.id)
+        || (ref.source.kind === 'handle' && !readCachedProjectThumbnail(ref, 320)))
+        .map(ref => ({ ref, kind: 'photo' }));
+      refresh = false;
+      checkModel = Boolean(options.objectModel);
+      return;
+    }
+    if (!pending.length && checkModel) {
+      retireWorker();
+      const cachedModel = eligible.size > 0 && await options.objectModel?.cached();
+      signal.throwIfAborted();
+      checkModel = false;
+      if (cachedModel) pending = project.documents.filter(ref => eligible.has(ref.id))
+        .slice(0, MAX_MODEL_PHOTOS).map(ref => ({ ref, kind: 'model' }));
+      return;
+    }
+
+    const next = pending[0];
+    if (!next) return;
+    const { ref, kind } = next;
+    try {
+      if (kind === 'model') {
+        const preparation = await readValidPhotoPrep(project, ref.id, { brandSummary: true, mattes: true, signal });
+        signal.throwIfAborted();
+        if (!preparation?.mattes || preparation.mattes.probability) return;
+        worker ??= options.objectModel?.workerFactory() ?? null;
+        workerKind = 'model';
+        if (!worker) return;
+        const probability = await workerRequest<PreparedObjectProbability>(worker, { ref, witness: preparation.witness }, signal);
+        if (probability && !signal.aborted) {
+          await writeProjectPhotoPrep(project, ref, { ...preparation, mattes: { ...preparation.mattes, probability } }, signal);
+        }
+        if (!probability && !signal.aborted) retireWorker();
+      } else {
+        const viewPhoto = options.viewPhoto?.(ref.id);
+        const thumbnailRef = viewPhoto && projectPhotoPrepKey(project.id, viewPhoto) === projectPhotoPrepKey(project.id, ref)
+          ? viewPhoto : ref;
+        const thumbnail = ref.source.kind === 'handle' && !readCachedProjectThumbnail(thumbnailRef, 320);
+        worker ??= options.workerFactory?.() ?? new Worker(new URL('./projectPhotoPrep.worker.ts', import.meta.url), { type: 'module' });
+        workerKind = 'photo';
+        const result = await workerRequest<ProjectPhotoPrepResponse>(worker, { ref, thumbnail }, signal);
+        if (result && !signal.aborted) {
+          const saved = await writeProjectPhotoPrep(project, ref, result.preparation, signal);
+          if (saved && !signal.aborted) {
+            if (result.thumbnail) writeCachedProjectThumbnail(thumbnailRef, result.thumbnail.renderedEdge, result.thumbnail.displayUrl);
+            if (result.preparation.objectModelEligible) eligible.add(ref.id);
+          }
+        }
+        if (!result && !signal.aborted) retireWorker();
+      }
+    } finally {
+      // A preempted photo remains queued until it is safe to dispatch again.
+      if (!signal.aborted) pending.shift();
+    }
+  };
+
+  const schedule = () => {
+    if (!canRun() || running || cancelScheduled || (!refresh && !pending.length && !checkModel)) {
+      if (!running && !pending.length && !checkModel) retireWorker();
+      return;
+    }
+    const remaining = lastInput + INPUT_COOLDOWN_MS - performance.now();
+    if (remaining > 0) {
+      const timer = setTimeout(() => { cancelScheduled = null; schedule(); }, remaining);
+      cancelScheduled = () => clearTimeout(timer);
+      return;
+    }
+    cancelScheduled = idleSlice(deadline => {
+      cancelScheduled = null;
+      if (!canRun()) return;
+      const started = performance.now();
+      if (deadline?.timeRemaining() === 0 || isAskInputPending() || shouldYieldAskSlice(started)) {
+        schedule();
+        return;
+      }
+      if (pending.length && workerKind && workerKind !== pending[0]?.kind) retireWorker();
+      const controller = new AbortController();
+      running = controller;
+      void dispatch(controller.signal).catch(() => {
+        if (!controller.signal.aborted) { refresh = false; checkModel = false; }
+      }).finally(() => { running = null; schedule(); });
+    });
+  };
+
+  const onInput = () => {
+    lastInput = performance.now();
+    noteAskUserInput(lastInput);
+    cancel();
+    schedule();
+  };
+  const onVisibility = () => { if (canRun()) schedule(); else cancel(); };
+  const unsubscribe = subscribeLibraryChanges(change => {
+    if (change && (!('projectId' in change) || change.projectId !== initial.id || change.kind === 'looks-changed')) return;
+    refresh = true;
+    cancel();
+    if (change?.kind === 'photo-head-changed') {
+      invalidating = invalidating.then(() => invalidateProjectPhotoPrep(initial.id, initial.createdAt, change.photoId));
+    }
+    schedule();
+  });
+
+  for (const type of INPUT_EVENTS) document.addEventListener(type, onInput, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', onVisibility);
+  schedule();
+  return {
+    setBlocked(value) {
+      if (blocked === value) return;
+      blocked = value;
+      if (value) cancel(); else schedule();
+    },
+    stop() {
+      stopped = true;
+      cancel();
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisibility);
+      for (const type of INPUT_EVENTS) document.removeEventListener(type, onInput, true);
+    },
+  };
+}

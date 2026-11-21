@@ -380,33 +380,40 @@ export async function startProjectMethodRun(projectId: string, total: number,
  */
 export async function projectMethodRunSubmission(project: LibraryProject, version: GeneralImageMethodVersion, proof: MethodSampleProof,
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number) => void,
-  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>, signal?: AbortSignal, workerReadPermission?: ProjectMethodReadPermission): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
+  subjectPolicy?: Pick<ProjectMethodEnqueueRequest, 'browserOnly' | 'offlineOnly' | 'markLearningDocumentIds' | 'provedWithLearnedMarks'>,
+  signal?: AbortSignal, readPrepared?: typeof import('@/lib/library/projectPhotoPrepStore').readValidPhotoPreps,
+  workerReadPermission?: ProjectMethodReadPermission,
+): Promise<{ submission: AutomationJobSubmission; unreadable: readonly string[] }> {
   await requireCurrentProjectLook(version);
   if (refIds.length > MAX_PROJECT_METHOD_TARGETS) throw new Error(PROJECT_METHOD_COPY.invalidSelection);
   const targets: { documentRefId: string; source: MethodSampleWitness }[] = [];
   const unreadable: string[] = [];
+  const prepared = await readPrepared?.(project, refIds, { signal }).catch(() => undefined);
+  signal?.throwIfAborted();
+  const missing = refIds.filter(refId => !prepared?.has(refId));
   let witnesses: readonly (MethodSampleWitness | null)[] | undefined;
-  if (workerReadPermission && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+  if (missing.length && workerReadPermission && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
     const { computeTargetWitnessesParallel } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
-    witnesses = await computeTargetWitnessesParallel(project, refIds, workerReadPermission, onProgress, signal).catch(() => undefined);
+    witnesses = await computeTargetWitnessesParallel(project, missing, workerReadPermission,
+      onProgress && (done => onProgress(refIds.length - missing.length + done)), signal).catch(() => undefined);
     signal?.throwIfAborted();
   }
-  if (witnesses) {
-    for (const [ordinal, refId] of refIds.entries()) {
-      const source = witnesses[ordinal];
-      if (source) targets.push({ documentRefId: refId, source });
-      else unreadable.push(refId);
+  let missingOrdinal = 0;
+  for (const refId of refIds) {
+    signal?.throwIfAborted();
+    const cached = prepared?.get(refId);
+    let witness: MethodSampleWitness | null | undefined = cached?.witness;
+    if (!cached) {
+      if (witnesses) witness = witnesses[missingOrdinal++];
+      else {
+        try { witness = await methodSampleWitness(refId, await readSource(project, refId)); }
+        catch { /* An unreadable photo is reported with the other intake failures. */ }
+        await yieldPixelSlice();
+      }
     }
-  } else {
-    for (const refId of refIds) {
-      signal?.throwIfAborted();
-      try {
-        const witness = await methodSampleWitness(refId, await readSource(project, refId));
-        if (witness) targets.push({ documentRefId: refId, source: witness }); else unreadable.push(refId);
-      } catch { unreadable.push(refId); }
-      onProgress?.(targets.length + unreadable.length);
-      await yieldPixelSlice();
-    }
+    if (witness) targets.push({ documentRefId: refId, source: witness });
+    else unreadable.push(refId);
+    if (!witnesses) onProgress?.(targets.length + unreadable.length);
   }
   signal?.throwIfAborted();
   if (!targets.length) throw new Error(PROJECT_METHOD_COPY.noReadablePhotos);

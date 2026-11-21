@@ -1,10 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import {
   analyzePhotoForBrandMarks,
-  BRAND_MARK_LEARN_MAX_EDGE,
   buildLocalMethodMarkEvidence,
-  createBrandMarkLearner,
-  type BrandMarkRaster,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -12,8 +9,9 @@ import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/m
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { MAX_PROJECT_METHOD_TARGETS } from '@/lib/automation/project/jobs/projectMethodTypes';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
-import { loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
+import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrandRaster';
+import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
+import { assembleBrandMarkSetFromSummaries, summarizePhotoForBrandMarks, type BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import { isValidImportedSnapshotProvenance } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
@@ -23,8 +21,9 @@ import {
 } from './projectMethodFlow';
 
 const CACHE_LIMIT = 4;
-const MAX_LEARN_HANDLE_PIXELS = 64_000_000;
 const learnedMarkCache = new Map<string, BrandMarkSet>();
+
+export { decodeProjectPhotoForBrandMarks };
 
 /** Stable stored-content identity key for one project photo reference (head, revisions, versions, replacement, provenance, and size — never filename or thumbnail). */
 export function documentContentVersionKey(doc: LibraryDocumentRef): string {
@@ -44,11 +43,9 @@ export function photoSetCacheKey(projectId: string, docs: readonly LibraryDocume
   return `${projectId}:${docs.length}:${keys.join('|')}`;
 }
 
-/** Never cache an empty or partly unreadable mark set so newly readable sources can be learned cleanly on the next call. */
+/** Readable photos can prove a set has no shared mark. Unreadable photos cannot. */
 function isCacheableBrandMarkSet(markSet: BrandMarkSet): boolean {
-  return markSet.photos > 0
-    && (markSet.unreadablePhotos ?? 0) === 0
-    && markSet.templates.length > 0;
+  return markSet.photos > 0 && (markSet.unreadablePhotos ?? 0) === 0;
 }
 
 async function resolveCacheKeyWithHandleVersions(
@@ -80,73 +77,6 @@ async function resolveCacheKeyWithHandleVersions(
   return photoSetDigest ? `${photoSetDigest}:${setKey}` : setKey;
 }
 
-async function decodeHandleBitmapToRgba(file: Blob, maxEdge: number): Promise<BrandMarkRaster | null> {
-  if (typeof createImageBitmap !== 'function') return null;
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    return null;
-  }
-  try {
-    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    if (width < 32 || height < 32) return null;
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const imageData = ctx.getImageData(0, 0, width, height);
-      return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
-    }
-    if (typeof document !== 'undefined') {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const imageData = ctx.getImageData(0, 0, width, height);
-      return { width, height, rgba: new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength) };
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    bitmap.close();
-  }
-}
-
-/**
- * Decodes one project photo up to `BRAND_MARK_LEARN_MAX_EDGE` from its fitted snapshot composite or an
- * already-granted file handle. Never uses 256 px thumbnails or data-URL network fetches (blocked by CSP).
- */
-export async function decodeProjectPhotoForBrandMarks(ref: LibraryDocumentRef): Promise<BrandMarkRaster | null> {
-  if (ref.source.kind === 'snapshot') {
-    const fitted = await loadProjectDocumentFittedComposite(ref.source.tileDocumentId, BRAND_MARK_LEARN_MAX_EDGE);
-    if (fitted && fitted.pixels.width >= 32 && fitted.pixels.height >= 32) {
-      const { width, height, data } = fitted.pixels;
-      return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
-    }
-    return null;
-  }
-  if (ref.source.kind === 'handle') {
-    try {
-      const granted = await ref.source.handle.queryPermission?.({ mode: 'read' }) === 'granted';
-      if (!granted) return null;
-      const file = await ref.source.handle.getFile();
-      const probed = await probeImageDimensionsFast(file).catch(() => null);
-      if (probed && probed.width * probed.height > MAX_LEARN_HANDLE_PIXELS) return null;
-      return await decodeHandleBitmapToRgba(file, BRAND_MARK_LEARN_MAX_EDGE);
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
 export function clearLearnedBrandMarkCache(): void {
   learnedMarkCache.clear();
 }
@@ -167,26 +97,33 @@ export async function learnProjectBrandMarks(
     return { templates: [], photos: 0, distinctPhotos: 0 };
   }
   const key = await resolveCacheKeyWithHandleVersions(project.id, docs, photoSetDigest);
+  const cacheKey = `${project.createdAt}:${key}`;
   signal?.throwIfAborted();
-  const existing = learnedMarkCache.get(key);
+  const existing = learnedMarkCache.get(cacheKey);
   if (existing) {
     return existing;
   }
 
-  const learner = createBrandMarkLearner();
+  const prepared = await readValidPhotoPreps(project, docs.map(ref => ref.id), { brandSummary: true, signal });
+  const summaries: BrandMarkPhotoSummary[] = [];
   let unreadablePhotos = 0;
   for (let i = 0; i < docs.length; i++) {
     signal?.throwIfAborted();
     const ref = docs[i]!;
+    const summary = prepared.get(ref.id)?.brandSummary;
+    if (summary) {
+      summaries.push(summary);
+      continue;
+    }
     const fitted = await decodeProjectPhotoForBrandMarks(ref);
     signal?.throwIfAborted();
     if (fitted) {
-      learner.add(fitted);
+      summaries.push(summarizePhotoForBrandMarks(fitted));
     } else if (readSource) {
       const full = await readSource(project, ref.id).catch(() => null);
       signal?.throwIfAborted();
       if (full) {
-        learner.add({ width: full.width, height: full.height, rgba: full.rgba });
+        summaries.push(summarizePhotoForBrandMarks(full));
       } else unreadablePhotos++;
     } else {
       unreadablePhotos++;
@@ -194,7 +131,7 @@ export async function learnProjectBrandMarks(
     if ((i + 1) % 8 === 0) await yieldPixelSlice();
   }
   signal?.throwIfAborted();
-  const finished = learner.finish();
+  const finished = assembleBrandMarkSetFromSummaries(summaries);
   const result: BrandMarkSet = unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
 
   if (isCacheableBrandMarkSet(result)) {
@@ -202,7 +139,7 @@ export async function learnProjectBrandMarks(
       const oldest = learnedMarkCache.keys().next().value;
       if (oldest !== undefined) learnedMarkCache.delete(oldest);
     }
-    learnedMarkCache.set(key, result);
+    learnedMarkCache.set(cacheKey, result);
   }
   return result;
 }

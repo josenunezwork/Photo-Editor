@@ -939,6 +939,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt: Date.now() }), expectedIncarnation);
     if (result.status !== 'changed') return;
     projectDeletionRevision += 1;
+    void import('@/lib/library/projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(id, result.project.createdAt)).catch(() => undefined);
     set(state => ({
       projects: applyProjectMutation(state.projects, id, result, true),
       lastDeletedProjectId: id,

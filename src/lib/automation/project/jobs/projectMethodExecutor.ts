@@ -1,3 +1,4 @@
+import type { PreparedClassicalReader } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import {
   deserializeBrandMarkSet,
@@ -50,6 +51,7 @@ function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
 }
 
 export interface ProjectMethodSubjectEvidenceOptions {
+  readonly readClassical?: PreparedClassicalReader;
   readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
@@ -64,6 +66,8 @@ export interface ProjectMethodExecutionPorts {
     options?: ProjectMethodSubjectEvidenceOptions,
   ) => Promise<LocalMethodSource['evidence']>;
   readonly browserSubjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  readonly projectPhotoPrepReader?: (project: LibraryProject, refId: string, source: LocalMethodSource,
+    witness: MethodSampleWitness, signal?: AbortSignal) => PreparedClassicalReader;
   readonly learnBrandMarks?: (
     project: LibraryProject,
     definition: GeneralImageMethodDefinition,
@@ -447,11 +451,14 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
           else {
             const source = await measureProjectMethodTiming('prepare.source-read', () => ports.readSource(project!, target.documentRefId));
-            prepared = await prepareProjectMethodItem({ source, expected: projectMethodSource(target), definition: version.definition,
-              parameters: proof.parameters, markSet: effectiveMarkSet, assertActive: () => guard.assertActive(), runOptions: capabilityRunOptions,
+            const expected = projectMethodSource(target);
+            const readClassical = ports.projectPhotoPrepReader?.(project!, target.documentRefId, source, expected, guard.signal);
+            const runOptions = readClassical ? { ...capabilityRunOptions, readClassical } : capabilityRunOptions;
+            prepared = await prepareProjectMethodItem({ source, expected, definition: version.definition,
+              parameters: proof.parameters, markSet: effectiveMarkSet, assertActive: () => guard.assertActive(), runOptions,
               ...(subjectEvidence ? {
-                subjectEvidence: (photo: LocalMethodSource) => capabilityRunOptions
-                  ? subjectEvidence(version.definition, photo, guard.signal, capabilityRunOptions)
+                subjectEvidence: (photo: LocalMethodSource) => runOptions
+                  ? subjectEvidence(version.definition, photo, guard.signal, runOptions)
                   : subjectEvidence(version.definition, photo, guard.signal),
               } : {}),
             });
