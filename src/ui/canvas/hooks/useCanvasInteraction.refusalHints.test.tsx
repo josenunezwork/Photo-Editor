@@ -412,7 +412,7 @@ describe('Healing edge feedback', () => {
       applyImageRegion: vi.fn(),
     } satisfies LayerResourceBridge;
     const editor = useEditorStore.getState();
-    editor.setDocument(createBlankDocument(64, 64, 'Healing edge'));
+    editor.setDocument(createBlankDocument(128, 128, 'Healing edge'));
     editor.setActiveTool('heal');
     editor.updateToolOptions({ brushSize: 48, healAutomatic: true, cloneSampleMerged: false, cloneSourceArmed: false });
     useEditorStore.setState({ resourceBridge: bridge, viewport: { zoom: 1, panX: 0, panY: 0 } });
