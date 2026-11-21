@@ -157,7 +157,18 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       await client.propose({ ...turn, role: 'critic', routing: { route: 'critic', reason: 'critic' },
         planAllowed: false, requirements: turn.requirements.map(({ id, text }) => ({ id, text })), previews }, signal.signal);
       expect(child.signalCode).toBe(null);
-      await stop();
+      const stale = await originalFetch(`http://127.0.0.1:${port}/v1/experiment-batch/stop`, {
+        method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskId: turn.taskId, intentEpoch: 0, batchId: 'another-run' }),
+      });
+      expect(stale.status).toBe(409);
+      expect(child.signalCode).toBe(null);
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([stop(), new Promise<never>((_, reject) => {
+          stopTimer = setTimeout(() => reject(new Error('The stopped batch did not confirm process exit.')), 3_000);
+        })]);
+      } finally { clearTimeout(stopTimer); }
       expect(child.signalCode).toBe('SIGTERM');
       expect((await batch).outcomes).toEqual([]);
       expect(seen).toEqual([0]);

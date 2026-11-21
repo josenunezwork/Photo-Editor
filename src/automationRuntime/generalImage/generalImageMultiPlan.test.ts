@@ -277,7 +277,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     },
   );
 
-  it.each(['missed', 'kept', 'different-strategy', 'time', 'allowance', 'person-override'] as const)(
+  it.each(['missed', 'kept', 'different-strategy', 'time', 'allowance', 'turn-limit', 'person-override'] as const)(
     'calibrates continuations against the next reviewed round (%s)', async scenario => {
       const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
       const mask = makeLeftHalfMask(8, 8);
@@ -304,7 +304,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
                 })),
               });
             }
-            const accepted = localAttempts > 1 || scenario === 'person-override';
+            const accepted = localAttempts > 1 && scenario !== 'turn-limit' || scenario === 'person-override';
             const met = accepted ? reqIds : scenario === 'kept' ? reqIds.slice(0, 1) : [];
             return generalImageTestTurn(req, {
               kind: 'critique', verdict: accepted ? 'accept' : 'revise', summary: accepted ? 'Ready.' : 'Still needs correction.',
@@ -313,7 +313,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
           }
           if (++plannerTurns === 1) return generalImageTestTurn(req, { kind: 'plan', requirements: ['Clear the hazy panel.', 'Keep the frame aligned.'], summary: 'Repair the glass.' });
           if (plannerTurns === 2) return generalImageTestTurn(req, twoPlans());
-          const program = scenario === 'different-strategy' && forecasts > 0
+          const program = (scenario === 'different-strategy' || scenario === 'turn-limit') && forecasts > 0
             ? 'panel = np.median(images["source"], axis=0)'
             : `draft = recolor_to_target(images["source"], images["mask"], [${forecasts + 1}, 10, 20])`;
           const action = { kind: 'experiment' as const, program, explanation: 'Improve the panel.' };
@@ -336,7 +336,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         cancel: vi.fn(async () => undefined),
       };
       const controller = makeController(worker, makeCanvas(source, mask), {
-        now: () => time, taskTimeoutMs: 600_000,
+        now: () => time, taskTimeoutMs: 600_000, ...(scenario === 'turn-limit' ? { maxModelCalls: 8 } : {}),
         deliveryPolicy: { gate: () => ({ pass: true, failures: [], measured: [] }) },
       });
       try {
@@ -351,6 +351,11 @@ describe('generalImage multi-plan hard-task controller flow', () => {
           expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
           expect(localAttempts).toBe(1);
           expect(forecasts).toBe(1);
+          expect(controller.getSnapshot().roundTrajectory?.forecasts[0]).toMatchObject({ outcome: 'stopped', personOverrode: true });
+        } else if (scenario === 'turn-limit') {
+          expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: false, modelCalls: 7 });
+          expect(forecastRequests).toHaveLength(2);
+          expect(localAttempts).toBe(2);
         } else if (scenario === 'time' || scenario === 'allowance') {
           expect(controller.getSnapshot(), diagnostics()).toMatchObject({ phase: 'partial', selectedCandidateId: 'candidate-1', canProceed: false });
           expect(forecastRequests).toHaveLength(0);
