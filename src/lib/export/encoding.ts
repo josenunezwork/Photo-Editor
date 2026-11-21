@@ -122,11 +122,11 @@ async function encodeTiffExport(
 }
 
 /**
- * Stamp the density and any authoring metadata into a blob the browser encoder
- * produced. Density is written first so the metadata splice sees the final
+ * Stamp the density and any authoring metadata into the encoded raster.
+ * Density is written first so the metadata splice sees the final
  * container (in particular a JFIF APP0 this may have had to insert).
  */
-async function finalizeBrowserExport(
+async function finalizeRasterExport(
   blob: Blob,
   format: ExportFormat,
   metadata: NormalizedExportMetadata | null,
@@ -177,24 +177,14 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
   const alpha = options.format !== 'jpeg' && !flatten;
-  const scale = 1;
-  const targetWidth = Math.max(1, Math.round(pixels.width * scale));
-  const targetHeight = Math.max(1, Math.round(pixels.height * scale));
-  const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
+  const sourceData = flatten
+    ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
+    : pixels.data;
 
   if (options.format === 'pdf' && flatten) {
-    // The browser JPEG encoder prepares the final scaled, opaque raster once;
-    // the PDF writer embeds those exact returned bytes without re-encoding.
-    // No `resolution` is passed: the PDF page box is the authoritative physical
-    // size, and a JFIF density inside the embedded stream would be ignored.
-    const jpeg = await encodePixelsToBlob(pixels, {
-      flattenAlpha: true,
-      format: 'jpeg',
-      omitColorProfile: true,
-      matte: options.matte,
-      quality,
-      scale,
-    });
+    // The PDF page box owns physical size. Embed the browser's JPEG stream
+    // directly so the standalone JPEG export policy cannot change PDF bytes.
+    const jpeg = await encodeBrowserRaster({ ...pixels, data: sourceData }, 'image/jpeg', quality, false);
 
     if (!(await blobMatchesExportFormat(jpeg, 'jpeg'))) {
       throw new Error('The browser could not encode the PDF image as JPEG.');
@@ -203,18 +193,14 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const { encodePdf } = await import('./pdf');
     const bytes = await encodePdf({
       data: new Uint8Array(await jpeg.arrayBuffer()),
-      height: targetHeight,
+      height: pixels.height,
       kind: 'jpeg',
-      width: targetWidth,
+      width: pixels.width,
     }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
-  const sourceData = flatten
-    ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
-    : pixels.data;
-
-  if ((options.format === 'tiff' || options.format === 'bmp') && !scaling) {
+  if (options.format === 'tiff' || options.format === 'bmp') {
     const writerPixels: PixelBuffer = {
       width: pixels.width,
       height: pixels.height,
@@ -226,7 +212,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
-  if (options.format === 'pdf' && !scaling) {
+  if (options.format === 'pdf') {
     const { encodePdf } = await import('./pdf');
     const bytes = await encodePdf({
       kind: 'rgba',
@@ -239,7 +225,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
   }
 
-  if (options.format === 'png' && !scaling) {
+  if (options.format === 'png') {
     // Same seam as the project writers: a 2D canvas stores premultiplied 8-bit,
     // so round-tripping straight-alpha RGB through one quantizes it by alpha —
     // up to sixteen code values at alpha 8. Nothing is being resampled on this
@@ -247,7 +233,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // alpha-aware resampler before this native-size writer.
     const { encodeRgba8PngFast } = await import('./pngWriter');
 
-    return finalizeBrowserExport(
+    return finalizeRasterExport(
       await encodeRgba8PngFast({ data: sourceData, height: pixels.height, width: pixels.width }),
       options.format,
       metadata,
@@ -255,15 +241,35 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     );
   }
 
+  const raster = { ...pixels, data: sourceData };
+  let encoded: Blob;
+  if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
+    // Browser JPEG quality does not control chroma sampling. The full-chroma
+    // writer preserves colored detail at high quality; lower settings favor size.
+    const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
+    const { data } = encodeJpeg(raster, Math.round(quality * 100));
+    encoded = new Blob([uint8ArrayToArrayBuffer(data)], { type: mimeType });
+  } else {
+    encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
+  }
+  return finalizeRasterExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
+}
+
+async function encodeBrowserRaster(
+  { data, width, height }: PixelBuffer,
+  mimeType: string,
+  quality: number | undefined,
+  alpha: boolean,
+): Promise<Blob> {
   // putImageData consumes the bytes synchronously. A clamped view of an ordinary
   // buffer preserves the same RGBA bytes without allocating another full raster.
-  const imageBytes = sourceData.buffer instanceof ArrayBuffer
-    ? new Uint8ClampedArray(sourceData.buffer, sourceData.byteOffset, sourceData.byteLength)
-    : new Uint8ClampedArray(sourceData);
-  const imageData = new ImageData(imageBytes, pixels.width, pixels.height);
+  const imageBytes = data.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8ClampedArray(data);
+  const imageData = new ImageData(imageBytes, width, height);
 
   if (typeof OffscreenCanvas !== 'undefined') {
-    const source = new OffscreenCanvas(pixels.width, pixels.height);
+    const source = new OffscreenCanvas(width, height);
     const sourceContext = source.getContext('2d', { alpha });
 
     if (!sourceContext) {
@@ -272,14 +278,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
     sourceContext.putImageData(imageData, 0, 0);
 
-    return finalizeBrowserExport(
-      await source.convertToBlob({ type: mimeType, quality }), options.format, metadata, options.resolution, options.omitColorProfile,
-    );
+    return source.convertToBlob({ type: mimeType, quality });
   }
 
   const source = document.createElement('canvas');
-  source.width = pixels.width;
-  source.height = pixels.height;
+  source.width = width;
+  source.height = height;
   const sourceContext = source.getContext('2d', { alpha });
 
   if (!sourceContext) {
@@ -288,7 +292,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
   sourceContext.putImageData(imageData, 0, 0);
 
-  const encoded = await new Promise<Blob>((resolve, reject) => {
+  return new Promise<Blob>((resolve, reject) => {
     source.toBlob(
       (blob) => {
         if (blob) {
@@ -301,7 +305,6 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       quality,
     );
   });
-  return finalizeBrowserExport(encoded, options.format, metadata, options.resolution, options.omitColorProfile);
 }
 
 export async function encodeDeepPixelsToBlob(

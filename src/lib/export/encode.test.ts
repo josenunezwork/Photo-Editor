@@ -250,12 +250,29 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps full chroma resolution for high-quality JPEG exports', async () => {
+    const subsampledFrame = Uint8Array.of(
+      255, 216, 255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 255, 217,
+    );
+    const { convertCalls } = installCanvasMocks(new Uint8ClampedArray(), subsampledFrame);
+    const data = Uint8Array.from({ length: 8 * 8 * 4 }, (_, index) => index % 4 === 3 ? 255 : index % 251);
+    const high = await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.90 });
+    const bytes = new Uint8Array(await high.arrayBuffer());
+    const frame = byteSequenceOffset(bytes, Uint8Array.of(255, 192, 0, 17));
+    expect(frame).toBeGreaterThanOrEqual(0);
+    expect([bytes[frame + 11], bytes[frame + 14], bytes[frame + 17]]).toEqual([0x11, 0x11, 0x11]);
+    expect(convertCalls).toEqual([]);
+
+    await encodePixelsToBlob({ data, width: 8, height: 8 }, { format: 'jpeg', quality: 0.89 });
+    expect(convertCalls).toEqual([{ quality: 0.89, type: 'image/jpeg' }]);
+  });
+
   it('hands an opaque RGBA subarray to ImageData without copying its backing buffer', async () => {
     const { records } = installCanvasMocks(new Uint8ClampedArray());
     const bytes = Uint8Array.from([19, 0, 0, 0, 20, 40, 60, 255, 30, 50, 70, 255, 42]);
     const source = bytes.subarray(4, 12);
 
-    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg' });
+    await encodePixelsToBlob({ data: source, width: 2, height: 1 }, { format: 'jpeg', quality: 0.89 });
 
     const putImageData = vi.mocked(records[0]!.context.putImageData);
     const prepared = putImageData.mock.calls[0]![0].data;
@@ -268,7 +285,7 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     const { records } = installCanvasMocks(new Uint8ClampedArray());
     const source = Uint8Array.from([20, 40, 60, 255, 200, 100, 50, 128, 90, 80, 70, 255]);
 
-    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0] });
+    await encodePixelsToBlob({ data: source, width: 3, height: 1 }, { format: 'jpeg', matte: [0, 0, 0], quality: 0.89 });
 
     const putImageData = vi.mocked(records[0]!.context.putImageData);
     const prepared = putImageData.mock.calls[0]![0].data;
@@ -281,7 +298,7 @@ describe('encodePixelsToBlob JPEG raster preparation', () => {
     await encodePixelsToBlob({
       width: 3, height: 1,
       data: Uint8Array.of(0, 0, 0, 128, 40, 90, 170, 0, 15, 25, 35, 255),
-    }, { format: 'jpeg' });
+    }, { format: 'jpeg', quality: 0.89 });
 
     const prepared = vi.mocked(records[0]!.context.putImageData).mock.calls[0]![0];
     expect([...prepared.data]).toEqual([187, 187, 187, 255, 255, 255, 255, 255, 15, 25, 35, 255]);
