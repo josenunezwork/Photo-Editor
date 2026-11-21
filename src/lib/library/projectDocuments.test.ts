@@ -49,6 +49,8 @@ import {
   saveProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
   saveProjectDocumentSnapshotAtIdV1,
+  prepareProjectDocumentSnapshot,
+  savePreparedProjectDocumentSnapshot,
   discardFreshProjectDocumentSnapshotV1,
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
@@ -954,7 +956,7 @@ describe('project document snapshots', () => {
     }
   });
 
-  it('does not reject a committed project delete when the eager tile-store open fails', async () => {
+  it('does not reject a committed project delete when eager tile deletion fails', async () => {
     const fixture = twoLayerDocument();
     const saved = await saveProjectDocumentSnapshotDetailed({
       document: fixture.document,
@@ -983,21 +985,14 @@ describe('project document snapshots', () => {
     let clock = 100;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
     try {
-      const factory = indexedDB;
-      const originalOpen = factory.open.bind(factory);
-      let failedTileOpen = false;
-      const openSpy = vi.spyOn(factory, 'open').mockImplementation((name, version) => {
-        if (name === PROJECT_SNAPSHOT_TILE_DATABASE && !failedTileOpen) {
-          failedTileOpen = true;
-          throw new Error('forced eager tile-store open failure');
-        }
-        return version === undefined ? originalOpen(name) : originalOpen(name, version);
-      });
+      const deleteSpy = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument')
+        .mockRejectedValueOnce(new Error('forced eager tile deletion failure'));
       try {
         await expect(deleteProjectWithTileIntegrity('project-delete-claim-failure', clock)).resolves
           .toMatchObject({ id: 'project-delete-claim-failure' });
+        expect(deleteSpy).toHaveBeenCalledWith(saved.tileDocumentId);
       } finally {
-        openSpy.mockRestore();
+        deleteSpy.mockRestore();
       }
 
       expect(await loadProject('project-delete-claim-failure')).toBeNull();
@@ -1280,6 +1275,31 @@ describe('preallocated fresh project snapshots', () => {
       readLayerPixels: (layer: ReturnType<typeof createRasterLayer>) => source.sources.get(layer.id) ?? null,
       readMaskPixels: (layer: ReturnType<typeof createRasterLayer>) => source.masks.get(layer.id) ?? null };
   }
+
+  it('publishes detached CAS bytes with the same snapshot resources and deduplicates concurrent preparation', async () => {
+    const { document, composite, sources, masks } = twoLayerDocument();
+    const input = { document, composite, fidelity: 'editable' as const,
+      readLayerPixels: (layer: Document['layers'][number]) => sources.get(layer.id) ?? null,
+      readMaskPixels: (layer: Document['layers'][number]) => masks.get(layer.id) ?? null };
+    const detached = structuredClone(prepareProjectDocumentSnapshot(input, new Set()));
+    const beforeWrite = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+    expect(await beforeWrite.loadDocuments()).toEqual([]);
+    const serial = await saveProjectDocumentSnapshotAtIdV1(input, 'serial');
+    const saveCas = vi.spyOn(IndexedDbTileStore.prototype, 'saveCasDocument');
+    try {
+      const parallel = await savePreparedProjectDocumentSnapshot(detached);
+      expect(parallel.estimatedBytes).toBe(serial.estimatedBytes);
+      expect(saveCas.mock.lastCall?.[1]).toEqual([]);
+      const [expected, actual] = await Promise.all([
+        beforeWrite.loadDocument(serial.tileDocumentId), beforeWrite.loadDocument(parallel.tileDocumentId),
+      ]);
+      expect(actual?.payload).toEqual(expected?.payload);
+      expect(actual?.resourceHashes).toEqual(expected?.resourceHashes);
+      expect(await loadProjectDocumentSnapshot(parallel.tileDocumentId)).toEqual(await loadProjectDocumentSnapshot(serial.tileDocumentId));
+    } finally {
+      saveCas.mockRestore();
+    }
+  });
 
   it('round-trips editable resources under exactly the preallocated ID', async () => {
     const source = input();

@@ -753,6 +753,8 @@ export function tileFingerprint(data: Uint8Array): string {
 }
 
 export interface IndexedDbTileStoreOptions {
+  /** Long-lived readers can reuse an open connection without retaining any transaction. */
+  readonly reuseConnection?: boolean;
   /**
    * IndexedDB database name. Defaults to the shared crash-recovery database
    * (`gimpshop-tile-checkpoints`). Pass a distinct name — e.g.
@@ -775,13 +777,36 @@ export interface IndexedDbTileStoreOptions {
 
 export class IndexedDbTileStore {
   private readonly databaseName: string;
+  private readonly reuseConnection: boolean;
+  private connection?: { factory: IDBFactory; pending: Promise<IDBDatabase> };
 
   constructor(options: IndexedDbTileStoreOptions = {}) {
     this.databaseName = options.databaseName ?? DATABASE_NAME;
+    this.reuseConnection = options.reuseConnection ?? false;
   }
 
   private open(): Promise<IDBDatabase> {
-    return openTileDb(this.databaseName);
+    if (!this.reuseConnection) return openTileDb(this.databaseName);
+    const factory = indexedDB;
+    if (this.connection?.factory === factory) return this.connection.pending;
+    void this.connection?.pending.then(db => db.close(), () => undefined);
+    const pending = openTileDb(this.databaseName).then(db => {
+      const forget = () => {
+        if (this.connection?.pending === pending) this.connection = undefined;
+      };
+      db.addEventListener('versionchange', () => { forget(); db.close(); });
+      db.addEventListener('close', forget);
+      return db;
+    }, error => {
+      if (this.connection?.pending === pending) this.connection = undefined;
+      throw error;
+    });
+    this.connection = { factory, pending };
+    return pending;
+  }
+
+  private release(db: IDBDatabase): void {
+    if (!this.reuseConnection) db.close();
   }
 
   /**
@@ -813,7 +838,7 @@ export class IndexedDbTileStore {
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
     );
     if (options.mode === 'create-only' && previousRecord !== undefined) {
-      db.close();
+      this.release(db);
       throw new Error('The requested tile document identity already exists.');
     }
     const previousResourceIds = previousRecord?.resourceIds ?? [];
@@ -838,7 +863,7 @@ export class IndexedDbTileStore {
           || previous.height !== checkpoint.height
           || previous.tileSize !== checkpoint.tileSize
         ) {
-          db.close();
+          this.release(db);
           throw new Error(`Cannot retain missing or resized tile resource "${checkpoint.layerId}".`);
         }
 
@@ -856,7 +881,7 @@ export class IndexedDbTileStore {
           || previous.height !== checkpoint.height
           || previous.tileSize !== checkpoint.tileSize)
       ) {
-        db.close();
+        this.release(db);
         throw new Error('A resized layer checkpoint must replace the complete tile set.');
       }
 
@@ -952,11 +977,11 @@ export class IndexedDbTileStore {
       } else { write(); }
 
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve();
       };
       transaction.onerror = (event) => {
-        db.close();
+        this.release(db);
         reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to save tile document checkpoint.'));
       };
       transaction.onabort = transaction.onerror;
@@ -975,7 +1000,7 @@ export class IndexedDbTileStore {
     const value = await idbRequest<TileDocumentRecord<Payload> | undefined>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(documentId),
     );
-    db.close();
+    this.release(db);
     return value ?? null;
   }
 
@@ -984,7 +1009,7 @@ export class IndexedDbTileStore {
     const values = await idbRequest<Array<TileDocumentRecord<Payload>>>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).getAll(),
     );
-    db.close();
+    this.release(db);
     return values;
   }
 
@@ -1004,7 +1029,7 @@ export class IndexedDbTileStore {
       try {
         transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readonly');
       } catch (error) {
-        db.close();
+        this.release(db);
         reject(error);
         return;
       }
@@ -1094,7 +1119,7 @@ export class IndexedDbTileStore {
         } catch (error) { refuse(error); }
       };
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         try {
           if (snapshot) {
             for (const { manifest, tiles: captured } of snapshot.resources.values()) {
@@ -1123,7 +1148,7 @@ export class IndexedDbTileStore {
         }
       };
       transaction.onabort = () => {
-        db.close();
+        this.release(db);
         release();
         reject(failure ?? transaction.error ?? new Error('Tile document snapshot transaction aborted.'));
       };
@@ -1161,7 +1186,7 @@ export class IndexedDbTileStore {
       const key = tileStorageKey(documentId, layerId, { column: column ?? 0, row: row ?? 0 });
       return idbRequest<StoredTile | undefined>(store.get(key));
     }));
-    db.close();
+    this.release(db);
 
     const decodedTiles: RasterTile[] = [];
     for (let index = 0; index < tiles.length; index += 1) {
@@ -1249,7 +1274,7 @@ export class IndexedDbTileStore {
           return idbRequest<StoredTile | undefined>(store.get(key));
         }));
       } finally {
-        db.close();
+        this.release(db);
       }
 
       for (let index = 0; index < chunkTiles.length; index += 1) {
@@ -1316,7 +1341,7 @@ export class IndexedDbTileStore {
       );
       return new Set(keys.filter((key): key is string => typeof key === 'string'));
     } finally {
-      db.close();
+      this.release(db);
     }
   }
 
@@ -1338,11 +1363,11 @@ export class IndexedDbTileStore {
         store.put(record, record.contentHash);
       };
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve({ written, byteLength: written ? record.byteLength : 0 });
       };
       transaction.onerror = () => {
-        db.close();
+        this.release(db);
         reject(transaction.error ?? new Error('Unable to store recovery pixel resource.'));
       };
       transaction.onabort = transaction.onerror;
@@ -1427,11 +1452,11 @@ export class IndexedDbTileStore {
       }
 
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve();
       };
       transaction.onerror = () => {
-        db.close();
+        this.release(db);
         reject(admissionError ?? transaction.error ?? new Error('Unable to commit recovery checkpoint.'));
       };
       transaction.onabort = transaction.onerror;
@@ -1468,11 +1493,11 @@ export class IndexedDbTileStore {
       allDocumentsReq.onsuccess = sweep;
       allResourceKeysReq.onsuccess = sweep;
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve({ deletedCount });
       };
       transaction.onerror = () => {
-        db.close();
+        this.release(db);
         reject(transaction.error ?? new Error('Unable to garbage-collect recovery resources.'));
       };
       transaction.onabort = transaction.onerror;
@@ -1493,7 +1518,7 @@ export class IndexedDbTileStore {
       try {
         transaction = db.transaction([DOCUMENT_STORE, RESOURCE_STORE], 'readonly');
       } catch (error) {
-        db.close();
+        this.release(db);
         reject(error);
         return;
       }
@@ -1585,11 +1610,11 @@ export class IndexedDbTileStore {
         }
       };
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve(pendingResult);
       };
       transaction.onabort = () => {
-        db.close();
+        this.release(db);
         reject(failure ?? transaction.error ?? new Error('Recovery resource snapshot transaction aborted.'));
       };
     });
@@ -1649,7 +1674,7 @@ export class IndexedDbTileStore {
       }
       return hashes;
     } finally {
-      db.close();
+      this.release(db);
     }
   }
 
@@ -1668,7 +1693,7 @@ export class IndexedDbTileStore {
       });
       return sizes;
     } finally {
-      db.close();
+      this.release(db);
     }
   }
 
@@ -1681,7 +1706,7 @@ export class IndexedDbTileStore {
         db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).get(casResourceKey(contentHash)),
       );
     } finally {
-      db.close();
+      this.release(db);
     }
     if (!isAdmissibleStoredResourceRecord(stored, contentHash)) {
       return null;
@@ -1741,7 +1766,7 @@ export class IndexedDbTileStore {
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
     );
     if (options.mode === 'create-only' && previousRecord !== undefined) {
-      db.close();
+      this.release(db);
       throw new Error('The requested tile document identity already exists.');
     }
 
@@ -1845,11 +1870,11 @@ export class IndexedDbTileStore {
       }
 
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve();
       };
       transaction.onerror = (event) => {
-        db.close();
+        this.release(db);
         reject(admissionError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to save snapshot document.'));
       };
       transaction.onabort = transaction.onerror;
@@ -1916,11 +1941,11 @@ export class IndexedDbTileStore {
       }
 
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve();
       };
       transaction.onerror = () => {
-        db.close();
+        this.release(db);
         reject(transaction.error ?? new Error('Unable to clear tile checkpoints.'));
       };
       transaction.onabort = transaction.onerror;
@@ -1996,11 +2021,11 @@ export class IndexedDbTileStore {
       casKeys.onsuccess = decide;
       if (resourceKeys) resourceKeys.onsuccess = decide;
       transaction.oncomplete = () => {
-        db.close();
+        this.release(db);
         resolve(matched);
       };
       transaction.onerror = () => {
-        db.close();
+        this.release(db);
         reject(transaction.error ?? new Error('Unable to clear tile checkpoints.'));
       };
       transaction.onabort = transaction.onerror;
@@ -2012,7 +2037,7 @@ export class IndexedDbTileStore {
     const value = await idbRequest<LayerTileCheckpoint | undefined>(
       db.transaction(MANIFEST_STORE, 'readonly').objectStore(MANIFEST_STORE).get(manifestStorageKey(documentId, layerId)),
     );
-    db.close();
+    this.release(db);
     return value ?? null;
   }
 }
