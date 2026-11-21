@@ -19,8 +19,8 @@ export const GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS = Object.freeze({
 });
 
 /** Extracts unique built-in / scientific helper names referenced by a Python program. */
-export function extractGeneralImageHelperNames(program: string | null | undefined): readonly string[] {
-  return extractGeneralImageProgramHelpers(program, GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxHelpersPerEntry);
+export function extractGeneralImageHelperNames(program: string | null | undefined, scope: 'serial' | 'all' = 'serial'): readonly string[] {
+  return extractGeneralImageProgramHelpers(program, GENERAL_IMAGE_ATTEMPT_LEDGER_LIMITS.maxHelpersPerEntry, scope);
 }
 
 /** Formats a compact failure code for a sandbox refusal diagnostic. */

@@ -181,26 +181,34 @@ function twoPlans(): GeneralImageMultiPlanProposal {
 
 describe('generalImage multi-plan hard-task controller flow', () => {
   it.each([
-    ['experiment', 'person'],
-    ['experiment', 'engine'],
-    ['image-edit', 'person'],
-  ] as const)('keeps easy %s requests byte-identical to main (%s area)', async (kind, areaOrigin) => {
+    ['experiment', 'person', false],
+    ['experiment', 'engine', false],
+    ['image-edit', 'person', false],
+    ['experiment', 'person', true],
+  ] as const)('keeps easy %s requests byte-identical to main (%s area, retry: %s)', async (kind, areaOrigin, retry) => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
     const requests: Array<readonly [string, unknown]> = [];
     const pixels = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [20, 40, 120, 255]);
+    let reviews = 0;
     const worker: GeneralImageWorkerPort = {
       status: vi.fn(async () => makeStatus(kind === 'image-edit')),
       propose: vi.fn(async req => {
         requests.push(['turn', req]);
-        if (req.role === 'critic') return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Recolored the locker.', issues: [] });
+        if (req.role === 'critic') {
+          if (retry && ++reviews === 1) {
+            return generalImageTestTurn(req, { kind: 'critique', verdict: 'revise', summary: 'The blue is slightly light.', issues: ['Darken the blue slightly.'] });
+          }
+          return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Recolored the locker.', issues: [] });
+        }
         return generalImageTestTurn(req, kind === 'experiment'
-          ? { kind, program: 'recolor()', explanation: 'Recolor the locker.' }
+          ? { kind, program: retry ? `recolor_to_target(images["source"], images["mask"], ${reviews === 0 ? '[20, 40, 120]' : '[10, 30, 100]'})` : 'recolor()', explanation: 'Recolor the locker.' }
           : { kind, prompt: 'Recolor the locker.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Recolor the locker.' });
       }),
       experiment: vi.fn(async req => {
         requests.push(['experiment', req]);
-        return { kind: 'candidate' as const, pixels, report: { summary: 'Recolored the locker.', measurements: {} } };
+        const result = retry && reviews > 0 ? makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [10, 30, 100, 255]) : pixels;
+        return { kind: 'candidate' as const, pixels: result, report: { summary: 'Recolored the locker.', measurements: {} } };
       }),
       experimentBatch: vi.fn(),
       imageEdit: vi.fn(async req => {
@@ -215,7 +223,7 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     }));
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
     expect(worker.experimentBatch).not.toHaveBeenCalled();
-    expect(requests.map(([path]) => path)).toEqual(['turn', kind, 'turn']);
+    expect(requests.map(([path]) => path)).toEqual(retry ? ['turn', kind, 'turn', 'turn', kind, 'turn'] : ['turn', kind, 'turn']);
     // Captured by replaying this fixture against main's controller at dffcf55d19cfa42912df21dd1ce5bba0cb4b1083.
     const mainDigests = {
       'experiment': [
@@ -228,9 +236,17 @@ describe('generalImage multi-plan hard-task controller flow', () => {
         '0fe99792a6052326592518c7df60c85400408f65848f43777786fdc9d0f6403c',
         '4cbd366b4a30b55a1d4634373dd3c73b040939dae3c35028cc00c8727267d36c',
       ],
+      'experiment-retry': [
+        '6fd2ec764fa59ec9424aa0cca1859b3b2e813399b9d462dbe43a1760264e50a2',
+        'cead9f3bebb10e5728e9dad5b861a72d5d67695efefd3deed3c9e10d40a291e4',
+        '0336ca6cd8c5a9d4a9776c219a07b84425e81b339cf1d026deb6535d655c8a40',
+        '0762c660c396bb01debf914bfade12242abab847a331f3d50ae445ccbc981e34',
+        '87561810b0d2a3a27879a79f1de5f41951ba1bd7655d80291ff2e405cff2438c',
+        'c3b41cc1c6e21d070b7c8ab7688f04eb387b21dcf110951c295cd53820e7f06c',
+      ],
     };
     const wireDigests = requests.map(([, request]) => createHash('sha256').update(JSON.stringify(request)).digest('hex'));
-    expect(wireDigests).toEqual(mainDigests[kind]);
+    expect(wireDigests).toEqual(mainDigests[retry ? 'experiment-retry' : kind]);
     controller.dispose();
   });
 

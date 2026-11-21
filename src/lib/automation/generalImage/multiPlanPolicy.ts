@@ -48,8 +48,10 @@ const COMPOSITE_REALISM_INTENT_RE = /\b(?:through\s+the\s+(?:\w+\s+)?glass|behin
 
 const GLOBAL_DEFECT_TEXT_RE = /\b(?:uniform[- ]haze|milky[- ]glass|across\s+all\s+panes|bank[- ]wide|whole[- ](?:object|subject|bank|image|scene)|global(?:ly)?\s+(?:drift|shift|haze|veil|cast|mismatch)|entire\s+(?:subject|object|locker|cabinet|bank|surface))\b/i;
 
-/** Every shipped and scientific Python helper recognized for attempt ledgers and duplicate-plan checks. */
-const ALL_PYTHON_HELPER_PATTERN = /\b(glass_recess|recolor_to_target|merge_candidate_regions|composite_floor_shadow|unmix_overlay_text|refine_overlay_residue|refine_mask_edges|harmonize_subject_to_scene|add_contact_shadow|defringe_subject_edges|measure_product_frame|fit_product_to_frame|match_border_tone|matte_foreground|inpaint_region|remove_overlay_text|level_flat_panel|feather_mask|gaussian_filter|distance_transform_edt|binary_dilation|binary_erosion)\b/g;
+// Serial planner feedback keeps the original helper vocabulary so retries preserve the same request bytes.
+const SERIAL_PYTHON_HELPER_PATTERN = /\b(unmix_overlay_text|refine_overlay_residue|harmonize_subject_to_scene|add_contact_shadow|defringe_subject_edges|match_border_tone|matte_foreground|inpaint_region|remove_overlay_text|level_flat_panel|feather_mask|gaussian_filter|distance_transform_edt|binary_dilation|binary_erosion)\b/g;
+const BATCH_PYTHON_HELPER_PATTERN = /\b(glass_recess|recolor_to_target|merge_candidate_regions|composite_floor_shadow|refine_mask_edges|measure_product_frame|fit_product_to_frame)\b/g;
+const ALL_PYTHON_HELPER_PATTERN = new RegExp(SERIAL_PYTHON_HELPER_PATTERN.source + '|' + BATCH_PYTHON_HELPER_PATTERN.source, 'g');
 
 const text = (v: unknown, max = 4000, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v);
@@ -177,11 +179,10 @@ export function evaluateHardTaskTrigger(input: HardTaskTriggerInput): HardTaskTr
 }
 
 /** Extracts unique shipped/scientific Python helper names referenced by a program. */
-export function extractGeneralImageProgramHelpers(program: string | null | undefined, max: number = GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch): readonly string[] {
+export function extractGeneralImageProgramHelpers(program: string | null | undefined, max: number = GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch, scope: 'serial' | 'all' = 'all'): readonly string[] {
   if (!program || program.length === 0) return Object.freeze([]);
   const found: string[] = [];
-  for (const match of program.matchAll(ALL_PYTHON_HELPER_PATTERN)) {
-    const name = match[1]!;
+  for (const [name] of program.matchAll(scope === 'serial' ? SERIAL_PYTHON_HELPER_PATTERN : ALL_PYTHON_HELPER_PATTERN)) {
     if (!found.includes(name)) {
       found.push(name);
       if (found.length >= max) break;

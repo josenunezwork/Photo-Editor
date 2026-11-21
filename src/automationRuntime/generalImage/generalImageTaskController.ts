@@ -5351,7 +5351,7 @@ export function createGeneralImageTaskController(
           if (!inBatch()) break;
           const { branch, label, req, target } = entry;
           const claimed = requirementIds(branch.action.requirementIds, view.requirements);
-          const helpers = branch.helpers.length ? branch.helpers : extractGeneralImageHelperNames(req.program);
+          const helpers = branch.helpers.length ? branch.helpers : extractGeneralImageHelperNames(req.program, 'all');
           const meta = { baseLabel: branch.base, helpers, branchLabel: label, branchStrategy: branch.strategy };
           const outcome = outcomes[index];
           if (!outcome) {
