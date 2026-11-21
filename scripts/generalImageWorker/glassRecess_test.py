@@ -194,13 +194,13 @@ class GlassRecessTests(unittest.TestCase):
         self.assertLess(luma(out[y, left - 2]), luma(src[y, left - 2]) - 3)
         self.assertTrue(np.array_equal(out[~mask], src[~mask]))
 
-    def test_contents_preserves_empty_panes_and_has_no_reflection_pattern(self):
+    def test_contents_can_relight_without_adding_a_reflection(self):
         glass_recess, _ = load_helper()
         src, mask, boxes = make_pane_bank(rows=2, cols=3)
         x0, y0, x1, y1 = boxes[0]
         src[y0:y1, x0:x1, :3] = (31, 33, 37)
         no_reflection = glass_recess(src, mask, mode="contents", reflection_strength=0)
-        alternate_seed = glass_recess(src, mask, mode="contents", reflection_strength=1, seed=29)
+        alternate_seed = glass_recess(src, mask, mode="contents", seed=29)
         out = no_reflection["pixels"]
         self.assertTrue(np.array_equal(out, alternate_seed["pixels"]))
         self.assertTrue(np.array_equal(out[y0:y1, x0:x1], src[y0:y1, x0:x1]))
@@ -208,6 +208,31 @@ class GlassRecessTests(unittest.TestCase):
         self.assertFalse(evidence["repeated"])
         self.assertFalse(evidence["uniformHaze"])
         self.assertGreater(no_reflection["measurements"]["panesEdited"], 4)
+
+    def test_contents_reflection_is_faint_and_continuous_across_panes(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=2, cols=4, pw=65, ph=81)
+        src[mask, :3] = (32, 33, 35)
+        reflection = glass_recess(src, mask, mode="contents", reflection_strength=0.2, seed=5)
+        rerun = glass_recess(src, mask, mode="contents", reflection_strength=0.2, seed=5)
+        out = reflection["pixels"]
+        np.testing.assert_array_equal(out, rerun["pixels"])
+        np.testing.assert_array_equal(out[~mask], src[~mask])
+        lift = luma(out) - luma(src)
+        self.assertGreater(lift.max(), 3.0)
+        self.assertLessEqual(lift.max(), 8.0)
+        self.assertEqual(reflection["measurements"]["reflectionStrength"], 0.2)
+        self.assertFalse(measure_pane_streak_repetition(src, out, mask)["repeated"])
+        # Each gap moves only a few levels in the same field, but the centre of
+        # each pane samples a different place on that field.
+        centre_lifts = []
+        for x0, y0, x1, y1 in boxes[:4]:
+            centre_lifts.append(lift[(y0 + y1) // 2, (x0 + x1) // 2])
+        self.assertGreater(max(centre_lifts) - min(centre_lifts), 2.0)
+        for (_, y0, x1, y1), (next_x, _, _, _) in zip(boxes[:3], boxes[1:4]):
+            y = (y0 + y1) // 2
+            self.assertLessEqual(abs(lift[y, x1 - 10] - lift[y, next_x + 10]), 4.0)
+        self.assertLessEqual(abs(np.diff(lift[boxes[0][1] + 40, boxes[0][0] + 10:boxes[0][2] - 10])).max(), 2.0)
 
     def test_contents_leaves_smooth_empty_cubby_with_shelf_unchanged(self):
         glass_recess, _ = load_helper()
@@ -302,7 +327,7 @@ class GlassRecessTests(unittest.TestCase):
         src[10:25, 10:25, 3] = 180
         res = glass_recess(src, mask, light_dir="top-right")
         self.assertEqual(res["revision"], rev)
-        self.assertEqual(rev, "glass-recess-v3")
+        self.assertEqual(rev, "glass-recess-v4")
         out = res["pixels"]
         self.assertEqual(out.shape, src.shape)
         self.assertEqual(out.dtype, np.uint8)

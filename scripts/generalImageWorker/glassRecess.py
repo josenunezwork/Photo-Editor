@@ -4,7 +4,7 @@ import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v3"
+GLASS_RECESS_REVISION = "glass-recess-v4"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -774,7 +774,7 @@ def glass_recess(
     depth_strength=0.78,
     contact_strength=0.72,
     glass_attenuation=0.42,
-    reflection_strength=0.20,
+    reflection_strength=None,
     seed=0,
     min_pane_px=48,
     erode_px=0,
@@ -782,7 +782,10 @@ def glass_recess(
     edit_mask=None,
     mode="legacy",
 ):
-    """Use mode="contents" to relight items and soften their silhouettes without adding glass effects.
+    """Use mode="contents" to relight items and soften their silhouettes.
+
+    Pass reflection_strength to add a faint reflection over the entire pane bank.
+    The default is zero in contents mode and 0.20 in legacy mode.
 
     Returns dict: revision, pixels (uint8 HxWx4, source alpha unchanged, pixels outside
     pane_mask & edit_mask bit-exact), panes (per-pane bbox and luma stats), and
@@ -806,6 +809,8 @@ def glass_recess(
     else:
         allow_cov = _glr_np.ones((h, w), dtype=_glr_np.float32)
     lx, ly = _glr_parse_light_dir(light_dir)
+    if reflection_strength is None:
+        reflection_strength = 0.0 if contents else 0.20
     for name, val in (
         ("depth_strength", depth_strength),
         ("contact_strength", contact_strength),
@@ -818,7 +823,7 @@ def glass_recess(
     depth_strength = float(depth_strength)
     contact_strength = float(contact_strength)
     glass_attenuation = float(glass_attenuation)
-    reflection_strength = 0.0 if contents else float(reflection_strength)
+    reflection_strength = float(reflection_strength)
     seed_i = int(seed)
     min_px = max(1, int(min_pane_px))
     erode_i = int(erode_px)
@@ -913,8 +918,13 @@ def glass_recess(
 
         src_patch = img[sl][..., :3].astype(_glr_np.float32) / 255.0
         dist_indent = None
+        reflection = (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
         if contents:
             work, contact_px = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            if reflection_strength > 0.0:
+                # The same bank plane crosses every pane. Add its faint light
+                # after the cubby shading so the shelf shadow never dims the glass.
+                work += 0.36 * _glr_bank_reflection(*reflection) * (1.0 - work)
             contact_panes += int(contact_px > 0 and contact_strength > 0)
             contact_px_total += contact_px if contact_strength > 0 else 0
         else:
@@ -923,7 +933,7 @@ def glass_recess(
             work, occ_cols, contact_px = _glr_relight_legacy(
                 src_patch, m, dist_orig, dist_edge, dist_indent, lx, ly,
                 depth_strength, contact_strength, glass_attenuation,
-                (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength),
+                reflection,
             )
             contact_panes += int(occ_cols > 0)
             contact_px_total += contact_px

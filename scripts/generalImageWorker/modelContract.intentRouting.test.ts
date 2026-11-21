@@ -141,7 +141,8 @@ describe('intent-split planner and critic guidance', () => {
     expect(glass.turnGuidance).toContain('cropped single cubby');
     expect(glass.turnGuidance).toContain('remove bright matte fringes');
     expect(glass.turnGuidance).toContain('forbid added haze, frost, streaks, sheen, and reflections');
-    expect(glass.turnGuidance).not.toContain('single coherent bank-wide reflection');
+    expect(glass.turnGuidance).toContain('reflection_strength=0.20');
+    expect(glass.turnGuidance).toContain('one faint continuous reflection across the bank');
     expect(glass.turnGuidance).not.toContain('add_contact_shadow across all grounded subjects');
 
     const glassNoToolkit = prepareGeneralImageModelContract({
@@ -240,6 +241,11 @@ describe('intent-split planner and critic guidance', () => {
     expect(requestedEffect.turnGuidance).toContain('Add only the glass effect the person explicitly requested.');
     const forbiddenEffect = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt + ' Do not add a reflection.'));
     expect(forbiddenEffect.turnGuidance).toContain('Preserve the existing clear glass exactly');
+    expect(forbiddenEffect.turnGuidance).toContain('reflection_strength=0)');
+
+    const preserve = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[0]!.prompt + ' Keep the clear glass unchanged.'));
+    expect(preserve.turnGuidance).toContain('reflection_strength=0)');
+    expect(preserve.turnGuidance).not.toContain('one faint continuous reflection');
   });
 
   it('steers overlay-text residue repairs to refine the reviewed candidate with original as the map and states the general rule across intents', () => {
