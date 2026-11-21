@@ -21,7 +21,10 @@ import {
 } from './engineSettings';
 
 const given = process.argv.slice(2);
-if (given.includes('--smoke')) {
+if (given.includes('--bench-dry-run')) {
+  const { runOfflineEvalWorker } = await import('../engine-eval/dryRunWorker');
+  await runOfflineEvalWorker(given);
+} else if (given.includes('--smoke')) {
   try {
     const { runEngineSmoke } = await import('./engineSmoke');
     await runEngineSmoke();

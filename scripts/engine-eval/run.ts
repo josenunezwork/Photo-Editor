@@ -4,6 +4,8 @@ import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import {
@@ -84,6 +86,7 @@ const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
 export const MAX_EVAL_CONCURRENCY = 16;
+const MAX_SHARED_EVAL_TASKS = 128;
 
 /** Allocates distinct loopback ports for managed workers, skipping the default app worker port when running in parallel. */
 export function allocateWorkerPorts(basePort: number, count: number): readonly number[] {
@@ -198,6 +201,8 @@ export interface CliOptions {
   readonly attachUri: string | null;
   readonly port: number;
   readonly concurrency: number;
+  readonly inFlight: number | null;
+  readonly computeSlots: number | null;
   readonly budgetMicros: number;
   readonly budgetLedgerPath: string;
   readonly budgetScope: string | null;
@@ -221,7 +226,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--tasks <tasks.json>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -256,6 +261,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const rawConcurrency = val('--concurrency');
   const concurrency = rawConcurrency === null ? DEFAULT_EVAL_CONCURRENCY : Number(rawConcurrency);
   const attachUri = val('--attach');
+  const dryRun = args.includes('--dry-run');
+  const optionalLimit = (flag: string, maximum: number): number | null => {
+    if (!args.includes(flag)) return null;
+    const limit = Number(val(flag));
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > maximum) throw new Error(`Invalid ${flag} value; integer 1..${maximum} expected.`);
+    return limit;
+  };
+  const inFlight = optionalLimit('--in-flight', MAX_SHARED_EVAL_TASKS);
+  const computeSlots = optionalLimit('--compute-slots', MAX_WORKER_COMPUTE_SLOTS);
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
   const rawBudgetLedger = val('--budget-ledger');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : join(resolvedOutRoot, 'budget-ledger.json');
@@ -287,6 +301,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
   allocateWorkerPorts(port, concurrency);
+  if (inFlight !== null && args.includes('--concurrency')) throw new Error('Choose --in-flight or --concurrency.');
+  if (attachUri !== null && (inFlight !== null || computeSlots !== null || dryRun)) {
+    throw new Error('--in-flight, --compute-slots, and --dry-run require a managed engine.');
+  }
   if (attachUri !== null && concurrency > 1) {
     throw new Error('--concurrency > 1 cannot be combined with --attach; each parallel worker requires its own managed engine.');
   }
@@ -313,12 +331,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     repeats,
     repeatOnly: repeatOnlyRaw.length > 0 ? Object.freeze(repeatOnlyRaw) : null,
     repeatTag,
-    dryRun: args.includes('--dry-run'),
+    dryRun,
     force: args.includes('--force'),
     skipJudge: args.includes('--skip-judge'),
     attachUri,
     port,
     concurrency,
+    inFlight,
+    computeSlots,
     budgetMicros,
     budgetLedgerPath,
     budgetScope,
@@ -355,6 +375,8 @@ async function resolveClaudeExecutableFallback(): Promise<string | null> {
 export function buildManagedEngineArgs(options: {
   readonly port: number;
   readonly dryRun: boolean;
+  readonly maxActiveTasks?: number;
+  readonly computeSlots?: number;
   readonly imageCostMicros: number;
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
@@ -385,6 +407,9 @@ export function buildManagedEngineArgs(options: {
     ...(options.criticExecutable ? ['--critic-executable', options.criticExecutable] : []),
     ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
     ...(options.plannerTurnTimeoutSec ? ['--planner-turn-timeout-sec', String(options.plannerTurnTimeoutSec)] : []),
+    ...(options.maxActiveTasks ? ['--max-active-tasks', String(options.maxActiveTasks)] : []),
+    ...(options.computeSlots ? ['--compute-slots', String(options.computeSlots)] : []),
+    ...(options.dryRun ? ['--bench-dry-run'] : []),
     ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
     ...(options.dryRun ? [] : ['--image-provider', 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
@@ -444,6 +469,8 @@ async function startManagedEngine(options: {
   readonly slotIndex?: number;
   readonly concurrency?: number;
   readonly dryRun: boolean;
+  readonly maxActiveTasks?: number;
+  readonly computeSlots?: number;
   readonly imageCostMicros: number;
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
@@ -462,9 +489,9 @@ async function startManagedEngine(options: {
   const slotIndex = options.slotIndex ?? 0;
   const logPrefix = (options.concurrency ?? 1) > 1 ? `engine:w${String(slotIndex)}` : 'engine';
   const plannerExecutable = options.plannerExecutable
-    ?? (options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
+    ?? (!options.dryRun && options.plannerProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
   const criticExecutable = options.criticExecutable
-    ?? (options.criticProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
+    ?? (!options.dryRun && options.criticProvider === 'claude-cli' ? await resolveClaudeExecutableFallback() : null);
   const args = buildManagedEngineArgs({ ...options, plannerExecutable, criticExecutable });
   // Give every worker its own TMPDIR so helper bundles and CLI/ACP workspaces remain isolated across workers.
   const tempDir = await mkdtemp(join(tmpdir(), `gimpshop-eval-w${String(slotIndex)}-${String(options.port)}-`));
@@ -474,7 +501,9 @@ async function startManagedEngine(options: {
 
   const child: ChildProcess = spawn(spawnCmd, spawnArgs, {
     cwd: process.cwd(),
-    env: { ...process.env, TMPDIR: tempDir },
+    env: options.dryRun
+      ? { PATH: process.env.PATH, TMPDIR: tempDir, VITE_AGENTIC_BUILD: 'true' }
+      : { ...process.env, TMPDIR: tempDir },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -507,7 +536,7 @@ async function startManagedEngine(options: {
         const deadline = Date.now() + 10_000;
         await Promise.race([
           childExited,
-          new Promise<void>(resolveWait => setTimeout(resolveWait, 10_000)),
+          delay(10_000, undefined, { ref: false }),
         ]);
         while (pid !== undefined && isProcessGroupAlive(pid) && Date.now() < deadline) {
           await new Promise<void>(resolveWait => setTimeout(resolveWait, 50));
@@ -516,7 +545,7 @@ async function startManagedEngine(options: {
           signalProcessGroup(child, 'SIGKILL');
           await Promise.race([
             childExited,
-            new Promise<void>(resolveWait => setTimeout(resolveWait, 2_000)),
+            delay(2_000, undefined, { ref: false }),
           ]);
         }
       }
@@ -796,7 +825,7 @@ export function canonicalPairUri(pairUri: string): { readonly canonical: string;
   return { canonical: `http://127.0.0.1:${DEFAULT_WORKER_PORT}#${token}`, port, token };
 }
 
-async function waitForEngineReady(worker: GeneralImageWorkerPort, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
+async function waitForEngineReady(worker: GeneralImageWorkerPort, dryRun: boolean, signal?: AbortSignal): Promise<GeneralImageWorkerStatus> {
   const deadline = Date.now() + 180_000;
   let lastStatus: GeneralImageWorkerStatus | null = null;
   while (Date.now() < deadline) {
@@ -804,6 +833,7 @@ async function waitForEngineReady(worker: GeneralImageWorkerPort, signal?: Abort
     const probeSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
     const status = await worker.status(probeSignal);
     lastStatus = status;
+    if (dryRun && status.runtime === 'ready' && status.providerReady) return status;
     const samReady = (status.regionCapabilities?.length ?? 0) > 0;
     const gateSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000);
     const gate = await worker.deliveryGateStatus?.(gateSignal).catch(() => null);
@@ -856,6 +886,7 @@ async function runSingleTask(input: {
   readonly outRoot: string;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly deliveryGateReady: boolean;
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
@@ -865,6 +896,7 @@ async function runSingleTask(input: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly budgetScope: string | null;
   readonly concurrency?: number;
+  readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
   readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
@@ -981,8 +1013,16 @@ async function runSingleTask(input: {
     return saved;
   };
 
+  const retirements = new Map<string, Promise<void>>();
+  const retireTask = input.retireTask && ((taskId: string) => {
+    const retired = retirements.get(taskId) ?? input.retireTask!(taskId);
+    retirements.set(taskId, retired);
+    return retired;
+  });
   const wrappedWorker = new Proxy(baseWorker, {
     get(target, prop, receiver) {
+      if (prop === 'status') return async () => status;
+      if (prop === 'cancel' && retireTask) return retireTask;
       if (prop === 'propose') {
         return async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request] = callArgs;
@@ -1427,8 +1467,7 @@ async function runSingleTask(input: {
     },
   });
 
-  const gateStatus = await baseWorker.deliveryGateStatus?.(AbortSignal.timeout(15_000)).catch(() => null);
-  const deliveryPolicy = gateStatus?.ready === true
+  const deliveryPolicy = input.deliveryGateReady
     ? { gate: createGeneralImageWorkerDeliveryGate(wrappedWorker), gateVetoesAccept: true, relaxedAccept: true }
     : undefined;
 
@@ -1521,6 +1560,11 @@ async function runSingleTask(input: {
     throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
   }
   const view = controller.getSnapshot();
+  // A completed benchmark run no longer needs its grant. Wait for retirement before dispatching its replacement.
+  if (retireTask && view.taskId) {
+    try { await retireTask(view.taskId); }
+    catch (error) { controller.dispose(); throw error; }
+  }
   if (input.isWorkerAlive && !input.isWorkerAlive() && (runError !== null || view.phase === 'failed')) {
     controller.dispose();
     throw new Error(`Managed worker exited during ${runKey}: ${runError ?? view.terminalReason ?? view.phase}`);
@@ -2010,6 +2054,7 @@ interface PoolWorkerHandle {
   readonly managed: ManagedEngine | null;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly deliveryGateReady: boolean;
 }
 
 async function main(): Promise<void> {
@@ -2022,7 +2067,7 @@ async function main(): Promise<void> {
 
   const budget = await EvalBudgetTracker.open(options.budgetLedgerPath, options.budgetMicros);
   process.stdout.write(
-    `[eval] Loaded ${plannedItems.length} run(s) (concurrency=${String(options.concurrency)}). Mode: ${options.dryRun ? 'DRY-RUN (on-device only)' : 'LIVE PAID'}. Budget: $${(budget.settledMicros() / 1_000_000).toFixed(4)} settled + $${(budget.heldMicros() / 1_000_000).toFixed(4)} held / $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
+    `[eval] Loaded ${plannedItems.length} run(s) (${options.inFlight === null ? `concurrency=${options.concurrency}` : `in-flight=${options.inFlight}, one worker`}). Mode: ${options.dryRun ? 'DRY-RUN (offline fixture provider and runner)' : 'LIVE PAID'}. Budget: $${(budget.settledMicros() / 1_000_000).toFixed(4)} settled + $${(budget.heldMicros() / 1_000_000).toFixed(4)} held / $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
   );
 
   // Check if all planned runs are already completed before starting any worker.
@@ -2064,73 +2109,90 @@ async function main(): Promise<void> {
   process.on('SIGTERM', onSigterm);
 
   const router = createLoopbackPortRouter();
+  const concurrency = options.inFlight ?? options.concurrency;
+  let closeSharedWorker: (() => Promise<void>) | undefined;
 
   try {
     if (pendingTasks.length > 0) {
-      const workerCount = Math.min(options.concurrency, pendingTasks.length);
-      const workerPorts = allocateWorkerPorts(options.port, workerCount);
-      const slotTag = (slot: number): string => (options.concurrency > 1 ? `[w${String(slot)}] ` : '');
+      const workerCount = Math.min(concurrency, pendingTasks.length);
+      const workerPorts = allocateWorkerPorts(options.port, options.inFlight === null ? workerCount : 1);
+      const slotTag = (slot: number): string => concurrency > 1 ? `[${options.inFlight === null ? 'w' : 'task'}${slot}] ` : '';
+
+      const startWorker = async (slot: number, signal: AbortSignal): Promise<PoolWorkerHandle> => {
+        let managed: ManagedEngine | null = null;
+        let rawPairUri = options.attachUri;
+        if (!rawPairUri) {
+          managed = await startManagedEngine({
+            port: workerPorts[slot]!,
+            slotIndex: slot,
+            concurrency: options.concurrency,
+            dryRun: options.dryRun,
+            ...(options.inFlight === null ? {} : { maxActiveTasks: options.inFlight }),
+            ...(options.computeSlots === null ? {} : { computeSlots: options.computeSlots }),
+            imageCostMicros: options.imageCostMicros,
+            plannerProvider: options.plannerProvider,
+            plannerModel: options.plannerModel,
+            plannerExecutable: options.plannerExecutable,
+            criticProvider: options.criticProvider,
+            criticModel: options.criticModel,
+            criticExecutable: options.criticExecutable,
+            modelServiceTier: options.modelServiceTier,
+            plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+            taskTimeoutSec: options.taskTimeoutSec,
+            signal,
+          });
+          activeWorkers.add(managed);
+          rawPairUri = managed.pairUri;
+        }
+        const { canonical, port, token } = canonicalPairUri(rawPairUri);
+        router.register(token, port);
+        try {
+          const baseWorker = createGeneralImageWorkerClient(canonical);
+          process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
+          const status = await waitForEngineReady(baseWorker, options.dryRun, signal);
+          const criticProvider = status.modelRouting.critic.provider ?? status.provider;
+          const criticModel = status.modelRouting.critic.model;
+          const criticSummary = criticProvider !== status.provider || criticModel !== status.model
+            ? ` critic=${criticProvider}/${criticModel}`
+            : '';
+          process.stdout.write(
+            `[eval] ${slotTag(slot)}Engine ready (port ${String(port)}): planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
+          );
+          const gate = options.dryRun ? null : await baseWorker.deliveryGateStatus?.(signal).catch(() => null);
+          return { slot, port, token, managed, baseWorker, status, deliveryGateReady: gate?.ready === true };
+        } catch (error) {
+          router.unregister(token);
+          if (managed) {
+            activeWorkers.delete(managed);
+            await managed.close();
+          }
+          throw error;
+        }
+      };
+      const closeWorker = async (worker: PoolWorkerHandle): Promise<void> => {
+        router.unregister(worker.token);
+        if (worker.managed) {
+          process.stdout.write(`[eval] ${slotTag(worker.slot)}Stopping managed image engine (port ${String(worker.port)})...\n`);
+          await worker.managed.close();
+          activeWorkers.delete(worker.managed);
+        }
+      };
+      const shared = options.inFlight === null ? null : await startWorker(0, runAbort.signal);
+      if (shared) closeSharedWorker = () => closeWorker(shared);
+      let retiring: Promise<void> = Promise.resolve();
+      const retireTask = shared ? (taskId: string) => {
+        const retirement = retiring.then(() => shared.baseWorker.cancel(taskId));
+        retiring = retirement.catch(() => undefined);
+        return retirement;
+      } : undefined;
 
       const queueResult = await runTaskQueue<EvalQueueItem, PoolWorkerHandle, EvalTaskRunRecord>({
         items: pendingTasks,
         concurrency: workerCount,
         signal: runAbort.signal,
-        startWorker: async (slot, signal) => {
-          let managed: ManagedEngine | null = null;
-          let rawPairUri = options.attachUri;
-          if (!rawPairUri) {
-            managed = await startManagedEngine({
-              port: workerPorts[slot]!,
-              slotIndex: slot,
-              concurrency: options.concurrency,
-              dryRun: options.dryRun,
-              imageCostMicros: options.imageCostMicros,
-              plannerProvider: options.plannerProvider,
-              plannerModel: options.plannerModel,
-              plannerExecutable: options.plannerExecutable,
-              criticProvider: options.criticProvider,
-              criticModel: options.criticModel,
-              criticExecutable: options.criticExecutable,
-              modelServiceTier: options.modelServiceTier,
-              plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-              taskTimeoutSec: options.taskTimeoutSec,
-              signal,
-            });
-            activeWorkers.add(managed);
-            rawPairUri = managed.pairUri;
-          }
-          const { canonical, port, token } = canonicalPairUri(rawPairUri);
-          router.register(token, port);
-          try {
-            const baseWorker = createGeneralImageWorkerClient(canonical);
-            process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)}) and SAM 3.1 readiness...\n`);
-            const status = await waitForEngineReady(baseWorker, signal);
-            const criticProvider = status.modelRouting.critic.provider ?? status.provider;
-            const criticModel = status.modelRouting.critic.model;
-            const criticSummary = criticProvider !== status.provider || criticModel !== status.model
-              ? ` critic=${criticProvider}/${criticModel}`
-              : '';
-            process.stdout.write(
-              `[eval] ${slotTag(slot)}Engine ready (port ${String(port)}): planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
-            );
-            return { slot, port, token, managed, baseWorker, status };
-          } catch (error) {
-            router.unregister(token);
-            if (managed) {
-              activeWorkers.delete(managed);
-              await managed.close();
-            }
-            throw error;
-          }
-        },
-        closeWorker: async worker => {
-          router.unregister(worker.token);
-          if (worker.managed) {
-            process.stdout.write(`[eval] ${slotTag(worker.slot)}Stopping managed image engine (port ${String(worker.port)})...\n`);
-            await worker.managed.close();
-            activeWorkers.delete(worker.managed);
-          }
-        },
+        startWorker: shared ? async () => shared : startWorker,
+        closeWorker: shared ? async () => {} : closeWorker,
+        ...(shared ? { maxRetriesOnWorkerFailure: 0 } : {}),
         isWorkerHealthy: worker => (worker.managed ? worker.managed.isAlive() : true),
         onWorkerFailure: failure => {
           const msg = failure.error instanceof Error ? failure.error.message : String(failure.error);
@@ -2141,7 +2203,7 @@ async function main(): Promise<void> {
         beforeItem: async item => {
           if (options.dryRun) return 'continue';
           await budget.refresh();
-          const blocked = options.concurrency === 1
+          const blocked = concurrency === 1
             ? !budget.canReserve(options.imageCostMicros)
             : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
           if (blocked) {
@@ -2162,6 +2224,7 @@ async function main(): Promise<void> {
             outRoot: options.outRoot,
             baseWorker: worker.baseWorker,
             status: worker.status,
+            deliveryGateReady: worker.deliveryGateReady,
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,
@@ -2170,7 +2233,8 @@ async function main(): Promise<void> {
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             modelServiceTier: options.modelServiceTier,
             budgetScope: options.budgetScope,
-            concurrency: options.concurrency,
+            concurrency,
+            retireTask,
             signal,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
             registerController: ctrl => {
@@ -2232,6 +2296,7 @@ async function main(): Promise<void> {
     if (signalClosePromise) {
       await signalClosePromise;
     }
+    try { await closeSharedWorker?.(); } catch { process.exitCode = 1; }
     if (activeWorkers.size > 0) {
       await Promise.allSettled([...activeWorkers].map(worker => worker.close()));
       activeWorkers.clear();
