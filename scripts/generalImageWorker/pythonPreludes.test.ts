@@ -171,10 +171,10 @@ describe('host-shipped Python helper preludes', () => {
     expect(recolorSource).toContain('keep_details=True, grow_px=4,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True, protect_hardware=True):');
     const unmixSource = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
     expect(unmixSource).toContain(`UNMIX_OVERLAY_TEXT_REVISION = "${GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION}"`);
-    expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v5');
+    expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v6');
     expect(unmixSource).toContain('def unmix_overlay_text(');
     expect(unmixSource).toContain(`REFINE_OVERLAY_RESIDUE_REVISION = "${GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION}"`);
-    expect(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION).toBe('refine-overlay-residue-v3');
+    expect(GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION).toBe('refine-overlay-residue-v4');
     expect(unmixSource).toContain('def refine_overlay_residue(');
     const refineResidueOnly = prepareGeneralImageProgram('def edit(images, context):\n    return refine_overlay_residue(images["previous-candidate"], images["source"], images["mask"][..., 3] > 0)\n')!;
     expect(refineResidueOnly.lineOffset).toBe(1);

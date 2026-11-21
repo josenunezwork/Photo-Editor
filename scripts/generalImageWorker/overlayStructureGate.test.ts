@@ -6,9 +6,45 @@ import { checkOverlayStructure, evaluateOverlayStructure } from '@/lib/automatio
 import { overlayStrokeFootprint } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { prepareGeneralImageProgram } from './pythonPreludes';
 
+const readPhoto = (task: string, name: string) =>
+  PNG.sync.read(readFileSync(new URL(`./__fixtures__/overlay-structure/${task}/${name}.png`, import.meta.url)));
+
+function recoverMailbox(photo: PNG, footprint: Buffer, allowed = footprint): Buffer {
+  const caller = `
+import sys
+raw = sys.stdin.buffer.read()
+width, height = map(int, sys.argv[1:])
+count = width * height
+source = np.frombuffer(raw[:4 * count], dtype=np.uint8).reshape(height, width, 4)
+overlay = np.frombuffer(raw[4 * count:5 * count], dtype=np.uint8).reshape(height, width)
+allowed = np.frombuffer(raw[5 * count:], dtype=np.uint8).reshape(height, width)
+result = unmix_overlay_text(source, overlay, edit_mask=allowed, mode="auto")
+sys.stdout.buffer.write(result["pixels"].tobytes())
+`;
+  const program = prepareGeneralImageProgram(caller)!;
+  return execFileSync('python3', ['-I', '-c', program.program, String(photo.width), String(photo.height)], {
+    input: Buffer.concat([photo.data, footprint, allowed]),
+    maxBuffer: photo.data.length + 1024,
+    timeout: 20_000,
+    env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
+  });
+}
+
+function expectPixelLocks(source: Buffer, candidate: Buffer, allowed: Uint8Array): void {
+  expect(candidate.length).toBe(source.length);
+  let outsideChanges = 0;
+  let alphaChanges = 0;
+  for (let i = 0; i < allowed.length; i++) {
+    if (!allowed[i] && source.readUInt32LE(i * 4) !== candidate.readUInt32LE(i * 4)) outsideChanges++;
+    if (candidate[i * 4 + 3] !== source[i * 4 + 3]) alphaChanges++;
+  }
+  expect(outsideChanges).toBe(0);
+  expect(alphaChanges).toBe(0);
+}
+
 describe('overlay structure delivery check', () => {
   it.each(['T3-mailbox-text-02', 'T4-mailbox-text-04', 'T5-mailbox-text-39'])('preserves the observed pass and rejects the redraw on %s', task => {
-    const read = (name: string) => PNG.sync.read(readFileSync(new URL(`./__fixtures__/overlay-structure/${task}/${name}.png`, import.meta.url)));
+    const read = (name: string) => readPhoto(task, name);
     const { data: source, width, height } = read('source');
     const check = (name: string) => checkOverlayStructure(source, read(name).data, width, height, { colour: 'red' }, null);
     expect(check('gemini-pass').pass).toBe(true);
@@ -25,30 +61,12 @@ describe('overlay structure delivery check', () => {
   });
 
   it('recovers the offset shadow in Mailbox 02 while preserving its slot, plate and edit boundary', () => {
-    const path = new URL('./__fixtures__/overlay-structure/T3-mailbox-text-02/source.png', import.meta.url);
-    const { data: source, width, height } = PNG.sync.read(readFileSync(path));
-    const footprint = overlayStrokeFootprint(source, width, height, 'red')!.alpha;
+    const photo = readPhoto('T3-mailbox-text-02', 'source');
+    const { data: source, width, height } = photo;
+    const footprint = Buffer.from(overlayStrokeFootprint(source, width, height, 'red')!.alpha);
     const allowed = Buffer.from(footprint);
     for (let y = 285; y < 290; y++) allowed.fill(0, y * width + 490, y * width + 495);
-    const caller = `
-import sys
-raw = sys.stdin.buffer.read()
-width, height = map(int, sys.argv[1:])
-count = width * height
-source = np.frombuffer(raw[:4 * count], dtype=np.uint8).reshape(height, width, 4)
-overlay = np.frombuffer(raw[4 * count:5 * count], dtype=np.uint8).reshape(height, width)
-allowed = np.frombuffer(raw[5 * count:], dtype=np.uint8).reshape(height, width)
-result = unmix_overlay_text(source, overlay, edit_mask=allowed, mode="auto")
-sys.stdout.buffer.write(result["pixels"].tobytes())
-`;
-    const program = prepareGeneralImageProgram(caller)!;
-    const result = execFileSync('python3', ['-I', '-c', program.program, String(width), String(height)], {
-      input: Buffer.concat([source, footprint, allowed]),
-      maxBuffer: source.length + 1024,
-      timeout: 20_000,
-      env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' },
-    });
-    expect(result.length).toBe(source.length);
+    const result = recoverMailbox(photo, footprint, allowed);
 
     const crop = (pixels: Buffer, x: number, y: number, w: number, h: number) =>
       Buffer.concat(Array.from({ length: h }, (_, row) => {
@@ -71,17 +89,41 @@ sys.stdout.buffer.write(result["pixels"].tobytes())
     expect(structure.pass).toBe(true);
     expect(structure.damagedEdges).toBeLessThan(50);
 
-    let outsideChanges = 0;
-    let alphaChanges = 0;
-    let clippedPixels = 0;
-    for (let i = 0; i < footprint.length; i++) {
-      if (!allowed[i] && source.readUInt32LE(i * 4) !== result.readUInt32LE(i * 4)) outsideChanges++;
-      if (result[i * 4 + 3] !== source[i * 4 + 3]) alphaChanges++;
-      if (footprint[i] && !allowed[i]) clippedPixels++;
+    expect(footprint.some((value, i) => value > 0 && allowed[i] === 0)).toBe(true);
+    expectPixelLocks(source, result, allowed);
+  }, 25_000);
+
+  // The structure count treats a few neutral JPEG spikes in the white backdrop as edges.
+  it.each([
+    { task: 'T3-mailbox-text-02', crop: [448, 407, 503, 446], spikeThreshold: 12, maxSpikes: 220, maxDamagedEdges: 19, white: [[298, 566], [305, 580]] },
+    { task: 'T4-mailbox-text-04', crop: [525, 369, 605, 395], spikeThreshold: 6, maxSpikes: 310, maxDamagedEdges: 37, white: [[708, 336]] },
+    { task: 'T5-mailbox-text-39', crop: [667, 342, 733, 369], spikeThreshold: 12, maxSpikes: 75, maxDamagedEdges: 120, white: [[842, 270], [808, 319]] },
+  ] as const)('cleans the slot, seam or rivet surround and white margin on $task', ({ task, crop, spikeThreshold, maxSpikes, maxDamagedEdges, white }) => {
+    const photo = readPhoto(task, 'source');
+    const { data: source, width, height } = photo;
+    const footprint = Buffer.from(overlayStrokeFootprint(source, width, height, 'red')!.alpha);
+    const candidate = recoverMailbox(photo, footprint);
+    const luma = (i: number) => (299 * candidate[i * 4]! + 587 * candidate[i * 4 + 1]! + 114 * candidate[i * 4 + 2]!) / 1000;
+    const [left, top, right, bottom] = crop;
+    let spikes = 0;
+    for (let y = top + 1; y < bottom - 1; y++) {
+      for (let x = left + 1; x < right - 1; x++) {
+        const i = y * width + x;
+        const neighbours = [luma(i - 1), luma(i + 1), luma(i - width), luma(i + width)].sort((a, b) => a - b);
+        const median = (neighbours[1]! + neighbours[2]!) / 2;
+        if (footprint[i] && Math.abs(luma(i) - median) > spikeThreshold) spikes++;
+      }
     }
-    expect(clippedPixels).toBeGreaterThan(0);
-    expect(outsideChanges).toBe(0);
-    expect(alphaChanges).toBe(0);
+    expect(spikes).toBeLessThanOrEqual(maxSpikes);
+    for (const [x, y] of white) {
+      const i = y * width + x;
+      expect(footprint[i]).toBeGreaterThan(0);
+      expect(candidate.readUInt32LE(i * 4)).toBe(0xffffffff);
+    }
+    const structure = checkOverlayStructure(source, candidate, width, height, { colour: 'red' }, null);
+    expect(structure.pass).toBe(true);
+    expect(structure.damagedEdges).toBeLessThanOrEqual(maxDamagedEdges);
+    expectPixelLocks(source, candidate, footprint);
   }, 25_000);
 
   it('rejects a moved seam and altered original plate without any semantic detector', () => {
