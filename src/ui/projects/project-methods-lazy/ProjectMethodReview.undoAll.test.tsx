@@ -21,7 +21,9 @@ vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabas
   readMethodCandidate: async () => ({ candidate: {}, receipt: {} }),
 } }));
 // The real Undo All loop runs; only the per-photo Undo beneath it is replaced.
-vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: keep, undoProjectMethodResult: undo,
+vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>(),
+  keepProjectMethodResults: keep, undoProjectMethodResult: undo,
   createProjectMethodUndo: (id: string, given: unknown) => (ordinal: number) => undo(id, ordinal, given),
   reconcileProjectMethodKeep: vi.fn(), reconcileProjectMethodUndo: vi.fn() }));
 vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports, withBulkProjectMethodKeepPorts: (_: unknown, run: (given: unknown) => unknown) => run(ports), projectMethodRekeepCardState: ports.rekeepCardState }));
@@ -95,7 +97,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(keep).not.toHaveBeenCalled();
 });
 
-it('moves an acknowledged Undo to Undone while the next photo is still working without rereading the ledger', async () => {
+it('shows Undo progress before settlement and moves rows to Undone after the batch without rereading the ledger mid-run', async () => {
   let finish!: () => void;
   undo.mockImplementation(async (_jobId: string, ordinal: number) => {
     if (ordinal === 1) await new Promise<void>(resolve => { finish = resolve; });
@@ -107,13 +109,15 @@ it('moves an acknowledged Undo to Undone while the next photo is still working w
   await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
   try {
     await waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
-    expect(document.querySelector('[data-project-method-result="a"]')?.getAttribute('data-project-method-result-state')).toBe('undone');
-    expect(footer.getByText(COPY.keptCount(3, 4))).toBeTruthy();
+    expect(footer.getByText(COPY.undoAllProgress(1, 4))).toBeTruthy();
+    expect(document.querySelector('[data-project-method-result="a"]')?.getAttribute('data-project-method-result-state')).toBe('kept');
+    expect(footer.getByText(COPY.keptCount(4, 4))).toBeTruthy();
     expect(readItems).toHaveBeenCalledTimes(reads);
   } finally {
     await act(async () => { finish(); });
   }
   await screen.findByText(COPY.undoAllSummary(4, 0));
+  expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(readItems).toHaveBeenCalledTimes(reads + 1);
 });
 
