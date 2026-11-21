@@ -111,6 +111,9 @@ function createRealSessionHarness(options: {
   const captures = new Set<object>();
 
   const currentBase = () => layerStore.get('base')!;
+  const uploadPixels = (id: string, w: number, h: number, data: Uint8Array) => {
+    layerStore.set(id, { width: w, height: h, data: new Uint8Array(data) });
+  };
 
   const renderer = {
     resources: { getMask: () => null },
@@ -129,9 +132,10 @@ function createRealSessionHarness(options: {
       if (!entry) return null;
       return { width: entry.width, height: entry.height, data: new Uint8Array(entry.data) };
     },
+    uploadPixelsToLayer: vi.fn(uploadPixels),
     installLayerPixelsChecked: vi.fn((layer: { id: string }, w: number, h: number, data: Uint8Array) => {
       if (data.length !== w * h * 4) return false;
-      layerStore.set(layer.id, { width: w, height: h, data: new Uint8Array(data) });
+      uploadPixels(layer.id, w, h, data);
       return true;
     }),
     disposeLayerResource: vi.fn((layerId: string) => {
