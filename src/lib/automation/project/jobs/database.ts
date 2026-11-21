@@ -67,7 +67,8 @@ import {
 // ── 1. Schema and Public Contracts ────────────────────────────────────────────
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
-export const AUTOMATION_JOBS_DB_VERSION = 6;
+// Older clients reject the added batch summary field and do not update detached candidate counters.
+export const AUTOMATION_JOBS_DB_VERSION = 7;
 export const AUTOMATION_METHOD_CANDIDATES_STORE = 'methodCandidates';
 export const AUTOMATION_METHOD_PUBLICATIONS_STORE = 'methodPublications';
 export const AUTOMATION_JOBS_STORE = 'jobs';

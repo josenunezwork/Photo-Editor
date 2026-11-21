@@ -831,7 +831,7 @@ describe('AutomationJobsDatabase', () => {
     expect(decodeAutomationJobRecord(late.job)).toEqual(late.job);
   });
 
-  it('creates the v6 jobs schema with detached method and inert series stores with required indexes', async () => {
+  it('creates the jobs schema with the required detached method and inert series indexes', async () => {
     await database.list();
     const db = await openRaw(factory, name);
     expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
@@ -1151,7 +1151,7 @@ describe('AutomationJobsDatabase', () => {
     upgraded.close();
   });
 
-  it('upgrades all v4 stores byte-for-byte and opens v6 sidecars with legacy readers', async () => {
+  it('upgrades all v4 stores byte-for-byte and opens the additive sidecars', async () => {
     const originals = [
       [AUTOMATION_JOBS_STORE, { id: 'legacy', dedupeKey: 'legacy', status: 'interrupted' }],
       [AUTOMATION_JOB_EVENTS_STORE, { jobId: 'legacy', sequence: 1, payload: { type: 'info', message: 'Retained.' } }],
@@ -1196,6 +1196,26 @@ describe('AutomationJobsDatabase', () => {
     await expect(openRaw(factory, name, 4)).rejects.toMatchObject({ name: 'VersionError' });
     const compatibleRollback = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory });
     expect(await compatibleRollback.inspectSeriesDraftStorageV1()).toMatchObject({ records: 0, influenceEnabled: false });
+  });
+
+  it('keeps a v6 ledger intact and prevents a stale v6 writer from changing it after upgrade', async () => {
+    const older = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory,
+      openDatabase: databaseName => factory.open(databaseName, 6) });
+    await older.submit(submission('before-counter-upgrade'));
+    const before = await older.load('job-before-counter-upgrade');
+    expect(before.job?.status).toBe('queued');
+    const oldConnection = await openRaw(factory, name, 6);
+    let requestedVersion: number | null = null;
+    oldConnection.onversionchange = event => {
+      requestedVersion = event.newVersion;
+      oldConnection.close();
+    };
+    try {
+      expect(await database.load('job-before-counter-upgrade')).toEqual(before);
+      expect(requestedVersion).toBe(AUTOMATION_JOBS_DB_VERSION);
+      await expect(older.requestControl('job-before-counter-upgrade', 'cancel', 'stale-tab')).rejects.toMatchObject({ name: 'VersionError' });
+      expect(await database.load('job-before-counter-upgrade')).toEqual(before);
+    } finally { oldConnection.close(); }
   });
 
   it('keeps sidecar payloads out of job listing, claiming, and recovery', async () => {
