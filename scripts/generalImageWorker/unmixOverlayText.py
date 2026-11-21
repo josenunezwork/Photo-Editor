@@ -1851,6 +1851,18 @@ def refine_overlay_residue(
                 res_field = np.where(res_sur_den > np.float32(1e-3), res_sur_num / np.maximum(res_sur_den, np.float32(1e-3)), np.float32(0.0)).astype(np.float32)
                 res_h = _ror_harmonic_fill(res_field, sur_inlier_mask, valid_m, n_iter)
                 S[..., ch] = np.clip(plane + np.clip(res_h, np.float32(-25.0), np.float32(25.0)), np.float32(0.0), np.float32(255.0))
+            if shadow_footprint is not None:
+                # With shadow-covered samples excluded, a narrow clean strip can fit luma well but
+                # extrapolate each RGB channel differently. Bound its chroma by the clean strip.
+                donors = rgb_s[sur_inlier_mask]
+                donor_chroma = donors - _uot_luma(donors)[:, None]
+                lo, hi = np.percentile(donor_chroma, [2, 98], axis=0).astype(np.float32)
+                expected_luma = _uot_luma(S)
+                expected_chroma = S - expected_luma[..., None]
+                unsupported_chroma = inp & np.any((expected_chroma < lo - 4) | (expected_chroma > hi + 4), axis=-1)
+                chroma = np.clip(expected_chroma[unsupported_chroma], lo - 4, hi + 4)
+                S[unsupported_chroma] = np.clip(expected_luma[unsupported_chroma, None] + chroma - _uot_luma(chroma)[:, None], 0, 255)
+                del donors, donor_chroma, lo, hi, expected_luma, expected_chroma, unsupported_chroma, chroma
         else:
             # Multi-tone or shaded component: interpolate purely locally from clean surround with zero cross-panel plane bias.
             sur_f = sur.astype(np.float32)
