@@ -9,7 +9,8 @@ import { GENERAL_IMAGE_CURRENT_REGION_INPUT_PURPOSE } from '@/lib/automation/gen
 import { GENERAL_IMAGE_BATCH_REVIEW_SCHEMA } from '@/lib/automation/generalImage/multiPlanTypes';
 import { GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_PURPOSE } from '@/lib/automation/generalImage/localRepairInputTypes';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageWorkingAcceptedReview, type GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentBatchResult, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult } from '@/lib/automation/generalImage/types';
+import type { GeneralImageWorkingAcceptedReview, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 
 import { decodeBatchSubjectExclusions } from '@/lib/automation/generalImage/multiPlanPolicy';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, packGeneralImageExperimentBatchRequest } from '@/lib/automation/generalImage/protocol';
@@ -22,7 +23,7 @@ function makePixels(width: number, height: number, fill: readonly [number, numbe
     bytes[i + 2] = fill[2];
     bytes[i + 3] = fill[3];
   }
-  return encodeGeneralImagePixels(width, height, bytes);
+  return encodeGeneralImagePixels(width, height, bytes)!;
 }
 
 function makeLeftHalfMask(width: number, height: number) {
@@ -33,7 +34,7 @@ function makeLeftHalfMask(width: number, height: number) {
       bytes[off + 3] = x < width / 2 ? 255 : 0;
     }
   }
-  return encodeGeneralImagePixels(width, height, bytes);
+  return encodeGeneralImagePixels(width, height, bytes)!;
 }
 
 const ORIGIN = 'http://127.0.0.1:38489';
@@ -1261,7 +1262,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
           bytes[off + 3] = c[3]!;
         }
       }
-      return encodeGeneralImagePixels(4, 4, bytes);
+      return encodeGeneralImagePixels(4, 4, bytes)!;
     };
     const pyPixels = makeMasked([180, 40, 40, 255]);
     const paidPixels = makeMasked([40, 180, 40, 255]);
