@@ -937,10 +937,11 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
       const reflection = mode === 'through-glass'
         ? ' It applies one faint reflection field across the entire pane bank. Keep that field continuous when refining the mask.'
         : ' It preserves the existing glass appearance.';
+      const emptyPanes = ' Check the source first and keep empty panes empty. Preserve any contents that are visible and leave unidentifiable details as they appear in the source.';
       const local = hasToolkit
         ? ` Run glass_recess FIRST on device. Segment the full bank of window interiors as separate pane components in one union. Verify the overlay at native resolution. Refine cropped items and subtract any steel, keypad, nameplate or person still in the mask within original permission. Keep the frame, keypad, nameplate and people outside the mask. Set targetRegionId to the verified pane union so images["mask"] is the effective pane support. Call glass_recess(src, images["mask"][..., 3], mode="${mode}", light_dir="top", reflection_strength=${mode === 'contents' ? '0' : '0.20'}) once on the union. Use that mode explicitly in every local branch. It relights the items, softens their hard edges and places contact shadows where their bases reach each shelf.${reflection}${referenceFit} If the first attempt fails, make a second distinct on-device attempt from the original with the reviewed mask, edge or lighting correction.`
         : ' If the qualified local helper is unavailable, use another admitted on-device experiment or finish with the limitation stated.';
-      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. Instructions for that paid fallback follow. ${glassImageEditGuidance}`;
+      return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${emptyPanes}${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. Instructions for that paid fallback follow. ${glassImageEditGuidance}`;
     }
     case 'composite-grounding':
       if (hasToolkit && multiPlan) return COMPOSITE_MULTI_PLAN_GUIDANCE;

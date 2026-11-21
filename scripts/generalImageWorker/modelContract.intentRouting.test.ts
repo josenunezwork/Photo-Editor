@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { generalImageRegionChainCapacity } from '@/lib/automation/generalImage/protocol';
+import { generalImageGlassEffectRequested } from '@/lib/automation/generalImage/glassContentsIntent';
 import { buildSeeThroughGlassImageEditPromptGuidance, classifyGeneralImageTaskIntent, prepareGeneralImageModelContract, type GeneralImageTaskIntent } from './modelContract';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -159,6 +160,21 @@ describe('intent-split planner and critic guidance', () => {
     expect(upscale.turnGuidance).toContain('Intent: upscale and sharpen detail.');
     expect(upscale.turnGuidance).toContain('Explicitly preserve relevant internal landmarks and structure');
     expect(general.turnGuidance).toContain('explicitly preserve relevant internal landmarks and structure');
+  });
+
+  it('reads glass on a locker bank as a pane edit with the explicitly requested subtle reflections', () => {
+    const prompt = 'Make the glass on this locker bank look realistic, with subtle reflections and the contents still clearly visible';
+    expect(classifyGeneralImageTaskIntent(prompt)).toBe('composite-realism');
+    expect(generalImageGlassEffectRequested(prompt)).toBe(true);
+    expect(generalImageGlassEffectRequested('Make the glass look realistic, with no reflections.')).toBe(false);
+    const { turnGuidance } = prepareGeneralImageModelContract(makePlannerRequest(prompt));
+    expect(turnGuidance).toContain('glass_recess FIRST on device');
+    expect(turnGuidance).toContain('mode="through-glass"');
+    expect(turnGuidance).toContain('keep empty panes empty');
+    expect(prepareGeneralImageModelContract(makePlannerRequest(prompt, {
+      userDirections: ['Keep the glass unchanged, without adding reflections.'],
+    })).turnGuidance).toContain('mode="contents"');
+    expect(classifyGeneralImageTaskIntent('Make the text on this glass locker bank look realistic.')).toBe('general');
   });
 
   it('steers recolor and lockers-in-room grounding to deterministic Python helpers first before calling the image service', () => {
