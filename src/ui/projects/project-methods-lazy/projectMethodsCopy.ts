@@ -424,6 +424,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   smallerResultsSummary: (promoted: number, total: number) => promoted > 0
     ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
     : 'None of these photos passed the checks at a smaller size.',
+  showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
   waiting: 'Waiting', processing: 'Preparing…', notProcessed: 'Not processed',

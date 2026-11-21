@@ -96,6 +96,31 @@ it('identifies mixed result sizes and checks Keep capacity for the smaller draft
     expect.objectContaining(size)));
 });
 
+it('filters Review to smaller drafts on demand and restores all results with Show All', async () => {
+  await capacityJob([0, 2]);
+  const size = { width: 16, height: 16 };
+  items.value[0] = item(0, 'succeeded', { methodResult: {
+    executionJson: JSON.stringify({ derived: { transform: { canvas: size } } }),
+  } });
+  renderReview();
+  const showSmaller = await screen.findByRole('button', { name: COPY.showSmallerResults(1) });
+  expect(screen.getByRole('heading', { name: COPY.readySection(2) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo a' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+
+  fireEvent.click(showSmaller);
+  expect(screen.getByRole('heading', { name: COPY.readySection(1) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo a' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Photo c' })).toBeNull();
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
+  expect(screen.getByRole('heading', { name: COPY.readySection(2) })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Photo c' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+});
+
 const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
   const footer = document.createElement('footer');
   document.body.append(footer);
