@@ -13,7 +13,7 @@ import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import type { ProjectMethodCandidateRecord, ProjectMethodKeepJournal, ProjectMethodPublicationReceipt, ProjectMethodRekeepEditorRefusal, ProjectMethodScope, ProjectMethodTarget } from './projectMethodTypes';
 import { decodeProjectMethodKeep, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError } from './projectMethodTypes';
 import { methodCapabilityBindingsSuperseded, methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan, requireCurrentProjectLook, sameProjectMethodSourceHead } from './projectMethodPlan';
-import type { AutomationJobItem } from './types';
+import type { AutomationJobItem, AutomationJobPlan } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
 
@@ -78,11 +78,20 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   if (!selected.length || selected.length > 256 || selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) return ['unavailable'];
   markProjectMethodTiming('keep.start');
   const outcomes: ProjectMethodKeepOutcome[] = [];
+  let validatedPlan: { key: string; value: Awaited<ReturnType<typeof readProjectMethodPlan>> } | undefined;
+  const loadPlan = async (plan: AutomationJobPlan) => {
+    // Jobs reload from storage for every photo. Reuse verification only for the exact same decoded plan.
+    const key = JSON.stringify(plan);
+    if (validatedPlan?.key === key) return validatedPlan.value;
+    const value = await measureProjectMethodTiming('keep.plan', () => readProjectMethodPlan(plan));
+    validatedPlan = { key, value };
+    return value;
+  };
   let firstCommitted = false;
   for (const ordinal of selected) {
     if (shouldStop?.()) break;
     const outcome = await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const,
-      () => keepOne(jobId, ordinal, ports, mode === 'ready-only'));
+      () => keepOne(jobId, ordinal, ports, mode === 'ready-only', loadPlan));
     outcomes.push(outcome);
     if (outcome === 'kept' && !firstCommitted) {
       firstCommitted = true;
@@ -93,13 +102,12 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   markProjectMethodTiming('keep.complete');
   return outcomes;
 }
-async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean): Promise<ProjectMethodKeepOutcome> {
+async function keepOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts, readyOnly: boolean,
+  loadPlan: typeof readProjectMethodPlan): Promise<ProjectMethodKeepOutcome> {
   try {
-    const job = (await measureProjectMethodTiming('keep.job-read', () => ports.database.load(jobId))).job;
+    const { job, item } = await measureProjectMethodTiming('keep.item-with-job-read', () => ports.database.loadItemWithJob(jobId, ordinal));
     if (!job || job.lease || !['succeeded', 'interrupted', 'failed', 'cancelled', 'paused'].includes(job.status)) return 'unavailable';
-    const { scope, projectId, version } = await measureProjectMethodTiming('keep.plan', () => readProjectMethodPlan(job.plan));
-    const ledger = await measureProjectMethodTiming('keep.item-read', () => ports.database.listItems(jobId));
-    const item = ledger.items.find(row => row.ordinal === ordinal);
+    const { scope, projectId, version } = await loadPlan(job.plan);
     const target = scope.targets[ordinal];
     if (!item || item.status !== 'succeeded' || !item.methodResult || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     const methodResult = item.methodResult;

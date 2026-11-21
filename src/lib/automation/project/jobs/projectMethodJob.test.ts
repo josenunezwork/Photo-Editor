@@ -96,6 +96,21 @@ describe('saved local method Jobs', () => {
     expect(await keepProjectMethodResults('method-job', [1, 2], { database: s.database, ...s.publication }, undefined, 'ready-only')).toEqual(['kept', 'kept']);
     expect(s.project.documents.map(ref => ref.versions?.length)).toEqual([1, 1, 1]);
   });
+  it('reads only the requested journal rows and verifies the same frozen plan once per Keep', async () => {
+    const s = await setup();
+    await s.coordinator.runNext();
+    const list = vi.spyOn(s.database, 'listItems');
+    const read = vi.spyOn(s.database, 'loadItemWithJob');
+    const started = performance.now();
+    const kept = await keepProjectMethodResults('method-job', [0, 2], { database: s.database, ...s.publication }, async ordinal => {
+      if (ordinal === 0) s.sources[2]!.rgba[0] ^= 255;
+    }, 'ready-only');
+    expect(kept).toEqual(['kept', 'stale-source']);
+    expect(list).not.toHaveBeenCalled();
+    expect(read.mock.calls).toEqual([['method-job', 0], ['method-job', 2]]);
+    expect(performance.getEntriesByName('project-method:keep.plan', 'measure').filter(entry => entry.startTime >= started)).toHaveLength(1);
+    expect(s.commands()).toBe(1);
+  });
   it('refuses stale sources before Keep and immediately before publication', async () => {
     const s = await setup(); await s.coordinator.runNext();
     s.sources[0]!.rgba[0] = 12;
