@@ -147,7 +147,7 @@ export type ExpectedOutcome =
   | Readonly<{ kind: 'draft-scope'; target: DraftScopeTargetV1 }>
   | Readonly<{ kind: 'steer'; followUp: CreativeAssignmentFollowUpKindV1 }>
   | Readonly<{ kind: 'tool'; commandTitle: string }>
-  | Readonly<{ kind: 'engine' }>;
+  | Readonly<{ kind: 'engine'; commandTitles?: readonly string[] }>;
 
 /**
  * Canonical everyday phrasing table for Ask. Add new everyday phrasings here alongside their
@@ -391,7 +391,9 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   // ── Generative / retouch requests routed to the image engine ──
   ['remove the car', { kind: 'engine' }],
   ['erase the powerlines', { kind: 'engine' }],
-  ['remove the watermark', { kind: 'engine' }],
+  ['remove the watermark', { kind: 'engine', commandTitles: ['Healing Brush', 'Clone'] }],
+  ['remove the red promotional text', { kind: 'engine', commandTitles: ['Healing Brush', 'Clone'] }],
+  ['remove the logo in the corner', { kind: 'engine', commandTitles: ['Healing Brush', 'Clone'] }],
   ['delete the person in the back', { kind: 'engine' }],
   ['replace the sky with a sunset', { kind: 'engine' }],
   ['put a cat on the moon', { kind: 'engine' }],
@@ -557,7 +559,7 @@ describe('everyday phrasing survey (150+ phrasings → draft / steer / tool / en
       return;
     }
 
-    expect(offeredTools).toEqual([]);
+    expect(offeredTools.map(command => command.title)).toEqual(expected.commandTitles ?? []);
     expect(
       localResult.brief.clauses.some(
         clause =>
