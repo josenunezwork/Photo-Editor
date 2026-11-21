@@ -80,6 +80,25 @@ it('drafts all open photos and waits for the explicit Keep All gesture before an
   expect(f.keep).toHaveBeenCalledTimes(3);
 });
 
+it('drafts on the other open photos and returns to the source without preparing or keeping it', async () => {
+  const f = fixture();
+  act(() => f.current().onAllPhotos('do the same to the other photos', true));
+  await screen.findByText(COPY.batchReady(2, 'A'));
+  expect(actions.switchDocumentTab.mock.calls).toEqual([['tab-1'], ['tab-2'], ['tab-0']]);
+  expect(f.prepared).toHaveBeenCalledTimes(2);
+  expect(f.keep).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(f.documents[0]);
+});
+
+it('keeps the source draft in place when its edit needs an area marked on each destination', async () => {
+  const f = fixture();
+  f.current().conversation.draftLook = bindAskPhotoLook(f.documents[0]!, 'draft', ['turn the blues teal'], [], false, true);
+  act(() => f.current().onAllPhotos('do the same to the other photos', true));
+  await screen.findByText(COPY.repeatMarkedArea);
+  expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+  expect(f.keep).not.toHaveBeenCalled();
+});
+
 it('keeps a photo’s Keep Undo receipt through Strict Mode’s effect replay and forgets it only on a real unmount', async () => {
   const document = createBlankDocument(8, 8, 'A');
   useEditorStore.setState({ document });

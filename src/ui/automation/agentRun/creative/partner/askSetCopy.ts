@@ -184,6 +184,9 @@ export const ASK_SET_REVIEW_COPY = {
     return parts.join(' ');
   },
   replyNoAdjustments: 'That request made no changes to the drafts.',
+  replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
+  replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
+  replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>

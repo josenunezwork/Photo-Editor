@@ -16,6 +16,16 @@ const IT_IS = "(?:(?:it's|its|that's|thats|this is|it is|that is) )?";
 const SMALL_TAIL = '(?: a (?:bit|little|touch|tad)| slightly)?';
 const PRONOUN = '(?:it|that|this)';
 
+/** A standalone confirmation can act on the reviewed draft in the active view. */
+export function isAskKeepConfirmation(text: string): boolean {
+  return /^keep(?: (?:it|that|this)(?: draft)?| the draft)?$/u.test(stripConversationalEdgesV1(text));
+}
+
+export function isAskRepeatOnOtherPhotos(text: string): boolean {
+  return /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the )?other (?:open )?(?:photos|images|pictures|tabs)$/u
+    .test(stripConversationalEdgesV1(text));
+}
+
 const MUCH_LESS_RE = new RegExp(
   `^(?:${IT_IS}(?:way|far|much) too much|(?:a lot|way|far|much) less(?: of ${PRONOUN})?)$`,
   'u',

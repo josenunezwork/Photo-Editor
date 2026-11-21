@@ -34,7 +34,7 @@ interface HostProps {
 type TaskHost = ComponentType<HostProps>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, localUpscale?: true) => void; onKept?: () => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null }: Omit<HostProps, 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, localUpscale?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -110,7 +110,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
     askRoot.current = root;
     setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
-    if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(); }
+    if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(result); }
     setCompletion(result);
     restoreFocus.current = true;
     onOpenChange?.(false);

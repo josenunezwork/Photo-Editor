@@ -197,6 +197,18 @@ describe('computed subject and background replies', () => {
     const reply = describeCreativeAssignmentDraftReplyV1({ text, before: EMPTY, after: whole });
     expect(reply?.text).not.toMatch(/^(?:Background|Subject) /u);
   });
+  it('names the side and strength when the backdrop is narrowed', () => {
+    const fill = { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255,
+      opacityPermille: 833, transparentPermille: 0 } as const;
+    const before = regional(fill);
+    const after = { ...regional(fill), regions: [{ ...region, regionId: 'left-backdrop', provenance: 'drawn' as const }],
+      operations: [{ ...fill, instanceId: 'regional', scope: { kind: 'region' as const, regionId: 'left-backdrop' } }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'only the left side', before, after })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
+    const retainedRegion = { ...after, regions: [{ ...after.regions[0]!, provenance: 'local-match' as const }] };
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'a bit less', before: EMPTY, after: retainedRegion, targetForRegion: () => 'left' })?.text)
+      .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backgroundReplaced('white', 83, 'the left side'));
+  });
   it('does not name one target for a mixed-scope change or a manually drawn region', () => {
     const after = regional({ kind: 'exposure', exposureMilliEv: -350 });
     const mixed: CreativeAssignmentGraphV1 = { ...after, operations: [

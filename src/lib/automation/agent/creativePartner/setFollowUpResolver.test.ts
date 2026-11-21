@@ -68,6 +68,16 @@ describe('setFollowUpResolver', () => {
     pendingClarification: null,
   };
 
+  it.each(['a bit less', 'more', 'warmer'])('resolves %s against the active set', words => {
+    expect(resolveSetFollowUp(words, makeTiles().slice(0, 3), emptyState)).toEqual({ kind: 'whole-set-adjust', words });
+  });
+
+  it('undoes the active set when the request refers to the whole change', () => {
+    expect(resolveSetFollowUp('undo that', makeTiles().slice(0, 3), emptyState)).toMatchObject({
+      kind: 'resolved', ordinals: [1, 2, 3], action: { type: 'undo' },
+    });
+  });
+
   it('resolves visible grid ordinals ("the third one") and chained "undo that one only"', () => {
     const tiles = makeTiles();
     const third = resolveSetFollowUp('the third one is too warm', tiles, emptyState);

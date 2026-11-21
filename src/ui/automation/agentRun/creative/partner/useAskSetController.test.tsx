@@ -164,12 +164,29 @@ describe('whole-set controller', () => {
     expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
     expect(project.documents.every(ref => !ref.versions?.length)).toBe(true);
     storage.available = Infinity;
-    await act(() => result.current.keepAll());
+    await act(() => result.current.handleFollowUp('keep it'));
     expect(result.current.view.storageNotice).toBeNull();
     expect(result.current.view.tiles.every(tile => tile.status === 'kept')).toBe(true);
     expect(reply).toHaveBeenLastCalledWith(COPY.replyKeptSet(3, 3), false, expect.any(String),
       project.documents.map(ref => ({ projectId: project.id, photoId: ref.id })));
   });
+});
+
+it('steers all three draft tiles, narrows the undo to that turn, and preserves drafts for area requests', async () => {
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null, onReply: reply }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const initial = result.current.view.tiles.map(tile => tile.warmthScore);
+  await act(() => result.current.handleFollowUp('a bit less'));
+  const less = result.current.view.tiles.map(tile => tile.warmthScore);
+  expect(less.every((value, index) => value < initial[index]!)).toBe(true);
+  await act(() => result.current.handleFollowUp('more'));
+  expect(result.current.view.tiles.every((tile, index) => tile.warmthScore > initial[index]!)).toBe(true);
+  await act(() => result.current.handleFollowUp('undo that'));
+  expect(result.current.view.tiles.map(tile => tile.warmthScore)).toEqual(less);
+  await act(() => result.current.handleFollowUp('only the left side'));
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyAreaOnOnePhoto, false);
+  expect(result.current.view.tiles.every(tile => tile.status === 'ready' && tile.checked)).toBe(true);
 });
 
 

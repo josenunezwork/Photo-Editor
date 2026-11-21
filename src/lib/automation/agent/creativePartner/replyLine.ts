@@ -3,7 +3,7 @@ import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
 import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
-import { isSkyScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
@@ -36,9 +36,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   scoped: (target: DraftScopeRegionTargetV1, description: string) => scopedSentence(target, description),
   backgroundWhitened: 'Cleaner and whiter',
   surfaceRecolored: (color: string) => `Recolored the surface to ${color}.`,
-  backgroundReplaced: (label: string, percent?: number) => percent !== undefined && percent < 100
-    ? `Made the background ${label.toLowerCase()}, ${percent} %.`
-    : `Made the background ${label.toLowerCase()}.`,
+  backgroundReplaced: (label: string, percent?: number, area?: string) =>
+    `Made the background${area ? ` on ${area}` : ''} ${label.toLowerCase()}${percent !== undefined && percent < 100 ? `, ${percent} %` : ''}.`,
   framedEvenMargin: 'Centred with an even margin.',
   framedEvenMarginReply: 'Centred with an even margin.',
   extendedSquare: 'Extended to 1:1',
@@ -49,6 +48,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
+  geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
+  backgroundAtFullStrength: 'The background replacement is at full strength.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
@@ -113,7 +114,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
   absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
-  colorRange: (range: string, change: string, amount: string, regional = false) => `Adjusted all ${range} in ${regional ? 'this area' : 'the photo'}: ${change}, ${amount}`,
+  colorRange: (range: string, change: string, amount: string, regional = false, target?: DraftScopeRegionTargetV1) =>
+    `Adjusted all ${range} ${target ? `on ${TARGET_LABEL[target]}` : regional ? 'in this area' : 'in the photo'}: ${change}, ${amount}`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
@@ -221,6 +223,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   saturationPermille: ['saturation boost', 'desaturation'], amountPermille: ['clarity boost', 'softening'],
   stdDevMilliPixels: ['blur', 'blur reduction'], scalePermille: ['sharpening', 'sharpening reduction'],
   shadowsPermille: ['shadow lift', 'shadow deepening'], highlightsPermille: ['highlight brightening', 'highlight recovery'],
+  angleMillidegrees: ['straightening', 'straightening'], opacityPermille: ['background fill', 'background fill'],
   blackPermille: ['black lift', 'black deepening'], toePermille: ['shadow lift', 'shadow deepening'],
   midPermille: ['midtone brightening', 'midtone darkening'], shoulderPermille: ['highlight brightening', 'highlight compression'],
   whitePermille: ['white brightening', 'white softening'], present: ['colour inversion', 'removal of the colour inversion'],
@@ -230,6 +233,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
 
 function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): string {
   const actions = changes.map(change => {
+    if (change.kind === 'crop') return 'crop change';
     const reduced = change.to !== 0 && Math.sign(change.from) === Math.sign(change.to) && Math.abs(change.from) < Math.abs(change.to);
     const action = reduced ? `reduction in ${UNDO_ACTION[change.field]?.[change.to > 0 ? 0 : 1] ?? FIELD_WORDS[change.field]?.quality ?? 'the adjustment'}`
       : UNDO_ACTION[change.field]?.[change.from > change.to ? 0 : 1]
@@ -389,18 +393,26 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (target && changes.length === 1 && changes[0]!.field === 'saturationPermille' && changes[0]!.to === -1000) {
     return reply(CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label!);
   }
+  const requestedSide = target ?? readDraftScopeFollowUpV1(repairedInput.text, 'local');
+  const backdropSide = requestedSide === 'left' || requestedSide === 'right' || requestedSide === 'top' || requestedSide === 'bottom'
+    ? TARGET_LABEL[requestedSide] : undefined;
   const backgroundFillReplaced = (
     target === 'background'
+    || backdropSide !== undefined
     || (requests?.length === 1 && requests[0]!.target === 'background')
   )
     && changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region')
     && changes.every(change => change.scope.kind === 'region');
   if (backgroundFillReplaced) {
-    const fillOp = after.operations.find(op => op.kind === 'color-fill' && op.scope.kind === 'region');
+    const fillOp = after.operations.find(op => {
+      if (op.kind !== 'color-fill' || op.scope.kind !== 'region') return false;
+      const regionId = op.scope.regionId;
+      return changes.some(change => change.kind === 'color-fill' && change.scope.kind === 'region' && change.scope.regionId === regionId);
+    });
     if (fillOp && fillOp.kind === 'color-fill') {
       const label = describeColorFillLabelV1(fillOp.redByte, fillOp.greenByte, fillOp.blueByte, fillOp.transparentPermille);
       const pct = Math.round(fillOp.opacityPermille / 10);
-      return reply(copy.backgroundReplaced(label, pct), false);
+      return reply(copy.backgroundReplaced(label, pct, backdropSide), false);
     }
   }
   if (!follow && target === 'background' && requests?.length === 1
@@ -485,24 +497,25 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     || recipeSpecs.every(spec => spec.steps.every(([kind]) => input.after.operations.some(operation => operation.kind === kind)));
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
+    const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
       const satField = fields.find(change => change.field.includes('Saturation'));
       const lightField = fields.find(change => change.field.includes('Lightness'));
       if (fields.length === 2 && satField && lightField && satField.to > 0 && lightField.to < 0) {
-        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region'));
+        descriptions.push(copy.colorRange(range, 'richer and deeper', amount(satField), satField.scope.kind === 'region', colourTarget));
         continue;
       }
       const details = fields.map(change => {
         const label = change.field.includes('Hue') ? (change.to < 0 ? 'hue shifted cooler' : 'hue shifted warmer')
           : change.field.includes('Lightness') ? (change.to > 0 ? 'brighter' : 'darker') : change.to > 0 ? 'richer' : 'less saturated';
-        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region');
+        return copy.colorRange(range, label, amount(change), change.scope.kind === 'region', colourTarget);
       });
       descriptions.push(...details);
     }
     if (split) descriptions.push(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`));
-    return reply(descriptions.join('; '));
+    return reply(descriptions.join('; '), colourTarget === undefined);
   }
   if (named?.kind === 'look' && named.look.operations) return reply(copy.look(named.look.label));
   if (named?.kind === 'recipe' && recipeMade) {
@@ -558,6 +571,8 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
+    if (clause.support === 'guided' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten')
+      && readDraftScopeFollowUpV1(clause.wording, 'local') !== null) return hint('not-understood', copy.geometryWholePhoto);
     if (clause.support === 'guided' && autoCorrectionKind(clause.wording) === 'colour') return hint('needs-area', copy.noAreaColourCorrection);
     const follow = creativeAssignmentFollowUpV1(clause.wording);
     const changesOf = (change: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null | undefined) => {
@@ -667,6 +682,9 @@ export function describeCreativeAssignmentInspectionV1(
  */
 export function describeCreativeAssignmentUnchangedHintV1(operations: readonly CreativeAssignmentOperationValueV1[]): CreativeAssignmentReplyV1 {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
+  if (operations.some(operation => operation.kind === 'color-fill' && operation.opacityPermille === 1000)) {
+    return hintOf('at-limit', copy.backgroundAtFullStrength);
+  }
   const qualities: string[] = operations.some(operation => operation.kind === 'invert') ? [copy.inversion] : [];
   for (const operation of operations) {
     const values = operation as unknown as Readonly<Record<string, number>>;

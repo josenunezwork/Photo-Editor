@@ -153,12 +153,11 @@ void main() {
     return;
   }
 
-  // Compensated fill target so Compositor's straight-alpha stage mix (1 - m) * src + m * adjusted
-  // evaluates to (1 - m) * hatFg + m * fillLin at full opacity.
-  vec3 fullFillTarget = fillLin + (alpha / max(m, 0.025)) * (hatFg - cSrc);
+  // The fill keeps the same faded colour on both sides of the opaque-mask threshold.
+  // Only the edge decontamination correction scales with opacity here.
   vec3 srcSrgb = linear_to_srgb(cSrc);
   vec3 fadedPlain = srgb_to_linear(clamp(mix(srcSrgb, uColor, uOpacity), 0.0, 1.0));
-  vec3 adjustedLin = mix(fadedPlain, fullFillTarget, uOpacity);
+  vec3 adjustedLin = fadedPlain + (uOpacity * alpha / max(m, 0.025)) * (hatFg - cSrc);
   outColor = vec4(clamp(adjustedLin, vec3(-8.0), vec3(8.0)), src.a);
 }
 `;

@@ -89,6 +89,13 @@ function readVersionCache(scope: object, key: string): CachedCutoutVersion | nul
   return entry;
 }
 
+function releaseExpandedCacheMasks(entry: CachedCutoutVersion): void {
+  if (entry.kind !== 'ready') return;
+  entry.expandedSubjectMask = null;
+  // A matte prepared at source size shares its working buffer and has no smaller seed to refine again.
+  if (entry.fullSubjectMask !== entry.workingAlpha) entry.fullSubjectMask = null;
+}
+
 function writeVersionCache(scope: object, key: string, entry: CachedCutoutVersion): void {
   let map = versionCacheByScope.get(scope);
   if (!map) {
@@ -97,12 +104,7 @@ function writeVersionCache(scope: object, key: string, entry: CachedCutoutVersio
   } else {
     map.delete(key);
     if (entry.kind === 'ready') {
-      for (const prior of map.values()) {
-        if (prior.kind === 'ready') {
-          prior.expandedSubjectMask = null;
-          prior.fullSubjectMask = null;
-        }
-      }
+      for (const prior of map.values()) releaseExpandedCacheMasks(prior);
     }
   }
   map.set(key, entry);
@@ -521,10 +523,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
               const cached = readVersionCache(scope, expected.versionKey);
               if (cached?.kind === 'ready' && cached.width === expected.width && cached.height === expected.height) {
                 for (const prior of versionCacheByScope.get(scope)?.values() ?? []) {
-                  if (prior.kind === 'ready') {
-                    prior.expandedSubjectMask = null;
-                    prior.fullSubjectMask = null;
-                  }
+                  releaseExpandedCacheMasks(prior);
                 }
                 cached.fullSubjectMask = result;
               }
