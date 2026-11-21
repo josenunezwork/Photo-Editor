@@ -33,10 +33,11 @@ describe('AppErrorBoundary', () => {
     const text = screen.getByRole('alert').textContent ?? '';
 
     expect(text).toContain(APP_ERROR_BOUNDARY_COPY.body);
-    expect(text).toContain('crash-recovery checkpoint');
+    expect(text).not.toContain('layer id collision');
+    expect(text).toContain('crash-recovery copy');
     // The exact status-bar label, so the sentence names a thing the user saw.
     expect(text).toContain('Not protected');
-    expect(text).toContain('empty undo history');
+    expect(text).toContain('no Undo history');
     // The claim the card used to make instead of the true one.
     expect(text).not.toContain('may be unsaved');
   });

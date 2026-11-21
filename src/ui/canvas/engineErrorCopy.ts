@@ -34,20 +34,21 @@ export interface EngineErrorPresentation {
   tone: 'error' | 'wait';
 }
 
-/**
- * Thrown verbatim by `createGLContext` when `getContext('webgl2')` returns
- * null. Matched, not re-thrown, so the shipped sentence stays byte-identical
- * while the panel adds the half it was missing.
- */
+/** This identifies the missing graphics support error from createGL. */
 export const WEBGL2_REQUIRED_SENTENCE = 'WebGL2 is required for GIMPshop Web.';
 
-/** The two things a person can actually do about an absent WebGL2. */
 export const WEBGL2_REMEDY_SENTENCE =
-  'Turn on hardware acceleration in your browser settings, or open GIMPshop Web in a browser that supports WebGL2.';
+  'Turn on hardware acceleration in your browser settings, then reload. You can also try another browser that supports WebGL2.';
 
-export const ENGINE_CONTEXT_LOST_BODY = 'WebGL context was lost. Waiting for the browser to restore it…';
+export const ENGINE_CONTEXT_LOST_BODY = 'The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to restore the display…';
 
-export const ENGINE_CONTEXT_VALIDATING_BODY = 'WebGL context restored. Validating the last exact raw GPU checkpoint…';
+export const ENGINE_CONTEXT_VALIDATING_BODY = 'The display is back. Checking whether the editor can resume with all your edits…';
+
+const RECOVERY_AFTER_RELOAD = 'Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo history.';
+export const ENGINE_UNSUPPORTED_BODY = 'This browser could not start the photo display. Your files are unchanged.';
+export const ENGINE_DEGRADED_BODY = `The photo display returned, but the editor could not resume this session. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
+export const ENGINE_FAILURE_BODY = `The editor could not display the photo. Your saved files are unchanged. ${RECOVERY_AFTER_RELOAD}`;
+export const ENGINE_IDLE_CLEANUP_BODY = 'The editor could not free unused display memory. You can keep editing. Save your work and reload if the editor slows down.';
 
 const ENGINE_ERROR_PRESENTATION: Record<EngineErrorKind, EngineErrorPresentation> = {
   degraded: { reload: 'primary', tone: 'error' },
@@ -71,15 +72,12 @@ export function engineContextValidatingState(): EngineErrorState {
   return { body: ENGINE_CONTEXT_VALIDATING_BODY, kind: 'validating' };
 }
 
-export function engineDegradedState(reason: string): EngineErrorState {
-  return {
-    body: `WebGL context restored, but exact GPU recovery was unavailable: ${reason} Reload the page to use per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.`,
-    kind: 'degraded',
-  };
+export function engineDegradedState(): EngineErrorState {
+  return { body: ENGINE_DEGRADED_BODY, kind: 'degraded' };
 }
 
-export function engineFailureState(message: string): EngineErrorState {
-  return { body: message, kind: 'failed' };
+export function engineFailureState(failure: 'display' | 'idle-cleanup' = 'display'): EngineErrorState {
+  return { body: failure === 'idle-cleanup' ? ENGINE_IDLE_CLEANUP_BODY : ENGINE_FAILURE_BODY, kind: 'failed' };
 }
 
 /**
@@ -88,9 +86,9 @@ export function engineFailureState(message: string): EngineErrorState {
  * earns the remedy sentence.
  */
 export function engineInitFailureState(message: string): EngineErrorState {
-  return message.includes(WEBGL2_REQUIRED_SENTENCE)
-    ? { body: `${WEBGL2_REQUIRED_SENTENCE} ${WEBGL2_REMEDY_SENTENCE}`, kind: 'unsupported' }
-    : engineFailureState(message);
+  return message === WEBGL2_REQUIRED_SENTENCE
+    ? { body: `${ENGINE_UNSUPPORTED_BODY} ${WEBGL2_REMEDY_SENTENCE}`, kind: 'unsupported' }
+    : engineFailureState();
 }
 
-export const rendererFirstUseFailure = 'The photo renderer could not be initialized. Try opening the photo again.';
+export const rendererFirstUseFailure = 'The photo display could not start. Your files are unchanged. Try opening the photo again.';

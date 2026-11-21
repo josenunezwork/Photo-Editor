@@ -27,11 +27,11 @@ export function geometryEditSuccessMessage(operation: DocumentGeometryOperation)
 }
 
 export function geometryEditCanvasLimitMessage(limit: number): string {
-  return `Canvas size exceeds this GPU's ${limit}px texture limit.`;
+  return `The canvas is too large for this device. Your photo is unchanged. Choose up to ${limit} px per side.`;
 }
 
 export function geometryEditLayerLimitMessage(limit: number): string {
-  return `Layer size exceeds this GPU's ${limit}px texture limit.`;
+  return `The layer is too large for this device. Your photo is unchanged. Choose up to ${limit} px per side.`;
 }
 
 export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): string {
@@ -63,5 +63,5 @@ export const geometryEditProgressTitle = 'Changing Image';
 
 export const geometryEditRestoringMessage = 'Restoring the original image';
 export function geometryEditAllocationMessage(width: number, height: number): string {
-  return `This GPU cannot allocate a ${dimensionText(width, height)} layer at full precision. Choose a smaller size.`;
+  return `This device could not prepare a ${dimensionText(width, height)} layer. Your photo is unchanged. Choose a smaller size.`;
 }

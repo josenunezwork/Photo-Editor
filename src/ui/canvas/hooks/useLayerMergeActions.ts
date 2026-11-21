@@ -1,3 +1,4 @@
+import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 /**
  * Native layer-stack actions and the human-only photographic review entry.
  *
@@ -574,8 +575,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'success',
         );
       });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'The merge could not be completed.', 'error');
+    } catch {
+      showToast(EDITOR_ERROR.merge, 'error');
     }
   }, [commitCompletedDocumentResourceCommand, compositorRef, deferHeavyWork, showToast]);
 
