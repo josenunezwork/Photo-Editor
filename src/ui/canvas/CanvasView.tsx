@@ -347,6 +347,9 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
 import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
+import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
+import type { LutAsset } from '@/model/LutAsset';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -607,6 +610,7 @@ const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (awai
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
+const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
@@ -7691,6 +7695,72 @@ export function CanvasView() {
     [runWholeLayerPixelOp],
   );
 
+  const [matchColorReview, setMatchColorReview] = useState<MatchColorReview | null>(null);
+  const closeMatchColorReview = useCallback(() => setMatchColorReview(null), []);
+  const openMatchColorReference = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const target = activeRasterLayer(document);
+    const tabs = useDocumentTabsStore.getState();
+    if (!document || !target || tabs.busy || tabs.transitioning || sourceDocumentEditIsActive() || hasPendingRasterCommit()) return;
+    const references = matchColorReferences(document, tabs.tabs, tabs.activeTabId);
+    if (references.length) setMatchColorReview({ source: document, target, references });
+  }, [sourceDocumentEditIsActive]);
+
+  const matchColorSourceIsCurrent = useCallback((review: MatchColorReview, reference: MatchColorReference) => {
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    return state.document === review.source && activeRasterLayer(state.document) === review.target
+      && !tabs.busy && !tabs.transitioning && !tabs.automationIsolation && !tabs.automationLease
+      && !sourceDocumentEditIsActive() && !hasPendingRasterCommit()
+      && (reference.kind === 'layer' || tabs.tabs.some(tab =>
+        `tab:${tab.id}` === reference.key && tab.session?.document === reference.document));
+  }, [sourceDocumentEditIsActive]);
+
+  const sampleMatchColor = useCallback(async (review: MatchColorReview, reference: MatchColorReference, signal: AbortSignal) => {
+    const renderer = compositorRef.current;
+    if (!renderer) return null;
+    const current = () => !signal.aborted && compositorRef.current === renderer
+      && !renderer.isContextLost() && matchColorSourceIsCurrent(review, reference);
+    if (!current()) return null;
+    const target = renderer.captureLayerEffectInputSample(review.source, review.target, 512);
+    if (!target) return null;
+    let pixels: ReadbackPixels | null;
+    if (reference.kind === 'layer') {
+      pixels = renderer.captureLayerEffectInputSample(review.source, reference.layer, 512);
+    } else {
+      const { acquireDocumentResourceVisit, hydrateDocumentResources, pageInactiveDocument } = await import('./hooks/documentTabPaging');
+      const release = await acquireDocumentResourceVisit(renderer);
+      try {
+        if (!current()) return null;
+        await hydrateDocumentResources(renderer, reference.document);
+        try {
+          pixels = current() ? await renderer.captureCompositeSampleAsync(reference.document, 512, signal, current) : null;
+        } finally {
+          await pageInactiveDocument(renderer, reference.document);
+          await refreshPagedTabBytes();
+        }
+      } finally {
+        release();
+      }
+    }
+    if (!pixels || !current()) return null;
+    return {
+      target: { ...target, data: new Uint8ClampedArray(target.data) },
+      reference: { ...pixels, data: new Uint8ClampedArray(pixels.data) },
+    };
+  }, [matchColorSourceIsCurrent, refreshPagedTabBytes]);
+
+  const keepMatchColor = useCallback((review: MatchColorReview, reference: MatchColorReference, asset: LutAsset, opacity: number) => {
+    if (!matchColorSourceIsCurrent(review, reference)) return false;
+    try {
+      return useEditorStore.getState().addLutEffect(asset, {
+        documentId: review.source.id, revision: review.source.revision, layerId: review.target.id,
+      }, { source: review.source, opacity, label: MATCH_COLOR_COPY.history });
+    } catch {
+      return false;
+    }
+  }, [matchColorSourceIsCurrent]);
+
   const matchColorToBelow = useCallback(async (options?: CanvasMutationOptions): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -9586,6 +9656,7 @@ export function CanvasView() {
         return isolateRecipeSubject(() => compositorRef.current, options, executionAuthority);
       },
       matchColorToBelow,
+      openMatchColorReference,
       extractImagePalette,
       captureImagePalette,
       previewLayerBlendMode,
@@ -10870,6 +10941,11 @@ export function CanvasView() {
         </div>
       </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
+      {matchColorReview && (
+        <Suspense fallback={null}>
+          <MatchColorDialog review={matchColorReview} sample={sampleMatchColor} preview={previewTransientDocument} keep={keepMatchColor} close={closeMatchColorReview} onLoadClose={closeMatchColorReview} />
+        </Suspense>
+      )}
       <OpenDocumentCloseReviewHost launcher={documentCloseReview} />
       <Dialog
         open={confirmDiscard !== null}

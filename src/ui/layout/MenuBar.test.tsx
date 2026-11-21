@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
+import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { createSelectionFromMask } from '@/model/Selection';
-// @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { useState } from 'react';
@@ -967,7 +968,7 @@ describe('menu information architecture', () => {
       'Crop to Selection',
       'Flatten Image',
       '-',
-      'Repair & Detail ▸10',
+      'Repair & Detail ▸11',
       'Artistic ▸11',
       // A map is not a treatment, and two rows do not earn a submenu.
       'Canny Edges…',
@@ -975,7 +976,7 @@ describe('menu information architecture', () => {
     ]);
   });
 
-  it('keeps all 23 whole-layer photo actions reachable after the regrouping', () => {
+  it('keeps all whole-layer photo actions and the reference picker reachable', () => {
     renderMenusWithDocument();
 
     const image = capturedMenu('Image');
@@ -985,6 +986,7 @@ describe('menu information architecture', () => {
     expect(group('Repair & Detail')).toEqual([
       'Adaptive Equalize (CLAHE)…',
       'Dehaze…',
+      MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
       'Surface Blur…',
       'Denoise (Non-Local Means)…',

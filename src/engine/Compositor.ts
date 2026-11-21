@@ -5377,6 +5377,14 @@ export class Compositor {
     return sample ? histogramFromPixels(sample.data, bins) : null;
   }
 
+  /** Sample the colors feeding the next layer effect, including existing LUTs. */
+  captureLayerEffectInputSample(document: Document, layer: Layer, maxSampleEdge: number): ReadbackPixels | null {
+    return this.withGlState(() => {
+      this.ops.setDocumentLutAssets(document.lutAssets);
+      return this.withScissorDisabled(() => this.captureLayerEffectSample(layer, maxSampleEdge));
+    });
+  }
+
   /** Samples the input of one curve, without the curve or effects above it. */
   captureCurveInput(document: Document, layerId: string, nodeId: string): ReadbackPixels | null {
     const layer = document.layers.find(entry => entry.id === layerId);

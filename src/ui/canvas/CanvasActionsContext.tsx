@@ -452,6 +452,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   pixelArtImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   equalizeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   matchColorToBelow: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  openMatchColorReference: () => void;
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;

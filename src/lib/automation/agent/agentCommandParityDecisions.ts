@@ -510,6 +510,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.linear-invert': { tier: 'agent-run', rationale: 'Scalar effect op invert-linear, reachable through manage_effect.' },
   'editor.image.low-poly': { tier: 'agent-run', rationale: 'Provider-safe photo action low-poly, reachable through apply_recipe.' },
   'editor.image.match-color-to-layer-below': { tier: 'reviewed-local', rationale: 'Provider-unsafe photo action; palette-and-match-color needs a human-chosen source relationship.' },
+  'editor.image.match-color-to-reference': { tier: 'reviewed-local', rationale: 'The person chooses a local reference and reviews its color adjustment before keeping it.' },
   'editor.image.median-filter': { tier: 'agent-run', rationale: 'Provider-safe photo action median-denoise, reachable through apply_recipe.' },
   'editor.image.normal-map': { tier: 'agent-run', rationale: 'Provider-safe photo action normal-map, reachable through apply_recipe.' },
   'editor.image.painterly-anisotropic-kuwahara': { tier: 'agent-run', rationale: 'Provider-safe photo action oil-paint, reachable through apply_recipe.' },

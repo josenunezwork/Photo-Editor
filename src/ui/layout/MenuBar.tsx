@@ -153,6 +153,7 @@ import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -525,6 +526,9 @@ export function MenuBar() {
   const editingSmartObjectContents = useDocumentTabsStore(
     (state) => Boolean(state.tabs.find((tab) => tab.id === state.activeTabId)?.smartObjectEdit),
   );
+  const hasOtherPhotoTab = useDocumentTabsStore((state) => state.tabs.some(
+    tab => tab.id !== state.activeTabId && tab.session?.document,
+  ));
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
@@ -858,6 +862,9 @@ export function MenuBar() {
           .some((layer) => layer.parentId === activeLayer.parentId && layer.type === 'raster')
       : false;
   const canMatchColor = canCutPixels && hasRasterBelow;
+  const hasMatchColorReference = hasOtherPhotoTab || Boolean(document?.layers.some(
+    layer => layer.type === 'raster' && layer.id !== activeLayer?.id,
+  ));
   const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
@@ -2652,6 +2659,10 @@ export function MenuBar() {
             children: [
               { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
               { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
+              { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
+                disabled: !canCutPixels || !hasMatchColorReference,
+                disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
+                onSelect: () => actions?.openMatchColorReference() },
               { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
               { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
               denoiseItem,
@@ -3620,7 +3631,7 @@ export function MenuBar() {
     canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
-    canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText,
+    canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
     canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,

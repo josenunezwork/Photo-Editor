@@ -134,10 +134,10 @@ import {
   setDocumentActiveLayer,
   setDocumentSelection,
   updateLayer,
-  withLutAsset,
   type Document,
 } from '@/model/Document';
-import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
+import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
+import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
@@ -1296,7 +1296,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
-  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }) => boolean;
+  addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
@@ -6203,21 +6203,20 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
       executeCommand(command);
     },
-    addLutEffect: (asset, expected) => {
+    addLutEffect: (asset, expected, review) => {
       const before = get().document;
       const layer = activeLayerOf(before);
       if (!before || before.id !== expected.documentId || before.revision !== expected.revision || !layer || layer.id !== expected.layerId || layer.type === 'group') return false;
-      const canonical = lutAssetForDigest(before.lutAssets, asset.digest) ?? asset;
-      const node = createAdjustmentNode('3d-lut');
-      node.params.assetId = canonical.id;
-      node.params.digest = canonical.digest;
-      const withAsset = withLutAsset(before, asset);
-      const after = updateLayer(withAsset, layer.id, (current) => ({ ...current, effects: [...current.effects, node] }));
+      if (review && (before !== review.source || layer.type !== 'raster' || layer.locked
+        || hasPendingRasterCommit() || !Number.isFinite(review.opacity) || review.opacity <= 0 || review.opacity > 1)) return false;
+      const draft = buildLutEffect(before, layer.id, asset, review?.opacity);
+      const { node, addedAsset } = draft;
+      const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
-        label: 'Import 3D LUT',
+        label: review?.label ?? 'Import 3D LUT',
         do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
-        memoryBytes: canonical === asset ? lutAssetByteLength(asset) : 0,
+        memoryBytes: addedAsset ? lutAssetByteLength(asset) : 0,
       });
       return true;
     },
