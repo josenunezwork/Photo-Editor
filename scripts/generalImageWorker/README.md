@@ -2,6 +2,12 @@
 
 Loopback worker service for bounded image tasks, local sandboxed execution, and authoritative paid image-call accounting.
 
+## Image Provider Order
+
+To enable fallback, replace the single `image-provider` in the engine settings with `"image-providers": "gemini,openai"`, or pass `--image-providers gemini,openai` when starting the engine. Keep an `image-cost-micros` ceiling that both providers accept. The engine doctor checks that credentials are available for each listed provider.
+
+A billing refusal, quota refusal, or documented unbilled failure puts that provider on a 15-minute cooldown in the running worker. The engine settles the original call and shows which service the person can choose for a new request. Each paid dispatch needs consent for the named recipient and room under the selected spending limit.
+
 ## Spending Ledger Limits
 
 - The on-disk reservation ledger (`imageReservationLedger.ts`) guards against software bugs, concurrent worker starts, and crashes:

@@ -15,6 +15,7 @@ import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA as VERSION, GENERAL_IMAGE_IMAGE_VAR
 import { imageVariantsFitBounds } from '@/lib/automation/generalImage/imageVariantBounds';
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import { WorkingInputRegistry, type WorkingInputVariantReservation } from './workingInputRegistry';
 
 export interface ImageVariantsBudget { imageCalls: number; cost: number; calls: number; modelCost: number; heldModelCalls: number; heldModelMicros: number; imageBlocked: boolean; readonly maxCost: number; readonly maxModelCost: number; readonly maxModelCalls?: number }
@@ -77,10 +78,12 @@ export class ImageVariantsBatch {
   }
   async generate(options: HumanImageCandidatePorts & {
     readonly prepareCandidate?: (result: GeneralImageServiceResult, signal: AbortSignal) => Promise<GeneralImageServiceResult>;
+    readonly verifyResultCurrent?: (signal: AbortSignal) => Promise<boolean>;
   }): Promise<GeneralImageImageVariantsResult> {
     if (this.#generated || !this.active) throw new Error('Variants batch is unavailable.');
     this.#generated = true;
     const request = this.request, signal = AbortSignal.any([options.signal, this.#controller.signal]);
+    const verifyResultCurrent = options.verifyResultCurrent ?? options.verifyCurrent;
     if (request.humanSelection) {
       const outcomes = await generateHumanImageCandidates(request, {
         ...options,
@@ -90,17 +93,17 @@ export class ImageVariantsBatch {
         batchId: this.batchId, variantId: ordinal => this.#arms[ordinal]!.id,
         current: () => this.current() && this.active && !this.budget.imageBlocked,
         register: async (ordinal, result, signal) => {
-          if (!this.current() || !this.active || !await options.verifyCurrent(signal)) return null;
+          if (!this.current() || !this.active || !await verifyResultCurrent(signal)) return null;
           result = options.prepareCandidate ? await options.prepareCandidate(result, signal) : result;
           if (!this.current() || !this.active) return null;
           const output = await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, signal);
-          if (!output || !this.current() || !this.active || !await options.verifyCurrent(signal)) return null;
+          if (!output || !this.current() || !this.active || !await verifyResultCurrent(signal)) return null;
           this.#arms[ordinal]!.output = output;
           return { ...result, workingOutput: output };
         },
         failed: (ordinal, failure) => {
           this.#releaseReview(this.#arms[ordinal]!);
-          if (['auth', 'billing', 'model-unavailable'].includes(failure.kind) && failure.reason !== 'allowance-insufficient') this.budget.imageBlocked = true;
+          if (imageProviderDispatchRefusal(failure) || ['auth', 'billing', 'model-unavailable'].includes(failure.kind) && failure.reason !== 'allowance-insufficient') this.budget.imageBlocked = true;
           if (failure.dispatch === 'notSent') this.budget.imageCalls--;
         },
       });
@@ -162,8 +165,9 @@ export class ImageVariantsBatch {
           failure = { code: 'image-service-failed', kind: callOutcome.failure.kind, dispatch: 'notSent', ...(callOutcome.failure.reason ? { reason: callOutcome.failure.reason } : {}) };
         } else if (callOutcome.kind === 'failed-settled') {
           spend = callOutcome.receipt;
-          if (['auth', 'billing', 'model-unavailable'].includes(callOutcome.failure.kind)) this.budget.imageBlocked = true;
-          failure = { code: 'image-service-failed', kind: callOutcome.failure.kind, dispatch: callOutcome.failure.dispatch, ...(callOutcome.failure.reason ? { reason: callOutcome.failure.reason } : {}) };
+          const imageProviderRefusal = imageProviderDispatchRefusal(callOutcome.failure);
+          if (imageProviderRefusal || ['auth', 'billing', 'model-unavailable'].includes(callOutcome.failure.kind)) this.budget.imageBlocked = true;
+          failure = { code: 'image-service-failed', kind: callOutcome.failure.kind, dispatch: callOutcome.failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(callOutcome.failure.reason ? { reason: callOutcome.failure.reason } : {}) };
         } else {
           if (['auth', 'billing', 'model-unavailable'].includes(callOutcome.failure.kind)) this.budget.imageBlocked = true;
           failure = { code: 'image-service-failed', kind: callOutcome.failure.kind, dispatch: callOutcome.failure.dispatch, ...(callOutcome.failure.reason ? { reason: callOutcome.failure.reason } : {}) };
@@ -181,7 +185,7 @@ export class ImageVariantsBatch {
     }));
     this.#imageReceipts = Object.freeze(settled.map((record, ordinal) => {
       const arm = this.#arms[ordinal]!, dispatch = record.failure?.dispatch ?? (record.result ? 'sent' : 'unknown');
-      const reservedMicros = record.spend?.costStatus === 'upper-bound' ? Math.max(1, record.spend.chargedMicros) : request.maxCostMicrosPerCall;
+      const reservedMicros = record.result && record.spend?.costStatus === 'upper-bound' ? Math.max(1, record.spend.chargedMicros) : request.maxCostMicrosPerCall;
       const retainedMicros = dispatch === 'notSent' ? 0 : record.spend?.costStatus === 'actual' ? record.spend.chargedMicros : reservedMicros;
       return Object.freeze({ taskId: request.taskId, intentEpoch: request.intentEpoch, batchId: this.batchId, variantId: arm.id, ordinal, ...(record.spend?.costStatus === 'actual' ? { actual: { chargedMicros: record.spend.chargedMicros, costStatus: record.spend.costStatus, reservedMicros, usage: record.spend.usage } } : {}), reservedMicros, retainedMicros, dispatch, dispatchedAt: record.dispatchedAt, settledAt: Date.now() });
     }));
@@ -192,8 +196,8 @@ export class ImageVariantsBatch {
       if (result) {
         try {
           if (this.current() && this.active && options.prepareCandidate) result = await options.prepareCandidate(result, signal);
-          const output = this.current() && this.active && await options.verifyCurrent(signal) && this.current() && this.active ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, signal) : null;
-          if (output && await options.verifyCurrent(signal) && this.current() && this.active) { arm.output = output; result = { ...result, workingOutput: output }; }
+          const output = this.current() && this.active && await verifyResultCurrent(signal) && this.current() && this.active ? await this.registry.registerOutput({ kind: 'image-service', pixels: result.pixels, input: request.source, effectiveMask: request.mask, variantReservation: this.#pins }, signal) : null;
+          if (output && await verifyResultCurrent(signal) && this.current() && this.active) { arm.output = output; result = { ...result, workingOutput: output }; }
           else { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
         } catch { result = null; failure = { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent' }; }
       }

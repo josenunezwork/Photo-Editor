@@ -8,6 +8,7 @@ import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/pr
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { createOpenAIImageService } from './openAIImageService';
+import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner } from './paidImageCall';
 import recorded from './__fixtures__/openai-images/edits.json';
 
@@ -53,6 +54,21 @@ async function fixtureResponse(form: FormData, editCarrier = false) {
 }
 
 describe('standalone OpenAI Images v1 service', () => {
+  it.each([
+    ['insufficient_quota', 'rate', true],
+    ['organization_usage_limit_exceeded', 'rate', true],
+    ['credit_balance_exhausted', 'billing', false],
+    ['project_spend_limit_exceeded', 'billing', false],
+    ['rate_limit_exceeded', 'rate', false],
+  ])('distinguishes OpenAI HTTP 429 code %s', async (code, kind, quota) => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ error: { code } }, { status: 429 }));
+    const failure = await setup(fetcher).imageEdit(request, signal).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ImageServiceFailure);
+    expect(failure).toMatchObject({ kind, dispatch: 'sent' });
+    expect(isImageQuotaRefusal(failure as ImageServiceFailure)).toBe(quota);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the source first, the transparent edit mask separately, and the approved references in disclosed order', async () => {
     const fetcher = vi.fn<typeof fetch>(async (url, init) => {
       expect(url).toBe('https://api.openai.com/v1/images/edits');

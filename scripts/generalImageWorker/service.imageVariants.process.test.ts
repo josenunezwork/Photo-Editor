@@ -11,6 +11,8 @@ import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type G
 import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { ImageVariantsBatch } from './imageVariants';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { createImageProviderFallback } from './imageProviderFallback';
+import { createGeneralImageMixedBackend } from './mixedBackend';
 
 const origin = 'http://127.0.0.1:38481', token = 'a'.repeat(64);
 const policy = { policyId: 'b'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -36,8 +38,11 @@ function result(request: GeneralImageModelRequest): GeneralImageModelTurnResult 
   const proposal: GeneralImageProposal = request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Tint checked', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] } } : { kind: 'question', question: 'Which tint?', options: [] };
   return { proposal, receipt: receipt(request.routing, request.taskId, request.intentEpoch) };
 }
-async function fixture(duplicateOutputs = false, tight = false, imageAllowance = 1000) {
-  const taskContext = { ...(tight ? { ...context, maxModelCostMicros: 70, maxModelCalls: 8 } : context), maxImageCostMicros: imageAllowance };
+async function fixture(duplicateOutputs = false, tight = false, imageAllowance = 1000, routing?: {
+  imageService: typeof descriptor;
+  wrapBackend: (backend: GeneralImageWorkerBackend) => GeneralImageWorkerBackend;
+}) {
+  const taskContext = { ...(tight ? { ...context, maxModelCostMicros: 70, maxModelCalls: 8 } : context), maxImageCostMicros: imageAllowance, imageService: routing?.imageService ?? descriptor };
   const port = await new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(new Error('port-unavailable')); server.close(() => resolve(address.port)); }); });
   const backend: GeneralImageWorkerBackend = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: descriptor })),
@@ -46,7 +51,7 @@ async function fixture(duplicateOutputs = false, tight = false, imageAllowance =
     selectImageVariant: vi.fn<NonNullable<GeneralImageWorkerBackend['selectImageVariant']>>(async request => ({ batchId: request.batchId, selectionId: request.selectionId, requestDigest: request.requestDigest, choice: { selectedAlias: request.candidates[0]!.alias, explanation: 'Preferred tint' }, receipt: receipt({ route: 'expert-critic', reason: 'generative-review' }) })),
   };
   const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(async () => ({ kind: 'candidate' as const, pixels: px(90), report: { summary: 'Local tint', measurements: {} } })), cancel: vi.fn(async () => undefined) };
-  service = createGeneralImageWorkerService({ backend, runner, origin, token, port }); await service.listen();
+  service = createGeneralImageWorkerService({ backend: routing?.wrapBackend(backend) ?? backend, runner, origin, token, port }); await service.listen();
   const call = (path: string, body: unknown = null) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
   expect((await call('turn', taskContext)).status).toBe(200);
   expect((await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', turnId: 0 })).status).toBe(200);
@@ -202,6 +207,44 @@ it('records computed variant price bounds and releases the excess worker hold', 
 
 describe('human image choices over authenticated loopback', () => {
   const human = () => ({ ...request, humanSelection: true as const, variants: Array.from({ length: 3 }, () => ({ prompt: 'Tint A', explanation: 'Same requested edit' })) });
+  it('delivers an already-dispatched candidate when a sibling cools down the admitted provider', async () => {
+    const initial = { ...descriptor, provider: 'gemini' };
+    const next = { ...descriptor, provider: 'openai' };
+    const alternateEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>();
+    const f = await fixture(false, false, 1000, {
+      imageService: initial,
+      wrapBackend(planner) {
+        const fallback = createImageProviderFallback(['gemini', 'openai'], provider => provider === 'gemini'
+          ? { status: async () => initial, imageEdit: planner.imageEdit }
+          : { status: async () => next, imageEdit: alternateEdit });
+        return createGeneralImageMixedBackend({ planner, imageService: fallback.service, providerRefusal: fallback.refusal });
+      },
+    });
+    const entered = gate(), release = gate();
+    vi.mocked(f.backend.imageEdit).mockImplementation(async edit => {
+      if (edit.prompt === 'Tint A') {
+        entered.resolve();
+        await release.promise;
+        return { pixels: px(100), summary: 'Tint', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' };
+      }
+      await entered.promise;
+      throw new ImageServiceFailure('billing', 'sent');
+    });
+    const pending = f.call('image-variants', { ...human(), imageService: initial, variants: [...request.variants, { prompt: 'Tint C', explanation: 'Third choice' }] });
+    await vi.waitFor(async () => expect(await (await f.call('status')).json()).toMatchObject({
+      imageService: next, imageProviderRefusal: { provider: 'gemini', reason: 'billing' },
+    }));
+    release.resolve();
+    const response = await pending;
+    expect(response.status).toBe(200);
+    const last = (await response.text()).trim().split('\n').at(-1)!;
+    const result = parseGeneralImageImageVariantsResult((JSON.parse(last) as { result: unknown }).result);
+    expect(result?.outcomes[0]).toMatchObject({ kind: 'candidate', result: { workingOutput: { taskId: 'task' } } });
+    expect(result?.outcomes).toContainEqual(expect.objectContaining({
+      kind: 'failed', failure: expect.objectContaining({ imageProviderRefusal: { provider: 'gemini', reason: 'billing' } }),
+    }));
+    expect(alternateEdit).not.toHaveBeenCalled();
+  });
   it('records a computed bound for every human option', async () => {
     const f = await fixture();
     vi.mocked(f.backend.imageEdit).mockImplementation(async () => ({ pixels: px(100), summary: 'Tint', measurements: {}, chargedMicros: 40, costStatus: 'upper-bound' }));

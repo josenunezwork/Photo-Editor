@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { geminiVariantRankerCeilingMicros } from './geminiVariantRanker';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 
 describe('General Image launcher recipient configuration', () => {
   it('preserves OpenAI defaults without enabling an image service', () => {
@@ -22,6 +23,18 @@ describe('General Image launcher recipient configuration', () => {
   it('selects Gemini planning independently of image service enablement', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--routine-model', 'gemini-4-argon', '--model-repair-calls', '12', '--model-concurrency', '2'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'openai', imageCost: null, model: 'gemini-4-argon', maxRepairCallsPerTask: 12, maxConcurrentModelCalls: 2 });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'gemini', imageCost: 1500000 });
+  });
+
+  it('parses ordered image providers and validates the ceiling for every recipient', () => {
+    expect(generalImageLauncherBackendConfiguration(['--image-providers', 'gemini, openai', '--image-cost-micros', '1500000']))
+      .toMatchObject({ imageProvider: 'gemini', imageProviders: ['gemini', 'openai'], imageCost: 1500000 });
+    for (const args of [
+      ['--image-providers', 'gemini,'],
+      ['--image-providers', 'gemini,gemini'],
+      ['--image-providers', 'gemini,other'],
+      ['--image-providers', 'gemini,openai', '--image-provider', 'gemini'],
+      ['--image-providers', 'openai,gemini', '--image-cost-micros', '500000'],
+    ]) expect(() => generalImageLauncherBackendConfiguration(args)).toThrow();
   });
 
   it.each([
@@ -112,6 +125,27 @@ describe('General Image launcher recipient configuration', () => {
       executionRevision: 'openai-image-png-v6',
     });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('advertises OpenAI only after the configured Gemini adapter receives HTTP 402', async () => {
+    const config = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toContain('https://generativelanguage.googleapis.com/');
+      return init?.method === 'POST'
+        ? Response.json({ error: { code: 'payment_required' } }, { status: 402 })
+        : Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }] });
+    });
+    const backend = createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'gemini-fixture', OPENAI_API_KEY: 'openai-fixture' }, 'worker', fetcher);
+    const signal = new AbortController().signal;
+    const before = await backend.status(signal);
+    expect(before.imageService?.provider).toBe('gemini');
+    if (!before.imageService) throw new Error('Expected configured image service');
+    const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'ChQe/w==' };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, source, mask: null, prompt: 'Adjust color', imageService: before.imageService, maxCostMicros: 1_500_000 };
+    await expect(backend.imageEdit(request, signal)).rejects.toMatchObject({ kind: 'billing', dispatch: 'sent' });
+    expect(await backend.status(signal)).toMatchObject({ imageService: { provider: 'openai' }, imageProviderRefusal: { provider: 'gemini', reason: 'billing' } });
+    await expect(backend.imageEdit(request, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
   it('does not read the unselected Gemini credential for default OpenAI planning', async () => {

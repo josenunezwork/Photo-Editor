@@ -1,0 +1,108 @@
+import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
+import type { GeneralImageProvider, GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
+import type { GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
+import type { GeneralImageImageService } from './mixedBackend';
+
+export const IMAGE_PROVIDER_COOLDOWN_MS = 15 * 60_000;
+
+const dispatchRefusals = new WeakMap<ImageServiceFailure, GeneralImageProviderRefusal>();
+export function imageProviderDispatchRefusal(failure: ImageServiceFailure): GeneralImageProviderRefusal | undefined {
+  return dispatchRefusals.get(failure);
+}
+
+function refusalReason(error: ImageServiceFailure): GeneralImageProviderRefusal['reason'] | null {
+  if (error.dispatch !== 'sent' || error.kind === 'content' || isGeneralImageUpstreamSafetyOrPolicyBlock(error.receipt?.upstreamFailure)) return null;
+  if (error.kind === 'billing') return 'billing';
+  if (isImageQuotaRefusal(error)) return 'quota';
+  return error.receipt?.usageStatus === 'not-billed-provider-docs' && error.receipt.chargedMicros === 0 ? 'not-billed' : null;
+}
+
+type ImageRoute = Readonly<{ provider: GeneralImageProvider; service: GeneralImageImageService }>;
+
+export function createImageProviderFallback(
+  providers: readonly GeneralImageProvider[],
+  createService: (provider: GeneralImageProvider, observe: (error: unknown) => void) => GeneralImageImageService,
+  now = Date.now,
+) {
+  const cooling = new Map<GeneralImageProvider, { refusal: GeneralImageProviderRefusal; until: number }>();
+  const cooldown = (provider: GeneralImageProvider) => {
+    const entry = cooling.get(provider);
+    if (entry && entry.until > now()) return entry.refusal;
+    if (entry) cooling.delete(provider);
+    return undefined;
+  };
+  const observe = (provider: GeneralImageProvider, error: unknown): void => {
+    if (!(error instanceof ImageServiceFailure)) return;
+    const knownRefusal = dispatchRefusals.get(error);
+    if (knownRefusal && cooldown(provider) === knownRefusal) return;
+    const reason = refusalReason(error);
+    if (!reason) return;
+    const refusal = { provider, reason };
+    cooling.set(provider, { refusal, until: now() + IMAGE_PROVIDER_COOLDOWN_MS });
+    dispatchRefusals.set(error, refusal);
+  };
+  const routes: readonly ImageRoute[] = providers.map(provider => ({
+    provider,
+    service: createService(provider, error => observe(provider, error)),
+  }));
+
+  async function resolve(signal: AbortSignal) {
+    for (const route of routes) {
+      signal.throwIfAborted();
+      if (cooldown(route.provider)) continue;
+      try {
+        const descriptor = await route.service.status(signal);
+        if (!cooldown(route.provider) && descriptor.provider === route.provider) return { ...route, descriptor };
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+    }
+    return null;
+  }
+
+  async function dispatch<T>(request: GeneralImageServiceRequest, signal: AbortSignal, run: (service: GeneralImageImageService) => Promise<T>): Promise<T> {
+    const route = await resolve(signal).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
+    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    // Status can change after the worker admitted this task and reserved its spend. Only the exact consent may dispatch.
+    if (!route || cooldown(route.provider) || JSON.stringify(request.imageService) !== JSON.stringify(route.descriptor)
+      || request.maxCostMicros !== route.descriptor.maxCostMicrosPerCall) {
+      throw new ImageServiceFailure('model-unavailable', 'notSent');
+    }
+    try { return await run(route.service); }
+    catch (error) { observe(route.provider, error); throw error; }
+  }
+
+  const reference = routes.find(route => route.service.imageEditWithOriginalReference)?.service;
+  const service: GeneralImageImageService = {
+    async status(signal) {
+      const route = await resolve(signal);
+      if (!route) throw new ImageServiceFailure('model-unavailable', 'notSent');
+      return route.descriptor;
+    },
+    imageEdit: (request, signal, onPartial) => dispatch(request, signal, adapter => adapter.imageEdit(request, signal, onPartial)),
+    ...(routes.some(route => route.service.imageEditMany) ? {
+      imageEditMany: (request, count, signal, onPartial) => dispatch(request, signal, adapter => {
+        if (!adapter.imageEditMany) throw new ImageServiceFailure('model-unavailable', 'notSent');
+        return adapter.imageEditMany(request, count, signal, onPartial);
+      }),
+    } : {}),
+    ...(reference?.originalReferenceCapability ? { originalReferenceCapability: () => reference.originalReferenceCapability!() } : {}),
+    ...(reference ? {
+      imageEditWithOriginalReference: (request, signal, call) => dispatch(request, signal, adapter => {
+        if (!adapter.imageEditWithOriginalReference) throw new ImageServiceFailure('model-unavailable', 'notSent');
+        return adapter.imageEditWithOriginalReference(request, signal, call);
+      }),
+    } : {}),
+  };
+  return {
+    service,
+    refusal: (activeProvider: string | undefined) => {
+      for (const provider of providers) {
+        const refusal = cooldown(provider);
+        if (refusal && provider !== activeProvider) return refusal;
+      }
+      return undefined;
+    },
+  };
+}

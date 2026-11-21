@@ -24,6 +24,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { createImageProviderFallback } from './imageProviderFallback';
+import { createGeneralImageMixedBackend } from './mixedBackend';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { createGeneralImagePreview, encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
@@ -56,13 +58,13 @@ function enableTextPeopleCheck(sam: { status: ReturnType<typeof vi.fn<Sam31Worke
   ? { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
   : (base ? base(request, signal) : interactiveSam(request.requestId, request.source.sha256, request.source.width, request.source.height, ['/w=='])));
 }
-async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false,shutdownDrainTimeoutMs?:number,capacity:Pick<GeneralImageWorkerServiceOptions, 'maxActiveTasks' | 'computePool'>={}) {
+async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRunner,withoutSam=false,shutdownDrainTimeoutMs?:number,capacity:Pick<GeneralImageWorkerServiceOptions, 'maxActiveTasks' | 'computePool'>={}, wrapBackend = (backend: GeneralImageWorkerBackend) => backend) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  // An interactive-only SAM 3.1 runner: selection and geometric regions, but no text-backed method preparation.
  const sam = { status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive' as const] })), segment: vi.fn<Sam31WorkerRunner['segment']>(async request => interactiveSam(request.requestId, request.source.sha256, 1, 1, ['/w=='])), close: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ ...capacity, backend, runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
+ service = createGeneralImageWorkerService({ ...capacity, backend: wrapBackend(backend), runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam, port };
 }
@@ -1074,6 +1076,44 @@ describe('paired worker HTTP boundary', () => {
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   expect((await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected})).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('requires a fresh named recipient and sufficient allowance after an image provider declines', async () => {
+  const gemini = { provider: 'gemini', model: 'gemini-image', maxCostMicrosPerCall: 250000, executionRevision: 'gemini-v1' };
+  const openai = { provider: 'openai', model: 'openai-image', maxCostMicrosPerCall: 250000, executionRevision: 'openai-v1' };
+  const geminiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>().mockRejectedValue(new ImageServiceFailure('billing', 'sent'));
+  const openaiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: request.source, summary: 'Edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' }));
+  const fallback = createImageProviderFallback(['gemini', 'openai'], provider => provider === 'gemini'
+   ? { status: async () => gemini, imageEdit: geminiEdit }
+   : { status: async () => openai, imageEdit: openaiEdit });
+  const { call, backend } = await fixture(undefined, undefined, false, undefined, {}, planner =>
+   createGeneralImageMixedBackend({ planner, imageService: fallback.service, providerRefusal: fallback.refusal }));
+  const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
+  const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Change', source, mask: null, maxCostMicros: 250000 };
+  const approveWholePhoto = (taskId: string) => call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId, turnId: 0 });
+
+  expect((await call('turn', { ...payload, imageService: gemini })).status).toBe(200);
+  expect((await approveWholePhoto('task')).status).toBe(200);
+  const failure = await call('image-edit', { ...edit, imageService: gemini });
+  expect(failure.status).toBe(422);
+  expect(await failure.json()).toMatchObject({ kind: 'billing', dispatch: 'sent', imageProviderRefusal: { provider: 'gemini', reason: 'billing' } });
+  expect(geminiEdit).toHaveBeenCalledTimes(1);
+  expect(openaiEdit).not.toHaveBeenCalled();
+  expect(await (await call('status')).json()).toMatchObject({ imageService: openai, imageProviderRefusal: { provider: 'gemini', reason: 'billing' } });
+
+  expect((await call('image-edit', { ...edit, imageService: gemini })).status).toBe(409);
+  expect((await call('image-edit', { ...edit, imageService: openai })).status).toBe(409);
+  expect((await call('turn', { ...payload, imageService: openai })).status).toBe(409);
+  expect((await call('turn', { ...payload, taskId: 'unnamed', imageService: undefined })).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+  expect(openaiEdit).not.toHaveBeenCalled();
+
+  expect((await call('turn', { ...payload, taskId: 'new-task', imageService: openai })).status).toBe(200);
+  expect((await approveWholePhoto('new-task')).status).toBe(200);
+  expect((await call('image-edit', { ...edit, taskId: 'new-task' })).status).toBe(409);
+  expect((await call('image-edit', { ...edit, taskId: 'new-task', imageService: openai, maxCostMicros: 249999 })).status).toBe(409);
+  expect(openaiEdit).not.toHaveBeenCalled();
+  expect((await call('image-edit', { ...edit, taskId: 'new-task', imageService: openai })).status).toBe(200);
+  expect(openaiEdit).toHaveBeenCalledTimes(1);
  });
  it('preserves legacy requests only for an OpenAI image service', async () => {
   const {call,backend}=await fixture();

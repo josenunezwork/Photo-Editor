@@ -14,7 +14,7 @@ import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateC
 import { guardGenerativeDetail } from './localDetailGuard';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
-import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
+import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
@@ -34,6 +34,10 @@ const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const INTERACTIONS_API_REVISION = '2026-05-20';
+const GEMINI_GENERATION_BLOCK_CODES = new Set([
+  'safety', 'recitation', 'language', 'prohibited_content', 'spii', 'blocklist',
+  'image_safety', 'image_prohibited_content', 'image_recitation', 'image_other', 'content_blocked',
+]);
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 /** Opt-in Nano Banana 2 Lite: 1K only, its own revision suffix, hold and usage pricing. The default stays REVIEWED_MODEL. */
 export const GEMINI_IMAGE_LITE_MODEL = 'gemini-3.1-flash-lite-image';
@@ -1062,10 +1066,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                     invalidUsageFlag: false,
                   }),
           };
-          throw attachAdapterSettlementEvidence(
-            new ImageServiceFailure(baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt),
-            errEvidence,
-          );
+          const error = isRecord(errorPayload) && isRecord(errorPayload.error) ? errorPayload.error : null;
+          const code = error?.code;
+          const generationBlocked = typeof code === 'string' && GEMINI_GENERATION_BLOCK_CODES.has(code);
+          const failure = new ImageServiceFailure(generationBlocked ? 'content' : baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt);
+          if (response.status === 429 && (code === 'quota_exceeded' || typeof code !== 'string' && error?.status === 'RESOURCE_EXHAUSTED')) markImageQuotaRefusal(failure);
+          throw attachAdapterSettlementEvidence(failure, errEvidence);
         }
         try {
           payload = await boundedJson(response, MAX_RESPONSE_BYTES, true, upstreamAbort.signal);

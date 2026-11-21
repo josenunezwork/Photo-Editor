@@ -1,3 +1,4 @@
+import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
@@ -134,6 +135,7 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 // ── 1. Contracts and request helpers ───────────────────────────────────────
 
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageImageVariantSelectionBackend>, Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
+  readonly orderedImageProviders?: true;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
@@ -1124,6 +1126,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     const capability=parseGeneralImageOriginalReferenceCapability(status.originalReference);
     return capability&&status.imageService&&capability.executionRevision===status.imageService.executionRevision?{...capability,ready:capability.ready&&status.providerReady&&typeof options.backend.imageEditWithOriginalReference==='function'}:null;
   };
+  const requiresNamedImageService = (imageService: GeneralImageWorkerStatus['imageService']) =>
+    options.backend.orderedImageProviders || imageService?.provider !== 'openai';
   const routingPolicy = async (signal: AbortSignal): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
     const status = await options.backend.status(signal);
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
@@ -2437,9 +2441,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(!grant.images||!grant.sharing||generated&&grant.imageBlocked||grant.assets.some(asset=>asset.role==='reference')||!grant.workingContext||!options.backend.selectImageVariant){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         const epoch=input.intentEpoch,policyIdentity=grant.modelPolicy,imageIdentity=JSON.stringify(grant.imageService);
         const current=()=>beforeDeadline(grant)&&liveGrant(input.taskId)===grant&&grant.intentEpoch===epoch&&grant.modelPolicy===policyIdentity&&JSON.stringify(grant.imageService)===imageIdentity&&!variantRecord?.revoked;
-        const verifyCurrent=async(signal:AbortSignal=opSignal)=>{
+        const verifyCurrent=async(signal:AbortSignal=opSignal, returningResults = false)=>{
           const status=await options.backend.status(signal);
-          return current()&&variantsCapability(status).ready&&JSON.stringify(status.modelRouting)===policyIdentity&&JSON.stringify(status.imageService)===imageIdentity;
+          if (!current() || JSON.stringify(status.modelRouting)!==policyIdentity) return false;
+          // A cooldown changes future dispatch only. Results already bound to this grant can still be delivered.
+          if (returningResults && options.backend.orderedImageProviders) return status.providerReady;
+          return variantsCapability(status).ready && JSON.stringify(status.imageService)===imageIdentity;
         };
         if(!await verifyCurrent(opSignal)||!current()){send(response,409,{code:'image-variants-unavailable'},origin);return;}
         if(selection){
@@ -2536,7 +2543,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             imageEdit: (request, signal, onPartial) => onPartial
               ? options.backend.imageEdit(outboundVariantRequest(request), signal, onPartial)
               : options.backend.imageEdit(outboundVariantRequest(request), signal),
-            ...(generated.humanSelection && count === 3 && options.backend.imageEditMany ? {
+            ...(generated.humanSelection && count === 3 && options.backend.imageEditMany && (!options.backend.orderedImageProviders || generated.imageService.provider === 'openai') ? {
               imageEditMany: (request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener) => onPartial
                 ? options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal, onPartial)
                 : options.backend.imageEditMany!(outboundVariantRequest(request), 3, signal),
@@ -2545,10 +2552,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             ...(generated.humanSelection ? { onPartial: emitVariantPartial, onOutcome: (outcome: import('@/lib/automation/generalImage/imageVariantTypes').GeneralImageImageVariantOutcome) => { variantOutcomeSent = true; if (!response.destroyed && !opSignal.aborted) response.write(JSON.stringify({ outcome }) + '\n'); } } : {}),
             acquireImage:signal=>scheduler.acquireImage(signal),
             verifyCurrent,
+            verifyResultCurrent: signal => verifyCurrent(signal, true),
             signal:opSignal,
           });
           syncGrantCost(grant, generated.taskId);
-          if(admittedRecord.revoked||!await verifyCurrent(opSignal)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted) { if (response.headersSent) response.destroy(); else send(response,409,{code:'image-variants-unavailable'},origin); } return;}
+          if(admittedRecord.revoked||!await verifyCurrent(opSignal, true)||!current()||grant.variants!==batch){batch.finish();if(!controller.signal.aborted) { if (response.headersSent) response.destroy(); else send(response,409,{code:'image-variants-unavailable'},origin); } return;}
           grant.successfulImageCalls += result.outcomes.filter(outcome => outcome.kind === 'candidate').length;
           if (generated.humanSelection) response.end(JSON.stringify({ result }) + '\n'); else send(response,200,result,origin);
         }catch(error){if (response.headersSent) response.destroy(); if(grant.variants===batch)grant.variants=undefined;batch.finish();throw error;}
@@ -2637,7 +2645,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const parsed = turn!; const admittedPolicy = currentPolicy!.policy; const currentImageService = currentPolicy!.imageService;
         const matchesImageService = (expected: GeneralImageWorkerStatus['imageService'], actual: GeneralImageWorkerStatus['imageService'] | undefined): boolean => JSON.stringify(expected) === JSON.stringify(actual ?? null);
         let grant = grants.get(parsed.taskId);
-        if (!grant && ((parsed.imageService && !matchesImageService(currentImageService, parsed.imageService)) || (parsed.imageServicesAllowed && (!currentImageService || (currentImageService.provider !== 'openai' && !parsed.imageService))))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
+        if (!grant && ((parsed.imageService && !matchesImageService(currentImageService, parsed.imageService)) || (parsed.imageServicesAllowed && (!currentImageService || (requiresNamedImageService(currentImageService) && !parsed.imageService))))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
         const suppliedReference=parsed.originalReferenceAdmission,currentReference=currentPolicy!.originalReference;
         if(suppliedReference&&(grant?JSON.stringify(suppliedReference)!==JSON.stringify(grant.originalReferenceAdmission):child||!parsed.imageServicesAllowed||!currentReference?.ready||suppliedReference.recipientDigest!==currentReference.recipientDigest||JSON.stringify(suppliedReference.imageService)!==JSON.stringify(currentImageService)||parsed.assets.some(asset=>asset.role==='reference'))){send(response,409,{code:'original-reference-unavailable'},origin);return;}
@@ -2684,7 +2692,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           pairing.protect(request.headers.authorization ?? '', parsed.taskId, () => liveGrant(parsed.taskId) === grant);
         }
         if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= (collection?.child(parsed.taskId)?.session.manifest.numericRepair ? GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.modelCalls : generalImageModelCallCap(grant.maxModelCalls)) || (parsed.maxModelCalls ?? null) !== (grant.maxModelCalls ?? null) || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        if (grant.images && ((currentImageService && !matchesImageService(grant.imageService, currentImageService)) || (parsed.imageService && !matchesImageService(grant.imageService, parsed.imageService)) || (parsed.imageServicesAllowed && grant.imageService?.provider !== 'openai' && !parsed.imageService))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
+        if (grant.images && ((currentImageService && !matchesImageService(grant.imageService, currentImageService)) || (parsed.imageService && !matchesImageService(grant.imageService, parsed.imageService)) || (parsed.imageServicesAllowed && requiresNamedImageService(grant.imageService) && !parsed.imageService))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
@@ -3390,7 +3398,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }, origin);
         return;
       }
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : requiresNamedImageService(grant.imageService)) || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
@@ -3546,11 +3554,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       syncGrantCost(grant, parsed.taskId);
       if (callOutcome.kind !== 'ok') {
         const failure = callOutcome.failure;
+        const imageProviderRefusal = imageProviderDispatchRefusal(failure);
         if (reservation && callOutcome.kind === 'notSent') await reservation.settle(0).catch(() => undefined);
-        if (child && ['billing', 'auth', 'model-unavailable'].includes(failure.kind)) child.block();
+        if (child && (imageProviderRefusal || ['billing', 'auth', 'model-unavailable'].includes(failure.kind))) child.block();
         else if (child) child.finish();
         if ((parsed.workingInput || parsed.repairInput) && failure.dispatch !== 'notSent') { grant.imageBlocked = true; grant.working?.revoke(); }
-        if (failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
+        if (imageProviderRefusal || failure.kind === 'billing' || failure.kind === 'auth' || failure.kind === 'model-unavailable') grant.imageBlocked = true;
         const retryablePreImageChainFailure = callOutcome.kind === 'failed-settled'
           && priorRegionChainTargetId !== null
           && grant.regionChain !== undefined
@@ -3559,6 +3568,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           && !parsed.workingInput
           && !parsed.repairInput
           && failure.dispatch === 'sent'
+          && !imageProviderRefusal
           && failure.reason === undefined
           && callOutcome.receipt.usage === undefined
           && (
@@ -3597,7 +3607,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         spendReceipt = settledReceipt ?? null;
         const diagnostic = requestsImageDiagnostic ? parseGeneralImageImageResponseDiagnostic(failure.diagnostic) : null;
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) {
-          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
+          sendImageOutcome(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(imageProviderRefusal ? { imageProviderRefusal } : {}), ...(failure.reason ? { reason: failure.reason } : {}), ...(diagnostic ? { diagnostic } : {}), ...(settledReceipt ? { receipt: settledReceipt } : {}) });
         } else if (callOutcome.kind === 'failed-settled' && !failure.receipt && failure.diagnostic) {
           // A cancelled task with a late diagnostic refusal and no explicit provider receipt stays settled in the ledger and suppresses the refusal body.
           sendImageOutcome(409, { code: 'task-cancelled' });
@@ -3650,7 +3660,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (parsed.workingInput||parsed.repairInput) {
           try {
             const completedPolicy=await routingPolicy(controller.signal);
-            if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); sendImageOutcome(409,{code:'working-input-unavailable'}); return; }
+            if (!completedPolicy || grant.modelPolicy!==JSON.stringify(completedPolicy.policy) || (!options.backend.orderedImageProviders && JSON.stringify(grant.imageService)!==JSON.stringify(completedPolicy.imageService)) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); sendImageOutcome(409,{code:'working-input-unavailable'}); return; }
           } catch(error) { grant.working?.revoke(); throw error; }
         }
         const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;

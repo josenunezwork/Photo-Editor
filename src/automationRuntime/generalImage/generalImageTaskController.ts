@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { generalImageReceiptFromResult, isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import { generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
@@ -4586,7 +4587,15 @@ export function createGeneralImageTaskController(
                   journal('plan', generalImageSpendCopy(receipt));
                   if (receipt.chargedMicros > ceiling) { imageServiceBlocked = 'billing'; set({ error: generalImageSpendCopy(receipt) }); }
                 }
-                if (arm.kind === 'failed') { failures.push({ option: retryOption ?? arm.receipt.ordinal + 1, kind: arm.failure.kind, dispatch: arm.failure.dispatch }); if (arm.failure.kind === 'auth' || arm.failure.kind === 'billing' || arm.failure.kind === 'model-unavailable') imageServiceBlocked = arm.failure.kind; const detail = VARIANTS_COPY.armFailed(arm.failure.kind, arm.failure.dispatch); recordAttempt('image-edit', 'failed', claimed, null, detail); journal('failure', detail); }
+                if (arm.kind === 'failed') {
+                  const { imageProviderRefusal, kind, dispatch } = arm.failure;
+                  failures.push({ option: retryOption ?? arm.receipt.ordinal + 1, kind, dispatch });
+                  if (imageProviderRefusal || kind === 'auth' || kind === 'billing' || kind === 'model-unavailable') imageServiceBlocked = kind;
+                  const detail = imageProviderRefusal ? PROVIDER_REFUSAL_COPY.declined(imageProviderRefusal) : VARIANTS_COPY.armFailed(kind, dispatch);
+                  if (imageProviderRefusal) set({ notice: { kind: 'image-provider-refused', text: `${detail} ${PROVIDER_REFUSAL_COPY.newRequest}` } });
+                  recordAttempt('image-edit', 'failed', claimed, null, detail);
+                  journal('failure', detail);
+                }
               }
               recomputeAssignmentReserved();
               set({ imageCostMicros: assignmentReserved, imageHeldMicros });
@@ -6275,9 +6284,10 @@ export function createGeneralImageTaskController(
               imageUnconfirmedMicros += reserved;
             }
             recomputeAssignmentReserved();
-            const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
+            const providerRefusal = classified?.imageProviderRefusal;
+            const blocked = classified && (providerRefusal || classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
             if (blocked) imageServiceBlocked = classified.kind;
-            const reason = classified?.reason ? classified.message : classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
+            const reason = providerRefusal ? PROVIDER_REFUSAL_COPY.declined(providerRefusal) : classified?.reason ? classified.message : classified?.kind === 'billing' && classified.dispatch === 'notSent' ? VARIANTS_COPY.spendingLimit : blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
             const accounting = failureReceipt ? generalImageSpendCopy(failureReceipt) : released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
             set({
               activeRequirementIds: [], imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds,
@@ -6287,6 +6297,13 @@ export function createGeneralImageTaskController(
             if (!ownsImageRun()) return;
             if (failureReceipt) journal('plan', accounting);
             if (!ownsImageRun()) return;
+            if (providerRefusal) {
+              if (worker.spendLedger) void syncFromWorkerLedger();
+              const text = `${reason} ${PROVIDER_REFUSAL_COPY.newRequest}`;
+              set({ notice: { kind: 'image-provider-refused', text } });
+              fail(runEpoch, 'provider-unavailable', text, hasDeliverable() ? 'partial' : 'failed', null, ownsImageRun);
+              return;
+            }
             const preImageRetryCandidate = isRetryablePreImageUpstreamFailure(classified)
               && !usesCurrent
               && !usesRepair

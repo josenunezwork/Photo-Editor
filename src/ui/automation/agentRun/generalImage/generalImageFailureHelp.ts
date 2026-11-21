@@ -2,6 +2,7 @@ import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automati
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 
 export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request';
 
@@ -62,6 +63,9 @@ export function generalImageFailureHelp(
   view: GeneralImageTaskView,
   options: GeneralImageFailureHelpOptions,
 ): GeneralImageFailureHelp | null {
+  if (view.taskId !== null && view.notice?.kind === 'image-provider-refused') {
+    return { sentence: view.notice.text, action: 'change-request', actionLabel: GENERAL_IMAGE_COPY.newTask };
+  }
   if (view.taskId === null || view.notice !== null) return null;
   const hasKeepable = options.selected !== null && options.selected.hardChecks === 'passed';
   if (hasKeepable) return null;

@@ -303,6 +303,16 @@ describe('image service line', () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
   });
 
+  it('loads the provider order, honors either CLI override, and checks all configured recipients', async () => {
+    const saved = parseEngineSettings('{"image-providers":"gemini,openai","image-cost-micros":1500000}');
+    expect(engineSettingsFromArgs(mergeEngineSettings([], saved))).toEqual(saved);
+    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-provider', 'openai'], saved))).toEqual({ 'image-provider': 'openai', 'image-cost-micros': '1500000' });
+    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-providers', 'openai,gemini'], { 'image-provider': 'gemini' }))).toEqual({ 'image-providers': 'openai,gemini' });
+    const args = mergeEngineSettings(['--planner-provider', 'codex-cli'], saved);
+    expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: false, detail: expect.stringContaining('OPENAI_API_KEY') });
+    expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key', OPENAI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: true, detail: expect.stringContaining('gemini → openai') });
+  });
+
   it('names the provider, minimum reservation, and lower typical charge wording without inventing a price', async () => {
     const gemini = await imageService(
       ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '2000000'],

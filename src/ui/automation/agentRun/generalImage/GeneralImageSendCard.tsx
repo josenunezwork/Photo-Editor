@@ -11,6 +11,7 @@ import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { imageServiceDisplayName, isPaidApiPlanner, plannerDisplayName } from './generalImageDisplayNames';
 import type { GeneralImageProjectReferencePhoto } from './generalImageProjectReferences';
 import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
@@ -590,6 +591,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           {modelMissing ? <><span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span></> : COPY.connecting}
         </p>
       )}
+      {connected && worker.imageProviderRefusal ? <p role="status" className="break-words text-[12px] leading-4 text-primary">
+        {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
+      </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
       <div className="grid gap-1.5">
         <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} />
