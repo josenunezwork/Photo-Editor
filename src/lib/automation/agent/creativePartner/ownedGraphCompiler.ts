@@ -1,5 +1,4 @@
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
-import { isCreativeAssignmentNeutralOperationV1 } from './intentCompiler';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -114,8 +113,10 @@ function mappedStage(
     const { instanceId: _instance, scope: _scope, ...value } = operation;
     const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
     if (!node) return null;
-    // Undo retains local treatment slots for steering. Disabled nodes leave the photo's samples untouched.
-    if (localAttempt && isCreativeAssignmentNeutralOperationV1(operation)) node.enabled = false;
+    // Whole-photo Undo retains its steering slots. At zero, these shaders can still round the original samples.
+    const zeroTone = (operation.kind === 'brightness-contrast' && operation.brightnessPermille === 0 && operation.contrastPermille === 0)
+      || (operation.kind === 'temperature' && operation.temperaturePermille === 0 && operation.tintPermille === 0);
+    if (localAttempt && !regional && zeroTone) node.enabled = false;
     scaleCreativeAssignmentNodeV1(node, documentUnitInstanceIds === undefined || documentUnitInstanceIds.includes(operation.instanceId) ? documentScale : 1);
     if (subjectSafeBlur && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
     if (subjectBackground && operation.kind === 'color-fill') {
