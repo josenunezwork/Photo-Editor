@@ -5,7 +5,7 @@ separate editable `.gimpshop` file, choose **Save a Copy as File…**. Use **Exp
 delivery file, then open the delivered file in its destination when fidelity matters.
 
 This chapter covers everything that turns work in the editor into a file: the native `.gimpshop`
-project, the **Export for Web** delivery workspace, every raster format the app can write, the
+project, the **Export Image** delivery workspace, every raster format the app can write, the
 layered interchange formats, flattened snapshots, clipboard delivery, and project-level export from
 the Library. It also states, for each path, what survives and what does not.
 
@@ -22,7 +22,7 @@ reached disk, so the app names the destination in its success message.
 | --- | --- | --- |
 | Keep editing a photo in its project | **File ▸ Save** (`Cmd/Ctrl+S`) | Yes, as a project version |
 | Keep a separate editable document | **Save a Copy as File…** for a project photo, or **Save Project** for a standalone document | Yes |
-| A finished image for the web, print, or a client | **File ▸ Export…** or **Export for Web…** (`Shift+Cmd+E`) | No, flattened |
+| A finished image for the web, print, or a client | **File ▸ Export Image…** (`Shift+Cmd+E`) | No, flattened |
 | The fastest possible flattened PNG | **File ▸ Quick Export PNG** | No |
 | To hand layers to GIMP, Krita, MyPaint | **File ▸ Layered Interchange ▸ Export OpenRaster (.ora)** | Approximated |
 | To hand layers to Photoshop | **File ▸ Layered Interchange ▸ Export Photoshop (.psd)** | Approximated |
@@ -35,7 +35,7 @@ Nothing in this chapter is Pro-only except where explicitly labelled — that me
 **Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Panels ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu is trimmed to its four library-relevant items
-(New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export for Web are not offered
+(New…, Open…, Open Recent…, Open Folder…). Save, Quick Export, and Export Image are not offered
 there — open a document first.
 
 ## Make marketplace-ready images from the open photo
@@ -186,12 +186,12 @@ prompt. It never uploads. Treat it as a safety net, not as a saved file.
 size, using the document's name for the file, and downloads it immediately. There is no dialog, no
 scope choice, no metadata, and no quality control. On success you get **Exported <file name>**.
 
-Use it when you want the pixels and nothing else. Use **Export for Web** when you want to see and
+Use it when you want the pixels and nothing else. Use **Export Image** when you want to see and
 measure what you are about to ship.
 
-## Export for Web — the delivery preview
+## Export Image — the delivery preview
 
-`Shift+Cmd+E`, or **File ▸ Export for Web…**, or the command palette (`Cmd+K`) — search for
+`Shift+Cmd+E`, or **File ▸ Export Image…**, or the command palette (`Cmd+K`) — search for
 `export as`, which also matches keywords like *download, render, png, jpg, jpeg, webp, optimize,
 quality, publish, share*. The palette also lists it under its automation alias **Export As**; its
 command id is `editor.file.export-as`.
@@ -204,7 +204,7 @@ stays open to report *Requested downloads for 3 of 8 files.* This count does not
 files reached disk. The header close button stays disabled until the run settles, so the batch
 reports before it can be closed.
 
-The dialog is titled **Export for Web**. Nothing you do inside it modifies the document.
+The dialog is titled **Export Image**. Nothing you do inside it modifies the document.
 
 In the Essentials workspace it opens in a **simple form**: the preview with its encoded size, the
 **File name**, **Format**, **Quality** when the format has one, and **Scale %**, **Width** and
@@ -224,7 +224,7 @@ browser-download destination (for example, *Download requested: photo.jpg · 412
 downloads*), paired with a **Details** button to expand the full view on demand and **Done** in the
 footer to close the dialog.
 
-[![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
+[![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
 <sub>Pro, so the full form · Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
 
@@ -850,7 +850,7 @@ an exported, flattened, copied, or snapshotted image:
 ## What can go wrong
 
 **"Open a document before configuring export dimensions."** — The Export dialog has no document.
-Open or create one; Export for Web is disabled with no document open.
+Open or create a document to enable **Export Image**.
 
 **"Each queued export must use a different scale."** / **"Each queued export must resolve to a unique
 file name."** — Two rows collide. Change a scale, or give one row a distinct suffix. The export

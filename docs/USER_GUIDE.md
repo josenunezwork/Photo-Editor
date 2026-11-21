@@ -8,7 +8,7 @@ below to find the chapter that now owns the topic.
 
 | Old section | Now lives in |
 | --- | --- |
-| Workspace Tour | [Overview and first run](manual/overview.md#essentials-and-pro-workspaces) · [Layers](manual/layers.md) (Pro) · [Saving, exporting, and delivery](manual/saving-and-export.md#export-for-web--the-delivery-preview) (Delivery preview) |
+| Workspace Tour | [Overview and first run](manual/overview.md#essentials-and-pro-workspaces) · [Layers](manual/layers.md) (Pro) · [Saving, exporting, and delivery](manual/saving-and-export.md#export-image--the-delivery-preview) (Delivery preview) |
 | Essentials And Pro Workspaces | [Overview and first run](manual/overview.md#essentials-and-pro-workspaces) |
 | Starting A Document | [Documents, tabs, and file formats](manual/documents-and-files.md#starting-a-document) · [The Project Hub](manual/project-hub.md) |
 | Quick local cutouts | [Selections and masks](manual/selections.md#local-subject-background-and-sky-selection) |

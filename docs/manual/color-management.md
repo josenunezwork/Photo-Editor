@@ -417,7 +417,7 @@ use a bounded Lanczos filter. The batch long-edge setting caps the largest dimen
 composites and linked files. **Square…** centers the photo in the chosen square. Both batch
 settings keep smaller photos at their original scale.
 
-**16-bit TIFF.** In **File ▸ Export for Web**'s full form (Pro, or **More export
+**16-bit TIFF.** In **File ▸ Export Image…**'s full form (Pro, or **More export
 options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
 each time). 16-bit requires the float compositing pipeline; on an RGBA8 fallback
 device the option is disabled with the reason *"16-bit output needs the float
@@ -684,4 +684,4 @@ over 16 MiB is rejected the same way.
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |
 | Contrast handoff | **Edit ▸ Color Palette ▸ Copy Contrast Summary**, **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** |
 | Explain one pixel | **View ▸ Inspect Pixel Provenance…** |
-| Deep-colour output | **File ▸ Export for Web** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |
+| Deep-colour output | **File ▸ Export Image…** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |
