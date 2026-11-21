@@ -737,10 +737,11 @@ def unmix_overlay_text(
     Estimates the overlay colour O and opacity alpha from eroded strokes over nearby plain backgrounds, detects
     dark/light drop-shadow companions within 16 px (hasDropShadow / unmixFirstAllowed), solves
     U = (C - alpha * O) / (1 - alpha), detects overlapped small white/light nameplates and printed/embossed labels
-    (plateRects), and in mode='plates' composites them onto base_rgba within overlay_mask and edit_mask while
+    (plateRects), and in mode='auto' also inverts a corroborated offset dark shadow from source luminance.
+    In mode='plates' it composites the nameplates onto base_rgba within overlay_mask and edit_mask while
     snapping studio-white exteriors to pure white when clean_white_backdrop=True. Plate detection reads across
     the full overlay even if a repair is scoped to a small finding. Returns dict with revision, uint8 RGBA pixels,
-    plates, plateRects, and flat numeric measurements (<= 20 keys).
+    plates, plateRects, and flat numeric measurements.
     """
     if mode not in ("auto", "plates", "unmix"):
         raise ValueError("mode must be 'auto', 'plates', or 'unmix'")
