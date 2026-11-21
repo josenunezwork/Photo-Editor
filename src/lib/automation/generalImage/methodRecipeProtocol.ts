@@ -12,6 +12,7 @@ import {
   GENERAL_IMAGE_METHOD_CAPABILITY_LIMITS as CAP_LIMIT,
   GENERAL_IMAGE_METHOD_MARK_LIMITS as MARK_LIMIT,
   GENERAL_IMAGE_METHOD_RECIPE_LIMITS as LIMIT,
+  PROJECT_REFERENCE_MAX_EV,
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodCapabilityMeasurementPassBand,
   type GeneralImageMethodCapabilityStdRevision,
@@ -389,15 +390,22 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
   const limits = readExactDataRecord(v.limits, { required: ['steps', 'pixels', 'bytes', 'memoryBytes', 'checks', 'milliseconds'] });
   if (!limits || !integer(limits.steps, LIMIT.steps) || !integer(limits.pixels, LIMIT.pixels) || !integer(limits.bytes, LIMIT.bytes) || !integer(limits.memoryBytes, LIMIT.memoryBytes) || !integer(limits.checks, LIMIT.checks) || !integer(limits.milliseconds, LIMIT.milliseconds)) return null;
   const target = readExactDataRecord(v.targetProfile, { required: ['width', 'height', 'background', 'tone', 'shadow'] });
-  if (!target || !integer(target.width, 16384) || !integer(target.height, 16384) || target.width * target.height > limits.pixels || typeof target.background !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(target.background) || !oneOf(target.shadow, ['keep', 'remove'])) return null;
+  if (!target || !integer(target.width, 16384) || !integer(target.height, 16384) || target.width * target.height > limits.pixels || typeof target.background !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(target.background) || !oneOf(target.shadow, ['keep', 'remove', 'add'])) return null;
   const preserve = readExactDataRecord(target.tone, { required: ['mode'] });
-  const reference = readExactDataRecord(target.tone, { required: ['mode', 'evidence', 'linearRgb', 'luminance'] });
+  const reference = readExactDataRecord(target.tone, { required: ['mode', 'evidence', 'linearRgb', 'luminance'], optional: ['photoId'] });
+  const projectReference = reference?.evidence === 'project-photo';
   const rgb = reference ? readDenseDataArray(reference.linearRgb, 3) : null;
-  if (preserve?.mode === 'preserve' ? v.referenceProfileDigest !== null : !reference || reference.mode !== 'reference' || !oneOf(reference.evidence, ['same-product', 'neutral-reference']) || !rgb || rgb.length !== 3 || rgb.some(c => !number(c, 0, 1)) || !number(reference.luminance, 0, 1) || !hash(v.referenceProfileDigest)) return null;
+  const validRgb = projectReference && reference.linearRgb === null
+    || rgb?.length === 3 && rgb.every(channel => number(channel, 0, 1));
+  if (preserve?.mode === 'preserve' ? v.referenceProfileDigest !== null : !reference || reference.mode !== 'reference' || !oneOf(reference.evidence, ['same-product', 'neutral-reference', 'project-photo']) || !validRgb || !number(reference.luminance, 0, 1) || !hash(v.referenceProfileDigest)) return null;
+  if (projectReference ? typeof reference.photoId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(reference.photoId)
+    || rgb !== null && !rgb.some(channel => typeof channel === 'number' && channel > 0) || reference.luminance === 0
+    : reference && Object.hasOwn(reference, 'photoId')) return null;
   const helpers = readDenseDataArray(v.helpers, LIMIT.helpers);
   const checks = readDenseDataArray(v.checks, limits.checks);
   const fixedRecipe = recipe(v.recipe, limits.steps);
   if (!helpers?.length || !checks?.length || !fixedRecipe || helpers.length + fixedRecipe.steps.length > limits.steps) return null;
+  let hasProjectToneHelper = false;
   for (const helper of helpers) {
     const h = readExactDataRecord(helper, { required: ['op', 'revision', 'digest'], optional: ['measurement', 'policy', 'minimumConfidence', 'margin', 'edgeClipped', 'mode', 'preserve', 'profileDigest', 'evidence', 'maximumEv'] });
     if (!h || typeof h.op !== 'string' || !hash(h.digest) || !revision(h.revision)) return null;
@@ -409,15 +417,23 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
       case 'frame-subject': fields = ['margin']; if (!numericBinding(h.margin, parameters, 0, 0.45) || (Object.hasOwn(h, 'edgeClipped') && !oneOf(h.edgeClipped, ['needs-check', 'anchor-flush']))) return null; break;
       case 'background-fill': fields = ['mode']; if (h.mode !== 'plain-or-admitted-matte') return null; break;
       case 'shadow': fields = ['preserve']; if (!booleanBinding(h.preserve, parameters)) return null; break;
-      case 'reference-tone': fields = ['profileDigest', 'evidence', 'maximumEv']; if (!hash(h.profileDigest) || h.profileDigest !== v.referenceProfileDigest || !reference || h.evidence !== reference.evidence || !numericBinding(h.maximumEv, parameters, 0, 2)) return null; break;
+      case 'reference-tone':
+        fields = ['profileDigest', 'evidence', 'maximumEv'];
+        if (!hash(h.profileDigest) || h.profileDigest !== v.referenceProfileDigest || !reference || h.evidence !== reference.evidence
+          || !numericBinding(h.maximumEv, parameters, 0, projectReference ? PROJECT_REFERENCE_MAX_EV : 2)
+          || projectReference && (typeof h.maximumEv !== 'number' || hasProjectToneHelper)) return null;
+        hasProjectToneHelper = projectReference;
+        break;
       default: return null;
     }
     if (!readExactDataRecord(helper, { required: ['op', 'revision', 'digest', ...fields], optional: h.op === 'frame-subject' ? ['edgeClipped'] : [] })) return null;
   }
+  if (projectReference && !hasProjectToneHelper) return null;
   const metrics = new Set<string>();
   for (const check of checks) {
     const c = readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required'], optional: ['tolerance', 'maximum'] });
     if (!c || typeof c.metric !== 'string' || metrics.has(c.metric) || !hash(c.digest) || !revision(c.revision) || typeof c.required !== 'boolean') return null;
+    if (projectReference && c.metric === 'tone-clipping' && (c.maximum !== 0 || !c.required)) return null;
     metrics.add(c.metric);
     let field: 'tolerance' | 'maximum' | null;
     switch (c.metric) {
@@ -429,6 +445,7 @@ function parseArtifact(value: unknown, parameters: readonly GeneralImageMethodPa
     }
     if (!readExactDataRecord(check, { required: ['metric', 'revision', 'digest', 'scope', 'unit', 'required', ...(field ? [field] : [])] })) return null;
   }
+  if (projectReference && !metrics.has('tone-clipping')) return null;
   // Detach the validated JSON so later caller mutations cannot rewrite a stored contract.
   const detached = JSON.parse(canonicalStableJson(value, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET)) as GeneralImageMethodRecipeArtifact & { subjectPrompt?: string | null };
   // A structured-output author answers null for "no prompt"; the stored method simply has none, so its digest is unchanged.

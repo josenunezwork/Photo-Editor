@@ -1,11 +1,14 @@
+import type { LocalProjectReferenceTone } from '@/lib/automation/generalImage/methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   KEEP_SIZE_MIN_FILL,
+  PROJECT_REFERENCE_MAX_EV,
   type GeneralImageMethodCapabilityBinding,
   type GeneralImageMethodLogos,
   type GeneralImageMethodMarginText,
+  type GeneralImageMethodRecipeShadow,
   type GeneralImageMethodWhenTooSmall,
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -17,7 +20,8 @@ export interface HandBuiltMethodSettings {
   readonly request: string;
   readonly margin: number;
   readonly background: string;
-  readonly shadow: 'keep' | 'remove';
+  readonly shadow: GeneralImageMethodRecipeShadow;
+  readonly referenceTone?: LocalProjectReferenceTone;
   readonly anchorClipped?: boolean;
   readonly size?: Size;
   readonly logos?: GeneralImageMethodLogos;
@@ -77,6 +81,7 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   if (handBuiltSizeIssue(size) || !validHandBuiltBackground(settings.background)) throw new Error('The on-device look settings are invalid.');
   const catalog = await localMethodCatalog();
+  const reference = settings.referenceTone;
   const name = clip(settings.name, 80) || clip(settings.request, 80) || 'Consistent set';
   const definition = parseStoredGeneralImageMethodDefinition({
     schema: 'general-image-method-v6', name, purpose: clip(settings.request, 500) || name,
@@ -86,13 +91,15 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
       : 'Several products, busy scenes, products cut off at the photo edge, or outlines that cannot be separated', guidance: '',
     parameters: [{ name: 'margin', type: 'number', min: HAND_BUILT_MIN_MARGIN, max: HAND_BUILT_MAX_MARGIN,
       default: Math.min(HAND_BUILT_MAX_MARGIN, Math.max(HAND_BUILT_MIN_MARGIN, settings.margin)) }], referenceSlots: [],
-    artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: null,
-      targetProfile: { ...size, background: settings.background.toLowerCase(), tone: { mode: 'preserve' }, shadow: settings.shadow },
+    artifact: { kind: 'recipe', execution: 'device-local', capabilityRevision: catalog.revision, referenceProfileDigest: reference?.profileDigest ?? null,
+      targetProfile: { ...size, background: settings.background.toLowerCase(), tone: reference?.tone ?? { mode: 'preserve' }, shadow: settings.shadow },
       limits: catalog.limits,
       helpers: [{ ...await localMethodIdentity('subject-evidence'), policy: 'plain-or-admitted-matte' },
         { ...await localMethodIdentity('frame-subject'), margin: { parameter: 'margin' }, ...(settings.anchorClipped ? { edgeClipped: 'anchor-flush' } : {}) },
         { ...await localMethodIdentity('background-fill'), mode: 'plain-or-admitted-matte' },
-        { ...await localMethodIdentity('shadow'), preserve: settings.shadow === 'keep' }],
+        { ...await localMethodIdentity('shadow'), preserve: settings.shadow === 'keep' },
+        ...(reference ? [{ ...await localMethodIdentity('reference-tone'), profileDigest: reference.profileDigest,
+          evidence: reference.tone.evidence, maximumEv: PROJECT_REFERENCE_MAX_EV }] : [])],
       recipe: { id: 'consistent-set', name, description: clip(settings.request, 500) || name, loop: 'product-cleanup', tags: [], steps: [{ type: 'fit-to-window' }] },
       checks: [
         { ...await localMethodIdentity('subject-position'), scope: 'subject', unit: 'fraction', required: true, tolerance: 0.025 },
@@ -100,7 +107,8 @@ export async function handBuiltMethodVersion(settings: HandBuiltMethodSettings):
         { ...await localMethodIdentity('background-evenness'), scope: 'background', unit: 'channel-rms', required: true, maximum: 4 },
         { ...await localMethodIdentity('background-residual'), scope: 'background', unit: 'channel-rms', required: true, maximum: 8 },
         { ...await localMethodIdentity('source-preservation'), scope: 'subject', unit: 'fraction', required: true, maximum: 0 },
-        { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true }],
+        { ...await localMethodIdentity('output-size'), scope: 'output', unit: 'pixels', required: true },
+        ...(reference ? [{ ...await localMethodIdentity('tone-clipping'), scope: 'output', unit: 'fraction', required: true, maximum: 0 }] : [])],
       onCheckFailure: 'needs-check',
       logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
       maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
@@ -132,12 +140,14 @@ export function handBuiltSettingsOf(version: GeneralImageMethodVersion, fallback
   const frame = d.artifact.helpers.find(h => h.op === 'frame-subject');
   const binding = frame?.margin;
   const margin = typeof binding === 'number' ? binding : d.parameters.find(p => p.name === (binding?.parameter ?? 'margin'))?.default;
-  const { width, height, background, shadow } = d.artifact.targetProfile;
+  const { width, height, background, shadow, tone } = d.artifact.targetProfile;
   const anchorClipped = frame ? frame.edgeClipped === 'anchor-flush' : fallback.anchorClipped;
   return { name: d.name, request: d.purpose, margin: typeof margin === 'number' && margin >= HAND_BUILT_MIN_MARGIN && margin <= HAND_BUILT_MAX_MARGIN ? margin : fallback.margin,
     ...(anchorClipped ? { anchorClipped: true } : {}),
     size: { width, height }, background: validHandBuiltBackground(background) ? background.toLowerCase() : fallback.background,
-    shadow: shadow === 'remove' || shadow === 'keep' ? shadow : fallback.shadow,
+    shadow,
+    ...(tone.mode === 'reference' && tone.evidence === 'project-photo' && d.artifact.referenceProfileDigest
+      ? { referenceTone: { tone, profileDigest: d.artifact.referenceProfileDigest } } : {}),
     ...(d.artifact.logos !== undefined ? { logos: d.artifact.logos } : {}),
     ...(d.artifact.maxEnlargement !== undefined ? { maxEnlargement: d.artifact.maxEnlargement } : {}),
     ...(d.artifact.whenTooSmall !== undefined ? { whenTooSmall: d.artifact.whenTooSmall } : {}),

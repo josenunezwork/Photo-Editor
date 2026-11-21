@@ -160,7 +160,7 @@ export function proofSheetLookSummary(
     const marginPercent = Math.round(hand.margin * 1000) / 10;
     return {
       lookName,
-      settingsLine: `${COPY.sheetSettings(bgName, marginPercent, hand.shadow, hand.anchorClipped === true, size.width, size.height)}${stepsSuffix}`,
+      settingsLine: `${COPY.sheetSettings(bgName, marginPercent, hand.shadow, hand.anchorClipped === true, size.width, size.height, hand.referenceTone !== undefined)}${stepsSuffix}`,
     };
   }
   if (version.definition.schema === 'general-image-method-v6') {

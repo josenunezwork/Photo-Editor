@@ -94,8 +94,9 @@ export async function prepareImportedProjectLook(
     definition: updated,
     provenance: { model: options.model ?? 'on-device', route: 'routine' },
   };
-  const rawSettings = handBuiltSettingsOf(placeholderVersion);
-  if (!rawSettings) return null;
+  const decodedSettings = handBuiltSettingsOf(placeholderVersion);
+  if (!decodedSettings) return null;
+  const { referenceTone: _privateReference, ...rawSettings } = decodedSettings;
   const maxEnlargementDefaulted = definition.artifact.maxEnlargement === undefined;
   const settings: HandBuiltMethodSettings = {
     ...rawSettings,
@@ -266,8 +267,9 @@ export async function serializeProjectLookFile(
   const name = clip(method.name || entry.version.definition.name, 80) || 'Consistent set';
   const updated = definitionWithParameters(entry.version.definition, name, entry.proof.parameters, { keepDeclaredTextDefaults: true });
   if (!updated) throw new Error('The look cannot be saved to a file.');
-  const settings = handBuiltSettingsOf({ ...entry.version, definition: updated });
-  if (!settings) throw new Error('The look cannot be saved to a file.');
+  const decodedSettings = handBuiltSettingsOf({ ...entry.version, definition: updated });
+  if (!decodedSettings) throw new Error('The look cannot be saved to a file.');
+  const { referenceTone: _privateReference, ...settings } = decodedSettings;
   const purpose = projectMethodSettingsSummary(settings);
   const appliesWhen = settings.anchorClipped
     ? 'One whole product, or a product cut off by the frame on a transparent background'
