@@ -7,6 +7,7 @@ import { isTextEntryTarget } from '@/lib/shell/keymap';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
@@ -193,9 +194,8 @@ export function CullMode() {
   const filmRef = useRef<HTMLDivElement>(null);
   const continueWithoutSavingRef = useRef<HTMLButtonElement>(null);
   const retrySaveRef = useRef<HTMLButtonElement>(null);
-  // The element focused when cull opened (the `data-cull-open` trigger), captured
-  // once so focus can be restored to it on close/unmount.
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const hasDocuments = count > 0;
+  useDialogFocusRestore(hasDocuments);
 
   const [selection, setSelection] = useState<CullSelection>(() => ({
     index: Math.max(0, Math.min(Math.floor(initialIndex), count - 1)), comparison: null,
@@ -723,25 +723,18 @@ export function CullMode() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
-  // Capture the trigger (the `data-cull-open` button) that had focus when cull
-  // opened, then restore focus to it on unmount so keyboard users land back where
-  // they left off. Mount-only — the target is fixed for the overlay's lifetime.
+  // Keep the overlay's shortcuts available on entry without taking focus when the set changes.
   useEffect(() => {
-    restoreFocusRef.current = document.activeElement as HTMLElement | null;
-    return () => {
-      restoreFocusRef.current?.focus?.();
-    };
-  }, []);
+    if (hasDocuments) rootRef.current?.focus();
+  }, [hasDocuments]);
 
-  // Focus the overlay on mount so the first Tab lands inside it; close if the set
-  // is empty (nothing to cull).
+  useEffect(() => { if (!hasDocuments) onClose(); }, [hasDocuments, onClose]);
+
+  // A removed, focused thumbnail leaves the active overlay without a keyboard target.
   useEffect(() => {
-    if (count === 0) {
-      onClose();
-      return;
-    }
-    rootRef.current?.focus();
-  }, [count, onClose]);
+    const root = rootRef.current;
+    if (root && root.ownerDocument.activeElement === root.ownerDocument.body && !hasOpenModalAboveCull(root)) root.focus();
+  }, [count]);
 
   // Keep the current filmstrip item scrolled into view as culling advances.
   useEffect(() => {
@@ -889,7 +882,7 @@ export function CullMode() {
       aria-modal="true"
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
-      className="absolute inset-0 z-40 flex flex-col bg-app"
+      className="focus-ring focus-ring-overlay absolute inset-0 z-40 flex flex-col bg-app"
       data-cull-mode="true"
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
@@ -1144,7 +1137,7 @@ export function CullMode() {
                 aria-label={`Cull ${cullPhotoIdentity(ref.title, { flag: itemFlag, rating: itemRating })}`}
                 aria-selected={isCurrent}
                 className={
-                  'focus-ring group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
+                  'focus-ring focus-ring-overlay group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
                   (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
                 }
                 data-cull-film-current={isCurrent ? 'true' : undefined}

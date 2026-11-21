@@ -181,6 +181,16 @@ beforeEach(() => {
 });
 
 describe('Project Detail view controls', () => {
+  it('opens rename when the focused photo title is activated by keyboard', async () => {
+    const user = userEvent.setup();
+    const photo = versionedDocument();
+    renderDetail(project('project-1', [photo]));
+    const title = document.querySelector<HTMLButtonElement>('[data-project-doc-title]')!;
+    title.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: /rename/i })).toBeTruthy();
+  });
+
   it('closes the Cull trigger tooltip while the culling overlay is open', async () => {
     const shown = project();
     renderDetail(shown);
