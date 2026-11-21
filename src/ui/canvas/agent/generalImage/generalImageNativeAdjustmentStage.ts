@@ -84,6 +84,26 @@ export function nativeAdjustmentRetainedLayerBytes(layers: readonly GeneralImage
   return countNativeStageRetainedBytes(layers.map(layer => ({ ...layer, kind: 'added' as const })));
 }
 
+export function prepareGeneralImageNativeAdjustmentResources(
+  target: Document,
+  draft: Document,
+  layers: readonly GeneralImageNativeAdjustmentLayer[],
+  hideOriginalRoots: boolean,
+  allocationBytes: number,
+  context: Pick<NativeAdjustmentStageContext, 'bridge' | 'compositor' | 'install' | 'isCurrent'>,
+): PreparedNativeStage | null {
+  const plan = createNativeStagePlan(target, draft, layers.map(layer => ({ ...layer, kind: 'added' as const })), hideOriginalRoots);
+  if (!plan) return null;
+  return createPreparedNativeStage(plan, context.bridge, {
+    isCurrent: context.isCurrent,
+    isPreviewIdAvailable: context.compositor.layerResourceAbsent.bind(context.compositor),
+    captureAddedState: captureNativeStageAddedState.bind(null, context.compositor, context.bridge),
+    reserve: bytes => bytes <= allocationBytes,
+    refund: () => undefined,
+    installAdded: context.install,
+  });
+}
+
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
@@ -221,15 +241,11 @@ export async function stageGeneralImageNativeAdjustment(input: GeneralImageNativ
     const admission = admitPredictedDocumentByteGrowth({ beforeDocument: context.target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft), historyBytes: context.historyBytes, additionalCommandHistoryBytes: nativeAdjustmentRetainedLayerBytes(layers) });
     if (!admission.admitted || !live()) return null;
     if (step.base === 'CURRENT' && (!base || !consumeGeneralImageNativeAdjustmentBaseWitness(base))) return null;
-    const plan = createNativeStagePlan(context.target, draft, layers.map(layer => ({ ...layer, kind: 'added' as const })), step.base === 'CURRENT');
-    if (!plan) return null;
-    prepared = createPreparedNativeStage(plan, context.bridge, { isCurrent: context.isCurrent,
-      isPreviewIdAvailable: context.compositor.layerResourceAbsent.bind(context.compositor),
-      captureAddedState: captureNativeStageAddedState.bind(null, context.compositor, context.bridge),
-      reserve: bytes => bytes <= allocationBytes, refund: () => undefined, installAdded: context.install });
+    prepared = prepareGeneralImageNativeAdjustmentResources(context.target, draft, layers, step.base === 'CURRENT', allocationBytes, context) ?? undefined;
+    if (!prepared) return null;
     installationAttempted = true;
     if (!prepared.prepare() || !live()) return null;
-    const raw = readPixelOnlyDocumentOutput('general-image-capture', plan.renderDocument, document => context.compositor.readCompositePixelsSrgb(document));
+    const raw = readPixelOnlyDocumentOutput('general-image-capture', prepared.renderDocument, document => context.compositor.readCompositePixelsSrgb(document));
     if (raw.width !== width || raw.height !== height || !preservation(originalPixels, basePixels, raw.data, allowed, width, height, resources) || !live()) return null;
     const encoded = encodeGeneralImagePixels(width, height, raw.data);
     if (!encoded || !live()) return null;

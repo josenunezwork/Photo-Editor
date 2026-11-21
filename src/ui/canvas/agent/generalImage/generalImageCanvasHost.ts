@@ -63,12 +63,14 @@ import type {
   GeneralImageAsset,
   GeneralImageCanvasPort,
   GeneralImageCaptureOptions,
+  GeneralImageDeferredResource,
   GeneralImagePixels,
   GeneralImagePublication,
   GeneralImagePublicationForm,
   GeneralImageSourceBinding,
 } from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
@@ -79,8 +81,8 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 import type { PreparedNativeStage } from './generalImageNativeStage';
-import { stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
-import type { GeneralImageNativeAdjustmentStageInput, GeneralImageNativeAdjustmentStep } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
+import { stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, prepareGeneralImageNativeAdjustmentResources, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
+import type { GeneralImageNativeAdjustmentStageInput } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparseAsync, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -602,15 +604,9 @@ type StagedComposition = Readonly<{
   bridge: LayerResourceBridge;
   document: Document;
   plan: GeneralImageCompositionPlan | null;
-  nativeStep?: GeneralImageNativeAdjustmentStep;
   prepared?: PreparedNativeStage;
   publicationForm?: 'overlay' | 'replacement';
   source: GeneralImageAsset;
-  taskId: string;
-  intentEpoch: number;
-  sourceSha256: string;
-  regionIds: readonly string[];
-  regionMaskDigests: readonly string[];
   layers: readonly CompositionLayer[];
   witnesses: readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[];
   pixels: GeneralImagePixels;
@@ -619,6 +615,13 @@ type StagedComposition = Readonly<{
   canonicalRegionKey: string | null;
   wholePhotoScope: GeneralImageWholePhotoFlag | null;
 }>;
+
+function stagedCompositionDocument(target: Document, layers: readonly CompositionLayer[], hideOriginalRoots: boolean): Document {
+  const base = hideOriginalRoots
+    ? { ...target, layers: target.layers.map(layer => layer.parentId === null ? { ...layer, visible: false } : layer) }
+    : target;
+  return { ...layers.reduce((draft, item) => addLayer(draft, item.layer), base), revision: target.revision };
+}
 
 function preparedNativeHistoryCallbacks(prepared: PreparedNativeStage, bridge: LayerResourceBridge) {
   const currentBridge = () => {
@@ -769,6 +772,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   let nextCanonicalRegion = 1;
   let stagedCompositionBytes = 0;
   const captures = new WeakMap<object, SourceRecord>();
+  const capturePixels = new WeakMap<GeneralImageSourceBinding, GeneralImagePixels>();
   const canonicalRegionStore = new Map<string, Readonly<{ documentId: string; region: CanonicalApprovedRegion; origin: GeneralImageAreaOrigin }>>();
   const storeCanonicalRegion = (documentId: string, region: CanonicalApprovedRegion, origin: GeneralImageAreaOrigin = 'engine'): string => {
     const resolvedOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(origin);
@@ -875,6 +879,31 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     return document !== null && history !== undefined && state.history === history
       && state.documentReplacementEpoch === record.replacementEpoch && state.resourceBridge === record.bridge
       && compositor === record.compositor && generation === record.generation && sourceResourcesMatch(record, document);
+  };
+  const liveCapture = (binding: GeneralImageSourceBinding) => {
+    const state = useEditorStore.getState();
+    const target = state.document, bridge = state.resourceBridge, compositor = environment.compositor();
+    const capture = captures.get(binding);
+    return target && bridge && compositor && capture
+      && generalImageBindingMatches(binding, target, environment.generation())
+      && sourceIsCurrent(capture, state, compositor, environment.generation())
+      ? { target, bridge, compositor, capture, history: state.history }
+      : null;
+  };
+  const deferCanonicalRegion = async (binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null> => {
+    const stored = canonicalRegionStore.get(key);
+    const pixels = capturePixels.get(binding);
+    if (!pixels || stored?.documentId !== binding.documentId || !liveCapture(binding) || !await verifyCanonicalApprovedRegion(stored.region)
+      || !liveCapture(binding)) return null;
+    // The host retains the approved document-resolution bytes and their origin across a tab or transient reopen.
+    return async (freshBinding, signal) => {
+      const fresh = liveCapture(freshBinding);
+      const freshPixels = capturePixels.get(freshBinding);
+      if (!fresh || signal.aborted || !freshPixels || (pixels.width !== freshPixels.width || pixels.height !== freshPixels.height || pixels.rgbaBase64 !== freshPixels.rgbaBase64)
+        || fresh.target.width !== stored.region.width || fresh.target.height !== stored.region.height
+        || !await verifyCanonicalApprovedRegion(stored.region) || signal.aborted || !liveCapture(freshBinding)) return null;
+      return storeCanonicalRegion(freshBinding.documentId, stored.region, stored.origin);
+    };
   };
   const sourceKeyFor = (state: ReturnType<typeof useEditorStore.getState>, compositor: Compositor, generation: number): string | null => {
     const document = state.document;
@@ -1088,14 +1117,19 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
+      const source = useEditorStore.getState().document;
+      if (!source) return null;
+      if (fullResolutionBlockReason(source.id) !== null) {
+        try { await awaitPendingFullResolutionUpgrade(source.id); } catch { return null; }
+        if (!generalImageSignalIsLive(signal)) return null;
+      }
       const before = useEditorStore.getState();
-      const source = before.document;
       const selectionMode = options?.selection ?? 'ignore';
       const explicitMask = options?.areaMask ?? null;
       const selection = selectionMode === 'ignore' || explicitMask !== null ? null : source?.selection ?? null;
       const compositor = environment.compositor();
       const generation = environment.generation();
-      if (!source || !compositor || !before.resourceBridge) return null;
+      if (before.document !== source || !compositor || !before.resourceBridge) return null;
       if (explicitMask !== null && explicitMask.length !== source.width * source.height) return null;
       if (selection && (selection.width !== source.width || selection.height !== source.height || selection.data.length !== source.width * source.height)) return null;
 
@@ -1106,6 +1140,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       const preparationKey = JSON.stringify([sourceKey, options?.providerTarget ?? null]);
       if (reusable && preparedWholePhoto?.key === preparationKey) return preparedWholePhoto.capture;
       const rememberCapture = (capture: GeneralImageCapture): GeneralImageCapture => {
+        capturePixels.set(capture.binding, capture.asset);
         rememberGeneralImageInspectionCapture(capture);
         if (reusable) preparedWholePhoto = { key: preparationKey, capture };
         return capture;
@@ -1265,6 +1300,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }));
           const asset = Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels });
           copyGeneralImagePreviewMemo(pixels, asset);
+          capturePixels.set(binding, asset);
           return Object.freeze({
             binding,
             sourceKey,
@@ -1566,6 +1602,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       if (isCurrent?.() === false || effectiveRegion.editablePixels === 0) return null;
       return storeCanonicalRegion(target.id, effectiveRegion, resolvedOrigin);
     },
+    deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
     publish: async ({ binding, pixels, name, form, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
@@ -2259,12 +2296,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (refusal === undefined) return null;
           if (refusal) return refusal;
         }
-        const compositionBase = stagedPlan.kind === 'layer-transform'
-          ? { ...target, layers: target.layers.map(layer => layer.parentId === null ? { ...layer, visible: false } : layer) }
-          : target;
-        let draft: Document = compositionBase;
-        for (const item of layers) draft = addLayer(draft, item.layer);
-        draft = { ...draft, revision: target.revision };
+        const draft = stagedCompositionDocument(target, layers, stagedPlan.kind === 'layer-transform');
         allocationBytes += Math.max(0, estimateDocumentRetainedBytes(draft) - estimateDocumentRetainedBytes(target));
         if (allocationBytes > MAX_STAGED_COMPOSITION_BYTES - stagedCompositionBytes) return null;
         const historyBytes = compositionLayerBytes(layers);
@@ -2300,11 +2332,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             document: draft,
             plan: stagedPlan,
             source: stagedSource,
-            taskId: region.taskId,
-            intentEpoch: region.intentEpoch,
-            sourceSha256: region.sourceSha256,
-            regionIds: Object.freeze([region.id]),
-            regionMaskDigests: Object.freeze([region.maskSha256]),
             layers,
             witnesses: witnessed,
             pixels,
@@ -2470,7 +2497,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             compositor,
             bridge,
             plan: null,
-            nativeStep: native.step,
             witnesses: witnesses as readonly NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[],
             areaEdit: nativeCanonicalRegionKey !== null,
             canonicalRegionKey: nativeCanonicalRegionKey,
@@ -2486,6 +2512,67 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         } catch { releaseNative(native.layers, native.prepared); refund(native.allocationBytes); return null; }
       }, { signal: input.signal }).catch(() => null);
     },
+    deferComposition: async (stagedId: string, signal: AbortSignal): Promise<GeneralImageDeferredResource | null> => automationExecutionGate.runExclusive(async () => {
+      const staged = stagedCompositions.get(stagedId);
+      if (!staged || pendingReleases.has(stagedId) || !liveCapture(staged.binding)
+        || !staged.witnesses.every(witness => staged.compositor.layerResourceWitnessMatches(witness))) return null;
+      const { source, pixels, layers, plan, publicationForm, areaEdit, wholePhotoScope, allocationBytes } = staged;
+      const native = staged.prepared !== undefined;
+      const restoreRegion = staged.canonicalRegionKey === null ? null : await deferCanonicalRegion(staged.binding, staged.canonicalRegionKey);
+      if (signal.aborted || !liveCapture(staged.binding) || (areaEdit && !restoreRegion)
+        || !releaseStagedInsideGate(stagedId)) return null;
+      // Retain the checked editable layers without keeping GPU resources or reusing a one-use native base attestation.
+      return async (binding, resumeSignal) => automationExecutionGate.runExclusive(async () => {
+        const live = liveCapture(binding);
+        if (!live || resumeSignal.aborted) return null;
+        const { target, bridge, compositor, capture, history } = live;
+        const isCurrent = () => !resumeSignal.aborted && liveCapture(binding)?.target === target;
+        const canonicalRegionKey = restoreRegion ? await restoreRegion(binding, resumeSignal) : null;
+        if (!isCurrent() || (areaEdit && !canonicalRegionKey)) return null;
+        retryNativeOrphans();
+        if (stagedCompositions.size + nativeOrphans.size >= MAX_STAGED_COMPOSITIONS
+          || allocationBytes > MAX_STAGED_COMPOSITION_BYTES - stagedCompositionBytes
+          || layers.some(item => target.layers.some(layer => layer.id === item.layer.id) || !compositor.layerResourceAbsent(item.layer.id))) return null;
+        const raw = readPixelOnlyDocumentOutput('general-image-capture', target, document => compositor.readCompositePixelsSrgb(document));
+        const original = decodeGeneralImagePixels(source);
+        if (!original || raw.width !== source.width || raw.height !== source.height || !sameBytes(raw.data, original)) return null;
+        const hideOriginalRoots = publicationForm === 'replacement' || plan?.kind === 'layer-transform';
+        const draft = stagedCompositionDocument(target, layers, hideOriginalRoots);
+        const admission = admitPredictedDocumentByteGrowth({
+          beforeDocument: target, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
+          historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: compositionLayerBytes(layers),
+        });
+        if (!admission.admitted) return null;
+        const prepared = native ? prepareGeneralImageNativeAdjustmentResources(target, draft, layers, hideOriginalRoots,
+          allocationBytes, { compositor, bridge, isCurrent, install: compositionInstallerFor(bridge) }) : null;
+        if (native && !prepared) return null;
+        const retainedId = `general-image-composition-${nextStagedComposition++}`;
+        const witnesses: NonNullable<ReturnType<Compositor['captureLayerResourceWitness']>>[] = [];
+        stagedCompositions.set(retainedId, Object.freeze({
+          binding, capture, compositor, bridge, document: draft, plan, publicationForm, source, layers, pixels, allocationBytes,
+          witnesses, areaEdit, canonicalRegionKey, wholePhotoScope,
+          ...(prepared ? { prepared } : {}),
+        }));
+        stagedCompositionBytes += allocationBytes;
+        let retained = false;
+        try {
+          if (!(prepared ? prepared.prepare() : installCompositionResources(bridge, layers)) || !isCurrent()) return null;
+          for (const { layer } of layers) {
+            const witness = compositor.captureLayerResourceWitness(layer.id, layer.sourceSize.w, layer.sourceSize.h);
+            if (!witness) return null;
+            witnesses.push(witness);
+          }
+          const preview = readPixelOnlyDocumentOutput('general-image-capture', prepared?.renderDocument ?? draft,
+            document => compositor.readCompositePixelsSrgb(document));
+          const reviewed = decodeGeneralImagePixels(pixels);
+          if (!reviewed || preview.width !== pixels.width || preview.height !== pixels.height || !sameBytes(preview.data, reviewed)) return null;
+          retained = isCurrent();
+          return retained ? retainedId : null;
+        } finally {
+          if (!retained && !releaseStagedInsideGate(retainedId)) throw new Error('Native composition resources could not be released.');
+        }
+      }, { signal: resumeSignal });
+    }, { signal }),
     publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal)) { await releaseStagedComposition(stagedId).catch(() => undefined); return Object.freeze({ status: 'cancelled' as const }); }
       return automationExecutionGate.runExclusive(async () => {

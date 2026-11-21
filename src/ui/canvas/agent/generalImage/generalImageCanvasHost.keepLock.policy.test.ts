@@ -12,6 +12,7 @@ import {
   verifyCanonicalApprovedRegion,
 } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -77,6 +78,7 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
     layerResourceWitnessMatches: vi.fn((witness: { layerId: string }) =>
       witness.layerId === 'base' || layerBuffers.has(witness.layerId),
     ),
+    layerResourceAbsent: vi.fn((id: string) => !layerBuffers.has(id)),
   };
 
   const bridge: LayerResourceBridge = {
@@ -114,6 +116,59 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
 describe('GeneralImageCanvasHost Keep pixel lock', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('captures the decoded original instead of the progressive opening preview', async () => {
+    const base = Uint8Array.of(10, 20, 30, 255);
+    const { port, doc } = createTestHost(1, 1, base);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    registerPendingFullResolutionUpgrade(doc.id, pending);
+    try {
+      const result = port.capture(new AbortController().signal);
+      base.set([91, 93, 95, 255]);
+      finish();
+      const capture = await result;
+      expect(decodeGeneralImagePixels(capture!.asset)).toEqual(base);
+      expect(capture?.binding).toMatchObject({ documentId: doc.id, revision: doc.revision });
+    } finally {
+      finish();
+      forgetFullResolutionUpgrade(doc.id);
+    }
+  });
+
+  it('restores the exact canonical mask across a fresh binding and refuses another source', async () => {
+    const width = 32, height = 32;
+    const base = new Uint8Array(width * height * 4);
+    for (let offset = 0; offset < base.length; offset += 4) base.set([90, 100, 110, 255], offset);
+    const { port, doc } = createTestHost(width, height, base);
+    const signal = new AbortController().signal;
+    const captured = (await port.capture(signal))!;
+    const alpha = new Uint8Array(width * height);
+    const candidate = base.slice();
+    for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) {
+      alpha[y * width + x] = 255;
+      candidate[(y * width + x) * 4] = 190;
+    }
+    const region = await createCanonicalApprovedRegion(alpha, width, height);
+    const key = (await port.registerCanonicalRegion!({ binding: captured.binding, region }))!;
+    const restore = (await port.deferCanonicalRegion!(captured.binding, key))!;
+    useEditorStore.setState({ document: { ...doc, id: 'other', layers: [] } });
+    const other = (await port.capture(signal))!;
+    await expect(restore(other.binding, signal)).resolves.toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const reopened = { ...doc, id: 'reopened' };
+    useEditorStore.setState({ document: reopened });
+    const fresh = (await port.capture(signal))!;
+    const liveKey = await restore(fresh.binding, signal);
+    expect(liveKey).toBeTruthy();
+    expect(liveKey).not.toBe(key);
+    const pub = await port.publish({ binding: fresh.binding, pixels: encodeGeneralImagePixels(width, height, candidate)!,
+      name: 'Retouched panel', form: 'replacement', areaEdit: true, canonicalRegionKey: liveKey, signal });
+    expect(pub).toMatchObject({ status: 'published', pixelLockVerdict: { canonicalRegionSha256: region.sha256, outsideChangedPixels: 0 } });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(reopened);
   });
 
   it('writes 0 pixels outside the approved mask on a downscaled 1380x698 -> 1376x695 -> 1380x698 Keep', async () => {
@@ -635,5 +690,43 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
       expect(compPub.pixelLockVerdict?.ok).toBe(true);
       expect(compPub.pixelLockVerdict?.summarySentence).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
     }
+  });
+
+  it('parks editable cutout layers without writing history and restores the reviewed composition for one exact Keep', async () => {
+    const width = 16, height = 16;
+    const base = new Uint8Array(width * height * 4);
+    for (let offset = 0; offset < base.length; offset += 4) base.set([70, 80, 90, 255], offset);
+    const { port, doc, layerBuffers } = createTestHost(width, height, base);
+    const signal = new AbortController().signal;
+    const captured = (await port.capture(signal))!;
+    const alpha = new Uint8Array(width * height);
+    for (let y = 4; y < 12; y++) alpha.fill(255, y * width + 4, y * width + 12);
+    const stage = await port.stageComposition!({ binding: captured.binding, source: captured.asset,
+      plan: { kind: 'source-cutout', regionId: 'subject', name: 'Editable cutout' }, protectionMask: null, signal,
+      regions: [{ id: 'subject', taskId: 'task', intentEpoch: 0, sourceAssetId: captured.asset.id,
+        sourceSha256: await sha256Bytes(base), maskSha256: await sha256Bytes(alpha), width, height,
+        provenance: 'model', modelId: 'sam31', checkpointSha256: 'a'.repeat(64), version: 1, coverage: 0.25,
+        score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null,
+        bounds: { x: 4, y: 4, width: 8, height: 8 }, alpha8Base64: Buffer.from(alpha).toString('base64') }],
+    });
+    if (!stage || 'kind' in stage) throw new Error('Expected editable cutout');
+    expect(layerBuffers.size).toBe(1);
+    const restore = (await port.deferComposition!(stage.stagedId, signal))!;
+    expect(layerBuffers.size).toBe(0);
+    expect(useEditorStore.getState().document).toBe(doc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publishComposition!({ stagedId: stage.stagedId, signal })).resolves.toMatchObject({ status: 'stale' });
+    const reopened = { ...doc, id: 'reopened' };
+    useEditorStore.setState({ document: reopened });
+    const fresh = (await port.capture(signal))!;
+    const liveId = (await restore(fresh.binding, signal))!;
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const result = await port.publishComposition!({ stagedId: liveId, signal });
+    expect(result).toMatchObject({ status: 'published', binding: fresh.binding, pixelLockVerdict: { outsideChangedPixels: 0 } });
+    expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ name: 'Editable cutout', hasMask: true });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(reopened);
+    expect(layerBuffers.size).toBe(0);
   });
 });

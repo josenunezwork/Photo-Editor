@@ -49,7 +49,7 @@ export interface AskSetReviewSurfaceProps {
   readonly onStartEngine?: (consentKey: string) => void;
   readonly onAuthorizeEngineWholePhoto?: (tileId: string, question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
-  readonly onEnginePreviewPresented?: (tileId: string, url: string) => void;
+  readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
   readonly onClose: () => void;
 }
 
@@ -298,7 +298,7 @@ function SetTileCard({
   readonly onPointFix?: (point: PhotoPoint) => void;
   readonly onAuthorizeEngineWholePhoto?: (question: NonNullable<AskSetTileView['engineWholePhotoQuestion']>) => void;
   readonly onAnswerEngineQuestion?: (question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
-  readonly onEnginePreviewPresented?: (url: string) => void;
+  readonly onEnginePreviewPresented?: (url: string, candidateId: string) => void;
 }) {
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
@@ -422,10 +422,11 @@ function SetTileCard({
         {!needsEngine && !originalOnly ? <div className="relative aspect-[4/3] overflow-hidden rounded border border-border bg-panel-raised">
           {tile.afterUrl ? (
             <img
+              key={tile.enginePreviewCandidateId}
               src={tile.afterUrl}
               alt=""
               decoding="async"
-              onLoad={() => { if (tile.engineDraft && tile.afterUrl) onEnginePreviewPresented?.(tile.afterUrl); }}
+              onLoad={() => { if (tile.enginePreviewCandidateId && tile.afterUrl) onEnginePreviewPresented?.(tile.afterUrl, tile.enginePreviewCandidateId); }}
               className="h-full w-full object-contain"
             />
           ) : null}
@@ -793,7 +794,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}
                 onAuthorizeEngineWholePhoto={onAuthorizeEngineWholePhoto ? question => onAuthorizeEngineWholePhoto(tile.id, question) : undefined}
                 onAnswerEngineQuestion={onAnswerEngineQuestion ? (question, answer) => onAnswerEngineQuestion(tile.id, question, answer) : undefined}
-                onEnginePreviewPresented={onEnginePreviewPresented ? url => onEnginePreviewPresented(tile.id, url) : undefined}
+                onEnginePreviewPresented={onEnginePreviewPresented ? (url, candidateId) => onEnginePreviewPresented(tile.id, url, candidateId) : undefined}
               />
             ))}
           </div>

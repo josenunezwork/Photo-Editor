@@ -69,5 +69,5 @@ export function AskSetRuntime(props: {
     onStartEngine={key => { void controller.startEngine(key); }}
     onAuthorizeEngineWholePhoto={(id, question) => { void controller.authorizeEngineWholePhoto(id, question); }}
     onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
-    onEnginePreviewPresented={(id, url) => { void controller.markEnginePreviewPresented(id, url); }} />;
+    onEnginePreviewPresented={controller.markEnginePreviewPresented} />;
 }
