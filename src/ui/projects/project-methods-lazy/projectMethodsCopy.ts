@@ -75,7 +75,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     scope
       ? `${count} of ${scope} ${count === 1 ? 'carries' : 'carry'} this logo.`
       : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
-  detectedLogoWillRemove: (count: number) => `This will be removed from ${countNoun(count, 'photo')}.`,
+  detectedLogoMayRemove: (count: number, scope?: string) =>
+    `Possible removal in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
   continue: 'Continue',

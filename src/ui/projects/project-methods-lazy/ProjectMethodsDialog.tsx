@@ -1737,8 +1737,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {markSet?.templates.length ? (
             <ProjectMethodDetectedMarks
               markSet={markSet}
+              removalForecast={settings.logos?.policy === 'remove' || settings.logos?.policy === 'replace'}
               scopeLabel={markScopeLabel}
-              willRemove={settings.logos?.policy === 'remove' || settings.logos?.policy === 'replace'}
             />
           ) : markSet && markSet.photos > 0 && (markSet.distinctPhotos ?? markSet.photos) < BRAND_MARK_RULES.minimumWitnesses ? (
             <p className="text-[12px] text-secondary" data-project-method-brand-marks="not-checked">{COPY.logosNotCheckedTooFew}</p>

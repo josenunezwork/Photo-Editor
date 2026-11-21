@@ -36,20 +36,18 @@ function roundPercent(fraction: number): number {
 export function ProjectMethodDetectedMarks({
   markSet,
   scopeLabel,
-  willRemove = false,
+  removalForecast = false,
 }: {
   readonly markSet: BrandMarkSet;
   readonly scopeLabel?: string;
-  readonly willRemove?: boolean;
+  readonly removalForecast?: boolean;
 }) {
   if (!markSet.templates.length) return null;
   return (
-    <ul className="grid gap-1.5 text-[12px] text-secondary" data-project-method-brand-marks="found">
-      {markSet.templates.map(template => {
-        const sentence = willRemove
-          ? COPY.detectedLogoWillRemove(template.members)
-          : COPY.detectedLogoCount(template.members, scopeLabel);
-        return (
+    <div className="grid gap-1.5 text-[12px] text-secondary">
+      {removalForecast && markSet.templates.length > 1 ? <p>{COPY.detectedLogoMatchOverlap}</p> : null}
+      <ul className="grid gap-1.5 sm:grid-cols-2" data-project-method-brand-marks="found">
+        {markSet.templates.map(template => (
           <li
             className="flex flex-wrap items-center gap-2"
             data-project-method-brand-mark-template={template.id}
@@ -62,11 +60,13 @@ export function ProjectMethodDetectedMarks({
                 pixels={template.sample}
               />
             </span>
-            <span className="tabular-nums">{sentence}</span>
+            <span className="tabular-nums">{removalForecast
+              ? COPY.detectedLogoMayRemove(template.members, scopeLabel)
+              : COPY.detectedLogoCount(template.members, scopeLabel)}</span>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -454,8 +454,8 @@ export function ProjectMethodLogoControl({
       {markSet?.templates.length ? (
         <ProjectMethodDetectedMarks
           markSet={markSet}
+          removalForecast={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
           scopeLabel={markScopeLabel}
-          willRemove={effectivePolicy === 'remove' || effectivePolicy === 'replace'}
         />
       ) : null}
     </fieldset>
