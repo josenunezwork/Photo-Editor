@@ -15,6 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { countAskSetOutcomes } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
@@ -257,7 +258,7 @@ it('sends preparation and follow-up replies to their request callbacks and butto
   const skipReply = vi.fn();
   const { result } = renderHook(() => useAskSetController({ actions: null, onReply: actionReply }));
   await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, draftReply));
-  expect(draftReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('warmer', 3, 0), true);
+  expect(draftReply).toHaveBeenLastCalledWith(COPY.replyPreparedSet(countAskSetOutcomes(result.current.view.tiles), ''), true);
   expect(actionReply).not.toHaveBeenCalled();
   await act(() => result.current.handleFollowUp('Skip #2', () => skipReply));
   expect(skipReply).toHaveBeenCalledWith(COPY.replySkippedTiles([2]), true);
@@ -282,7 +283,7 @@ it('settles a replaced preparation on its own request without leaving a stale pr
   await waitFor(() => expect(askPreparationWorkerClient.analyzeSetTile).toHaveBeenCalled());
   await act(() => result.current.startSetDraft(compile('make all photos brighter'), undefined, secondReply));
   expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
-  expect(secondReply).toHaveBeenLastCalledWith(COPY.replyDraftedSet('brighter', 3, 0), true);
+  expect(secondReply).toHaveBeenLastCalledWith(COPY.replyPreparedSet(countAskSetOutcomes(result.current.view.tiles), ''), true);
   await act(async () => { release(null); await first!; });
   expect(firstReply).toHaveBeenLastCalledWith(COPY.replyPreparationStopped, false);
 });
@@ -349,7 +350,8 @@ it('marks unavailable framing as needing a check and excludes it from Keep All',
   const analyzed = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20,
     rgba: new Uint8Array(1600).fill(160), needsCutout: true });
   if (!analyzed) throw new Error('Expected analysis');
-  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analyzed, matteConfidence: 'high' });
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analyzed, matteConfidence: 'high', matteReason: null });
+  segmentation.cutout = () => ({ alpha: new Uint8Array(400).fill(255), method: 'plain-background' });
   const { SET_FRAMING_COPY } = await import('@/lib/automation/agent/creativePartner/setFramingCopy');
   vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockResolvedValue({
     previewWidth: 20, previewHeight: 20, afterPng: analyzed.beforePng, warmthScore: 0, brightnessScore: 0,
@@ -423,14 +425,18 @@ it('refuses Keep until the set’s tone target is frozen, then keeps exactly the
 
   await act(async () => { release(); await drafting; });
   expect(result.current.view.preparing).toBe(false);
-  // The final plan moves #2's tone and redraws it; a photo kept mid-preparation would now disagree with its tile.
-  expect(result.current.view.tiles[1]?.afterUrl).not.toBe(provisionalUrl);
-  const settledOperations = render.mock.calls[3]![0].operations;
-
+  // The median tile's provisional correction disappears when the final target settles.
+  expect(provisionalUrl).toBeTruthy();
+  expect(result.current.view.tiles[1]).toMatchObject({ noChange: true, afterUrl: null, checked: false });
   await act(() => result.current.keepTile('photo-2'));
+  expect(apply).not.toHaveBeenCalled();
+  const firstColor = texturedPhoto(50)[0];
+  const settledOperations = render.mock.calls.filter(([input]) => input.rgba[0] === firstColor).at(-1)?.[0].operations;
+  expect(settledOperations?.length).toBeGreaterThan(0);
+  await act(() => result.current.keepTile('photo-1'));
   expect(apply).toHaveBeenCalledOnce();
   expect(apply.mock.calls[0]![0].operations).toEqual(settledOperations);
-  expect(result.current.view.tiles[1]?.status).toBe('kept');
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
 
 it('leaves a kept tile untouched by the whole-set tone re-plan, toggles and follow-ups', async () => {
@@ -540,6 +546,8 @@ it('redoes a needs-check cutout from the pointed product and makes the draft rea
   expect(fixed.status).toBe('ready');
   expect(fixed.matteConfidence).toBe('high');
   expect(fixed.checked).toBe(true);
+  expect(fixed.productChosen).toBe(true);
+  expect(fixed.subjectReview).toBeNull();
   expect(fixed.busyAction).toBeNull();
   expect(fixed.afterUrl).not.toBe(result.current.view.tiles[0]?.afterUrl);
   expect(fixed.note.endsWith(COPY.notePointFixed(''))).toBe(true);
@@ -645,7 +653,7 @@ it('keeps the preparing lock active on mixed local and engine requests until the
 
   await act(async () => { release(); await drafting; });
   expect(result.current.view.preparing).toBe(false);
-  await act(() => result.current.keepTile('photo-2'));
+  await act(() => result.current.keepTile('photo-1'));
   expect(apply).toHaveBeenCalledOnce();
 });
 
@@ -913,6 +921,7 @@ it('binds 100% inspection and point repair to the prepared source revision and r
   const actions = {
     sampleAskSetDocument: vi.fn(async () => ({ width, height, data: sceneRgba.slice() })),
     inspectAskSetFullSize: inspectPair,
+    switchDocumentTab: vi.fn(),
     applyAskSetFullSize: vi.fn(),
   } as unknown as CanvasActions;
 
@@ -938,6 +947,10 @@ it('binds 100% inspection and point repair to the prepared source revision and r
   await act(() => result.current.fixTileAtPoint('tab-1', { x: 0.5, y: 0.5 }));
   expect(result.current.view.tiles[0]?.matteConfidence).toBe('low');
   expect(result.current.view.tiles[0]?.checked).toBe(false);
+  expect(result.current.view.tiles[0]?.note).toBe(ASK_SET_COPY.changed);
+
+  await act(() => result.current.keepTile('tab-1'));
+  expect(actions.applyAskSetFullSize).not.toHaveBeenCalled();
   expect(result.current.view.tiles[0]?.note).toBe(ASK_SET_COPY.changed);
 });
 
@@ -1104,4 +1117,91 @@ it('applies the current photo’s reusable look across the whole project on "do 
   } finally {
     bindActiveAskDocumentConversations(null);
   }
+});
+
+it('keeps the original and refuses direct and batch publication of a people-only mask', async () => {
+  distinctPreviewUrls();
+  segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence: true,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  segmentation.cutout = () => ({ alpha: new Uint8Array(400).fill(255, 140, 260), method: 'portrait' });
+  const analysis = await askPreparationWorkerClient.analyzeSetTile({
+    tileId: 'sample', width: 20, height: 20, rgba: texturedPhoto(120),
+  });
+  if (!analysis) throw new Error('Expected analysis');
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({
+    ...analysis, plainBackdrop: false, matteConfidence: 'high',
+  });
+  const render = vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview');
+  const visit = vi.fn(async () => project.documents[0]);
+  const { result } = renderHook(() => useAskSetController({
+    actions: { applyAskSetFullSize: vi.fn(), withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions,
+  }));
+
+  await act(() => result.current.startSetDraft(compile('make all the photos consistent on a pure white background')));
+  const tile = result.current.view.tiles[0]!;
+  expect(tile).toMatchObject({ subjectReview: 'scene-photo', afterUrl: null, checked: false, pointRepairable: false });
+  expect(tile.beforeUrl).toBeTruthy();
+  expect(render).not.toHaveBeenCalled();
+
+  await act(() => result.current.keepTile(tile.id));
+  act(() => result.current.toggleChecked(tile.id, true));
+  await act(() => result.current.handleFollowUp('include #1'));
+  expect(result.current.view.tiles[0]?.checked).toBe(false);
+  await act(() => result.current.keepAll());
+  expect(visit).not.toHaveBeenCalled();
+  act(() => result.current.toggleSkipTile(tile.id));
+  expect(result.current.view.tiles[0]).toMatchObject({ skipped: true, afterUrl: null, checked: false });
+});
+
+it('uses the source alpha on cutouts and distinguishes a missing studio product from an edge check', async () => {
+  const masked = texturedPhoto(120);
+  for (let i = 0; i < 400; i += 1) {
+    const x = i % 20, y = Math.floor(i / 20);
+    masked[i * 4 + 3] = x < 4 || x >= 16 || y < 4 || y >= 16 ? 0 : x === 4 ? 96 : 255;
+  }
+  const studio = new Uint8Array(1600).fill(240);
+  for (let i = 3; i < studio.length; i += 4) studio[i] = 255;
+  const model = vi.fn(() => null);
+  segmentation.cutout = model;
+  storage.composite = id => id === 'tile-1' ? masked : studio;
+  const analyze = vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile');
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all the photos consistent on a pure white background')));
+
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(analyze.mock.calls[0]?.[0]).toMatchObject({
+    sourceAlphaCutout: true, cutoutAlpha: Uint8Array.from({ length: 400 }, (_, i) => masked[i * 4 + 3]!),
+  });
+  expect(result.current.view.tiles[0]).toMatchObject({ matteConfidence: 'high', subjectReview: null, checked: true });
+  expect(result.current.view.tiles[1]).toMatchObject({
+    subjectReview: 'choose-product', checked: false, afterUrl: null, pointRepairable: true,
+  });
+});
+
+it('reports the actual no-change outcome when a set has no comparable products', async () => {
+  storage.composite = () => texturedPhoto(120);
+  const reply = vi.fn();
+  const apply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({
+    actions: { applyAskSetFullSize: apply } as unknown as CanvasActions, onReply: reply,
+  }));
+  await act(() => result.current.startSetDraft(compile('make all the photos consistent')));
+
+  expect(result.current.view.tiles).toHaveLength(3);
+  expect(result.current.view.tiles.every(tile => tile.noChange && !tile.afterUrl && !tile.checked)).toBe(true);
+  const counts = countAskSetOutcomes(result.current.view.tiles);
+  expect(counts).toMatchObject({ drafts: 0, eligible: 0, unchanged: 3 });
+  expect(result.current.view.toneReviewLine).toBe(COPY.toneKeptNoPeersCount(3));
+  expect(reply).toHaveBeenLastCalledWith(COPY.replyPreparedSet(counts, COPY.toneKeptNoPeersCount(3)), false, expect.any(String));
+
+  await act(() => result.current.keepTile('photo-1'));
+  await act(() => result.current.keepAll());
+  expect(apply).not.toHaveBeenCalled();
+
+  await act(() => result.current.handleFollowUp('make #1 brighter'));
+  expect(countAskSetOutcomes(result.current.view.tiles)).toMatchObject({ drafts: 1, eligible: 1, unchanged: 2 });
+  await act(() => result.current.handleFollowUp('undo #1'));
+  expect(countAskSetOutcomes(result.current.view.tiles)).toMatchObject({ drafts: 0, eligible: 0, unchanged: 3 });
+  expect(apply).not.toHaveBeenCalled();
 });

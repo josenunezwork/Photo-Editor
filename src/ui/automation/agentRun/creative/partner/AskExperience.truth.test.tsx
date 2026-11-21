@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
@@ -91,15 +91,35 @@ it('replaces the spoken set preparation status with ready and kept counts for th
     messages: [{ ...request, reply: SET_COPY.preparingProgress(0, 10), replyDrafted: true }] };
   const mounted = render(<AskExperience {...props} setReviewStatus={SET_COPY.preparingProgress(0, 10)} />);
   expect(screen.getByRole('status').textContent).toBe(SET_COPY.preparingProgress(0, 10));
-  const ready = SET_COPY.readyCounts(10, 0, 0, 0);
+  const outcome = { total: 10, drafts: 10, eligible: 10, edgeChecks: 0, subjectChoices: 0, scenes: 0, skipped: 0,
+    kept: 0, unchanged: 0, unavailable: 0 };
+  const ready = SET_COPY.outcomeCounts(outcome);
+  const reply = SET_COPY.replyPreparedSet(outcome, '');
   mounted.rerender(<AskExperience {...props} setReviewStatus={ready}
-    messages={[{ ...request, reply: SET_COPY.replyDraftedSet('warmer', 10, 0), replyDrafted: true }]} />);
+    messages={[{ ...request, reply: reply, replyDrafted: true }]} />);
   expect(screen.getByRole('status').textContent).toBe(ready);
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
-  const kept = SET_COPY.readyCounts(6, 0, 0, 4);
+  const kept = SET_COPY.outcomeCounts({ ...outcome, drafts: 6, eligible: 6, kept: 4 });
   mounted.rerender(<AskExperience {...props} setReviewStatus={kept}
-    messages={[{ ...request, reply: SET_COPY.replyDraftedSet('warmer', 10, 0), replyDrafted: true },
+    messages={[{ ...request, reply: reply, replyDrafted: true },
       { id: 'kept', role: 'assistant', text: SET_COPY.replyKeptSet(4, 10) }]} />);
   expect(screen.getByRole('status').textContent).toBe(kept);
   expect(document.body.textContent).not.toContain(SET_COPY.preparingProgress(0, 10));
+});
+
+it('parks a verified individual draft while set review owns publication and restores its Keep on close', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const keep = vi.fn();
+  const props = { ...input(checked), onKeep: keep };
+  const mounted = render(<AskExperience {...props} />);
+  expect(document.querySelector('[data-ask-keep]')).toBeTruthy();
+  mounted.rerender(<AskExperience {...props} setReviewOpen />);
+  expect(document.querySelector('[data-ask-keep]')).toBeNull();
+  fireEvent.keyDown(document.querySelector('[data-ask-header-options] summary')!, { key: 'k' });
+  expect(keep).not.toHaveBeenCalled();
+  mounted.rerender(<AskExperience {...props} />);
+  const action = document.querySelector('[data-ask-keep]') as HTMLButtonElement;
+  expect(action.disabled).toBe(false);
+  fireEvent.click(action);
+  expect(keep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
 });

@@ -27,6 +27,7 @@ export interface AskSetTileAnalyzeInput {
   readonly cutoutAlpha?: Uint8Array | null;
   readonly cutoutWidth?: number;
   readonly cutoutHeight?: number;
+  readonly sourceAlphaCutout?: boolean;
   readonly cutoutMethod?: SubjectCutoutMethod | null;
   readonly cutoutPoint?: { readonly x: number; readonly y: number } | null;
   /** The tile's cutout before a point repair, at the same size as the image, so a repair cannot shrink one product to a part of it. */
@@ -63,6 +64,7 @@ export interface AskSetTileRenderInput {
   readonly cutoutAlpha?: Uint8Array | null;
   readonly cutoutWidth?: number;
   readonly cutoutHeight?: number;
+  readonly sourceAlphaCutout?: boolean;
   readonly hasFace?: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly sourceBorderContact: number;
@@ -108,17 +110,18 @@ function downsampleRgbaBox(
         const row = sy * srcW;
         for (let sx = sx0; sx < sx1; sx += 1) {
           const p = (row + sx) * 4;
-          r += rgba[p]!;
-          g += rgba[p + 1]!;
-          b += rgba[p + 2]!;
-          a += rgba[p + 3]!;
+          const coverage = rgba[p + 3]!;
+          r += rgba[p]! * coverage;
+          g += rgba[p + 1]! * coverage;
+          b += rgba[p + 2]! * coverage;
+          a += coverage;
           count += 1;
         }
       }
       const dp = (y * dstW + x) * 4;
-      out[dp] = Math.round(r / count);
-      out[dp + 1] = Math.round(g / count);
-      out[dp + 2] = Math.round(b / count);
+      out[dp] = a ? Math.round(r / a) : 0;
+      out[dp + 1] = a ? Math.round(g / a) : 0;
+      out[dp + 2] = a ? Math.round(b / a) : 0;
       out[dp + 3] = Math.round(a / count);
     }
   }
@@ -299,14 +302,17 @@ export async function analyzeSetTileInWorker(
     import('@/lib/marketplace/qualification'),
   ]);
 
-  const sweep = estimateStudioSweepField({ width, height, data: rgba });
+  const sweep = input.sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba });
   const plainBackdrop = samplePlainBackdrop(rgba, width, height) !== null;
   let matteConfidence: 'high' | 'low' | 'none' = 'none';
   let matteReason: string | null = null;
   let sourceBorderContact = 0;
 
   if (input.needsCutout) {
-    if (!workingAlpha) {
+    if (input.sourceAlphaCutout && workingAlpha && regionMaskIsAdmittedV1(workingAlpha, width, height)) {
+      matteConfidence = 'high';
+      sourceBorderContact = measureMaxSourceEdgeContact(workingAlpha, { width, height });
+    } else if (!workingAlpha) {
       matteConfidence = 'low';
       matteReason = input.cutoutRefusalReason === 'more-than-one-product' ? 'more-than-one-product' : 'no-subject';
       sourceBorderContact = 1;
@@ -458,15 +464,11 @@ export async function renderSetTilePreviewInWorker(
       import('@/lib/marketplace/toneMatch'),
     ]);
 
-    const thumbAlphaRaw = upsampleAlpha8Bilinear(
-      input.cutoutAlpha,
-      input.cutoutWidth,
-      input.cutoutHeight,
-      pw,
-      ph,
-    );
-    const tightened = tightenSubjectEdgeSpill(pw, ph, currentRgba, thumbAlphaRaw);
-    const shadowMask = !bgFill.transparent && !input.hasFace
+    const thumbAlphaRaw = input.sourceAlphaCutout
+      ? Uint8Array.from({ length: pw * ph }, (_, i) => currentRgba[i * 4 + 3]!)
+      : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, pw, ph);
+    const tightened = input.sourceAlphaCutout ? thumbAlphaRaw : tightenSubjectEdgeSpill(pw, ph, currentRgba, thumbAlphaRaw);
+    const shadowMask = !input.sourceAlphaCutout && !bgFill.transparent && !input.hasFace
       ? extractGroundedContactShadowAlpha8(pw, ph, currentRgba, thumbAlphaRaw, { hasFace: Boolean(input.hasFace) })
       : null;
     if (shadowMask) {
@@ -475,7 +477,7 @@ export async function renderSetTilePreviewInWorker(
       }
     }
 
-    const sweep = estimateStudioSweepField({ width: pw, height: ph, data: currentRgba });
+    const sweep = input.sourceAlphaCutout ? null : estimateStudioSweepField({ width: pw, height: ph, data: currentRgba });
     const toneLuts = input.toneAdjustment && !input.toneAdjustment.regional && !input.toneAdjustment.identity
       ? buildToneChannelLuts(input.toneAdjustment)
       : null;
@@ -483,7 +485,7 @@ export async function renderSetTilePreviewInWorker(
     try {
       const rendered = await renderLocalBackground({ width: pw, height: ph, rgba: currentRgba, subjectAlpha: tightened,
         fill: bgFill, hasFace: Boolean(input.hasFace), sourceBorderContact: input.sourceBorderContact,
-        matteConfidence: input.matteConfidence, sweep, toneLuts });
+        matteConfidence: input.matteConfidence, sweep, toneLuts, sourceAlphaCutout: input.sourceAlphaCutout });
       currentRgba = rendered.rgba;
       outputWidth = rendered.width;
       outputHeight = rendered.height;

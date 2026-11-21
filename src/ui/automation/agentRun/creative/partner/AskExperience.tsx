@@ -795,7 +795,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Ask's review keys (askKeys.ts). Each acts on what is in view at the press: the draft on the photo, the open More
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || taskWorkspaceActive) return;
+    if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
     const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'leave-field') {
@@ -888,7 +888,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
-        {!simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
+        {!setReviewOpen && !simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
         {/* UX10 A2: only what is running or what answers the pending question sits above the box. */}
         {stopRunning || view.actions.continue.enabled && view.decision?.kind !== 'permission' || markOffered && markAnswers ? <div className="flex flex-wrap gap-3">
           {stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
@@ -925,7 +925,7 @@ export function AskExperience(props: AskExperienceProps) {
         {hasTools && engineReply && !onSendToEngine ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
         <div data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{slots?.workspaceSwitch}</div>
-        {view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
+        {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
             <p className="text-primary">{ASK_COPY.quickEditsCan}</p>
@@ -954,7 +954,7 @@ export function AskExperience(props: AskExperienceProps) {
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
       </div> : null}
     </>}
-    decision={taskWorkspaceActive ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+    decision={taskWorkspaceActive || setReviewOpen ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
       progressive={showProgressive ? progressive : null} keepControl={keepControl} keepOnPhoto={draftOnPhoto}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
@@ -990,8 +990,8 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
-        areaControls={hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
-        areaTools={hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
+        areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
+        areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
         disabledReason={projectRequestReady ? null : disabledReason}
         reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
@@ -1028,8 +1028,8 @@ export function AskExperience(props: AskExperienceProps) {
               if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
             } : undefined}
             requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
-          {props.subjectBackgroundDraft ? slots?.sourceActions : null}
-          {!simplifiedEmpty ? slots?.optionActions : null}
+          {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
+          {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
           {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
           {hasOpenPhoto && __AGENTIC_PROVIDERS__ ? <GeneralImageCandidateOptions disabled={composing} /> : null}
           {slots?.legacySwitch}

@@ -71,7 +71,11 @@ test('Ask matches product views and backdrops while preserving an unrelated subj
   await composer.fill('make all open photos consistent');
   await composer.press('Enter');
   const review = page.locator('[data-ask-set-review="true"]');
-  await expect(review.getByText(ASK_SET_REVIEW_COPY.matchedProductGroups(1), { exact: true })).toBeVisible();
+  const toneSummary = [
+    ASK_SET_REVIEW_COPY.matchedProductGroups(1),
+    ASK_SET_REVIEW_COPY.toneKeptNoPeersCount(1),
+  ].join(' · ');
+  await expect(review.getByText(toneSummary, { exact: true })).toBeVisible();
   const bottle = review.locator('article[data-ask-set-tile]').filter({ has: page.getByText('bottle', { exact: true }) });
   await expect(bottle.getByText(TONE_KEPT_NO_PEERS, { exact: false })).toBeVisible();
   expect(await pixels()).toEqual(before);

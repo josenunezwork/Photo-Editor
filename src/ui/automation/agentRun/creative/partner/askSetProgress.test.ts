@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
-import { askSetProgress } from './askSetProgress';
+import { askSetProgress, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 
 function view(statuses: AskSetTileView['status'][], preparing = true) {
   return { preparing, keepingAll: false, keepProgress: null,
     tiles: statuses.map(status => ({ status, afterUrl: status === 'ready' ? 'blob:preview' : null,
-      skipped: false, isReferenceSource: false, matteConfidence: 'high' as const })) };
+      skipped: false, isReferenceSource: false, matteConfidence: 'high' as AskSetTileView['matteConfidence'],
+      checked: status === 'ready', busyAction: null })) };
 }
 
 describe('set progress', () => {
@@ -14,7 +15,27 @@ describe('set progress', () => {
     expect(askSetProgress(view(['ready', 'ready', 'preparing']))).toBe(COPY.preparingProgress(2, 3));
   });
   it('shows ready once every tile settles, including when a preparation flag arrives late', () => {
-    expect(askSetProgress(view(['ready', 'ready', 'ready']))).toBe(COPY.readyCounts(3, 0, 0, 0));
-    expect(askSetProgress(view(['ready', 'error'], false))).toBe(COPY.readyCounts(1, 0, 0, 0));
+    expect(askSetProgress(view(['ready', 'ready', 'ready']))).toBe('3 drafts · 3 in Keep All');
+    expect(askSetProgress(view(['ready', 'error'], false))).toBe('1 draft · 1 in Keep All · 1 unavailable');
   });
+});
+
+it('counts the visible draft and publication states independently', () => {
+  const [ready] = view(['ready']).tiles;
+  if (!ready) throw new Error('Expected ready tile');
+  const tiles = [
+    ready,
+    { ...ready, matteConfidence: 'low' as const, checked: false, subjectReview: 'check-edges' as const },
+    { ...ready, afterUrl: null, subjectReview: 'scene-photo' as const },
+    { ...ready, skipped: true },
+    { ...ready, afterUrl: null, noChange: true },
+    { ...ready, status: 'kept' as const },
+    { ...ready, smallerVersionAvailable: true },
+  ];
+  const counts = countAskSetOutcomes(tiles);
+  expect(counts).toEqual({
+    total: 7, drafts: 3, eligible: 1, edgeChecks: 1, subjectChoices: 0, scenes: 1,
+    skipped: 1, unchanged: 1, kept: 1, unavailable: 0,
+  });
+  expect(askSetProgress({ tiles, preparing: false, keepingAll: false, keepProgress: null })).toBe(COPY.outcomeCounts(counts));
 });

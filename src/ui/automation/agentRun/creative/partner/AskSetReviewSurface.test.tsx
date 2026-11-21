@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { countAskSetOutcomes } from './askSetProgress';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -87,7 +88,7 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
         matteConfidence: 'low',
         pointRepairable: true,
         checked: false,
-        note: 'Matte uncertain — check edges',
+        note: ASK_SET_REVIEW_COPY.noteMatteUncertain,
       }),
       makeTile({ id: 't-3', ordinal: 3, name: 'bag-03.jpg' }),
     ],
@@ -138,8 +139,8 @@ describe('AskSetReviewSurface', () => {
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
     expect(tile2.getAttribute('data-ask-set-needs-check')).toBe('true');
-    expect(within(tile2).getByText('Needs a check')).toBeTruthy();
-    expect(within(tile2).getByText('Matte uncertain — check edges')).toBeTruthy();
+    expect(within(tile2).getByText(ASK_SET_REVIEW_COPY.needsCheckBadge)).toBeTruthy();
+    expect(within(tile2).getByText(ASK_SET_REVIEW_COPY.noteMatteUncertain)).toBeTruthy();
 
     const checkbox2 = within(tile2).getByRole('checkbox') as HTMLInputElement;
     expect(checkbox2.checked).toBe(false);
@@ -232,7 +233,7 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.readyCounts(0, 0, 0, 0))).toBeTruthy();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.outcomeCounts(countAskSetOutcomes(view.tiles)))).toBeTruthy();
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
@@ -424,6 +425,40 @@ it('offers no point repair on a busy-scene needs-check draft, on its card or in 
   expect(within(overlay).queryByText(ASK_SET_REVIEW_COPY.inspectPointHint(false))).toBeNull();
 });
 
+it('shows only originals for a scene and a missing product, with no publication controls on either tile', () => {
+  const scene = makeTile({
+    id: 'scene', ordinal: 1, name: 'Hallway', afterUrl: null,
+    subjectReview: 'scene-photo', matteConfidence: 'low', checked: false,
+    note: ASK_SET_REVIEW_COPY.noteScenePhoto,
+  });
+  const choice = makeTile({
+    id: 'choice', ordinal: 2, name: 'Two products', afterUrl: null,
+    subjectReview: 'choose-product', matteConfidence: 'low', checked: false, pointRepairable: true,
+  });
+  const originalScroll = HTMLElement.prototype.scrollTo;
+  HTMLElement.prototype.scrollTo = vi.fn();
+  try {
+    const { container } = render(<AskSetReviewSurface {...surfaceProps(makeView({
+      tiles: [scene, choice], inspection: {
+        tileId: scene.id, ordinal: scene.ordinal, name: scene.name, loading: false, width: 400, height: 300,
+        beforeUrl: 'blob:scene', afterUrl: null, error: null,
+      },
+    }))} />);
+    const sceneTile = container.querySelector('[data-ask-set-tile="1"]')!;
+    const choiceTile = container.querySelector('[data-ask-set-tile="2"]')!;
+    const inspector = container.querySelector('[data-ask-set-inspection]')!;
+    expect(within(sceneTile as HTMLElement).getByText(ASK_SET_REVIEW_COPY.scenePhotoBadge)).toBeTruthy();
+    expect(within(choiceTile as HTMLElement).getByText(ASK_SET_REVIEW_COPY.chooseProductBadge)).toBeTruthy();
+    expect(within(inspector as HTMLElement).getByText(ASK_SET_REVIEW_COPY.scenePhotoBadge)).toBeTruthy();
+    expect(inspector.querySelector('img')?.getAttribute('src')).toBe('blob:scene');
+    expect(container.querySelector('[data-ask-set-keep]')).toBeNull();
+    expect(container.querySelector('[data-ask-set-tile] input:enabled')).toBeNull();
+    expect(sceneTile.querySelectorAll('img')).toHaveLength(1);
+  } finally {
+    HTMLElement.prototype.scrollTo = originalScroll;
+  }
+});
+
 it('points at the product on the 100% Before view only after Before loads, and never on After or after a pan', () => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   const originalScroll = HTMLElement.prototype.scrollTo;
@@ -551,4 +586,24 @@ it('switches between Results and an on-demand Compare view without leaving the r
   fireEvent.click(results);
   expect(mounted.container.querySelectorAll('[data-ask-set-tile]')).toHaveLength(3);
   expect(mounted.container.querySelector('[data-ask-set-compare]')).toBeNull();
+});
+
+it('routes K from the focused tile and Keep All control to their respective actions', () => {
+  const props = surfaceProps(makeView());
+  const { container } = render(<AskSetReviewSurface {...props} />);
+  const title = screen.getByRole('heading', { name: ASK_SET_REVIEW_COPY.title });
+  const tileOne = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
+  const tileTwo = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
+  fireEvent.keyDown(title, { key: 'k' });
+  expect(props.onKeepAll).not.toHaveBeenCalled();
+  expect(props.onKeepTile).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(within(tileOne).getByRole('checkbox'), { key: 'k' });
+  expect(props.onKeepTile).toHaveBeenCalledExactlyOnceWith('t-1');
+  fireEvent.keyDown(within(tileTwo).getByRole('checkbox'), { key: 'k', repeat: true });
+  expect(props.onKeepTile).toHaveBeenCalledTimes(1);
+
+  fireEvent.keyDown(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) }), { key: 'k' });
+  expect(props.onKeepAll).toHaveBeenCalledOnce();
+  expect(props.onKeepTile).toHaveBeenCalledTimes(1);
 });
