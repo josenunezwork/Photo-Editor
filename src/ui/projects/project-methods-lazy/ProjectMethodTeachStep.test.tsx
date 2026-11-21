@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import vm from 'node:vm';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -19,6 +19,8 @@ import {
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
@@ -32,8 +34,9 @@ import {
   saveProvenCapabilityToLook,
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
+import * as teachStepFlow from './projectMethodTeachStepFlow';
 
-let connectionState = { phase: 'connected' as const, worker: candidateFixtureStatus };
+let connectionState: EngineConnection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
 let sessionCapMicros: number | undefined = PROJECT_CAPABILITY_AUTHORING.capMicros;
 const setupListeners = new Set<() => void>();
@@ -289,6 +292,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       />,
     );
     expect(groupsView.queryByRole('button', { name: COPY.teachStepAction })).toBeNull();
+    expect(groupsView.queryByText(COPY.engineRequired)).toBeNull();
     groupsView.unmount();
 
     const teachView = render(
@@ -303,6 +307,41 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       />,
     );
     expect(teachView.container.firstChild).toBeNull();
+  });
+
+  it('offers engine setup before labeling and keeps labels when authoring becomes available', async () => {
+    const user = userEvent.setup();
+    connectionState = { phase: 'absent', worker: null };
+    const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
+    const groupsView = render(
+      <ProjectMethodNeedCheckGroups
+        busy={false} connected={false} jobId="job-offline" onTeachStep={vi.fn()} project={project} rows={heldRows} terminal
+      />,
+    );
+    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    groupsView.unmount();
+
+    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
+    const teachView = render(<ProjectMethodTeachStep {...props} />);
+    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    const stepName = screen.getByRole('textbox', { name: COPY.stepNameLabel });
+    await user.clear(stepName);
+    await user.type(stepName, 'Check hardware kits');
+    const hold = (await screen.findAllByRole('button', { name: COPY.labelHold })).find(button => button.getAttribute('aria-pressed') === 'false')!;
+    await user.click(hold);
+
+    teachView.rerender(<ProjectMethodTeachStep
+      {...props}
+      clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+      statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+    />);
+    expect(screen.getByText(COPY.engineReady)).toBeTruthy();
+    expect((stepName as HTMLInputElement).value).toBe('Check hardware kits');
+    expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {
@@ -346,6 +385,7 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
   });
 
   it('names the actual recipient from connected engine status (Codex or Antigravity, never hard-coded OpenAI)', async () => {
+    const user = userEvent.setup();
     const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture(6);
     const client: TeachStepClientPort = {
       status: vi.fn(),
@@ -374,6 +414,10 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(agyConsent.textContent).not.toContain('OpenAI');
     expect(agyConsent.textContent).toContain(COPY.teachStepHeldOutNeverSent);
     expect(agyConsent.textContent).toContain('$1.40');
+    const share = screen.getByRole('checkbox', { name: /^Allow sending/ }) as HTMLInputElement;
+    const previews = screen.getByRole('checkbox', { name: /^Include small previews/ }) as HTMLInputElement;
+    await user.click(share);
+    await user.click(previews);
 
     rerender(
       <ProjectMethodTeachStep
@@ -390,6 +434,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     );
     expect(agyConsent.textContent).toContain('OpenAI (through Codex)');
     expect(agyConsent.textContent).not.toMatch(/via .+ via/i);
+    expect(share.checked).toBe(false);
+    expect(previews.checked).toBe(false);
 
     // Every recipient's sharing sentence and consent label name the recipient strictly once.
     for (const recipient of ['openai', 'gemini', 'codex-cli', 'claude-cli', 'agy-cli'] as const) {
@@ -543,12 +589,113 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     await user.click(shareBox);
     expect(submitBtn.disabled).toBe(true);
 
-    // Choosing a reason on every held example clears the blocker and enables Write Step.
+    // Changing a sample label asks for fresh confirmation before sending.
     for (const select of selects) {
       await user.selectOptions(select, '2');
     }
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    expect(shareBox.checked).toBe(false);
+    expect(submitBtn.disabled).toBe(true);
+    await user.click(shareBox);
     expect(submitBtn.disabled).toBe(false);
+  });
+
+  it('replaces a look-alike in the unseen split and preserves the remaining labels', async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture();
+    const extra = { ...fixture.project.documents[0]!, id: 'extra-photo', title: 'Extra Photo' };
+    const lookAlike = { ...extra, id: 'look-alike', title: 'Look-alike Photo' };
+    const project = { ...fixture.project, documents: [...fixture.project.documents, extra, lookAlike] };
+    let duplicateOf = '';
+    const readSource: ProjectMethodSourceReader = vi.fn(async (currentProject, id) => {
+      const originalId = id === lookAlike.id ? duplicateOf : id;
+      if (originalId === extra.id) return makeDistinctSource(6, false);
+      return fixture.readSource(currentProject, originalId);
+    });
+    render(<ProjectMethodTeachStep
+      {...fixture} project={project} readSource={readSource} clientOverride={null} statusOverride={null} onCancel={vi.fn()} onSaved={vi.fn()}
+    />);
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    const sample = document.querySelector<HTMLElement>('[data-teach-step-split="sample"]')!;
+    duplicateOf = sample.dataset.teachStepExample!;
+    const choice = document.querySelector<HTMLElement>('[data-teach-step-split="heldOut"] button[aria-pressed=true]')!.closest('li')!;
+    const originalId = choice.dataset.teachStepExample!;
+    const untouched = [...document.querySelectorAll<HTMLElement>('[data-teach-step-example]')].filter(card => card !== choice);
+    const previousLabels = untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent);
+    const readCount = vi.mocked(readSource).mock.calls.length;
+    await user.click(within(choice).getByRole('button', { name: /^Replace / }));
+    const picker = within(choice).getByLabelText(COPY.replacementPhotoLabel);
+    expect(within(picker).queryByRole('option', { name: sample.querySelector('[title]')?.textContent ?? '' })).toBeNull();
+    await user.selectOptions(picker, lookAlike.id);
+    await user.click(within(choice).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
+    const replacementButton = await screen.findByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) });
+    const replacement = replacementButton.closest('li')!;
+    expect(replacement.dataset.teachStepSplit).toBe('heldOut');
+    expect(document.querySelector(`[data-teach-step-example="${originalId}"]`)).toBeNull();
+    expect(await within(replacement).findByText(COPY.readinessDuplicatePhoto)).toBeTruthy();
+    expect(document.querySelector('[data-teach-step-readiness="ready"]')).toBeNull();
+    expect(vi.mocked(readSource).mock.calls.slice(readCount).map(([, id]) => id)).toEqual([lookAlike.id]);
+    expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
+
+    await user.click(within(replacement).getByRole('button', { name: COPY.replacePhotoLabel(lookAlike.title) }));
+    await user.selectOptions(within(replacement).getByLabelText(COPY.replacementPhotoLabel), originalId);
+    await user.click(within(replacement).getByRole('button', { name: COPY.replaceInSplit('heldOut') }));
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    expect(untouched.map(card => card.querySelector('button[aria-pressed=true]')?.textContent)).toEqual(previousLabels);
+  });
+
+  it('can repair a missing positive with a new photo and reconfirms sharing after a sample change', async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture();
+    const group = { ...fixture.group, rows: fixture.heldRows.slice(0, 1) };
+    const extra = { ...fixture.project.documents[0]!, id: 'extra-photo', title: 'Alternate Hardware Kit' };
+    const spare = { ...extra, id: 'spare-photo', title: 'Spare Project Photo' };
+    const project = { ...fixture.project, documents: [...fixture.project.documents, extra, spare] };
+    const readSource: ProjectMethodSourceReader = (currentProject, id) => (
+      id === extra.id || id === spare.id ? Promise.resolve(makeDistinctSource(id === extra.id ? 6 : 7, true)) : fixture.readSource(currentProject, id)
+    );
+    const client = { status: vi.fn(), authorTurn: vi.fn() };
+    render(<ProjectMethodTeachStep
+      {...fixture} group={group} project={project} readSource={readSource} clientOverride={client}
+      statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+      onCancel={vi.fn()} onSaved={vi.fn()}
+    />);
+    const blocker = await waitFor(() => {
+      const note = document.querySelector('[data-teach-step-blocker]');
+      expect(note).not.toBeNull();
+      return note!;
+    });
+    const missingInSample = blocker.getAttribute('data-teach-step-blocker') === 'missing-sample-polarity';
+    const split = missingInSample ? 'sample' : 'heldOut';
+    expect(blocker.parentElement?.querySelector(`[data-teach-step-split="${split}"]`)).not.toBeNull();
+    const target = document.querySelector<HTMLElement>(`[data-teach-step-split="${split}"]`)!;
+    await user.click(within(target).getByRole('button', { name: /^Replace / }));
+    const picker = within(target).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
+    const chosenId = [extra.id, spare.id].find(id => Array.from(picker.options).some(option => option.value === id))!;
+    await user.selectOptions(picker, chosenId);
+    await user.click(within(target).getByRole('button', { name: COPY.replaceInSplit(split) }));
+    const chosenTitle = project.documents.find(doc => doc.id === chosenId)!.title;
+    const replacement = await screen.findByRole('button', { name: COPY.replacePhotoLabel(chosenTitle) });
+    const newCard = replacement.closest('li')!;
+    await user.click(within(newCard).getByRole('button', { name: COPY.labelHold }));
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+
+    const share = screen.getByRole('checkbox', { name: /^Allow sending/ }) as HTMLInputElement;
+    const previews = screen.getByRole('checkbox', { name: /^Include small previews/ }) as HTMLInputElement;
+    await user.click(share);
+    await user.click(previews);
+    expect(share.checked).toBe(true);
+    expect(previews.checked).toBe(true);
+    const sampleCard = document.querySelector<HTMLElement>('[data-teach-step-split="sample"]')!;
+    await user.click(within(sampleCard).getByRole('button', { name: /^Replace / }));
+    const samplePicker = within(sampleCard).getByLabelText(COPY.replacementPhotoLabel) as HTMLSelectElement;
+    await user.selectOptions(samplePicker, samplePicker.options[1]!.value);
+    await user.click(within(sampleCard).getByRole('button', { name: COPY.replaceInSplit('sample') }));
+    await waitFor(() => expect(share.checked).toBe(false));
+    expect(previews.checked).toBe(false);
+    expect((screen.getByRole('button', { name: COPY.teachStepConfirm }) as HTMLButtonElement).disabled).toBe(true);
+    expect(client.authorTurn).not.toHaveBeenCalled();
   });
 
   it('blocks sending until share checkbox is ticked, keeps sample previews off by default, and never sends held-out photos', async () => {
@@ -677,6 +824,43 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       expect(heldOutIds.has(thumb.photoId)).toBe(false);
       expect(thumb.width).toBeLessThanOrEqual(256);
       expect(thumb.height).toBeLessThanOrEqual(256);
+    }
+  });
+
+  it('explains the new version and releases the dialog before handing a proven save to Review', async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture();
+    const nextVersion = { ...fixture.savedMethod.versions[0]!.version, version: 2 };
+    const save = vi.spyOn(teachStepFlow, 'saveProvenCapabilityToLook').mockResolvedValue({
+      status: 'saved', name: fixture.savedMethod.name, version: 2, nextVersion,
+    });
+    try {
+      const handoff: (string | boolean)[] = [];
+      const onSaved = vi.fn(() => { handoff.push('review'); view.unmount(); });
+      const client: TeachStepClientPort = {
+        status: vi.fn(),
+        authorTurn: async () => ({
+          status: 'proposed', source: GOOD_VERDICT_SOURCE, model: 'mock-model',
+          spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
+        }),
+      };
+      const view = render(<ProjectMethodTeachStep
+        {...fixture} clientOverride={client} onBusyChange={busy => handoff.push(busy)} onCancel={vi.fn()} onSaved={onSaved}
+        openCapabilitySandbox={createVmSandboxFactory()}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+      />);
+      await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+      await user.click(screen.getByRole('checkbox', { name: /^Allow sending/ }));
+      await user.click(screen.getByRole('button', { name: COPY.teachStepConfirm }));
+      const saveButton = await screen.findByRole('button', { name: COPY.teachStepSaveToLook });
+      expect(saveButton.getAttribute('aria-describedby')).toBe(screen.getByText(COPY.saveVersionEffect(2)).id);
+      handoff.length = 0;
+      await user.click(saveButton);
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(handoff).toEqual([true, false, 'review']);
+    } finally {
+      save.mockRestore();
     }
   });
 

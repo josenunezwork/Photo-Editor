@@ -1,4 +1,4 @@
-import { matchesProjectPhotoHead, photoReplacementEpoch, postReplaceTileDocumentIds } from '@/lib/library/projectPhotoHead';
+import { matchesProjectPhotoHead, photoReplacementEpoch, postReplaceTileDocumentIds, readPhotoReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { installedLocalMethodCatalog, localMethodCapabilitiesMatch } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -52,6 +52,36 @@ export function projectMethodPhotos(project: LibraryProject): LibraryDocumentRef
 export function projectMethodJobs(jobs: readonly AutomationJobRecord[], project: Pick<LibraryProject, 'id' | 'createdAt'>): AutomationJobRecord[] {
   return jobs.filter(({ plan }) => plan.kind === PROJECT_METHOD_JOB_KIND && plan.target.kind === 'project'
     && plan.target.projectId === project.id && plan.projectMethod?.projectCreatedAt === project.createdAt);
+}
+
+/** Coverage leaves untried and changed heads eligible. Arrival copy also needs evidence that a photo arrived after a run. */
+export function projectMethodArrivalPhotoIds(
+  photos: readonly LibraryDocumentRef[],
+  jobs: readonly AutomationJobRecord[],
+  methodId?: string,
+): ReadonlySet<string> {
+  let firstRunAt = Infinity;
+  const lastTargetedAt = new Map<string, number>();
+  for (const job of jobs) {
+    if (!Number.isFinite(job.createdAt) || (methodId !== undefined && job.plan.recipeId !== methodId)) continue;
+    firstRunAt = Math.min(firstRunAt, job.createdAt);
+    for (const target of job.plan.projectMethod?.targets ?? []) {
+      const previous = lastTargetedAt.get(target.documentRefId) ?? -Infinity;
+      lastTargetedAt.set(target.documentRefId, Math.max(previous, job.createdAt));
+    }
+  }
+  const arrivals = new Set<string>();
+  if (!Number.isFinite(firstRunAt)) return arrivals;
+  for (const photo of photos) {
+    const replacement = readPhotoReplacement(photo);
+    // The replacement archives the prior head at the time the new original is installed.
+    const replacedAt = replacement && (replacement.lineage?.activeEpoch ?? 1) > 0
+      ? photo.versions?.find(version => version.id === replacement.archivedVersionId)?.savedAt : undefined;
+    const arrivedAt = Math.max(photo.addedAt, replacedAt ?? -Infinity);
+    // Once included in a run, later ordinary edits make the photo eligible to try again.
+    if (arrivedAt > Math.max(firstRunAt, lastTargetedAt.get(photo.id) ?? -Infinity)) arrivals.add(photo.id);
+  }
+  return arrivals;
 }
 
 const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;

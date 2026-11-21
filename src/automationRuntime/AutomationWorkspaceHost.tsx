@@ -402,7 +402,7 @@ export function AutomationWorkspaceHost() {
     openProjectHub({ section: 'projects', projectId: null });
     let frames = 3;
     const focusProjectsEntry = () => {
-      const destination = document.querySelector<HTMLElement>('[data-project-create], [data-project-create-first], [data-start-projects-cta] button');
+      const destination = document.querySelector<HTMLElement>('[data-project-create], [data-project-create-first], [data-start-new-project]');
       if (destination) { destination.focus({ preventScroll: true }); return; }
       frames -= 1;
       if (frames > 0) window.requestAnimationFrame(focusProjectsEntry);

@@ -16,7 +16,6 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { shortenName } from '@/lib/shell/copyFormat';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -662,8 +661,9 @@ describe('Project Detail title row and Options', () => {
     const exportPhotos = container.querySelector<HTMLButtonElement>('[data-project-export-photos]');
     const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
     // Agentic builds end the row with the image engine status; it is not one of the project's own actions.
-    const row = Array.from(title.parentElement!.children).filter(element => [back, title, add, resume, exportPhotos, methods, options].includes(element as HTMLButtonElement));
-    expect(title.parentElement!.lastElementChild === options || !row.includes(title.parentElement!.lastElementChild!)).toBe(true);
+    const row = Array.from(title.parentElement!.querySelectorAll('button, input')).filter(
+      element => [back, title, add, resume, exportPhotos, methods, options].includes(element as HTMLButtonElement),
+    );
 
     expect(row).toEqual(count ? [back, title, add, exportPhotos, methods, options] : [back, title, add, options]);
     expect(resume).toBeNull();
@@ -1428,7 +1428,7 @@ it('suppresses the duplicate Added toast when the import banner accepts the resu
   expect(showToast).not.toHaveBeenCalled();
 });
 
-it('shows per-photo look state pills, compact dimensions, middle-truncated titles, auto-square, and the direct By Product toggle', async () => {
+it('shows per-photo look state pills, compact dimensions, full filename text, auto-square, and the direct By Product toggle', async () => {
   const docs: LibraryDocumentRef[] = [
     {
       ...versionedDocument(),
@@ -1494,7 +1494,7 @@ it('shows per-photo look state pills, compact dimensions, middle-truncated title
     expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000');
     expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639');
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
-    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 26));
+    expect(keptTitle.textContent).toBe(docs[0]!.title);
     expect(keptTitle.textContent).toContain('_f2');
 
     // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).

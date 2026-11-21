@@ -61,6 +61,23 @@ describe('IndexedDbTileStore', () => {
     vi.stubGlobal('indexedDB', new IDBFactory());
   });
 
+  it('coalesces connection opens and releases a reused connection on database deletion', async () => {
+    const store = new IndexedDbTileStore({ databaseName: 'reused-tiles', reuseConnection: true });
+    const open = vi.spyOn(indexedDB, 'open');
+    await Promise.all([store.loadDocuments(), store.loadDocuments(), store.listCasResourceHashes()]);
+    await store.loadDocuments();
+    expect(open).toHaveBeenCalledTimes(1);
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase('reused-tiles');
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error('The reused connection blocked deletion.'));
+    });
+    await store.loadDocuments();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it('round-trips a checkpoint and rewrites only changed tiles', async () => {
     const store = new IndexedDbTileStore();
     const base = new Uint8Array(4 * 2 * 4).map((_, index) => index);

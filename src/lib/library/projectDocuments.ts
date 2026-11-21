@@ -84,7 +84,7 @@ export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 640 * 1024 * 1024;
 /** Reserved resource id for the flattened full-document raster. */
 export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';
 
-const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
 
 let snapshotMutationQueue: Promise<void> = Promise.resolve();
 
@@ -198,6 +198,7 @@ export interface ProjectDocumentSnapshotHeader {
   document: Document;
   resourceIds: readonly string[];
   compositeResource?: ProjectDocumentSnapshotResourceRef;
+  readonly resourceRefs?: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
   /** Layer id -> tile resource id. Flattened heads point here at `__composite__`. */
   layerSourceResourceIds: ReadonlyMap<string, string>;
   /** Layer id -> mask resource id (editable heads only). */
@@ -485,11 +486,14 @@ function assessFidelityCapacity(
   };
 }
 
+/** Committed reads are advisory for an overlapping save, which checks space again before writing. */
+export type ProjectSnapshotReadMode = 'include-pending' | 'committed-only';
+
 /** Reads writable headroom without deleting or evicting a saved version. */
-export async function projectSnapshotStorageHeadroom(): Promise<number | null> {
+export async function projectSnapshotStorageHeadroom(mode: ProjectSnapshotReadMode = 'include-pending'): Promise<number | null> {
   if (!idbAvailable()) return null;
   try {
-    await snapshotMutationQueue;
+    if (mode === 'include-pending') await snapshotMutationQueue;
     const origin = await estimateBrowserStorage();
     if (origin && origin.quotaBytes > 0) {
       return Math.max(0, origin.quotaBytes - originHeadroomBytes(origin.quotaBytes) - origin.usageBytes);
@@ -598,6 +602,13 @@ export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnap
 
 const freshSnapshotReceipts = new WeakMap<AuthoritativeSavedProjectDocumentSnapshot, number>();
 
+/** A delayed publisher can attach its fresh output only while it still owns provisioning. */
+export function freshProjectSnapshotProvisioning(receipt: AuthoritativeSavedProjectDocumentSnapshot):
+  { tileDocumentId: string; fence: number } | null {
+  const fence = freshSnapshotReceipts.get(receipt);
+  return fence === undefined ? null : { tileDocumentId: receipt.tileDocumentId, fence };
+}
+
 /** Discard a definite refused publication's fresh output; a saved/refreshed head is never a target. */
 export async function discardFreshProjectDocumentSnapshotV1(receipt: AuthoritativeSavedProjectDocumentSnapshot): Promise<
   { status: 'deleted' } | { status: 'retained'; reason: 'not-owned' | 'referenced-or-moved' }
@@ -643,15 +654,30 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
+  const knownHashes = await listProjectSnapshotCasHashes();
+  return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+}
 
+export interface PreparedProjectDocumentSnapshot {
+  readonly document: Document;
+  readonly fidelity: SnapshotFidelity;
+  readonly casWrites: readonly StoredRecoveryResourceRecord[];
+  readonly resourceRefs: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
+  readonly orderedResourceIds: readonly string[];
+}
+
+export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
+  return snapshotStore.listCasResourceHashes();
+}
+
+/** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
+export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
   const { document, composite, readLayerPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
   const savedAt = Date.now();
-  // Keys only: reading every stored raster to learn its size made each save
-  // cost the whole library in reads.
-  const knownHashes = await snapshotStore.listCasResourceHashes();
-  const byteLengthByHash = new Map<string, number>();
+  const knownHashes = new Set(storedHashes);
   const casWrites = new Map<string, StoredRecoveryResourceRecord>();
   const resourceRefs: Record<string, ProjectDocumentSnapshotResourceRef> = {};
   const orderedResourceIds: string[] = [];
@@ -672,7 +698,6 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
     });
     if (!encoded.alreadyStored && encoded.compressed) {
       knownHashes.add(encoded.contentHash);
-      byteLengthByHash.set(encoded.contentHash, encoded.byteLength);
       casWrites.set(encoded.contentHash, {
         contentHash: encoded.contentHash,
         format: encoded.format,
@@ -747,9 +772,30 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
     throw new Error(recordError);
   }
 
-  const uniqueHashes = [...new Set(Object.values(resourceRefs).map((ref) => ref.contentHash))];
-  const reused = uniqueHashes.filter((hash) => !byteLengthByHash.has(hash));
-  for (const [hash, bytes] of await snapshotStore.casResourceByteLengths(reused)) byteLengthByHash.set(hash, bytes);
+  return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+}
+
+/** Only the Keep publisher can provision and attach these prepared resources. */
+export function savePreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot):
+  Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  return persistPreparedProjectDocumentSnapshot(snapshot, createId('library-doc'), true, true);
+}
+
+async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot,
+  tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  const { document, fidelity, orderedResourceIds } = snapshot;
+  const resourceRefs = { ...snapshot.resourceRefs };
+  const savedAt = Date.now();
+  const metaBytes = metadataBytes(document);
+  const uniqueHashes = [...new Set(Object.values(resourceRefs).map(ref => ref.contentHash))];
+  // Another Keep may already have saved a raster prepared concurrently by this worker.
+  const casWrites = new Map(snapshot.casWrites.map(entry => [entry.contentHash, entry]));
+  const reused = reuseConcurrentWrites ? uniqueHashes : uniqueHashes.filter(hash => !casWrites.has(hash));
+  const byteLengthByHash = await snapshotStore.casResourceByteLengths(reused);
+  for (const [hash, entry] of casWrites) {
+    if (byteLengthByHash.has(hash)) casWrites.delete(hash);
+    else byteLengthByHash.set(hash, entry.byteLength);
+  }
   for (const [resourceId, ref] of Object.entries(resourceRefs)) {
     const byteLength = byteLengthByHash.get(ref.contentHash);
     if (byteLength !== undefined) resourceRefs[resourceId] = { ...ref, byteLength };
@@ -769,10 +815,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 
     return await enqueueSnapshotMutation(async () => {
       const incrementalWriteBytes = [...casWrites.values()].reduce((sum, entry) => sum + entry.byteLength, 0) + metaBytes;
-      const [aggregate, originEstimate] = await Promise.all([
-        aggregateSnapshotBytes(tileDocumentId),
-        estimateBrowserStorage(),
-      ]);
+      const originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
       if (hasOriginQuota && originEstimate) {
@@ -788,6 +831,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
           ));
         }
       } else {
+        const aggregate = await aggregateSnapshotBytes(tileDocumentId);
         const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
         if (budgetError) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
@@ -805,7 +849,7 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
         documentId: tileDocumentId,
         estimatedBytes,
         payload: { version: 1, document, fidelity, resourceRefs },
-        resourceIds: orderedResourceIds,
+        resourceIds: [...orderedResourceIds],
         resourceHashes: uniqueHashes,
         savedAt,
         sessionKey: tileDocumentId,
@@ -982,9 +1026,10 @@ export async function loadProjectDocumentSnapshotResource(
  */
 export async function loadProjectDocumentSnapshotHeader(
   tileDocumentId: string,
+  mode: ProjectSnapshotReadMode = 'include-pending',
 ): Promise<ProjectDocumentSnapshotHeader | null> {
   if (!idbAvailable()) return null;
-  await snapshotMutationQueue;
+  if (mode === 'include-pending') await snapshotMutationQueue;
   const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
   const payload = record?.payload;
   if (!record || !payload || payload.version !== 1 || !payload.document || !Array.isArray(record.resourceIds)) {
@@ -1058,6 +1103,7 @@ export async function loadProjectDocumentSnapshotHeader(
     document,
     resourceIds: [...record.resourceIds],
     compositeResource: payload.resourceRefs?.[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID],
+    resourceRefs: payload.resourceRefs,
     layerSourceResourceIds,
     layerMaskResourceIds,
   };

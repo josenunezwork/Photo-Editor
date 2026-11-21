@@ -68,6 +68,7 @@ import type {
 import {
   TILE_DELETE_LEASE_MS,
   TILE_EXPLICIT_DELETE_GRACE_MS,
+  TILE_MAINTENANCE_ID_PREFIX,
   TILE_PROVISIONING_GRACE_MS,
   collectProjectTileIds,
   collectProjectsTileIds,
@@ -1425,6 +1426,7 @@ export async function mutateProjectTileReferences(
   context?: { ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string; refused: () => void },
   lifecycle?: { expectedIncarnation: string; refused: () => void },
   settle?: (committed: boolean) => void,
+  freshAttachment?: { readonly tileDocumentId: string; readonly fence: number },
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   const write = () => transactProjectRows((rows, store, tx) => {
@@ -1445,11 +1447,26 @@ export async function mutateProjectTileReferences(
     const afterIds = collectProjectTileIds(next);
     const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
     const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
+    if (freshAttachment) {
+      const reservation = rows.maintenance.get(freshAttachment.tileDocumentId);
+      if (!added.has(freshAttachment.tileDocumentId) || reservation?.phase !== 'provisioning'
+        || reservation.reason !== 'snapshot-provision' || reservation.fence !== freshAttachment.fence) {
+        return { status: 'no-op', project } as const;
+      }
+    }
     assertCanAddTileReferences(added, rows.maintenance);
-    const projectsAfter = replaceProjectInRows(rows.projects, next);
     store.put(next);
-    cancelMaintenanceForReferences(store, afterIds);
-    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    // A Keep archives the old head. Clearing a missing maintenance key for every
+    // existing head and version creates extra requests on every Keep and Undo.
+    // Loaded raw IDs include malformed maintenance rows that still need clearing.
+    for (const value of rows.values) {
+      if (isRecord(value) && typeof value.id === 'string' && value.id.startsWith(TILE_MAINTENANCE_ID_PREFIX)
+        && afterIds.has(value.id.slice(TILE_MAINTENANCE_ID_PREFIX.length))) store.delete(value.id);
+    }
+    if (dropped.size) {
+      const projectsAfter = replaceProjectInRows(rows.projects, next);
+      journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    }
     return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
   }, undefined, context !== undefined);
   return withTileIntegrityLock(async () => {

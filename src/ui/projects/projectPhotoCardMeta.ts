@@ -10,7 +10,7 @@ export function earlierVersionCount(ref: PhotoVersionSources): number {
 
 /** Matched shop SKU, falling back to the product handle when a list row has no SKU. */
 export function projectPhotoProductLabel(ref: Pick<LibraryDocumentRef, 'product'>): string | null {
-  return ref.product?.sku ?? ref.product?.handle ?? null;
+  return ref.product?.sku?.trim() || ref.product?.handle?.trim() || null;
 }
 
 const MEGAPIXEL_DISPLAY_FLOOR = 12_000_000;

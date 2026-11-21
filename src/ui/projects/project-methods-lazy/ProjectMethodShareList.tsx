@@ -91,6 +91,7 @@ export function ProjectMethodImportedBanner({
     <div className="grid min-w-0 gap-0.5">
       <p className="truncate text-[12px] font-medium text-primary">{COPY.importedLookBanner(name, sourceProjectName)}</p>
       <p className="text-[11px] text-secondary">{settingsSummary}</p>
+      {sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.importedSamplesNeeded}</p> : null}
       {maxEnlargementDefaulted ? <p className="text-[11px] text-secondary" data-project-method-imported-enlargement="true">{COPY.importedEnlargementDefault}</p> : null}
     </div>
     {canShowActions ? <div className="flex flex-wrap gap-2">

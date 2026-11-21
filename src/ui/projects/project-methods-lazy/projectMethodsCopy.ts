@@ -57,6 +57,15 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
+  sampleCheckProgress: (checked: number, total: number) => checked === total
+    ? `${checked} of ${total} sample checks finished.`
+    : `Checking samples on this device… ${checked} of ${total} checked.`,
+  sampleSuggestionsProvisional: 'Suggestions may change as checks finish.',
+  sampleSuggestionChanged: (previous: string, next: string) => `Suggested “${next}” in place of “${previous}” after checking the originals.`,
+  sampleSuggestionsChanged: (count: number) => `Updated ${countNoun(count, 'suggestion')} after checking the originals.`,
+  sampleSubstituteChecking: 'Checking another photo on this device…',
+  sampleSubstitute: (title: string) => `Try “${title}” Instead`,
+  sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
   detectedLogoScopeProject: (total: number) => `the ${countNoun(total, 'photo')} in this project`,
   detectedLogoScopeSelection: (total: number) => `the ${countNoun(total, 'selected photo')}`,
   detectedLogoScopeThese: (total: number) => `these ${countNoun(total, 'photo')}`,
@@ -85,7 +94,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useOneSizeForAll: 'Use One Size for All',
   makeLookForEachSize: 'Make a Look for Each Size',
   mixedSizesOthers: (count: number) =>
-    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} left as ${count === 1 ? 'it is' : 'they are'}.`,
+    `${countNoun(count, 'room or differently shaped photo')} ${count === 1 ? 'is' : 'are'} outside this size choice.`,
+  includedSizeMix: (modalCount: number, otherCount: number, width: number, height: number) =>
+    `${modalCount} at ${dimensionText(width, height)} and ${countNoun(otherCount, 'photo')} at other included sizes.`,
+  oneSizeForGroupCount: (count: number) => `${countNoun(count, 'photo')} in the size groups will use one look.`,
   applyLookToSmaller: (count: number) => `Apply a look to the ${countNoun(count, 'smaller photo')}…`,
   applyLookToLarger: (count: number) => `Apply a look to the ${countNoun(count, 'larger photo')}…`,
   applyLookToSizeGroup: (count: number, width: number, height: number) =>
@@ -248,7 +260,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   mostPhotosSize: (width: number, height: number) => `Most photos here · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
   measuredMargin: 'Margin set so no product in the samples is enlarged.',
-  measuringChosenPhotos: 'Measuring the chosen photos…',
   largerSizeWarning: (count: number) => `Larger than ${countNoun(count, 'photo')} here. Check ${count === 1 ? 'its result' : 'their results'} for enlargement.`,
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
@@ -297,6 +308,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
   fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
   fixSampleRemoveLogo: 'Remove Logo and Try Again',
+  fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
   previousSampleSettings: 'This result used the previous settings.',
   tryOtherSamples: 'Try Remaining Samples with This Look',
   rejectedHelp: 'Replace this sample or go back to change the look.',
@@ -338,6 +350,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runSelection: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'The'} ${countNoun(count, 'selected photo')}`,
   runProject: (count: number, limit = count) => `${count > limit ? `First ${limit} of` : 'All'} ${countNoun(count, 'photo')} in the project`,
   runNew: (count: number, limit = count) => `${count > limit ? `First ${limit} of ` : ''}${countNoun(count, 'new photo')}`,
+  runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
+  runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
+  runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
   run: 'Apply Look',
   runLimit: (limit: number) => `You can apply this look to up to ${limit} photos at a time. Apply it to the remaining photos in another run.`,
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
@@ -498,11 +513,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   version: (n: number) => `Version ${n}`,
   versions: 'Versions',
   provenOn: (count: number) => `Checked on ${countNoun(count, 'sample')}`,
-  coverage: (kept: number, total: number, prepared: number, fresh: number) =>
-    [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : ''].filter(Boolean).join(' · '),
+  coverage: (kept: number, total: number, prepared: number, fresh: number, waiting = 0) =>
+    [`Kept on ${kept} of ${countNoun(total, 'photo')}`, prepared ? `${prepared} prepared` : '', fresh ? `${fresh} new` : '', waiting ? `${waiting} waiting to try` : ''].filter(Boolean).join(' · '),
   apply: 'Apply…',
   applySelected: 'Apply to Selection',
   applyNew: (count: number) => `Apply to ${countNoun(count, 'New Photo')}`,
+  applyWaiting: (count: number) => `Apply to ${countNoun(count, 'Photo')}`,
   newScopeUnavailable: 'These photos or their saved look are no longer available.',
   rerun: 'Run…',
   rename: 'Rename…',
@@ -524,7 +540,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Shared looks
   useOtherProjectLook: 'Use a Look from Another Project…',
   otherProjectsTitle: 'Use a Look from Another Project',
-  otherProjectsHelp: 'Choose a saved look to try its settings on sample photos from this project.',
+  otherProjectsHelp: 'Copy a saved look’s settings, such as size, framing, background and logo handling. Try the look on samples from this project before applying it.',
   otherProjectsLoading: 'Loading saved looks from your other projects…',
   otherProjectsEmpty: 'No saved looks in your other projects on this device yet.',
   otherProjectsFailed: 'The editor couldn’t read saved looks from your other projects.',
@@ -534,6 +550,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
+  importedSamplesNeeded: 'Try these settings on samples from this project.',
   importedEnlargementDefault: 'Small products may be enlarged up to 1.25× (default for looks without an enlargement limit).',
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',

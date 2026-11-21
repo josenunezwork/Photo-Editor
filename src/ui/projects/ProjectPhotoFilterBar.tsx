@@ -56,12 +56,13 @@ interface ProjectPhotoFilterBarProps {
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
+  stackGridControls?: boolean;
   /** Grid controls share the row so there is more room for the photos. */
   children?: ReactNode;
 }
 
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
-  titleInputRef, onChange, onClear, onExpandedChange, children }: ProjectPhotoFilterBarProps) {
+  titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const advancedId = useId();
   const [advanced, setAdvanced] = useState(false);
@@ -99,7 +100,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           data-project-photo-count="true">
           {count}
         </p>
-        {children}
+        {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-2' : 'contents'}>{children}</div> : null}
       </div>
       {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"

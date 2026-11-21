@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+
+vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
+  loadProjectDocumentComposite: vi.fn(),
+}));
 
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 
@@ -44,7 +50,6 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     };
 
     const result = await exportConfiguredProjectPhotoDetailed(
-      'proj-1',
       staleRef,
       '61362GY-A.png',
       {
@@ -54,7 +59,6 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
         namingPattern: 'sku',
         sourceChoice: 'originals',
       },
-      {} as CanvasActions,
       async () => onDiskFile,
     );
 
@@ -63,5 +67,27 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(result?.width).toBe(actualWidth);
     expect(result?.height).toBe(actualHeight);
     expect(new Uint8Array(await result!.file.arrayBuffer())).toEqual(pngBytes);
+  });
+
+  it.each(['edited', 'originals'] as const)('exports the saved head for %s when there is no linked original', async sourceChoice => {
+    const saved = { width: 2, height: 1, data: new Uint8Array([12, 34, 56, 255, 200, 190, 180, 37]) };
+    vi.mocked(loadProjectDocumentComposite).mockImplementation(async tileId => {
+      expect(tileId).toBe('saved-head');
+      return saved;
+    });
+    const snapshot: LibraryDocumentRef = {
+      id: 'photo', title: 'Catalogue', width: 2, height: 1, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'saved-head' },
+    };
+    const resolveSavedFile = vi.fn(async () => null);
+
+    const result = await exportConfiguredProjectPhotoDetailed(snapshot, 'Catalogue.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', sourceChoice,
+    }, resolveSavedFile);
+
+    expect(resolveSavedFile).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ width: saved.width, height: saved.height });
+    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    expect(decoded.data).toEqual(saved.data);
   });
 });

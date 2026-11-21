@@ -17,7 +17,7 @@ const view: ProjectBatchExportView = {
   phase: 'completed', processed: 3, requested: 3, failed: 0, unrequested: 0, current: null,
 };
 const result: ProjectDocumentBatchResult = {
-  projectId: 'p', operation: { kind: 'export' },
+  projectId: 'p', operation: { kind: 'export', scope: COPY.photoScopes['edited-kept'] },
   outcomes: Array.from({ length: 3 }, (_, index) => ({
     target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' }, status: 'download-requested',
   })),
@@ -34,6 +34,7 @@ it('shows a compact successful export notice with the per-photo receipt behind o
     <ProjectDocumentSelectionResults {...props} onDismiss={dismiss} result={result} /></>);
   expect(screen.getAllByRole('region')).toHaveLength(1);
   expect(screen.getByText(COPY.requestedPhotos(3))).toBeTruthy();
+  expect(screen.getByText(COPY.photoScopeCount(COPY.photoScopes['edited-kept'], 3))).toBeTruthy();
   const details = document.querySelector('details');
   expect(document.querySelectorAll('details')).toHaveLength(1);
   expect(details?.open).toBe(false);
@@ -126,4 +127,5 @@ it('shows written, skipped and failed ZIP totals with reasons for incomplete pho
   expect(screen.getByText('Source missing')).toBeTruthy();
   expect(screen.getByText('Read denied')).toBeTruthy();
   expect(screen.getByText(SELECTION_COPY.zipNotice)).toBeTruthy();
+  expect(screen.getByText(COPY.photoScopeCount(COPY.photoScopes['edited-kept'], 3))).toBeTruthy();
 });

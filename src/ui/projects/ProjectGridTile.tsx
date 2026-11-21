@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -68,6 +68,40 @@ const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoLookState, 'none'>, stri
   kept: 'border-border bg-panel-raised text-secondary',
 };
 
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tabIndex, onRename, children }: {
+  photo: LibraryDocumentRef;
+  hideVersion: boolean;
+  showProductSlot: boolean;
+  tabIndex?: number;
+  onRename?: () => void;
+  children: ReactNode;
+}) {
+  const productLabel = projectPhotoProductLabel(photo);
+  const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
+  const identity = projectPhotoCardTooltip(photo);
+
+  return <div className={`relative flex min-w-0 items-center gap-1.5 px-2 ${showProductSlot ? 'h-10' : 'h-7'}`}
+    data-project-doc-footer={photo.id}>
+    <div className="min-w-0 flex-1">
+      <button className="focus-ring peer block w-full truncate rounded text-left text-[11px] font-medium leading-[13px] text-primary"
+        aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
+        data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
+        onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
+        {productLabel ? <span data-project-doc-sku={photo.id}>{productLabel}</span> : photo.title}
+      </button>
+      <span aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-primary shadow-lg peer-focus-visible:block">
+        {identity}
+      </span>
+      <div className="flex min-w-0 items-center gap-1.5 text-[10px] leading-3 text-muted">
+        {productLabel ? <span className="min-w-0 flex-1 truncate text-secondary">{photo.title}</span> : null}
+        {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
+      </div>
+    </div>
+    {children}
+  </div>;
+}
+
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
@@ -75,9 +109,6 @@ function ProjectGridTileView({
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
-  const cardMeta = projectPhotoCardMetaLine(ref, { hideVersion: lookState === 'kept' });
-  const visibleTitle = shortenName(ref.title, 26);
-  const productLabel = projectPhotoProductLabel(ref);
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
   const flag = documentFlag(ref);
@@ -178,20 +209,8 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <div className={`flex min-w-0 items-center gap-1.5 px-2 ${showProductSlot ? 'h-10' : 'h-7'}`} data-project-doc-footer={ref.id}>
-        {showProductSlot ? (
-          <div className="min-w-0 flex-1">
-            <button className="focus-ring block w-full truncate rounded text-left text-[11px] font-medium leading-4 text-primary" data-project-doc-title={ref.id}
-              tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
-              onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{visibleTitle}</button>
-            {productLabel ? <span className="block truncate text-[10px] leading-3.5 text-secondary" data-project-doc-sku={ref.id} title={ref.product?.title ? `${productLabel} · ${ref.product.title}` : productLabel}>{productLabel}</span> : null}
-          </div>
-        ) : (
-          <button className="focus-ring min-w-0 flex-1 truncate rounded text-left text-[11px] font-medium text-primary" data-project-doc-title={ref.id}
-            tabIndex={accessoryTabIndex} title={projectPhotoCardTooltip(ref)} type="button" onDoubleClick={() => { if (!working) call(actions => actions.rename(ref)); }}
-            onKeyDown={event => { if (event.key === 'F2' && !working) { event.preventDefault(); call(actions => actions.rename(ref)); } }}>{visibleTitle}</button>
-        )}
-        {cardMeta ? <span className="numeric shrink-0 text-[10px] text-muted" data-project-doc-meta={ref.id}>{cardMeta}</span> : null}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot}
+        tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
             className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
@@ -203,7 +222,7 @@ function ProjectGridTileView({
             {details}
           </Popover.Content></Popover.Portal> : null}
         </Popover.Root>
-      </div>
+      </ProjectGridTileFooter>
     </div>
     </ProjectPhotoContextMenu>
   );

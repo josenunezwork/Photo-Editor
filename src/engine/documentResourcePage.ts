@@ -20,7 +20,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onerror = () => { database = null; reject(request.error); };
     request.onsuccess = () => {
       const db = request.result;
-      window.addEventListener('pagehide', event => {
+      globalThis.window?.addEventListener('pagehide', event => {
         if (event.persisted) return;
         db.close(); indexedDB.deleteDatabase(name);
       });

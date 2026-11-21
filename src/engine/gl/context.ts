@@ -15,7 +15,7 @@ export interface GLContext {
   formats: GLTextureFormats;
 }
 
-export function createGL(canvas: HTMLCanvasElement): GLContext {
+export function createGL(canvas: HTMLCanvasElement | OffscreenCanvas): GLContext {
   const gl = canvas.getContext('webgl2', {
     alpha: true,
     premultipliedAlpha: false,
@@ -23,7 +23,7 @@ export function createGL(canvas: HTMLCanvasElement): GLContext {
     preserveDrawingBuffer: false,
     depth: false,
     stencil: false,
-  });
+  }) as WebGL2RenderingContext | null;
 
   if (!gl) {
     throw new Error('WebGL2 is required for GIMPshop Web.');
