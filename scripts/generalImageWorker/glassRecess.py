@@ -4,7 +4,7 @@ import math as _glr_math
 import numpy as _glr_np
 from scipy import ndimage as _glr_ndi
 
-GLASS_RECESS_REVISION = "glass-recess-v4"
+GLASS_RECESS_REVISION = "glass-recess-v5"
 _glr_LUMA = _glr_np.array([0.2126, 0.7152, 0.0722], dtype=_glr_np.float32)
 _glr_NAMED_DIRS = {
     "top": (0.0, -1.0),
@@ -623,7 +623,14 @@ def _glr_confirm_item_contours(rgb, colour_contrast, item, distance, pane_pixels
     return _glr_ndi.binary_fill_holes(keep[labels])
 
 
-def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb):
+def _glr_transmitted_light(rgb, gain, tint, attenuation):
+    y = rgb @ _glr_LUMA
+    soft_rgb = rgb + (y[..., None] - rgb) * (0.20 * attenuation)
+    highlight_gain = 1.0 - 0.19 * attenuation * y / (y + 0.15)
+    return soft_rgb * (gain * highlight_gain)[..., None] * tint
+
+
+def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation, feather, frame_rgb, *, through_glass):
     """Relight, remove matte fringes and seat each detected object into the cubby."""
     h, w = m.shape
     rgb = srgb * 255.0
@@ -663,19 +670,29 @@ def _glr_relight_contents(srgb, m, distance, lx, ly, depth, contact, attenuation
     v = _glr_np.linspace(0, 1, h, dtype=_glr_np.float32)[:, None]
     top_down = 0.6 + 0.4 * max(0.0, -ly)
     away_from_light = (1 - u) if lx >= 0 else u
-    edge_wrap = _glr_np.exp(-edge_distance / max(1.5, 0.07 * min(w, h)))
-    shade = 0.29 + 0.53 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
     # Local ambient hue is bounded so a painted interior does not recolour an item.
-    tint = _glr_np.clip((ambient - ambient @ _glr_LUMA) / 100.0, -0.12, 0.12)
-    item_y = lin_item @ _glr_LUMA
-    lin_item = (lin_item + (item_y[..., None] - lin_item) * (0.27 * attenuation))
-    lin_item *= (_glr_np.exp(-1.45 * depth * shade) * (1.0 - 0.28 * attenuation * item_y / (item_y + 0.1)))[..., None]
-    lin_item *= 1.0 + depth * tint
+    tint = 1.0 + depth * _glr_np.clip((ambient - ambient @ _glr_LUMA) / 100.0, -0.12, 0.12)
+    if through_glass:
+        # Transmitted light covers the whole aperture. Item contours only
+        # locate the narrow matte repair and shelf contact.
+        falloff = 0.38 + 0.32 * top_down * v + 0.16 * abs(lx) * away_from_light
+        gain = _glr_np.exp(-depth * falloff)
+        lin = _glr_transmitted_light(lin, gain, tint, attenuation)
+        lin_item = _glr_transmitted_light(lin_item, gain, tint, attenuation)
+        wall_amount, item_contact_amount = 0.14, 0.20
+    else:
+        edge_wrap = _glr_np.exp(-edge_distance / max(1.5, 0.07 * min(w, h)))
+        shade = 0.29 + 0.53 * top_down * v + 0.20 * abs(lx) * away_from_light + 0.12 * edge_wrap
+        item_y = lin_item @ _glr_LUMA
+        lin_item += (item_y[..., None] - lin_item) * (0.27 * attenuation)
+        lin_item *= (_glr_np.exp(-1.45 * depth * shade) * (1.0 - 0.28 * attenuation * item_y / (item_y + 0.1)))[..., None]
+        lin_item *= tint
+        wall_amount, item_contact_amount = 0.38, 0.50
 
     shelf = _glr_shelf_contact(item, m, shelf_edge, lx) if contact > 0 else _glr_np.zeros_like(luma)
     wall = _glr_ndi.gaussian_filter(item.astype(_glr_np.float32), max(2.0, 0.10 * w))
-    back = lin * _glr_np.exp(-depth * (0.38 * wall) - 1.45 * contact * shelf)[..., None]
-    lin_item *= _glr_np.exp(-0.50 * contact * shelf)[..., None]
+    back = lin * _glr_np.exp(-depth * wall_amount * wall - 1.45 * contact * shelf)[..., None]
+    lin_item *= _glr_np.exp(-item_contact_amount * contact * shelf)[..., None]
 
     # Inner decontamination supplies the item colour. On the very outside of
     # the contour, mix against adjacent cubby pixels, never the original rim.
@@ -901,7 +918,10 @@ def glass_recess(
         reflection = (x0, x1, y0, y1, bank_x0, bank_y0, bank_w, bank_h, lx, seed_i, reflection_strength)
         dist_indent = None
         if contents:
-            work, contact_px = _glr_relight_contents(src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength, glass_attenuation, feather_f, frame_rgb)
+            work, contact_px = _glr_relight_contents(
+                src_patch, m, dist_edge, lx, ly, depth_strength, contact_strength,
+                glass_attenuation, feather_f, frame_rgb, through_glass=mode == "through-glass",
+            )
             if reflection_strength > 0.0:
                 # Add the light over the relit scene, independent of item
                 # contours. The final pane blend clips it to the aperture.
