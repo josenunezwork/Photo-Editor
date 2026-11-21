@@ -190,8 +190,10 @@ export class ProjectMethodBatchPool {
   private send(task: ProjectMethodWorkerTask, options: {
     readonly service?: Service;
     readonly portsDone?: () => void;
+    readonly signal?: AbortSignal;
   } = {}): Promise<ProjectMethodWorkerResult> {
     if (this.closed) return Promise.reject(this.aborter.signal.reason);
+    options.signal?.throwIfAborted();
     const slot = this.acquire(task.kind === 'materialize' ? task.record.id : task.source.id);
     if (task.kind === 'witness' || task.kind === 'brand-summary') this.affinity.set(task.source.id, slot);
     const id = ++this.nextId;
@@ -202,6 +204,7 @@ export class ProjectMethodBatchPool {
     return new Promise((resolve, reject) => {
       const calls = new Map<number, AbortController>();
       const finish = () => {
+        options.signal?.removeEventListener('abort', cancel);
         for (const controller of calls.values()) controller.abort();
         calls.clear();
         slot.pending = undefined;
@@ -209,7 +212,13 @@ export class ProjectMethodBatchPool {
         options.portsDone?.();
       };
       const fail = (error: unknown) => { finish(); reject(error); };
+      const cancel = () => {
+        worker.terminate();
+        slot.failed = true;
+        fail(options.signal?.reason);
+      };
       slot.pending = { id, fail };
+      options.signal?.addEventListener('abort', cancel, { once: true });
       const loseWorker = () => {
         worker.terminate();
         slot.failed = true;
@@ -290,8 +299,8 @@ export class ProjectMethodBatchPool {
     return result;
   }
 
-  async materialize(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord) {
-    const result = await this.send({ kind: 'materialize', plan, record });
+  async materialize(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord, signal?: AbortSignal) {
+    const result = await this.send({ kind: 'materialize', plan, record }, { signal });
     if (result.kind !== 'materialized') throw new Error('The method worker returned the wrong response.');
     return result.result;
   }
@@ -303,7 +312,7 @@ export class ProjectMethodBatchPool {
     this.turns?.dispose();
     for (const slot of this.slots) {
       slot.pending?.fail(this.aborter.signal.reason);
-      slot.worker.terminate();
+      if (!slot.failed) slot.worker.terminate();
     }
     this.slots.length = 0;
     this.affinity.clear();

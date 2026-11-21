@@ -17,6 +17,7 @@ import type { AutomationJobItem, AutomationJobPlan } from './types';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { materializeProjectMethodCandidate, validateMethodCandidate, type ProjectMethodMaterialization } from './projectMethodCandidate';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
+import type { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
 
 export interface ProjectMethodPublicationRequest {
   readonly projectId: string;
@@ -50,6 +51,7 @@ export interface ProjectMethodKeepPorts extends ProjectMethodExecutionPorts {
     profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean) => Promise<ProjectMethodKeepRefusal | null>;
   /** The browser replays detached raster checks in the Apply worker pool. */
   readonly materializeCandidate?: (plan: AutomationJobPlan, candidate: ProjectMethodCandidateRecord) => Promise<ProjectMethodMaterialization>;
+  readonly reviewRasters?: ProjectMethodReviewRasters;
   /** Optional override for the installed capability runtime digest (defaults to the installed manifest). */
   readonly expectedCapabilityRuntimeDigest?: string;
   /** Optional reader for the project's latest saved version of a look, used to reject superseded capability proofs. */
@@ -110,11 +112,13 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
     }),
   };
   try {
+    ports.reviewRasters?.beginKeep(selected);
     let firstCommitted = false;
     for (const ordinal of selected) {
       if (shouldStop?.()) break;
       const outcome = await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const,
         () => keepOne(jobId, ordinal, keepPorts, mode === 'ready-only', loadPlan));
+      ports.reviewRasters?.release(ordinal);
       outcomes.push(outcome);
       if (outcome === 'kept' && !firstCommitted) {
         firstCommitted = true;
@@ -191,8 +195,8 @@ async function keepOne(jobId: string, ordinal: number, ports: ActiveProjectMetho
         if (!await measureProjectMethodTiming('keep.source-revalidation', () => projectMethodSourceMatches(project!, target, ports.readSource))) return 'stale-source';
         let publishable: MaterializedProjectMethodCandidate;
         if (candidate.candidate.deferredRaster) {
-          const result = await measureProjectMethodTiming('keep.materialize', () =>
-            ports.materializeCandidate(job.plan, candidate));
+          const result = await measureProjectMethodTiming('keep.materialize', async () =>
+            await ports.reviewRasters?.take(job.plan, candidate) ?? ports.materializeCandidate(job.plan, candidate));
           if (result.kind === 'needs-check') {
             const latest = await ports.getProject(projectId);
             if (!projectMethodTargetCurrent(latest, scope, target)) return 'stale-source';

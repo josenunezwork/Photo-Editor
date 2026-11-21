@@ -6,10 +6,12 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
+import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { parseStoredMethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
+import { LOCAL_METHOD_REVIEW_EDGE } from '@/lib/automation/generalImage/methodLocalRunner';
 import { isTransparentLookBackground } from '@/lib/library/batchExportSettings';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -122,6 +124,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const [undoAllPhase, setUndoAllPhase] = useState<ProjectMethodUndoAllPhase | null>(null);
   const stopKeepRef = useRef(false);
   const keepInProgress = useRef(false);
+  const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
   const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
@@ -183,6 +186,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     } catch { return undefined; }
   }, [proofJson]);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
+  const reviewPlan = scope?.reviewDrafts && profile && Math.max(profile.width, profile.height) > LOCAL_METHOD_REVIEW_EDGE
+    && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' ? job?.plan : undefined;
   const logoPolicy = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.logos?.policy : undefined;
   const wantsLogoRemoval = logoPolicy === 'remove' || logoPolicy === 'replace';
   const markSetDigest = job?.methodMarkLearning?.status === 'ok' ? job.methodMarkLearning.markSetDigest : null;
@@ -374,8 +379,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
 
   const keep = async (ordinals: readonly number[], mode: 'card' | 'ready-only') => {
     if (!actions || busy || keepInProgress.current || !ordinals.length) return;
+    const rasters = reviewRasters.current ?? (reviewPlan && profile
+      ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height, ordinals) : undefined);
     stopKeepRef.current = false;
     keepInProgress.current = true;
+    // A Keep owns its selected work until the loop stops, even as completed cards leave the Ready section.
+    reviewRasters.current = null;
     refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     // A Keep changes what the last Undo All summary counted.
@@ -393,8 +402,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       };
       const outcomes: readonly ProjectMethodKeepOutcome[] = ordinals.length > 1
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
-          ports => keepProjectMethodResults(jobId, ordinals, ports, onResult, mode, () => stopKeepRef.current)))
-        : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), onResult, mode);
+          ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters }, onResult, mode, () => stopKeepRef.current)))
+        : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters }, onResult, mode);
       setMessages(current => {
         const next = new Map(current);
         for (let i = 0; i < outcomes.length; i++) {
@@ -408,6 +417,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         return next;
       });
     } finally {
+      rasters?.dispose();
       await Promise.all([
         measureProjectMethodTiming('review.jobs-refresh', () => useAutomationJobsStore.getState().refresh().catch(() => undefined)),
         measureProjectMethodTiming('review.capacity-refresh', refreshHeadroom),
@@ -638,6 +648,18 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
   const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
+  const rasterOrdinals = changed.filter(ordinal => !showOnly || showOnly.has(ordinal)).join(',');
+  useEffect(() => {
+    if (!reviewPlan || !actions || !profile || !rasterOrdinals || busy || staleLook || keepInProgress.current) return;
+    const rasters = new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height,
+      rasterOrdinals.split(',').map(Number));
+    reviewRasters.current = rasters;
+    return () => {
+      if (reviewRasters.current !== rasters) return;
+      reviewRasters.current = null;
+      rasters.dispose();
+    };
+  }, [actions, busy, jobId, profile, rasterOrdinals, reviewPlan, staleLook]);
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];

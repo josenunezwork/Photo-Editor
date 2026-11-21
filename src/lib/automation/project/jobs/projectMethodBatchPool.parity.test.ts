@@ -12,6 +12,7 @@ import { projectMethodSource } from './projectMethodTypes';
 import { undoProjectMethodResults } from './projectMethodUndoAll';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { AutomationJobCoordinator } from './coordinator';
+import { ProjectMethodReviewRasters } from './projectMethodReviewRasters';
 import type { ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -128,8 +129,25 @@ it('renders the review grid first and publishes exactly the serial candidate aft
   const serial = await prepareProjectMethodItem(input);
   if (serial.kind !== 'passed' || serial.result.status !== 'checks-passed') throw new Error('Expected a full-size serial candidate.');
   const expected = await createMethodCandidateRecord(draft.jobId, draft.ordinal, serial.result, undefined, projectMethodTargetHead(target));
-  const ports = { database: setup.database, ...setup.publication };
-  expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], ports)).toEqual(['kept']);
+  const worker = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockImplementation(materializeProjectMethodCandidate);
+  const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
+  vi.stubGlobal('requestIdleCallback', idle);
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, setup.database, 720 ** 2, [draft.ordinal]);
+  const fallback = vi.fn(materializeProjectMethodCandidate);
+  const ports = { database: setup.database, ...setup.publication, reviewRasters, materializeCandidate: fallback };
+  try {
+    idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
+    expect(await reviewRasters.take(plan, draft)).toMatchObject({ kind: 'full', record: { payloadDigest: expected.payloadDigest } });
+    expect(await reviewRasters.take(plan, { ...draft, payloadDigest: '0'.repeat(64) })).toBeUndefined();
+    expect(await reviewRasters.take({ ...plan, recipeId: 'other-method' }, draft)).toBeUndefined();
+    expect((await setup.database.loadItemWithJob(draft.jobId, draft.ordinal)).item?.methodKeep).toBeUndefined();
+    expect(setup.project.documents[0]).toEqual(original);
+    expect(setup.publication.publish).not.toHaveBeenCalled();
+    expect(await keepProjectMethodResults(draft.jobId, [draft.ordinal], ports)).toEqual(['kept']);
+    expect(worker).toHaveBeenCalledTimes(1);
+    expect(fallback).not.toHaveBeenCalled();
+  } finally { reviewRasters.dispose(); }
   const published = setup.publication.publish.mock.calls[0]?.[0].candidate;
   expect(published?.payloadDigest).toBe(expected.payloadDigest);
   expect(published?.receipt).toEqual(expected.receipt);
@@ -138,6 +156,43 @@ it('renders the review grid first and publishes exactly the serial candidate aft
     .toMatchObject({ state: 'kept', publication: { rasterPayloadDigest: expected.payloadDigest } });
   expect(await undoProjectMethodResult(draft.jobId, draft.ordinal, ports)).toBe('undone');
   expect(setup.project.documents[0]).toEqual(original);
+}, 20_000);
+
+it('cancels unselected raster workers and prepares the explicitly selected photo first', async () => {
+  const { plan, draft } = await stageReviewDraft();
+  const pending = new Map<number, { worker: TestWorker; id: number }>();
+  class TestWorker {
+    onmessage?: (event: MessageEvent<ProjectMethodWorkerResponse>) => void;
+    terminate = vi.fn();
+    postMessage(message: ProjectMethodWorkerRequest) {
+      if (message.kind === 'task' && message.task.kind === 'materialize') {
+        pending.set(message.task.record.ordinal, { worker: this, id: message.id });
+      }
+    }
+    finish(id: number) {
+      this.onmessage?.({ data: { id, kind: 'result', result: { kind: 'materialized', result: { kind: 'unavailable' } } } } as MessageEvent<ProjectMethodWorkerResponse>);
+    }
+  }
+  vi.stubGlobal('Worker', TestWorker);
+  vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
+  const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
+  vi.stubGlobal('requestIdleCallback', idle);
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  const readMethodCandidate = vi.fn(async (_jobId: string, ordinal: number) => ({ ...draft, ordinal }));
+  const reviewRasters = new ProjectMethodReviewRasters(plan, draft.jobId, { readMethodCandidate }, 720 ** 2, [2, 0, 1]);
+  try {
+    idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
+    await vi.waitFor(() => expect([...pending.keys()]).toEqual([2]));
+    reviewRasters.beginKeep([1, 0]);
+    expect(pending.get(2)?.worker.terminate).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect([...pending.keys()]).toEqual([2, 1]));
+    const selected = pending.get(1)!;
+    selected.worker.finish(selected.id);
+    await vi.waitFor(() => expect([...pending.keys()]).toEqual([2, 1, 0]));
+    reviewRasters.dispose();
+    expect(pending.get(0)?.worker.terminate).toHaveBeenCalledOnce();
+    expect(await reviewRasters.take(plan, draft)).toBeUndefined();
+  } finally { reviewRasters.dispose(); }
 }, 20_000);
 
 it('binds a kept logo even when its placement also supplies framing clearance', async () => {
