@@ -7,6 +7,30 @@ import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AutomationJobCoordinator } from './coordinator';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 describe('saved local method Jobs', () => {
+  it('measures the preparation and Keep milestones at their durable boundaries', async () => {
+    const s = await setup();
+    const started = performance.now();
+    await s.coordinator.runNext();
+    await keepProjectMethodResults('method-job', [0, 1], { database: s.database, ...s.publication });
+    const entries = performance.getEntriesByType('mark')
+      .filter(entry => entry.startTime >= started && entry.name.startsWith('project-method:'));
+    expect(entries.map(entry => entry.name)).toEqual([
+      'project-method:prepare.start',
+      'project-method:prepare.first-progress',
+      'project-method:prepare.first-ready',
+      'project-method:prepare.complete',
+      'project-method:keep.start',
+      'project-method:keep.first-committed',
+      'project-method:keep.complete',
+    ]);
+    const measured = (phase: string) => performance.getEntriesByName(`project-method:${phase}`, 'measure')
+      .filter(entry => entry.startTime >= started);
+    expect(measured('prepare.source-read')).toHaveLength(3);
+    expect(measured('prepare.stage')).toHaveLength(3);
+    expect(measured('keep.source-revalidation')).toHaveLength(2);
+    expect(measured('keep.journal-commit')).toHaveLength(2);
+  });
+
   it('yields a fresh Apply Look before claiming and recovers an expired owner lease on the same runner path', async () => {
     let now = 1_000;
     const s = await setup(() => now);
