@@ -34,9 +34,14 @@ import {
   findWholePhotoCropV1,
   isStraightenRequestV1,
   readCropIntentV1,
+  readSquareCropChoiceV1,
+  squareCropClipsSubjectV1,
   subjectBoundsFromAlphaMaskV1,
+  subjectBoundsFromRgbaAlphaV1,
+  type CropOperationValueV1,
   type CreativeAssignmentStraightenProposalV1,
   type CreativeAssignmentSubjectBoundsV1,
+  type SquareCropChoiceV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { proposeStraighten } from '@/tools/autoStraighten';
@@ -44,8 +49,8 @@ import { cropOutputRect } from '@/tools/cropGeometry';
 import { creativeAssignmentGraphSupportV1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentFrameV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1,
-  CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1,
+  CreativeAssignmentRegionV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentRefusedV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { screenTasteComparisonV1 } from '@/lib/automation/agent/creativePartner/taste/tasteComparisonProjection';
 import { tasteCoordinateValueV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
 import { createLocalRegionMatcherAdapterV1 } from '@/ui/automation/agentRun/creative/partner/regions/localRegionMatcherAdapter';
@@ -174,6 +179,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let subjectBackgroundLoading: Promise<SubjectBackgroundHost> | null = null;
   const subjectBackgroundRegions = new Map<DraftScopeRegionTargetV1, CreativeAssignmentRegionV1>();
   const inferredBackdropAcceptanceIds = new Set<string>();
+  let cropBounds: Readonly<{ key: string; bounds: CreativeAssignmentSubjectBoundsV1 | null }> | null = null;
+  let cropAlternative: Readonly<{ key: string; frameInstanceId: string; crop: CropOperationValueV1 }> | null = null;
+  const cropSourceKey = (source: CreativeAssignmentSourceV1) => `${source.documentId}:${source.revision}:${source.sourceDigest}`;
+  const squareCropChoice = (source: CreativeAssignmentSourceV1, graph: CreativeAssignmentGraphV1): SquareCropChoiceV1 | null => {
+    const key = cropSourceKey(source);
+    const squareFrame = graph.operations.find(op => op.kind === 'frame-subject' && op.square === 1);
+    if (squareFrame && cropAlternative?.key === key && squareFrame.instanceId === cropAlternative.frameInstanceId) return 'crop-instead';
+    if (graph.regions.length > 0 || graph.protection || graph.operations.some(op => op.kind === 'straighten' || op.kind === 'denoise')) return null;
+    const crop = findWholePhotoCropV1(graph);
+    return crop && cropBounds?.key === key && squareCropClipsSubjectV1(source, crop, cropBounds.bounds)
+      ? 'fit-whole-product' : null;
+  };
   let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
   const markedAreaAcceptanceIds = new Set<string>();
   // Automatic light-background protection: the private subject region, the mask it was expanded from
@@ -583,6 +600,49 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
           : refused('capacity');
       };
+      type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
+      const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {
+        const operations = request.graph.operations.filter(op => op.kind !== value.kind && op.kind !== replaceKind);
+        const clauses = replaceKind
+          ? request.brief.clauses.filter(clause => clause.operation?.kind !== replaceKind) : [...request.brief.clauses];
+        const previousClause = clauses.findIndex(clause => clause.operation?.kind === value.kind && clause.scope.kind === 'whole-photo');
+        const clauseId = previousClause < 0 ? `intent-${request.attempt.intentRevision}-0` : clauses[previousClause]!.clauseId;
+        const existingOp = request.graph.operations.find(op => op.kind === value.kind && op.scope.kind === 'whole-photo');
+        const scope = { kind: 'whole-photo' as const };
+        const instanceId = existingOp?.instanceId ?? `owned-${request.attempt.intentRevision}-0`;
+        operations.push({ ...value, scope, instanceId });
+        const nextClause = {
+          clauseId, wording: request.text, required: true, acceptanceMethod: 'mechanical' as const,
+          operation: value, scope, support: 'executable' as const, assessment: 'unattempted' as const,
+          dependsOn: [], conflictsWith: [],
+        };
+        if (previousClause < 0) clauses.push(nextClause); else clauses[previousClause] = nextClause;
+        const referencedRegionIds = new Set(operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []));
+        const activeRegions = request.graph.regions.filter(region => referencedRegionIds.has(region.regionId)
+          || request.graph.protection?.regionId === region.regionId);
+        const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
+        const scopeOrder = (value: typeof operations[number]['scope']): number =>
+          value.kind === 'whole-photo' ? -1 : activeRegions.findIndex(region => region.regionId === value.regionId);
+        operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
+        const submittedIds = new Set([clauseId]);
+        const consolidated = consolidateCreativeAssignmentClausesV1({ clauses, operations, submittedIds });
+        const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
+        const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidated });
+        return {
+          instanceId,
+          result: graph && brief
+            ? { code: 'interpreted' as const, graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
+            : refused('capacity'),
+        };
+      };
+      const choice = request.attempt.origin === 'local' ? readSquareCropChoiceV1(request.text) : null;
+      const available = choice ? squareCropChoice(request.attempt.source, request.graph) : null;
+      const fitWholeProduct = choice === 'fit-whole-product' && available === choice;
+      if (fitWholeProduct) {
+        targets = [{ target: 'subject', operations: [{ kind: 'frame-subject', marginPermille: 75, square: 1 }] }];
+      } else if (choice === 'crop-instead' && available === choice && cropAlternative) {
+        interpreted = interpretLayout(cropAlternative.crop, 'frame-subject').result;
+      }
       if (draftScope && native && hasUnkeptDraftOperationsV1(request.graph, baseGraph)) {
         const adapter = native;
         // Naming the background, the subject, the face or the whole photo is the person's own area choice and
@@ -734,7 +794,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? targets[0]!.operations[0]!
           : null;
         if (subjectFrameOp && (subjectFrameOp.kind === 'frame-subject' || subjectFrameOp.kind === 'floor-shadow')) {
-          if (subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
+          if (!fitWholeProduct && subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
             && request.attempt.source.width === request.attempt.source.height) {
             const clauseId = `intent-${request.attempt.intentRevision}-0`;
             const consolidated = consolidateCreativeAssignmentClausesV1({
@@ -771,47 +831,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             }
           }
           if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
-          const operations = request.graph.operations.filter(op => op.kind !== subjectFrameOp.kind);
-          const clauses = [...request.brief.clauses];
-          const previousClause = clauses.findIndex(clause => clause.operation?.kind === subjectFrameOp.kind && clause.scope.kind === 'whole-photo');
-          const clauseId = previousClause < 0 ? `intent-${request.attempt.intentRevision}-0` : clauses[previousClause]!.clauseId;
-          const existingOp = request.graph.operations.find(op => op.kind === subjectFrameOp.kind && op.scope.kind === 'whole-photo');
-          const nextOp = {
-            ...subjectFrameOp,
-            scope: { kind: 'whole-photo' as const },
-            instanceId: existingOp ? existingOp.instanceId : `owned-${request.attempt.intentRevision}-0`,
-          };
-          operations.push(nextOp);
-          const nextClause = {
-            clauseId,
-            wording: request.text,
-            required: true,
-            acceptanceMethod: 'mechanical' as const,
-            operation: { ...subjectFrameOp },
-            scope: { kind: 'whole-photo' as const },
-            support: 'executable' as const,
-            assessment: 'unattempted' as const,
-            dependsOn: [],
-            conflictsWith: [],
-          };
-          if (previousClause < 0) clauses.push(nextClause); else clauses[previousClause] = nextClause;
-          const referencedRegionIds = new Set(operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []));
-          const activeRegions = request.graph.regions.filter(region => referencedRegionIds.has(region.regionId));
-          const order = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
-          const scopeOrder = (scope: typeof operations[number]['scope']): number => (
-            scope.kind === 'whole-photo' ? -1 : activeRegions.findIndex(region => region.regionId === scope.regionId)
-          );
-          operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
-          const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
-            clauses,
-            operations,
-            submittedIds: new Set([clauseId]),
-          });
-          const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations });
-          const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
-          interpreted = graph && brief
-            ? { code: 'interpreted', graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-            : refused('capacity');
+          const layout = interpretLayout(subjectFrameOp, fitWholeProduct ? 'crop' : undefined);
+          const priorCrop = fitWholeProduct ? findWholePhotoCropV1(request.graph) : null;
+          if (priorCrop && layout.result.code === 'interpreted') {
+            cropAlternative = { key: cropSourceKey(request.attempt.source), frameInstanceId: layout.instanceId, crop: priorCrop };
+          }
+          interpreted = layout.result;
         }
       }
       if (!interpreted && targets && native) {
@@ -1020,6 +1045,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               );
             }
           }
+          const source = request.attempt.source;
+          const key = cropSourceKey(source);
+          const reliableCutout = subjectBackground?.peekWorking(true) ?? null;
+          const alphaBounds = sample && sample.source.document.layers.length === 1
+            ? subjectBoundsFromRgbaAlphaV1(sample.sample, source) : null;
+          const reliableBounds = reliableCutout && (reliableCutout.sourceAlphaCutout
+            || sample && (cutoutBorderStatistics(sample.sample) || estimateStudioSweepField(sample.sample)))
+            ? subjectBoundsFromAlphaMaskV1(reliableCutout.alpha, reliableCutout.width, reliableCutout.height, source.width, source.height)
+            : null;
+          const bounds = alphaBounds ?? reliableBounds;
+          cropBounds = { key, bounds: bounds ?? (cropBounds?.key === key ? cropBounds.bounds : null) };
+          subjectBounds = cropBounds.bounds ?? subjectBounds;
         }
         interpreted = wholeFrame.includingBackground && !wholeFrame.text && region
           ? { ...unmasked, code: 'interpreted', submittedClauseIds: unmasked.brief.clauses.map(clause => clause.clauseId) }
@@ -1767,7 +1804,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const previousBound = bound;
       notifyInvalidation(true); clearProgressive(); clearRegion(); clearTaste(); dropProtection(); native?.dispose(); frames.clear(); nativeReview = null; reviewFrameId = null;
       if (previousBound && previousBound.document !== expectedDocument) subjectBackground?.invalidate();
-      subjectBackgroundRegions.clear(); inferredBackdropAcceptanceIds.clear(); markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
+      subjectBackgroundRegions.clear(); inferredBackdropAcceptanceIds.clear(); cropBounds = null; cropAlternative = null;
+      markedAreaCache = null; markedAreaAcceptanceIds.clear(); lightBackgroundRegion = null; lightBackgroundMask = null; automaticProtectionOff = false; protectedScopeRegions.clear();
       native = next; bound = live; boundModel = creativePartnerDocumentModelV1(live.document); invalidationAvailable = null;
       if (typeof next.audition === 'function') {
         starterAudition.transferTo((graph, presentation, mask) => next.audition(graph, presentation, mask));
@@ -1914,6 +1952,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return Object.freeze(before);
     },
     readKeptLookEffects: () => keptGraph()?.nativeEffects ?? null,
+    peekSquareCropChoice: () => {
+      const view = controller.client.getView();
+      return view.sourceStatus === 'current' && view.source && view.currentDraft && view.presentation === 'exact-draft'
+        ? squareCropChoice(view.source, view.currentDraft.graph) : null;
+    },
     repositionCrop(position) {
       if (disposed || recovering || publishing || currentRegion || !native || !environmentCurrent()) return false;
       const view = controller.client.getView();

@@ -7,7 +7,9 @@ import {
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { useEditorStore } from '@/state/editorStore';
 import { cropOutputRect } from '@/tools/cropGeometry';
-import { ASK_COPY } from './askCopy';
+import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 
@@ -238,6 +240,20 @@ export function AskCropDraftOverlay({
 }
 
 const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+export function AskSquareCropChoice({ choice, disabled, onChoose }: Readonly<{
+  choice: SquareCropChoiceV1;
+  disabled: boolean;
+  onChoose: (words: string) => void;
+}>) {
+  const label = ASK_CROP_DRAFT_COPY[choice];
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1" data-ask-square-crop-choice={choice}>
+      {choice === 'fit-whole-product' ? <p className="text-[12px] leading-5 text-primary">{ASK_CROP_DRAFT_COPY.clipsProduct}</p> : null}
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled} onClick={() => onChoose(label)}>{label}</button>
+    </div>
+  );
+}
 
 export function AskStraightenNudgeControl({
   angleMillidegrees,

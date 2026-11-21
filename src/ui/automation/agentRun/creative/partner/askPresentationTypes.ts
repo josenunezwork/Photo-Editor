@@ -4,6 +4,7 @@ import type { CreativePartnerSelectedAreaControlsV1 } from '@/ui/canvas/agent/pa
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
@@ -111,6 +112,7 @@ export interface AskPhotoPorts {
   readonly captureBefore: (signal: AbortSignal) => Promise<AskBeforeImage | null>;
   /** Repositions an unkept whole-photo crop draft on the canvas. */
   readonly onRepositionCrop?: (position: Readonly<{ x: number; y: number }>) => boolean | void;
+  readonly peekSquareCropChoice?: () => SquareCropChoiceV1 | null;
 }
 
 export interface AskSlots {

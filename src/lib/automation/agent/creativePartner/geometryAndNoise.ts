@@ -33,6 +33,41 @@ export interface CropRectV1 {
   readonly aspectHeight: number;
 }
 
+export type SquareCropChoiceV1 = 'fit-whole-product' | 'crop-instead';
+
+export function readSquareCropChoiceV1(text: string): SquareCropChoiceV1 | null {
+  const clean = stripConversationalEdgesV1(text);
+  return clean === 'fit whole product' ? 'fit-whole-product' : clean === 'crop instead' ? 'crop-instead' : null;
+}
+
+export function squareCropClipsSubjectV1(
+  source: Readonly<Pick<CreativeAssignmentSourceV1, 'width' | 'height'>>,
+  crop: CropOperationValueV1,
+  subject: CreativeAssignmentSubjectBoundsV1 | null,
+): boolean {
+  if (!subject || crop.aspectWidth !== 1 || crop.aspectHeight !== 1) return false;
+  const rect = cropRectFromOperationV1(source, crop);
+  return subject.x < rect.x || subject.y < rect.y
+    || subject.x + subject.width > rect.x + rect.w || subject.y + subject.height > rect.y + rect.h;
+}
+
+/** An opaque sample supplies no alpha evidence for a crop warning. */
+export function subjectBoundsFromRgbaAlphaV1(
+  sample: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  source: Readonly<Pick<CreativeAssignmentSourceV1, 'width' | 'height'>>,
+): CreativeAssignmentSubjectBoundsV1 | null {
+  const { width, height, data } = sample;
+  if (data.length !== width * height * 4) return null;
+  const alpha = new Uint8Array(width * height);
+  let transparent = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = data[i * 4 + 3]!;
+    if (alpha[i] === 0) transparent++;
+  }
+  if (transparent < Math.max(1, Math.floor(alpha.length * 0.01))) return null;
+  return subjectBoundsFromAlphaMaskV1(alpha, width, height, source.width, source.height);
+}
+
 export type CropIntentV1 =
   | Readonly<{ kind: 'instagram' }>
   | Readonly<{ kind: 'aspect'; aspectWidth: number; aspectHeight: number; orientation?: 'landscape' | 'portrait' }>

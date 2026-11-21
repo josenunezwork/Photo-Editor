@@ -1031,6 +1031,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       starterThumbnails,
       onMoreMoodsOpenChange,
       onRepositionCrop,
+      peekSquareCropChoice: session.peekSquareCropChoice,
     } : undefined),
     [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, onMoreMoodsOpenChange, onRepositionCrop],
   );
