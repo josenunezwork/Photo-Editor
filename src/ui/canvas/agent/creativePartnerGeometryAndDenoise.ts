@@ -75,7 +75,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = graph.operations.filter(op => {
     if (op.kind === 'crop') {
-      if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0) {
+      if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || (op.outputSquarePixels ?? 0) > 0) {
         const { instanceId: _id, scope: _scope, ...value } = op;
         crop = value;
       }
@@ -350,6 +350,7 @@ export function buildGeometryKeepOperationV1(
     width: out.w,
     height: out.h,
     ...(angle !== 0 ? { angle } : {}),
+    ...((crop?.outputSquarePixels ?? 0) > 0 ? { outputSquarePixels: crop?.outputSquarePixels } : {}),
   };
 }
 

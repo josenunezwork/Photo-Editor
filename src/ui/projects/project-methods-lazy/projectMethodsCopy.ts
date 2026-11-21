@@ -78,6 +78,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
       : `${countNoun(count, 'photo')} ${count === 1 ? 'carries' : 'carry'} this logo.`,
   detectedLogoMayRemove: (count: number, scope?: string) =>
     `Possible removal in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMayMatch: (count: number, scope?: string) =>
+    `Possible match in ${scope ? `${count} of ${scope}` : countNoun(count, 'photo')}.`,
+  detectedLogoMultipleMatches: 'A photo can match more than one logo.',
   detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
   logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
@@ -306,6 +309,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   trying: (done: number, total: number) => `Trying the look on this device… ${done} of ${total}`,
   before: 'Before', after: 'After',
   whole: 'Whole Photo', actual: '100%', draftDetail: 'Detail', logoDetail: 'Logo Detail',
+  sectionLogoDetail: 'Logo Detail for This Section',
+  actualDetailHelp: 'Detail shows pixels at 100%.',
+  draftDetailHelp: 'Detail uses the smaller draft preview.',
   viewLabel: (title: string) => `${title} view`,
   accept: 'Accept', accepted: 'Accepted', reject: 'Reject', rejected: 'Rejected',
   replace: 'Replace Sample',
@@ -383,6 +389,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   original: 'Original',
+  checkOriginalSize: (width: number, height: number) => `Original · ${dimensionText(width, height)}`,
+  checkCanvasEnlargement: (width: number, height: number, scale: string) =>
+    `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',
   needCheckGroupHeading: (title: string, count: number) => `${title} (${count})`,
   tryGroupAgain: (count: number) => `Try These ${count} Again with Other Settings…`,
@@ -394,6 +403,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
+  marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
+  marginMarksHeld: (count: number) => count === 1
+    ? 'One photo still needs a check because it has no complete set of marks to select.'
+    : `${countNoun(count, 'photo')} still need a check because they have no complete set of marks to select.`,
   marginMarkOnPhotos: (count: number) => `on ${countNoun(count, 'photo')}`,
   cantSeparateMarginMark: 'Can’t separate this mark',
   marginMarkCropAlt: (index: number, count: number) => `Detached mark ${index + 1} found on ${countNoun(count, 'photo')}`,
@@ -474,6 +487,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   undone: 'Undone',
   uncertain: 'Check this photo before continuing.',
   keepPassing: (count: number) => `Keep All Ready (${count})`,
+  keepAgain: (count: number) => `Keep Again (${count})`,
   bulkStorageFit: (fit: number, total: number) => `${fit} of ${total} fit. Free up space to keep the rest.`,
   checkAgain: 'Check Again',
   applyAgain: 'Apply Look Again',
@@ -520,8 +534,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   reviewMore: 'More',
   undoAllKept: (count: number) => `Undo All Kept (${count})…`,
   undoAllTitle: 'Undo All Kept',
-  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep it again from its card.'
-    : `Put back the original for ${countNoun(count, 'photo')}? You can keep any of them again from its card.`,
+  undoAllBody: (count: number) => count === 1 ? 'Put back the original for 1 photo? You can keep its draft again.'
+    : `Put back the originals for ${countNoun(count, 'photo')}? You can keep the drafts again.`,
   undoAllConfirm: 'Put Back Originals',
   undoAllProgress: (done: number, total: number) => `Putting back originals… ${done} of ${total}`,
   undoAllStop: 'Stop',

@@ -8,7 +8,7 @@ import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
 import { buildPng, type PngFixture } from '@/test/pngFixtures';
 
 vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.fn() }));
@@ -16,6 +16,7 @@ vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.f
 vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
   loadProjectDocumentComposite: vi.fn(),
+  loadProjectDocumentFittedComposite: vi.fn(),
 }));
 
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
@@ -41,6 +42,31 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     }, async () => source);
     const decoded = await decodeRgba8Png(new Uint8Array(await exported!.file.arrayBuffer()));
     expect(decoded.data).toEqual(new Uint8Array([0, 0, 0, 255, 12, 34, 56, 255]));
+  });
+
+  it.each(['snapshot', 'handle'] as const)('resizes a %s with the same linear-light filter as editor export', async kind => {
+    const pixels = { width: 128, height: 1, data: new Uint8Array(128 * 4) };
+    for (let x = 0; x < pixels.width; x++) {
+      const code = x % 2 === 0 ? 0 : 255;
+      pixels.data.set([code, code, code, 255], x * 4);
+    }
+    const source = new File([encodeRgba8PngFastBytes(pixels)], 'stripes.png', { type: 'image/png' });
+    const ref: LibraryDocumentRef = kind === 'handle' ? linkedRef : {
+      ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' },
+    };
+    vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+    vi.mocked(loadProjectDocumentFittedComposite).mockResolvedValue({
+      pixels: downsamplePixelBuffer(pixels, 64), sourceWidth: 128, sourceHeight: 1,
+    });
+
+    const result = await exportConfiguredProjectPhotoDetailed(ref, 'resized.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'custom', customLongEdgePx: 64,
+    }, async () => source);
+
+    expect(result).toMatchObject({ width: 64, height: 1 });
+    const decoded = await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()));
+    expect(decoded).toMatchObject({ width: 64, height: 1 });
+    expect(Array.from(decoded.data.subarray(4, 8))).toEqual([188, 188, 188, 255]);
   });
 
   it('stops a prepared photo before decoding when the source read completes after Stop', async () => {

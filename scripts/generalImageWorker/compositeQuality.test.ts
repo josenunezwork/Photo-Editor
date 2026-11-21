@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { blendCompositeRepairNearPeople, compositeQualitySummary, inspectCompositeQuality } from './compositeQuality';
+import { blendCompositeRepairNearPeople, compositeContactSubject, compositeQualitySummary, inspectCompositeQuality, requestsAddedContactShadow } from './compositeQuality';
 
 const width = 220, height = 180;
 const base = (x: number) => 130 - Math.floor(x / 9);
@@ -27,6 +27,42 @@ function scene() {
 }
 
 describe('composite inspection', () => {
+  it('checks for a new contact shadow only when the directions call for one', () => {
+    const goal = 'Make the blue lockers feel grounded on the warehouse floor. Add a subtle contact shadow and match the room lighting without changing anything else.';
+    expect(requestsAddedContactShadow(goal, [])).toBe(true);
+    expect(requestsAddedContactShadow(goal, ['Without adding a contact shadow, match the room lighting.'])).toBe(false);
+    expect(requestsAddedContactShadow('Match the room lighting without adding a contact shadow.', [])).toBe(false);
+    expect(requestsAddedContactShadow('Match the room lighting.', [])).toBe(false);
+  });
+
+  it('points the critic to the floor when a requested contact shadow is absent from an otherwise relit photo', () => {
+    const { frame, subject, person } = scene();
+    const inspect = () => inspectCompositeQuality(frame, subject, [person], { expectAddedContactShadow: true });
+    expect(inspect()).toEqual([]);
+    for (let i = 0; i < subject.length; i++) {
+      if (!subject[i]) frame.candidate.set(frame.source.subarray(i * 4, i * 4 + 4), i * 4);
+    }
+    expect(inspect()).toContainEqual(expect.objectContaining({
+      kind: 'base-seam', reason: 'no visible added contact shadow on the floor below the subject',
+      box: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }),
+    }));
+    expect(inspectCompositeQuality(frame, subject, [person])).toEqual([]);
+    const srcPixels = encodeGeneralImagePixels(width, height, frame.source)!;
+    const candidatePixels = encodeGeneralImagePixels(width, height, frame.candidate)!;
+    const summary = compositeQualitySummary('Relit the lockers.', srcPixels, candidatePixels, subject, [person], { expectAddedContactShadow: true });
+    expect(summary).toContain('no visible added contact shadow');
+    expect(parseGeneralImageCollateralBoxes(summary, 'composite')).toHaveLength(1);
+  });
+
+  it('finds the cabinet seam even when the comparison target also covers the floor', () => {
+    const { frame, subject, person } = scene();
+    const source = encodeGeneralImagePixels(width, height, frame.source)!;
+    const union = subject.slice();
+    union.fill(255, 110 * width);
+    expect(compositeContactSubject(source, [{ id: 'combined', mask: union }, { id: 'cabinet', mask: subject }], [person]))
+      .toBe('cabinet');
+  });
+
   it('finds a gap in an otherwise continuous diagonal contact shadow', () => {
     const { frame, subject, person } = scene();
     expect(inspectCompositeQuality(frame, subject, [person])).toEqual([]);

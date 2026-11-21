@@ -110,6 +110,8 @@ export const PROJECT_METHOD_TEACH_STEP_COPY = Object.freeze({
   replacePhoto: 'Replace Photo…',
   replacePhotoLabel: (title: string) => `Replace ${title}`,
   replacementPhotoLabel: 'Choose a project photo',
+  filterReplacementPhotos: 'Filter project photos',
+  noMatchingReplacementPhotos: 'No project photos match the filter.',
   replaceInSplit: (split: 'sample' | 'heldOut') => split === 'sample' ? 'Replace in Samples' : 'Replace in Unseen Test',
   replacingPhoto: 'Reading photo on this device…',
   replacePhotoFailed: 'Couldn’t read this photo. Choose another one or try again.',

@@ -1,4 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
 import { exportResizeDimensions, resolveExportOptions } from './exportOptions';
@@ -352,21 +353,28 @@ export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitm
   }
 }
 
+const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
+
 function flattenAlphaForOpaqueFormat(
   source: Uint8Array,
   matte: readonly [number, number, number],
 ): Uint8Array {
+  const matteLinear = matte.map(code => srgbToLinearChannel(code / 255));
   let flattened: Uint8Array | undefined;
 
   for (let index = 0; index < source.length; index += 4) {
-    if (source[index + 3] === 255) continue;
+    const coverage = source[index + 3]!;
+    if (coverage === 255) continue;
     // Most photo exports are already opaque. Clone only when a pixel actually
     // needs a matte, since the caller may still own and reuse the source.
     flattened ??= new Uint8Array(source);
-    const alpha = (source[index + 3] ?? 255) / 255;
-    flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
-    flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));
-    flattened[index + 2] = Math.round((source[index + 2] ?? 0) * alpha + matte[2] * (1 - alpha));
+    const alpha = coverage / 255;
+    for (let channel = 0; channel < 3; channel += 1) {
+      // Mixing encoded sRGB values leaves a dark fringe on translucent edges.
+      flattened[index + channel] = coverage === 0 ? matte[channel]! : Math.round(255 * linearToSrgbChannel(
+        SRGB8_TO_LINEAR[source[index + channel]!]! * alpha + matteLinear[channel]! * (1 - alpha),
+      ));
+    }
     flattened[index + 3] = 255;
   }
 

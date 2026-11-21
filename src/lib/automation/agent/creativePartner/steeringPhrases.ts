@@ -22,7 +22,7 @@ export function isAskKeepConfirmation(text: string): boolean {
 }
 
 export function isAskRepeatOnOtherPhotos(text: string): boolean {
-  return /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the )?other (?:open )?(?:photos|images|pictures|tabs)$/u
+  return /^(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: (?:edit|look|changes?|adjustments?|treatment))?) (?:to|on|for) (?:the others|(?:the )?other (?:open )?(?:photos|images|pictures|tabs))$/u
     .test(stripConversationalEdgesV1(text));
 }
 

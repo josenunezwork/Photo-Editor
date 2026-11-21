@@ -271,10 +271,12 @@ function ProjectMethodTeachStepBody({
   const diagnostics = checkedSplit?.examples === examples && checkedSplit.kind === kind ? checkedSplit.diagnostics : null;
   const [replacementFor, setReplacementFor] = useState<string | null>(null);
   const [replacementId, setReplacementId] = useState('');
+  const [replacementFilter, setReplacementFilter] = useState('');
   const [replacementError, setReplacementError] = useState(false);
   const [readingReplacement, setReadingReplacement] = useState(false);
   const replacementAbort = useRef<AbortController | null>(null);
   const replacementChoicesName = useId();
+  const replacementPickerId = `${replacementChoicesName}-picker`;
   const replacementPickerRef = useRef<HTMLDivElement>(null);
   const firstReplacementChoice = useRef<HTMLInputElement>(null);
   const replacementFocusId = useRef<string | null>(null);
@@ -282,6 +284,12 @@ function ProjectMethodTeachStepBody({
     const used = new Set(examples.map(example => example.documentRefId));
     return projectMethodPhotos(project).filter(photo => !used.has(photo.id));
   }, [examples, project]);
+
+  const replacementExample = examples.find(example => example.documentRefId === replacementFor);
+  const normalizedReplacementFilter = replacementFilter.trim().toLowerCase();
+  const matchingReplacementPhotos = normalizedReplacementFilter
+    ? replacementPhotos.filter(photo => photo.title.toLowerCase().includes(normalizedReplacementFilter))
+    : replacementPhotos;
 
   // Engine connection & actual recipient discovery
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
@@ -498,6 +506,7 @@ function ProjectMethodTeachStepBody({
     replacementFocusId.current = focusId;
     setReplacementFor(null);
     setReplacementId('');
+    setReplacementFilter('');
     setReplacementError(false);
   };
   const replaceExample = async (example: TeachStepPhotoExample) => {
@@ -656,6 +665,70 @@ function ProjectMethodTeachStepBody({
         ? COPY.checkingHeldOut(progress.count)
         : null;
 
+  const renderReplacementPicker = (example: TeachStepPhotoExample) => (
+    <div className="grid min-w-0 gap-2 rounded border border-border bg-panel-raised p-2.5"
+      data-teach-step-replacement-picker="true" id={replacementPickerId} ref={replacementPickerRef}>
+      <fieldset className="min-w-0" disabled={editingLocked}>
+        <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
+        <input
+          aria-label={COPY.filterReplacementPhotos}
+          className="focus-ring mb-1 h-8 w-full max-w-72 rounded border border-border bg-input px-2 text-[12px] text-primary"
+          onChange={event => {
+            setReplacementFilter(event.currentTarget.value);
+            setReplacementId('');
+            setReplacementError(false);
+          }}
+          placeholder={COPY.filterReplacementPhotos}
+          type="search"
+          value={replacementFilter}
+        />
+        {matchingReplacementPhotos.length ? (
+          <div className="grid max-h-52 grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-1.5 overflow-y-auto overscroll-contain p-1">
+            {matchingReplacementPhotos.map((photo, index) => (
+              <label className="relative min-w-0" key={photo.id}>
+                <input
+                  checked={replacementId === photo.id}
+                  className="peer sr-only"
+                  name={replacementChoicesName}
+                  onChange={() => { setReplacementId(photo.id); setReplacementError(false); }}
+                  ref={index === 0 ? firstReplacementChoice : undefined}
+                  type="radio"
+                />
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded border border-border bg-panel p-1 text-[11px] text-primary hover:bg-hover peer-checked:border-accent peer-checked:bg-accent-surface peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
+                  <LibraryThumbnailImage
+                    alt=""
+                    className="max-h-full max-w-full object-contain"
+                    fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                    value={photo.thumbnail}
+                    wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-input"
+                  />
+                  <span className="truncate" title={photo.title}>{photo.title}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <p className="px-1 py-2 text-[12px] text-secondary" role="status">
+            {normalizedReplacementFilter ? COPY.noMatchingReplacementPhotos : COPY.noReplacementPhotos}
+          </p>
+        )}
+      </fieldset>
+      {readingReplacement || replacementError ? (
+        <p className="text-[11px] text-primary" role="status">
+          {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-1">
+        <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
+          {COPY.replaceInSplit(example.split)}
+        </button>
+        <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
+          {COPY.cancel}
+        </button>
+      </div>
+    </div>
+  );
+
   const renderExampleCard = (example: TeachStepPhotoExample) => {
     const source = sourcesById.get(example.documentRefId);
     const replacing = replacementFor === example.documentRefId;
@@ -750,6 +823,7 @@ function ProjectMethodTeachStepBody({
         {issue ? <p className="text-[11px] font-medium text-primary">{issue}</p> : null}
         <div className="flex flex-wrap gap-1">
           <button
+            aria-controls={replacing ? replacementPickerId : undefined}
             aria-expanded={replacing}
             aria-label={COPY.replacePhotoLabel(example.title)}
             className={`${BUTTON} px-2 text-[11px]`}
@@ -759,6 +833,7 @@ function ProjectMethodTeachStepBody({
               else {
                 setReplacementFor(example.documentRefId);
                 setReplacementId('');
+                setReplacementFilter('');
                 setReplacementError(false);
               }
             }}
@@ -785,50 +860,6 @@ function ProjectMethodTeachStepBody({
             {example.split === 'sample' ? COPY.swapToHeldOut : COPY.swapToSample}
           </button>
         </div>
-        {replacing ? (
-          <div className="grid min-w-0 gap-2 rounded border border-border bg-panel p-2" ref={replacementPickerRef}>
-            <fieldset className="min-w-0" disabled={editingLocked}>
-              <legend className="mb-1 text-[11px] text-secondary">{COPY.replacementPhotoLabel}</legend>
-              <div className="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto p-1">
-                {replacementPhotos.map((photo, index) => (
-                  <label className="relative min-w-0" key={photo.id}>
-                    <input
-                      checked={replacementId === photo.id}
-                      className="peer sr-only"
-                      name={replacementChoicesName}
-                      onChange={() => { setReplacementId(photo.id); setReplacementError(false); }}
-                      ref={index === 0 ? firstReplacementChoice : undefined}
-                      type="radio"
-                    />
-                    <span className="grid h-full cursor-pointer content-start gap-1 rounded border border-border bg-panel-raised p-1 text-[11px] text-primary hover:bg-hover peer-checked:border-accent peer-checked:bg-accent-surface peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
-                      <LibraryThumbnailImage
-                        alt=""
-                        className="max-h-full max-w-full object-contain"
-                        fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
-                        value={photo.thumbnail}
-                        wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-input"
-                      />
-                      <span className="line-clamp-2 break-all" title={photo.title}>{photo.title}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {readingReplacement || replacementError ? (
-              <p className="text-[11px] text-primary" role="status">
-                {readingReplacement ? COPY.replacingPhoto : COPY.replacePhotoFailed}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-1">
-              <button className={PRIMARY} disabled={editingLocked || !replacementId} onClick={() => void replaceExample(example)} type="button">
-                {COPY.replaceInSplit(example.split)}
-              </button>
-              <button className={BUTTON} disabled={editingLocked} onClick={() => closeReplacement(example.documentRefId)} type="button">
-                {COPY.cancel}
-              </button>
-            </div>
-          </div>
-        ) : null}
       </li>
     );
   };
@@ -1077,6 +1108,7 @@ function ProjectMethodTeachStepBody({
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {sampleExamples.map(renderExampleCard)}
                 </ul>
+                {replacementExample?.split === 'sample' ? renderReplacementPicker(replacementExample) : null}
               </div>
               <div className="grid gap-1.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1087,6 +1119,7 @@ function ProjectMethodTeachStepBody({
                 <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-4">
                   {heldOutExamples.map(renderExampleCard)}
                 </ul>
+                {replacementExample?.split === 'heldOut' ? renderReplacementPicker(replacementExample) : null}
               </div>
 
               {diagnostics?.cornerLogoNudge ? (

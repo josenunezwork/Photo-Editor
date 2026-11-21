@@ -651,8 +651,8 @@ it('shows per-photo look state pills, compact dimensions, and middle-truncated t
   expect(document.querySelector('[data-project-doc-tile="k1"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
   expect(document.querySelector('[data-project-doc-tile="r1"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
   expect(document.querySelector('[data-project-doc-tile="c1"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
-  expect(document.querySelector('[data-project-doc-meta="k1"]')?.textContent).toBe('1000 × 1000');
-  expect(document.querySelector('[data-project-doc-meta="c1"]')?.textContent).toBe('525 × 639');
+  expect(document.querySelector('[data-project-doc-meta="k1"]')?.textContent).toBe('1000 × 1000 px');
+  expect(document.querySelector('[data-project-doc-meta="c1"]')?.textContent).toBe('525 × 639 px');
   const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
   expect(titleButton.textContent).toBe(kept.title);
   expect(titleButton.textContent).toContain('_f2');

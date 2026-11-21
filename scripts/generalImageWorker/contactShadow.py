@@ -5,7 +5,7 @@ import math as _shd_math
 import numpy as _shd_np
 from scipy import ndimage as _shd_ndi
 
-CONTACT_SHADOW_REVISION = "add-contact-shadow-v10"
+CONTACT_SHADOW_REVISION = "add-contact-shadow-v11"
 _shd_FLAT = 1.5  # contact shadow is this many times wider than tall (ground perspective)
 _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the ground
 _shd_SOFT = 0.03  # default softness / part height
@@ -77,7 +77,28 @@ def _shd_seam_boxes(contours, h, w):
     return out
 
 
-def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False):
+def _shd_matte_field(contact, cols, base, soft, strength, h, w):
+    # The footprint seeds the entire falloff. Seeding from the slab above it
+    # can send an extra lobe up either end when the floor mask spills.
+    reach = int(_shd_math.ceil(4.5 * soft)) + 2
+    tip_feather = max(2.0, 0.35 * soft)
+    y0 = max(0, int(base.min()) - int(_shd_math.ceil(tip_feather)))
+    y1 = min(h, int(base.max()) + reach + 1)
+    x0, x1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
+    seed = _shd_np.zeros((y1 - y0, x1 - x0), bool)
+    seed[base - y0, cols - x0] = True
+    distance = _shd_ndi.distance_transform_edt(~seed, sampling=(_shd_FLAT, 1.0)).astype(contact.dtype)
+    normalized = distance / soft
+    field = strength * _shd_np.exp(-0.5 * normalized ** 2)
+    projected_base = _shd_np.interp(_shd_np.arange(x0, x1), cols, base).astype(contact.dtype)
+    depth = _shd_np.arange(y0, y1, dtype=contact.dtype)[:, None] - projected_base
+    floor_side = _shd_np.clip(1.0 + depth / tip_feather, 0.0, 1.0)
+    field *= floor_side * floor_side * (3.0 - 2.0 * floor_side)
+    _shd_np.maximum(contact[y0:y1, x0:x1], field, out=contact[y0:y1, x0:x1])
+    return y0, y1, x0, x1, field
+
+
+def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_column=False, matte_footprint=False):
     rows = _shd_np.nonzero(body.any(1))[0]
     top, bottom = int(rows[0]), int(rows[-1])
     slab_h = max(3, int(round(_shd_SLAB * height)))
@@ -91,12 +112,14 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         cols = _shd_np.nonzero(seed.any(0))[0]
         off_frame = (bottom >= h - 2) if not per_column else (not in_f.any())
         pwin = None
-        if strength > 0 and not off_frame:
+        base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
+        if strength > 0 and not off_frame and matte_footprint:
+            pwin = _shd_matte_field(contact, cols, base_rows, soft, strength, h, w)
+        elif strength > 0 and not off_frame:
             reach = int(_shd_math.ceil(4.5 * soft)) + 2
             cy0, cy1 = max(0, int(_shd_math.floor(slab_top - soft)) - 1), min(h, bottom + reach + 1)
             cx0, cx1 = max(0, int(cols[0]) - reach), min(w, int(cols[-1]) + reach + 1)
             pwin = _shd_ellipse(contact, seed[cy0:cy1, cx0:cx1], slab_top, cy0, cy1, cx0, cx1, soft, strength, yy)
-        base_rows = cbot[_shd_np.searchsorted(pcols, cols)] if per_column else _shd_np.full(cols.size, bottom, _shd_np.int32)
         contour = None if off_frame else (cols, base_rows)
         return cols, off_frame, int(0 if off_frame else cols.size), int(cols.size if off_frame else 0), pwin, contour
 
@@ -120,7 +143,9 @@ def _shd_contact_into(contact, body, height, soft, strength, h, w, yy, *, per_co
         return pcols, True, 0, off_n, None, None
     gbot = fbot[gcols]
     pwin = None
-    if strength > 0:
+    if strength > 0 and matte_footprint:
+        pwin = _shd_matte_field(contact, gcols, gbot, soft, strength, h, w)
+    elif strength > 0:
         reach = int(_shd_math.ceil(4.5 * soft)) + 2
         cy0, cy1 = max(0, int(_shd_math.floor(int((gbot - slab_h).min()) - soft)) - 1), min(h, int(gbot.max()) + reach + 1)
         cx0, cx1 = max(0, int(gcols[0]) - reach), min(w, int(gcols[-1]) + reach + 1)
@@ -554,7 +579,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
         default_soft = max(4.0, _shd_SOFT * height, min(128.0, 0.045 * footprint) if room_base else 0.0)
         soft = default_soft if softness_px is None else float(softness_px)
         length = (max(0.16 * height, 0.12 * footprint) if room_base else 0.4 * height) if cast_length_px is None else float(cast_length_px)
-        cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(contact, body, height, soft, contact_strength, h, w, yy, per_column=components == "all" or multi)
+        cols, off_frame, g_n, o_n, pwin, contour = _shd_contact_into(
+            contact, body, height, soft, contact_strength, h, w, yy,
+            per_column=components == "all" or multi, matte_footprint=room_base and matte is not None,
+        )
         off_frames += int(off_frame)
         ok = contact_strength > 0 and not off_frame
         grounded += int(ok)

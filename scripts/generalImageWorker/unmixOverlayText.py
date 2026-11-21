@@ -2,7 +2,7 @@ import math
 import numpy as np
 from scipy import ndimage, optimize
 
-UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v6"
+UNMIX_OVERLAY_TEXT_REVISION = "unmix-overlay-text-v7"
 _UOT_MAX_PIXELS = 4194304
 _UOT_SRGB_LUT = np.where(
     np.arange(256, dtype=np.float32) / 255.0 <= 0.04045,
@@ -616,6 +616,26 @@ def _uot_lift_shadow(rgb, luma, gain):
 
 _UOT_JPEG_LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
 _UOT_RIM_RAYS = ((0, 1), (1, 0), (1, 1), (1, -1), (1, 3), (1, -3), (3, 1), (3, -1))
+# Major-axis unit-stepped rays include shallow perspective angles so tilted mailbox
+# door seams and vertical frame rails stay aligned across a wide antialiased stroke rim.
+_UOT_SEAM_RAYS = (
+    (0.0, 1.0),
+    (1.0, 0.0),
+    (1.0, 1.0),
+    (1.0, -1.0),
+    (1.0 / 12.0, 1.0),
+    (-1.0 / 12.0, 1.0),
+    (1.0 / 6.0, 1.0),
+    (-1.0 / 6.0, 1.0),
+    (1.0 / 3.0, 1.0),
+    (-1.0 / 3.0, 1.0),
+    (1.0, 1.0 / 16.0),
+    (1.0, -1.0 / 16.0),
+    (1.0, 1.0 / 8.0),
+    (1.0, -1.0 / 8.0),
+    (1.0, 1.0 / 3.0),
+    (1.0, -1.0 / 3.0),
+)
 
 
 def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
@@ -636,6 +656,281 @@ def _uot_rim_endpoint(y, x, dy, dx, rim, recovered):
         color[pending[hit]] = recovered[yy[hit], xx[hit]]
         pending = pending[~hit]
     return distance, color
+
+
+def _uot_ray_endpoint_profile(y, x, dy, dx, rim, recovered, luma, max_dist=28.0):
+    """Locate the first non-rim endpoint along a subpixel ray and sample its 5-px cross-section."""
+    h, w = rim.shape
+    step_len = math.hypot(dy, dx)
+    max_steps = max(4, min(28, int(max_dist / step_len)))
+    distance = np.zeros(y.size, dtype=np.float32)
+    hit_y = np.zeros(y.size, dtype=np.float32)
+    hit_x = np.zeros(y.size, dtype=np.float32)
+    pending = np.arange(y.size)
+    yf = y.astype(np.float32)
+    xf = x.astype(np.float32)
+    for step in range(1, max_steps + 1):
+        yy = yf[pending] + np.float32(dy * step)
+        xx = xf[pending] + np.float32(dx * step)
+        iy = np.rint(yy).astype(np.intp)
+        ix = np.rint(xx).astype(np.intp)
+        inside = (iy >= 0) & (iy < h) & (ix >= 0) & (ix < w)
+        pending, yy, xx, iy, ix = pending[inside], yy[inside], xx[inside], iy[inside], ix[inside]
+        if not pending.size:
+            break
+        hit = ~rim[iy, ix]
+        if np.any(hit):
+            idx = pending[hit]
+            distance[idx] = np.float32(step * step_len)
+            hit_y[idx] = yy[hit]
+            hit_x[idx] = xx[hit]
+        pending = pending[~hit]
+
+    color = np.zeros((y.size, 3), dtype=np.float32)
+    profile = np.zeros((y.size, 5), dtype=np.float32)
+    prof_ok = np.zeros((y.size, 5), dtype=bool)
+    found = np.flatnonzero(distance > 0)
+    if not found.size:
+        return distance, color, profile, prof_ok
+
+    hy = hit_y[found]
+    hx = hit_x[found]
+    # Advance 1..3 steps past the rim boundary when non-rim pixels continue along the ray so
+    # curved/diagonal rim boundaries never contaminate endpoints or perpendicular cross-sections.
+    s1y = np.clip(hy + np.float32(dy), 0.0, float(h - 1))
+    s1x = np.clip(hx + np.float32(dx), 0.0, float(w - 1))
+    ok1 = ~rim[np.rint(s1y).astype(np.intp), np.rint(s1x).astype(np.intp)]
+    ay = np.where(ok1, s1y, hy)
+    ax = np.where(ok1, s1x, hx)
+
+    s2y = np.clip(hy + np.float32(2.0 * dy), 0.0, float(h - 1))
+    s2x = np.clip(hx + np.float32(2.0 * dx), 0.0, float(w - 1))
+    ok2 = ok1 & ~rim[np.rint(s2y).astype(np.intp), np.rint(s2x).astype(np.intp)]
+    by = np.where(ok2, s2y, ay)
+    bx = np.where(ok2, s2x, ax)
+
+    s3y = np.clip(hy + np.float32(3.0 * dy), 0.0, float(h - 1))
+    s3x = np.clip(hx + np.float32(3.0 * dx), 0.0, float(w - 1))
+    ok3 = ok2 & ~rim[np.rint(s3y).astype(np.intp), np.rint(s3x).astype(np.intp)]
+    cy = np.where(ok3, s3y, by)
+    cx = np.where(ok3, s3x, bx)
+
+    samples_c = np.empty((3, found.size, 3), dtype=np.float32)
+    for k, (sy, sx) in enumerate(((ay, ax), (by, bx), (cy, cx))):
+        for ch in range(3):
+            samples_c[k, :, ch] = ndimage.map_coordinates(recovered[..., ch], (sy, sx), order=1, mode="nearest")
+    color[found] = np.median(samples_c, axis=0)
+
+    ny, nx = -dx / step_len, dy / step_len
+    for pi, off in enumerate((-2.0, -1.0, 0.0, 1.0, 2.0)):
+        oy = np.float32(off * ny)
+        ox = np.float32(off * nx)
+        py1 = np.clip(by + oy, 0.0, float(h - 1))
+        px1 = np.clip(bx + ox, 0.0, float(w - 1))
+        py2 = np.clip(cy + oy, 0.0, float(h - 1))
+        px2 = np.clip(cx + ox, 0.0, float(w - 1))
+        v1 = ~rim[np.rint(py1).astype(np.intp), np.rint(px1).astype(np.intp)]
+        v2 = ~rim[np.rint(py2).astype(np.intp), np.rint(px2).astype(np.intp)]
+        p1 = ndimage.map_coordinates(luma, (py1, px1), order=1, mode="nearest")
+        p2 = ndimage.map_coordinates(luma, (py2, px2), order=1, mode="nearest")
+        both = v1 & v2
+        profile[found, pi] = np.where(both, (p1 + p2) * np.float32(0.5), np.where(v2, p2, p1))
+        prof_ok[found, pi] = v1 | v2
+    return distance, color, profile, prof_ok
+
+
+def _uot_source_hardware_mask(rgb, matte, plate_mask=None):
+    """Detect rivets, locks, and small embossed hardware inside a stroke rim from source luminance structure.
+
+    Along the stroke contour tangent, overlay opacity is locally constant, so any strong luminance
+    gradient along that tangent—or any strong achromatic gradient in the source—comes from real
+    underlying hardware rather than stroke-edge chroma mismatch.
+    """
+    src_luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
+    smooth_m = ndimage.gaussian_filter(matte.astype(np.float32), sigma=1.5)
+    gm_y = ndimage.sobel(smooth_m, axis=0)
+    gm_x = ndimage.sobel(smooth_m, axis=1)
+    gm_mag = np.hypot(gm_y, gm_x)
+    has_edge = gm_mag > np.float32(0.04)
+    ty = np.where(has_edge, -gm_x / np.maximum(gm_mag, np.float32(1e-4)), np.float32(0.0))
+    tx = np.where(has_edge, gm_y / np.maximum(gm_mag, np.float32(1e-4)), np.float32(0.0))
+    del smooth_m, gm_y, gm_x, gm_mag
+
+    gx_l = np.zeros_like(src_luma)
+    gy_l = np.zeros_like(src_luma)
+    gx_l[:, 1:-1] = (src_luma[:, 2:] - src_luma[:, :-2]) * np.float32(0.5)
+    gy_l[1:-1, :] = (src_luma[2:, :] - src_luma[:-2, :]) * np.float32(0.5)
+    d_tan = np.abs(gx_l * tx + gy_l * ty)
+    del ty, tx, gx_l, gy_l, src_luma
+
+    achrom = np.zeros(matte.shape, dtype=np.float32)
+    dx_rgb = rgb[:, 2:] - rgb[:, :-2]
+    dx_l = np.abs(np.einsum("...c,c->...", dx_rgb, _UOT_JPEG_LUMA))
+    achrom[:, 1:-1] = np.maximum(achrom[:, 1:-1], np.where(np.ptp(dx_rgb, axis=-1) <= np.float32(12.0), dx_l, np.float32(0.0)))
+    del dx_rgb, dx_l
+    dy_rgb = rgb[2:, :] - rgb[:-2, :]
+    dy_l = np.abs(np.einsum("...c,c->...", dy_rgb, _UOT_JPEG_LUMA))
+    achrom[1:-1, :] = np.maximum(achrom[1:-1, :], np.where(np.ptp(dy_rgb, axis=-1) <= np.float32(12.0), dy_l, np.float32(0.0)))
+    del dy_rgb, dy_l
+
+    # Require spatially coherent contrast (>= 2 connected pixels) so isolated JPEG specks do not trigger hardware protection.
+    raw = (has_edge & (d_tan >= np.float32(9.5))) | (achrom >= np.float32(16.0))
+    del has_edge, d_tan, achrom
+    coherent = raw & (ndimage.uniform_filter(raw.astype(np.float32), size=3) >= np.float32(2.0 / 9.0))
+    hardware = ndimage.binary_dilation(coherent, iterations=1)
+    if plate_mask is not None:
+        hardware |= plate_mask
+    return hardware
+
+
+def _uot_seam_following_rim_fill(
+    recovered,
+    rgb,
+    rim,
+    direct_luma,
+    matte,
+    seed,
+    fringe,
+    ink_luma,
+    opacity,
+    *,
+    plate_mask=None,
+    cover=None,
+    shade=None,
+):
+    """Fill antialiased stroke-rim pixels via physically-bounded seam-following rays while preserving rivets."""
+    y, x = np.nonzero(rim)
+    if not y.size:
+        return np.zeros(0, dtype=np.float32)
+    src_luma_map = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
+    src_luma = src_luma_map[y, x]
+    luma_rec = np.einsum("...c,c->...", recovered, _UOT_JPEG_LUMA)
+    hardware = _uot_source_hardware_mask(rgb, matte, plate_mask=plate_mask)
+    hw_px = hardware[y, x]
+    # Guard visible achromatic source edges inside the inner stroke core against flat-panel rays
+    # (when no achromatic drop shadow is present) so structure-gate edges are never softened.
+    if cover is None:
+        inner_core = rim & ndimage.binary_erosion(seed, iterations=1)
+        src_edge_px = _uot_source_edge_guard(rgb, inner_core)[y, x]
+        del inner_core
+    else:
+        src_edge_px = np.zeros(y.size, dtype=bool)
+    plate_px = plate_mask[y, x] if plate_mask is not None else np.zeros(y.size, dtype=bool)
+    del hardware, src_luma_map
+
+    # Any valid underlying luma U must be able to produce the full-resolution source luminance
+    # src_luma for some tint in [0, hi_a] (and fitted shadow if present). This physical bound
+    # rejects rays that try to bridge across a black mail slot, dark seam, or rivet highlight/shadow,
+    # without letting noisy 4:2:0 chroma-derived direct_luma veto true seam-following rays.
+    near_stroke = ndimage.binary_dilation(fringe, iterations=2)[y, x]
+    hi_a = np.where(near_stroke, np.float32(opacity), np.float32(opacity * 0.15))
+    cov_px = cover[y, x] if cover is not None else None
+    shade_f = np.float32(shade) if shade is not None else np.float32(0.0)
+    ink_l = np.float32(ink_luma)
+
+    def _phys_error(cand_luma):
+        l0 = cand_luma
+        l1 = (np.float32(1.0) - hi_a) * cand_luma + hi_a * ink_l
+        exp_min = np.minimum(l0, l1)
+        exp_max = np.maximum(l0, l1)
+        if cov_px is not None:
+            l2 = (np.float32(1.0) - cov_px) * cand_luma + cov_px * shade_f
+            exp_min = np.minimum(exp_min, l2)
+            exp_max = np.maximum(exp_max, l2)
+        return np.maximum(np.float32(0.0), np.maximum(exp_min - src_luma, src_luma - exp_max))
+
+    values = recovered[y, x].copy()
+    best = np.full(y.size, 20.0, dtype=np.float32)
+
+    for dy, dx in _UOT_SEAM_RAYS:
+        b_dist, b_col, b_prof, b_ok = _uot_ray_endpoint_profile(y, x, -dy, -dx, rim, recovered, luma_rec)
+        # Reversing (-dy, -dx) flips the ray's normal (-(-dx), -dy); reverse the cross-section
+        # taps so both endpoints align in the same world-space normal direction on step edges.
+        b_prof = b_prof[:, ::-1]
+        b_ok = b_ok[:, ::-1]
+        a_dist, a_col, a_prof, a_ok = _uot_ray_endpoint_profile(y, x, dy, dx, rim, recovered, luma_rec)
+        valid = (b_dist > 0) & (a_dist > 0)
+        if not np.any(valid):
+            continue
+        span = b_dist + a_dist
+        w_all = (b_dist / np.maximum(span, np.float32(1e-4))).astype(np.float32)
+        interp_all = b_col + (a_col - b_col) * w_all[:, None]
+        cand_luma = interp_all @ _UOT_JPEG_LUMA
+        phys_err = _phys_error(cand_luma)
+        # Never accept a ray that contradicts the full-resolution source luminance.
+        valid &= phys_err <= np.float32(12.0)
+        if not np.any(valid):
+            continue
+
+        col_diff = np.max(np.abs(b_col - a_col), axis=1)
+        # Compare only cross-section taps where both endpoints sit outside the rim.
+        shared = b_ok & a_ok
+        shared_cnt = np.sum(shared, axis=1)
+        prof_abs = np.where(shared, np.abs(b_prof - a_prof), np.float32(0.0))
+        prof_max = np.max(prof_abs, axis=1)
+        prof_mean = np.sum(prof_abs, axis=1) / np.maximum(shared_cnt.astype(np.float32), np.float32(1.0))
+        mid_prof = (b_prof + a_prof) * np.float32(0.5)
+        prof_hi = np.max(np.where(shared, mid_prof, np.float32(-1e3)), axis=1)
+        prof_lo = np.min(np.where(shared, mid_prof, np.float32(1e3)), axis=1)
+        prof_contrast = np.where(shared_cnt >= 3, prof_hi - prof_lo, np.float32(0.0))
+
+        # Verified seam/rail/moulding: at least 3 shared cross-section taps agree on both sides
+        # and the interpolated tone is physically compatible with the source pixel.
+        seam_tol = np.maximum(np.float32(22.0), prof_contrast * np.float32(0.28))
+        is_seam = valid & (shared_cnt >= 3) & (prof_contrast >= np.float32(12.0)) & (prof_max < seam_tol) & (col_diff < seam_tol) & ~plate_px
+        phys_pen = np.maximum(np.float32(0.0), phys_err - np.float32(4.0)) * np.float32(1.5)
+        seam_score = col_diff * np.float32(0.50) + prof_mean * np.float32(0.45) + np.float32(0.10) * span + phys_pen - np.float32(7.0)
+        # Flat-panel ray: on rivets/hardware/plates where no seam profile matches, stay close to
+        # observed luminance so flat rays never flatten small round rivets or embossed lettering.
+        flat_score = col_diff + np.float32(0.14) * span + phys_pen
+        flat_score = np.where(
+            hw_px,
+            flat_score + np.float32(0.35) * np.maximum(np.float32(0.0), np.abs(cand_luma - direct_luma) - np.float32(5.0)),
+            flat_score,
+        )
+
+        score = np.where(is_seam, seam_score, flat_score)
+        # Never allow a flat-panel ray to overwrite a visible achromatic source edge.
+        take = valid & (score < best) & (is_seam | ~src_edge_px)
+        if np.any(take):
+            best[take] = score[take]
+            values[take] = interp_all[take]
+
+    # Fallback for unmatched non-hardware rim pixels (where direct_luma overshot due to 4:2:0 chroma smear):
+    # clamp only toward physically-compatible corroborated flat surround pixels.
+    unmatched = (best >= np.float32(20.0)) & ~hw_px & ~plate_px & ~src_edge_px
+    if np.any(unmatched):
+        for size in (5, 9, 15):
+            if not np.any(unmatched):
+                break
+            tone, variance, weight = _uot_flat_luma_reference(luma_rec, ~rim, size)
+            tgt = tone[y, x]
+            ok = unmatched & (weight[y, x] > np.float32(0.18)) & (variance[y, x] < np.float32(75.0)) & (_phys_error(tgt) <= np.float32(12.0))
+            if np.any(ok):
+                cur_l = values[ok] @ _UOT_JPEG_LUMA
+                diff = cur_l - tgt[ok]
+                clamped = np.clip(diff, np.float32(-5.0), np.float32(5.0))
+                values[ok] = np.clip(values[ok] + (clamped - diff)[:, None], np.float32(0.0), np.float32(255.0))
+                unmatched[ok] = False
+
+    # On unmatched pixels with a fitted shadow, still cap extreme bright inversion overshoot
+    # against corroborated nearby flat pixels (preserving dark details).
+    if cov_px is not None:
+        still = (best >= np.float32(20.0)) & ~plate_px
+        if np.any(still):
+            for size in (5, 9, 15, 25):
+                if not np.any(still):
+                    break
+                tone, variance, weight = _uot_flat_luma_reference(luma_rec, ~rim, size)
+                tgt = tone[y, x]
+                cap = still & (weight[y, x] > np.float32(0.20)) & (variance[y, x] < np.float32(55.0)) & (_phys_error(tgt) <= np.float32(12.0))
+                if np.any(cap):
+                    cur_l = values[cap] @ _UOT_JPEG_LUMA
+                    values[cap] -= np.maximum(np.float32(0.0), cur_l - tgt[cap] - np.float32(5.0))[:, None]
+                    still[cap] = False
+
+    recovered[y, x] = np.clip(values, np.float32(0.0), np.float32(255.0))
+    return best
 
 
 def _uot_flat_luma_reference(luma, known, size):
@@ -673,15 +968,17 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
         return blurred
 
     def residual(parameters):
-        dy, dx, sigma, opacity, shade = parameters
-        coverage = ndimage.map_coordinates(blur(sigma), [y - dy, x - dx], order=1)
-        return deficit - coverage * opacity * (background - shade)
+        dy, dx, sigma, opacity, shade, gamma = parameters
+        coverage = np.clip(ndimage.map_coordinates(blur(sigma), [y - dy, x - dx], order=1), 0.0, 1.0)
+        return deficit - np.power(coverage, gamma) * opacity * (background - shade)
 
+    # The spread exponent gamma allows a Gaussian drop shadow with spread/saturation (gamma < 1)
+    # without pushing opacity to 1.0, which would otherwise blow up 1 / (1 - cover) near letter edges.
     fit = optimize.least_squares(
-        residual, (1, 1, 4, 0.5, 32), loss="cauchy", f_scale=3, diff_step=0.02,
-        bounds=((-15, -15, 0.6, 0.05, 0), (15, 15, 10, 1, 170)), max_nfev=45,
+        residual, (1, 1, 4, 0.5, 24, 0.85), loss="cauchy", f_scale=3, diff_step=0.02,
+        bounds=((-15, -15, 0.6, 0.05, 0, 0.35), (15, 15, 10, 0.85, 140, 1.5)), max_nfev=60,
     )
-    dy, dx, sigma, opacity, shade = fit.x
+    dy, dx, sigma, opacity, shade, gamma = fit.x
     error = np.abs(fit.fun)
     expected = deficit - fit.fun
     supported = expected > 6
@@ -690,7 +987,8 @@ def _uot_fit_dark_shadow(luma, glyph, distance):
             or np.count_nonzero(agrees) < 0.7 * np.count_nonzero(supported)
             or np.unique(np.stack((y[agrees] // 24, x[agrees] // 24), axis=1), axis=0).shape[0] < 4):
         return None
-    return ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False) * np.float32(opacity), np.float32(shade)
+    shifted = np.clip(ndimage.shift(blur(sigma), (dy, dx), order=1, prefilter=False), 0.0, 1.0)
+    return (np.power(shifted, np.float32(gamma)) * np.float32(opacity)).astype(np.float32), np.float32(shade)
 
 
 def _uot_visible_source_edges(source, y, x):
@@ -727,8 +1025,8 @@ def _uot_clean_recovered_traces(rgb, source, allowed, protected):
     relief = ndimage.maximum_filter(smooth, size=5) - ndimage.minimum_filter(smooth, size=5)
     lines = _uot_persistent_edges(luma, along=7)
 
-    # Restrict the two-dimensional median to flat metal. A one-pixel rail can disappear
-    # from a square median, so also check for contrast that persists along either axis.
+    # Restrict the two-dimensional median to flat metal away from visible source edges.
+    # A one-pixel rail can disappear from a square median, so also check for contrast along either axis.
     flat = editable & (relief < 14) & ~lines
     if np.any(flat):
         y, x = np.nonzero(flat)
@@ -746,8 +1044,7 @@ def _uot_clean_recovered_traces(rgb, source, allowed, protected):
     y, x = np.nonzero(edge)
     if not y.size:
         return deltas_before, deltas_after
-    # Read horizontal and vertical derivatives from the recovered image. Comparing the
-    # cross-section at both ends rejects samples that jump to another door or a hinge.
+    luma = _uot_luma(rgb)
     edge_guide = ndimage.median_filter(luma, size=3)
     gx = ndimage.sobel(edge_guide, axis=1)
     gy = ndimage.sobel(edge_guide, axis=0)
@@ -768,18 +1065,17 @@ def _uot_clean_recovered_traces(rgb, source, allowed, protected):
     values = original.copy()
     before, after = np.zeros(y.size, np.float32), np.zeros(y.size, np.float32)
     axial = np.rint(normal / (np.pi / 2)) * (np.pi / 2)
-    for angle in (normal, normal - 0.13, normal + 0.13, axial):
+    for angle in (normal, normal - 0.08, normal + 0.08, normal - 0.16, normal + 0.16, axial):
         ny, nx = np.sin(angle), np.cos(angle)
         ty, tx = nx, -ny
-        # A very short break should not influence the donors. Use a median on each side
-        # so one remaining speckle cannot become an anchor for the replacement.
+
         def trace(field, t, n=0):
             return ndimage.map_coordinates(field, (y + t * ty + n * ny, x + t * tx + n * nx), order=1)
 
-        left = np.median([trace(luma, -s) for s in (4, 6, 8)], axis=0)
-        right = np.median([trace(luma, s) for s in (4, 6, 8)], axis=0)
-        low_before, low_after = trace(luma, -6, -2), trace(luma, 6, -2)
-        high_before, high_after = trace(luma, -6, 2), trace(luma, 6, 2)
+        left = np.median([trace(luma, -s) for s in (3, 5, 7)], axis=0)
+        right = np.median([trace(luma, s) for s in (3, 5, 7)], axis=0)
+        low_before, low_after = trace(luma, -5, -2), trace(luma, 5, -2)
+        high_before, high_after = trace(luma, -5, 2), trace(luma, 5, 2)
         low, high = (low_before + low_after) * 0.5, (high_before + high_after) * 0.5
         target = (left + right) * 0.5
         current = luma[y, x]
@@ -790,13 +1086,18 @@ def _uot_clean_recovered_traces(rgb, source, allowed, protected):
         take = (score < best) & (contrast >= 8) & (center_error < 23) & (np.abs(current - target) < 55)
         if np.any(take):
             best[take] = score[take]
-            color = np.column_stack([(trace(rgb[..., c], -6) + trace(rgb[..., c], 6))[take] * 0.5 for c in range(3)])
+            color = np.column_stack([
+                (np.median([trace(rgb[..., c], -s)[take] for s in (3, 5, 7)], axis=0)
+                 + np.median([trace(rgb[..., c], s)[take] for s in (3, 5, 7)], axis=0)) * 0.5
+                for c in range(3)
+            ])
             color += (target[take] - color @ _UOT_JPEG_LUMA)[:, None]
             delta = np.max(np.abs(color - original[take]), axis=1)
             weight = np.clip((delta - 2.5) / 5, 0, 1)
             values[take] = original[take] + weight[:, None] * (color - original[take])
             before[take], after[take] = delta, delta * (1 - weight)
-    rgb[y, x] = values
+
+    rgb[y, x] = np.clip(values, np.float32(0.0), np.float32(255.0))
     fixed = before - after > 0.5
     deltas_before.append(before[fixed])
     deltas_after.append(after[fixed])
@@ -842,7 +1143,71 @@ def _uot_repair_shadow_rim_extremes(recovered, source, uncertain, direct, dark):
     recovered[y, x] = replacement
 
 
-def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
+def _uot_level_shadow_residual(recovered, supported, plate_mask=None):
+    """Smooth faint low-frequency shadow bias on flat panels while keeping rivets, seams, and grain intact."""
+    luma = np.einsum("...c,c->...", recovered, _UOT_JPEG_LUMA)
+    # Guard seams, rivets, locks, and plates so only genuinely flat metal or backdrop receives low-pass leveling.
+    med3 = ndimage.median_filter(luma, size=3)
+    relief = ndimage.maximum_filter(med3, size=7) - ndimage.minimum_filter(med3, size=7)
+    lines = _uot_persistent_edges(luma, along=7)
+    guard = (relief > np.float32(12.0)) | lines
+    if plate_mask is not None:
+        guard |= ndimage.binary_dilation(plate_mask, iterations=2)
+    flat = ~guard
+    clean_flat = flat & ~supported
+    edit_flat = flat & supported
+    if not np.any(edit_flat) or not np.any(clean_flat):
+        return
+    # Fit a robust lighting plane per connected flat panel (door face or studio wall) so even wide
+    # lettering that spans the middle of a door receives an accurate low-frequency shadow correction
+    # while preserving micro-grain and leaving rivets, seams, locks, and plates untouched.
+    lbl, _ = ndimage.label(flat & ndimage.binary_dilation(edit_flat, iterations=48))
+    for cid, sl in enumerate(ndimage.find_objects(lbl), 1):
+        if sl is None:
+            continue
+        comp = lbl[sl] == cid
+        inp = comp & edit_flat[sl]
+        sur = comp & clean_flat[sl]
+        if int(inp.sum()) < 32 or int(sur.sum()) < 48:
+            continue
+        sub_l = luma[sl]
+        sh, sw = comp.shape
+        ym, xm = sh * 0.5, sw * 0.5
+        sy, sx = np.where(sur)
+        yn = (sy.astype(np.float64) - ym) / max(sh, 1)
+        xn = (sx.astype(np.float64) - xm) / max(sw, 1)
+        A = np.stack([np.ones_like(xn), xn, yn], axis=1)
+        vals = sub_l[sur].astype(np.float64)
+        inliers = np.ones(len(vals), dtype=bool)
+        for _ in range(2):
+            coef, _, _, _ = np.linalg.lstsq(A[inliers], vals[inliers], rcond=None)
+            res = np.abs(vals - (A @ coef))
+            keep = res <= max(float(np.median(res)) * 3.0 + 1.5, 3.0)
+            if int(keep.sum()) >= max(32, len(vals) // 2):
+                inliers = keep
+        coef, _, _, _ = np.linalg.lstsq(A[inliers], vals[inliers], rcond=None)
+        sur_std = float((vals[inliers] - (A[inliers] @ coef)).std())
+        if sur_std > 4.5:
+            continue
+        yy, xx = np.mgrid[0:sh, 0:sw]
+        plane = (coef[0] + coef[1] * ((xx - xm) / max(sw, 1)) + coef[2] * ((yy - ym) / max(sh, 1))).astype(np.float32)
+        sur_f = sur.astype(np.float32)
+        all_f = (sur | inp).astype(np.float32)
+        r_den = ndimage.gaussian_filter(sur_f, sigma=np.float32(16.0))
+        r_num = ndimage.gaussian_filter((sub_l - plane) * sur_f, sigma=np.float32(16.0))
+        ref_l = plane + np.clip(r_num / (r_den + np.float32(0.02)), np.float32(-10.0), np.float32(10.0))
+        c_den = ndimage.gaussian_filter(all_f, sigma=np.float32(2.2))
+        c_num = ndimage.gaussian_filter(sub_l * all_f, sigma=np.float32(2.2))
+        cur_low = np.where(c_den > np.float32(1e-3), c_num / np.maximum(c_den, np.float32(1e-3)), sub_l)
+        delta = np.clip(ref_l - cur_low, np.float32(-12.0), np.float32(12.0))
+        reliable = inp & (np.abs(sub_l - ref_l) < np.float32(22.0))
+        if np.any(reliable):
+            dist_g = ndimage.distance_transform_edt(comp).astype(np.float32)
+            w = np.clip(dist_g / np.float32(1.5), np.float32(0.0), np.float32(1.0)) * reliable.astype(np.float32)
+            recovered[sl] = np.clip(recovered[sl] + (w * delta)[..., None], np.float32(0.0), np.float32(255.0))
+
+
+def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white, plate_mask=None):
     """Undo the tint and a fitted dark companion using the photo's luminance."""
     luma = np.einsum("...c,c->...", rgb, _UOT_JPEG_LUMA)
     ink = est["overlay"]
@@ -886,50 +1251,38 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     for channel in range(3):
         chroma = (rgb[..., channel] - opacity * ink[channel]) / (1 - opacity) - core_luma
         recovered[core, channel] = core_luma[core] + ndimage.median_filter(chroma, size=5)[core]
-    del chroma, core_luma, tint, luma, glyph
+    del chroma, core_luma, tint, luma
 
-    # Interpolate only between agreeing endpoints on the same surface. Favor rays along
-    # rails and preserve a strong negative residual, such as dark recessed metal or print.
-    uncertain = (near | (cover > 0.045)) & ~core
-    y, x = np.nonzero(uncertain)
-    observed = direct[y, x]
-    min_luma = transmitted[y, x] - 8
-    values = recovered[y, x]
-    best = np.full(y.size, 21, dtype=np.float32)
-    for dy, dx in _UOT_RIM_RAYS:
-        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, uncertain, recovered)
-        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, uncertain, recovered)
-        span = before_dist + after_dist
-        error = np.max(np.abs(before - after), axis=1) + 0.18 * span * math.hypot(dy, dx)
-        reference_luma = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
-        error += 0.18 * np.maximum(0, reference_luma - observed - 6)
-        # Even at full transmission, the recorded signal rules out copying a dark recess
-        # into much brighter metal next to it.
-        take = (before_dist > 0) & (after_dist > 0) & (error < best) & (reference_luma >= min_luma)
-        best[take] = error[take]
-        ratio = (before_dist[take] / span[take]).astype(np.float32)
-        color = before[take] + (after[take] - before[take]) * ratio[:, None]
-        detail = observed[take] - color @ _UOT_JPEG_LUMA
-        detail = np.clip(detail, -4, 4) * 0.6 + np.minimum(0, detail + 22)
-        values[take] = color + detail[:, None]
+    # Restrict ray fill strictly to the narrow antialiased stroke rim (near & ~core).
+    # Outside the stroke rim, the shadow is purely low-frequency, so direct inversion already preserves
+    # rivets, locks, seams, and plates at native sharpness without smearing across them.
+    rim_uncertain = near & ~core
+    y, x = np.nonzero(rim_uncertain)
+    best = _uot_seam_following_rim_fill(
+        recovered,
+        rgb,
+        rim_uncertain,
+        direct[y, x],
+        glyph * opacity,
+        seed,
+        fringe,
+        ink_luma,
+        opacity,
+        plate_mask=plate_mask,
+        cover=cover,
+        shade=shade,
+    )
+    del glyph
+    dark_spill = np.zeros_like(rim_uncertain)
+    if y.size:
+        observed = direct[y, x]
+        dark_spill[y, x] = (observed > 210) & (observed - (recovered[y, x] @ _UOT_JPEG_LUMA) > 45) & (best < 20)
+    _uot_repair_shadow_rim_extremes(recovered, rgb, rim_uncertain | (cover > 0.045), direct, dark_spill)
 
-    # When no two rays agree, only cap bright overshoot against corroborated nearby
-    # flat pixels. Leave dark real details to the direct luminance inversion.
-    guide = np.einsum("...c,c->...", recovered, _UOT_JPEG_LUMA)
-    for size in (5, 9, 15, 25):
-        if not np.any(best == 21):
-            break
-        tone, variance, weight = _uot_flat_luma_reference(guide, ~uncertain, size)
-        cap = (best == 21) & (weight[y, x] > 0.20) & (variance[y, x] < 55) & (tone[y, x] >= min_luma)
-        values[cap] -= np.maximum(0, observed[cap] - tone[y[cap], x[cap]] - 5)[:, None]
-        best[cap] = 20.9
-    recovered[y, x] = values
-    dark_spill = np.zeros_like(uncertain)
-    dark_spill[y, x] = (observed > 210) & (observed - (values @ _UOT_JPEG_LUMA) > 45) & (best < 21)
-    _uot_repair_shadow_rim_extremes(recovered, rgb, uncertain, direct, dark_spill)
-    # Spare untinted dark ink and cavities at writeback. They remain excluded from
-    # the ray endpoints while their surface is uncertain, so we never extend them.
+    # Spare untinted dark ink and cavities at writeback.
     supported = (near | (cover > 0.01)) & ~dark_hardware
+    _uot_level_shadow_residual(recovered, supported, plate_mask=plate_mask)
+
     white = np.zeros_like(supported)
     if studio_white:
         shadow_collar = ndimage.binary_dilation(fringe, iterations=20) | (cover > 0.005)
@@ -941,7 +1294,7 @@ def _uot_recover_shadowed_detail(rgb, seed, fringe, est, studio_white):
     return recovered, supported | white, white
 
 
-def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
+def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white, plate_mask=None):
     """Invert the tint in the core and recover the antialiased rim from the same photo."""
     opacity = np.float32(est["alpha"])
     ink = est["overlay"]
@@ -995,24 +1348,20 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
     tint = np.clip(matte[y, x] + 0.85 * (matte[y, x] - blurred[y, x]), 0, opacity)
     del blurred
     direct_luma = (luma[y, x] - tint * ink_luma) / (1 - tint)
-    values = np.clip(direct_luma[:, None] + reference, 0, 255)
-    best = np.full(y.size, 19, dtype=np.float32)
-    # Compare axial, diagonal and shallow rays so a rail or hinge in perspective can win over
-    # samples from the panels on either side.
-    for dy, dx in _UOT_RIM_RAYS:
-        before_dist, before = _uot_rim_endpoint(y, x, -dy, -dx, rim, recovered)
-        after_dist, after = _uot_rim_endpoint(y, x, dy, dx, rim, recovered)
-        span = before_dist + after_dist
-        difference = np.max(np.abs(before - after), axis=1)
-        middle_luma = (before + after) @ (_UOT_JPEG_LUMA * 0.5)
-        error = difference + 0.13 * span * math.hypot(dy, dx)
-        error += 0.3 * np.maximum(0, np.abs(middle_luma - direct_luma) - 6)
-        take = (before_dist > 0) & (after_dist > 0) & (error < best)
-        best[take] = error[take]
-        weight = (before_dist[take] / span[take]).astype(np.float32)
-        values[take] = before[take] + (after[take] - before[take]) * weight[:, None]
-    recovered[y, x] = values
-    del best, values, reference, yy, xx, y, x
+    recovered[y, x] = np.clip(direct_luma[:, None] + reference, 0, 255)
+    _uot_seam_following_rim_fill(
+        recovered,
+        rgb,
+        rim,
+        direct_luma,
+        matte,
+        seed,
+        fringe,
+        ink_luma,
+        opacity,
+        plate_mask=plate_mask,
+    )
+    del reference, yy, xx, y, x
 
     white = np.zeros(fringe.shape, dtype=bool)
     if studio_white:
@@ -1053,6 +1402,17 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white):
             ring[1, 1] = False
             white |= clear_margin & collar & ndimage.binary_erosion(white, structure=ring)
             recovered[white] = 255
+            # Repair notches along straight product silhouettes meeting the studio-white backdrop.
+            # Restrict silhouette rewriting to the outer antialiased rim and white margin (outside the
+            # eroded stroke core) while sparing visible achromatic source edges and their neighbors.
+            if lines and float(backdrop_rgb.min()) >= 252:
+                sil_allowed = (rim | white) & ~ndimage.binary_erosion(seed, iterations=1)
+                sil_guard = ndimage.binary_dilation(_uot_source_edge_guard(rgb, sil_allowed | core), iterations=1)
+                if plate_mask is not None:
+                    sil_guard |= ndimage.binary_dilation(plate_mask, iterations=2)
+                _ror_finalize_straight_silhouettes(
+                    recovered, rgb, lines, np.full(3, 255.0, dtype=np.float32), sil_allowed, nearby, sil_guard, exposed_product, 48
+                )
     return recovered, outer | core | white, white
 
 
@@ -1216,9 +1576,9 @@ def unmix_overlay_text(
     if mode == "auto" and est["isTranslucent"] and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0:
         studio_white = clean_white_backdrop and _uot_has_studio_white_border(src_c, stroke_fringe)
         if has_drop_shadow:
-            source_detail = _uot_recover_shadowed_detail(rgb, stroke_seed, stroke_fringe, est, studio_white)
+            source_detail = _uot_recover_shadowed_detail(rgb, stroke_seed, stroke_fringe, est, studio_white, plate_mask=det_plates)
         else:
-            source_detail = _uot_recover_source_detail(rgb, stroke_seed, stroke_fringe, est, studio_white)
+            source_detail = _uot_recover_source_detail(rgb, stroke_seed, stroke_fringe, est, studio_white, plate_mask=det_plates)
     if mode == "plates":
         pm_active = det_plates & ov_perm
         if np.any(pm_active):

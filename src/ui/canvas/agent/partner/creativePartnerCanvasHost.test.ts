@@ -120,6 +120,23 @@ it('prepares a mark removal on the device when the model route is selected', asy
   expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
 });
 
+it('drafts the named corner logo repair while preserving the rest of the locker photo', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  await f.session.admitSource(f.document);
+  const before = useEditorStore.getState();
+  const text = 'Remove the little logo in the bottom right. Keep the rest of the locker photo exactly the same.';
+  expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
+    { target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true }, expect.any(AbortSignal));
+  expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'mark-removal' }]);
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+  expect(useEditorStore.getState().document).toBe(before.document);
+  expect(useEditorStore.getState().history).toBe(before.history);
+});
+
 it('keeps a compound native draft available when a logo step requires a separate repair', async () => {
   const f = fixture();
   const prepare = vi.fn(async () => true);
@@ -177,6 +194,106 @@ describe('source-bound subject proposals through the canvas host', () => {
     expect(regions[1]!.maskDigest).toBe(regions[0]!.maskDigest);
     const latest = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[1]![0];
     expect(latest.forKeep).toEqual(expect.any(Function));
+  });
+
+  it.each([false, true])('darkens the background around separately protected lettering, marked = %s', async marked => {
+    const width = 40, height = 30;
+    const f = fixture(width, height);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 5; y < 25; y++) alpha.fill(255, y * width + 10, y * width + 30);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < alpha.length; i++) data.set(alpha[i] ? [90, 110, 130, 255] : [235, 235, 235, 255], i * 4);
+    data.set([151, 36, 24, 255], (4 * width + 4) * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8 }) => {
+      const region = { regionId: 'lettering-bg', acceptanceId: 'lettering-bg-acceptance', source: attempt.source,
+        referenceBranchId: 'lettering-source', referenceFrameId: 'lettering-frame', width, height,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(width, height, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      capability = issueSubjectBackgroundCapabilityV1(attempt, [region]) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    if (marked) {
+      const lettering = new Float32Array(width * height);
+      for (let y = 2; y < 8; y++) lettering.fill(1, y * width + 2, y * width + 8);
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width, height }, lettering);
+    }
+    const text = 'Darken the background without changing the mailbox or the lettering';
+    const before = useEditorStore.getState();
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    if (!marked) {
+      await vi.waitFor(() => expect(f.session.client.getView().reply).toMatchObject({
+        kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.protectLettering,
+      }));
+      expect(f.session.client.getView().currentDraft).toBeNull();
+      expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+      expect(f.session.client.getView().currentDraft?.graph.operations).toMatchObject([
+        { kind: 'exposure', exposureMilliEv: -350, scope: { kind: 'region', regionId: 'lettering-bg' } },
+      ]);
+      const admitted = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls[0]![0];
+      for (const mask of [admitted.alpha8, await admitted.forKeep?.(new AbortController().signal)]) {
+        expect(mask?.[15 * width + 18]).toBe(0);
+        expect(mask?.[4 * width + 4]).toBe(0);
+        expect(mask?.[4 * width + 5]).toBe(255);
+        expect(mask?.[1 * width + 38]).toBe(255);
+      }
+    }
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it.each([false, true])('keeps the matching square and drafts both listing edits with a confirmed subject = %s', async confirmed => {
+    const side = 40;
+    const f = fixture(side, side);
+    const inside = (index: number) => index % side >= 10 && index % side < 30 && index >= 5 * side && index < 35 * side;
+    const alpha = Uint8Array.from({ length: side * side }, (_, index) => inside(index) ? 255 : 0);
+    const data = new Uint8Array(side * side * 4);
+    for (let index = 0; index < alpha.length; index++) data.set(inside(index) ? [90, 110, 130, 255] : [240, 240, 240, 255], index * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: side, height: side, data }),
+      deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    const admittedRegions: CreativeAssignmentRegionV1[] = [];
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, alpha8, target }) => {
+      const region = { regionId: `${target}-region`, acceptanceId: `${target}-acceptance`, source: attempt.source,
+        referenceBranchId: 'listing-source', referenceFrameId: 'listing-frame', width: side, height: side,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(side, side, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      admittedRegions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, admittedRegions) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    if (confirmed) {
+      setAskMarkedArea({ documentId: f.document.id, revision: f.document.revision, width: side, height: side },
+        Float32Array.from(alpha, value => value / 255));
+    }
+    const before = useEditorStore.getState();
+    const text = 'Make it a 40 × 40 square, turn the background white, and brighten the locker a little.';
+    expect(f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const view = f.session.client.getView();
+    expect(view.brief?.clauses.map(clause => clause.support)).toEqual(['executable', 'executable']);
+    expect(view.currentDraft?.graph.operations).toMatchObject([
+      { kind: 'color-fill', redByte: 255, greenByte: 255, blueByte: 255, scope: { kind: 'region', regionId: 'background-region' } },
+      { kind: 'exposure', exposureMilliEv: 120, scope: { kind: 'region', regionId: 'subject-region' } },
+    ]);
+    const calls = vi.mocked(f.adapter.adoptLocalSubjectBackground).mock.calls;
+    expect(calls[0]?.[0].alpha8[20 * side + 20]).toBe(0);
+    expect(calls[1]?.[0].alpha8[0]).toBe(0);
+    expect(calls[1]?.[0].alpha8[20 * side + 20]).toBe(255);
+    expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
   });
 
   it.each(['single', 'compound'] as const)('preserves the finish exclusion and admits each %s step in order', async kind => {

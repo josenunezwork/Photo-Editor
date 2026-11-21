@@ -22,6 +22,32 @@ describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)
     expect(askOnDeviceGraphV1('warmer and brighter', photo)?.operations.map(operation => operation.kind).sort()).toEqual(['exposure', 'temperature']);
   });
 
+  it('keeps a centered square crop and its requested output size in one on-device draft', () => {
+    const words = 'Crop to a centered square and make it 1000 by 1000 for the product page';
+    const lockerRoom = { ...photo, width: 1000, height: 667 };
+    expect(askOnDeviceServesV1(words, lockerRoom)).toBe(true);
+    expect(askOnDeviceGraphV1(words, lockerRoom)?.operations).toMatchObject([{
+      kind: 'crop', leftPixels: 167, rightPixels: 166, topPixels: 0, bottomPixels: 0, outputSquarePixels: 1000,
+    }]);
+    expect(askOnDeviceGraphV1('crop to square 1000', { ...photo, width: 1200, height: 1200 })?.operations)
+      .toMatchObject([{ kind: 'crop', outputSquarePixels: 1000 }]);
+    expect(askOnDeviceServesV1('crop to square 1000', { ...photo, width: 1000, height: 1000 })).toBe(true);
+  });
+
+  it('recognizes both the exact listing size and the rest of the local request', () => {
+    const square = { ...photo, width: 1000, height: 1000 };
+    expect(askOnDeviceServesV1(
+      'Make it a 1000 × 1000 square, turn the background white, and brighten the locker a little.', square,
+    )).toBe(true);
+    expect(askOnDeviceServesV1('Make it a 1000 × 1000 square', square)).toBe(true);
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square', square)).toBeNull();
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square and warm it a little', square)?.operations)
+      .toMatchObject([{ kind: 'temperature' }]);
+    expect(askOnDeviceGraphV1('Make it a 1000 × 1000 square', photo)?.operations)
+      .toMatchObject([{ kind: 'crop', outputSquarePixels: 1000 }]);
+    expect(askOnDeviceServesV1('Make it a 1000 × 900 square', square)).toBe(false);
+  });
+
   it('serves named colour ranges and split toning on the device', () => {
     expect(askOnDeviceGraphV1('make the sky bluer', photo)?.operations).toMatchObject([{ kind: 'color-range', bluesSaturationPermille: 250 }]);
     expect(askOnDeviceGraphV1('teal and orange', photo)?.operations).toMatchObject([{ kind: 'split-tone', splitTonePermille: 400 }]);

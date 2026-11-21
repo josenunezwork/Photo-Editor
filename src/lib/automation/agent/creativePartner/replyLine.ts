@@ -101,6 +101,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
   noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
   croppedAspect: (aw: number, ah: number) => `Cropped to ${aw}:${ah}`,
+  croppedSquarePixels: (edge: number) => `Square crop to ${dimensionText(edge, edge)}`,
   croppedInstagram: (aw: number, ah: number) => `Cropped to ${aw}:${ah} for Instagram`,
   croppedTighter: (little: boolean) => little ? 'Cropped a little tighter' : 'Cropped tighter',
   croppedWider: (little: boolean) => little ? 'Cropped a little wider' : 'Cropped wider',
@@ -137,6 +138,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
   needsArea: 'Mark the area on the photo first, then say what to change there.',
   confirmSubject: 'Needs a check. Click the subject on the photo to confirm what to keep.',
+  protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
   dragOverPart: (part: string) => `Drag over ${part}`,
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
   unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
@@ -479,7 +481,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const afterCrop = findWholePhotoCropV1(after);
     const uncropped = !afterCrop || (afterCrop.leftPixels === 0 && afterCrop.topPixels === 0 && afterCrop.rightPixels === 0 && afterCrop.bottomPixels === 0);
     const cropIntent = readCropIntentV1(repairedInput.text);
-    const cropWords = uncropped ? copy.cropRemoved
+    const outputEdge = afterCrop?.outputSquarePixels ?? 0;
+    const cropWords = outputEdge > 0 ? copy.croppedSquarePixels(outputEdge) : uncropped ? copy.cropRemoved
       : cropIntent?.kind === 'instagram' ? copy.croppedInstagram(afterCrop.aspectWidth || 1, afterCrop.aspectHeight || 1)
         : cropIntent?.kind === 'tighter' || (follow && (follow.kind === 'more' || follow.kind === 'much-more' || follow.kind === 'double'))
           ? copy.croppedTighter(cropIntent?.kind === 'tighter' ? cropIntent.scale === 'small' : Boolean(follow?.small))
@@ -644,6 +647,9 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
   if (targetClause?.wording && autoCorrectionKind(targetClause.wording) === 'colour') {
     return hintOf('needs-area', copy.pointForColourCast);
   }
+  if (targetClause?.wording && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.protectMarkedLettering)) {
+    return hintOf('needs-area', copy.protectLettering);
+  }
   // Only a request the on-device face mask serves has looked for a face; other face words ask for the drag.
   if (targetClause && typeof targetClause.wording === 'string'
     && readSubjectBackgroundRequest(targetClause.wording, 'local')?.some(request => request.target === 'face')) {
@@ -695,7 +701,9 @@ export function describeCreativeAssignmentInspectionV1(
   if (split) items.push(lower(copy.splitTone(split.to < 0, `${Math.round(Math.abs(split.to) / 10)} %`)));
   if (changes.some(c => c.kind === 'crop')) {
     const curCrop = findWholePhotoCropV1(cur);
-    if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
+    const outputEdge = curCrop?.outputSquarePixels ?? 0;
+    if (outputEdge > 0) items.push(lower(copy.croppedSquarePixels(outputEdge)));
+    else if (curCrop && (curCrop.leftPixels > 0 || curCrop.topPixels > 0 || curCrop.rightPixels > 0 || curCrop.bottomPixels > 0)) {
       items.push(curCrop.aspectWidth > 0 && curCrop.aspectHeight > 0 ? lower(copy.croppedAspect(curCrop.aspectWidth, curCrop.aspectHeight)) : lower(copy.cropped));
     }
   }
@@ -825,7 +833,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.sepiaPermille > 0) record('sepia', op.sepiaPermille * 0.85);
         break;
       case 'crop':
-        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0) {
+        if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || op.aspectWidth > 0 || (op.outputSquarePixels ?? 0) > 0) {
           record('cropped', 840);
         }
         break;

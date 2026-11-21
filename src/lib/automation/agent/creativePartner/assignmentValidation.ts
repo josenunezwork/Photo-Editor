@@ -2,6 +2,7 @@ import { PRODUCT_FRAME_MAX_SIDE_V1 } from './productFramingIntent';
 import { COLOR_FIELDS } from './colorTreatments';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { CreativeAssignmentInputV1 } from './assignmentEvents';
 import type {
   CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1, CreativeAssignmentDemonstrationV1, CreativeAssignmentDraftV1,
@@ -101,7 +102,7 @@ const OP_PARAMS: FieldRanges = Object.freeze({
   'shadows-highlights': [pm('shadowsPermille'), pm('highlightsPermille')],
   'color-range': COLOR_FIELDS.map(pm),
   'split-tone': [pm('splitTonePermille')],
-  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535]],
+  crop: [['leftPixels', 0, 65535], ['topPixels', 0, 65535], ['rightPixels', 0, 65535], ['bottomPixels', 0, 65535], ['aspectWidth', 0, 65535], ['aspectHeight', 0, 65535], ['outputSquarePixels', 0, MAX_PROJECT_DIMENSION]],
   straighten: [['angleMillidegrees', -45000, 45000]],
   denoise: [['denoisePermille', 0, 1000]],
   'frame-subject': [['marginPermille', 20, 350], ['square', 0, 1]],
@@ -127,16 +128,19 @@ const OP_ORDER = Object.keys(OP_PARAMS);
 function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PARAMS): boolean {
   if (!isExactDataRecord(value) || typeof value.kind !== 'string' || !Object.prototype.hasOwnProperty.call(ranges, value.kind)) return false;
   const params = ranges[value.kind]!;
+  const requiredParams = params.map(([key]) => key).filter(key => key !== 'outputSquarePixels');
   const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
-      : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille' : '';
-  return fields(value, ['kind', ...params.map(([key]) => key), ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
+      : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
+        : value.kind === 'crop' ? 'outputSquarePixels' : '';
+  return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
     && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
-    && params.every(([key, min, max]) => integer(value[key], min, max)) && (!scoped || id(value.instanceId) && scope(value.scope));
+    && params.every(([key, min, max]) => key === 'outputSquarePixels' && !Object.hasOwn(value, key) || integer(value[key], min, max))
+    && (!scoped || id(value.instanceId) && scope(value.scope));
 }
 function region(value: unknown): boolean {
   if (!fields(value, 'regionId acceptanceId source referenceBranchId referenceFrameId width height mapping maskGeneration maskDigest provenance polarity')

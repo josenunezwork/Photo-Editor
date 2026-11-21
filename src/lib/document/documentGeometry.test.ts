@@ -34,6 +34,19 @@ describe('document geometry planning', () => {
     expect(result.after).toMatchObject({ width: 80, height: 40 });
   });
 
+  it('plans the crop and requested square size as one edit and retains the original raster', () => {
+    const document = documentWithLayer();
+    const operation = { kind: 'crop' as const, x: 20, y: 0, width: 40, height: 40, outputSquarePixels: 80 };
+    const result = planDocumentGeometry(document, operation);
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(result.outputSize).toEqual({ w: 80, h: 80 });
+    expect(result.after.layers[0]).toMatchObject({ sourceSize: { w: 10, h: 20 }, size: { w: 200, h: 100 }, offset: { x: -40, y: 0 } });
+    expect(result.after.guides[0]?.position).toBe(10);
+    expect(result.after.annotations).toEqual([{ id: 'inside', x: 0, y: 20, text: 'Keep', createdAt: 1 }]);
+    expect(result.resourceEntries[0]).toMatchObject({ source: null, mask: null });
+    expect(planDocumentGeometry(document, { ...operation, height: 30 })).toEqual({ kind: 'refused', reason: 'invalid-operation' });
+  });
+
   it('plans canvas resize metadata and a document-grid mask without allocating selection output', () => {
     const document = documentWithLayer();
     const result = planDocumentGeometry(document, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'center' });

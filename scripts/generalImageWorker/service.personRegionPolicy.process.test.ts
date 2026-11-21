@@ -129,6 +129,7 @@ async function startFixture(options?: {
   readonly chainFeature?: boolean;
   readonly personQueryMode?: 'ok' | 'throw' | 'timeout' | 'unavailable-status' | 'no-text-capability';
   readonly extraAssets?: readonly { id: string; name: string; role: 'mask'; width: number; height: number }[];
+  readonly lockerMask?: Uint8Array;
 }) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
@@ -183,6 +184,7 @@ async function startFixture(options?: {
         return samAnswer(request, [personMask]);
       }
       if (request.text === 'worker' || request.text === 'foreground target') return samAnswer(request, [personMask]);
+      if (request.text === 'locker' && options?.lockerMask) return samAnswer(request, [options.lockerMask]);
       if (request.text === 'wall' || request.text === 'locker window' || request.text === 'wall behind the person') return samAnswer(request, [wallMask]);
       if (request.text === 'half wall half person' || request.text === 'person with wall') return samAnswer(request, [halfWallHalfPersonMask]);
       if (request.text === 'mostly person') return samAnswer(request, [mostlyPersonMask]);
@@ -921,6 +923,47 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     });
     expect(editRes.status).toBe(200);
     expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['detected', 'missing', 'covers mark'] as const)('keeps a protected locker foot off the paid mark even when the locker mask is %s', async quality => {
+    const mark = makeRect(27, 28, 49, 48);
+    const rgba = new Uint8Array(W * H * 4);
+    mark.forEach((alpha, index) => { rgba[index * 4 + 3] = alpha; });
+    const mask = { id: 'mask', name: 'Drawn', role: 'mask' as const, ...encodeGeneralImagePixels(W, H, rgba)! };
+    const goal = 'Use the image service to replace the small corner logo in the marked bottom-right area with a small red five-point star. Leave the locker and the rest unchanged.';
+    const { call, backend } = await startFixture({
+      goal, lockerMask: quality === 'covers mark' ? wallMask : quality === 'detected' ? personMask : undefined,
+      extraAssets: [{ id: mask.id, name: mask.name, role: mask.role, width: W, height: H }],
+    });
+    const result = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0,
+      prompt: 'Replace the corner logo with a red star.',
+      source, mask, maskOrigin: 'person', imageService, maxCostMicros: 100,
+    });
+    if (quality !== 'detected') {
+      expect(result.status).toBe(422);
+      expect(await result.json()).toMatchObject({ dispatch: 'notSent', reason: 'protected-product-check-failed' });
+      expect(backend.imageEdit).not.toHaveBeenCalled();
+      return;
+    }
+    expect(result.status, await result.clone().text()).toBe(200);
+    const output = decodeGeneralImagePixels((await result.json()).pixels)!;
+    const overlap = (30 * W + 30) * 4;
+    expect(output.slice(overlap, overlap + 4)).toEqual(sourceBytes.slice(overlap, overlap + 4));
+    const outbound = vi.mocked(backend.imageEdit).mock.calls[0]![0];
+    const outboundMask = decodeGeneralImagePixels(outbound.mask!)!;
+    expect(outboundMask[overlap + 3]).toBe(0);
+    expect(outboundMask[(30 * W + 34) * 4 + 3]).toBe(0);
+    const logo = (40 * W + 40) * 4;
+    expect(outboundMask[logo + 3]).toBe(255);
+    expect(output[logo]).not.toBe(sourceBytes[logo]);
+    for (let index = 0; index < mark.length; index++) {
+      expect(output[index * 4 + 3]).toBe(sourceBytes[index * 4 + 3]);
+      if (!mark[index] || personMask[index]) {
+        const start = index * 4;
+        expect(output.subarray(start, start + 4)).toEqual(sourceBytes.subarray(start, start + 4));
+      }
+    }
   });
 
   it.each(['Adjust the wall colour', 'Add a floor contact shadow'])('keeps finding-scoped repairs off people for %s and fails closed when person detection fails', async goal => {

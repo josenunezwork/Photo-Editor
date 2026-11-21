@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { generalImageRegionChainCapacity } from '@/lib/automation/generalImage/protocol';
+import { generalImageGlassEffectRequested } from '@/lib/automation/generalImage/glassContentsIntent';
 import { buildSeeThroughGlassImageEditPromptGuidance, classifyGeneralImageTaskIntent, prepareGeneralImageModelContract, type GeneralImageTaskIntent } from './modelContract';
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
@@ -161,6 +162,31 @@ describe('intent-split planner and critic guidance', () => {
     expect(general.turnGuidance).toContain('explicitly preserve relevant internal landmarks and structure');
   });
 
+  it('targets lettering printed on the door and preserves its physical seams in planning and review', () => {
+    const goal = 'Remove the text from the mailbox door without changing the door seams.';
+    const planner = makePlannerRequest(goal);
+    expect(prepareGeneralImageModelContract(planner).turnGuidance).toContain('Keep the door seams, locks and plate borders in place');
+    expect(prepareGeneralImageModelContract(planner).turnGuidance).not.toContain("Keep the product's own surface and lettering intact");
+    const critic = { ...planner, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false };
+    expect(prepareGeneralImageModelContract(critic).turnGuidance).toContain('return revise if any of the requested glyphs remain');
+  });
+
+  it('reads glass on a locker bank as a pane edit with the explicitly requested subtle reflections', () => {
+    const prompt = 'Make the glass on this locker bank look realistic, with subtle reflections and the contents still clearly visible';
+    expect(classifyGeneralImageTaskIntent(prompt)).toBe('composite-realism');
+    expect(generalImageGlassEffectRequested(prompt)).toBe(true);
+    expect(generalImageGlassEffectRequested('Make the glass look realistic, with no reflections.')).toBe(false);
+    const { turnGuidance } = prepareGeneralImageModelContract(makePlannerRequest(prompt));
+    expect(turnGuidance).toContain('glass_recess FIRST on device');
+    expect(turnGuidance).toContain('mode="through-glass"');
+    expect(turnGuidance).toContain('keep empty panes empty');
+    expect(turnGuidance).toContain('depth_strength=0, contact_strength=0, glass_attenuation=0');
+    expect(prepareGeneralImageModelContract(makePlannerRequest(prompt, {
+      userDirections: ['Keep the glass unchanged, without adding reflections.'],
+    })).turnGuidance).toContain('mode="contents"');
+    expect(classifyGeneralImageTaskIntent('Make the text on this glass locker bank look realistic.')).toBe('general');
+  });
+
   it('steers recolor and lockers-in-room grounding to deterministic Python helpers first before calling the image service', () => {
     const recolor = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[10]!.prompt));
     const grounding = prepareGeneralImageModelContract(makePlannerRequest(BENCH_PROMPTS[1]!.prompt));
@@ -175,6 +201,7 @@ describe('intent-split planner and critic guidance', () => {
     expect(grounding.turnGuidance).toContain('add_contact_shadow');
     expect(grounding.turnGuidance).toContain('bridge_gap_px=12');
     expect(grounding.turnGuidance).toContain('full subject-to-floor seam');
+    expect(grounding.turnGuidance).toContain('Protect visible contents behind glass during the exterior lighting match');
     expect(grounding.turnGuidance).toContain('feathered blend');
     expect(grounding.turnGuidance).toContain('call the image service only if the deterministic pass fails the gate');
   });

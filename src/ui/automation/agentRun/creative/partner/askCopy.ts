@@ -66,6 +66,7 @@ export const ASK_COPY = Object.freeze({
   help: 'What Ask can do here', photoPreviewAlt: (name: string) => `Your photo: ${name}`, trySample: 'Try a Sample',
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
+  brushOverLettering: 'Brush Over Lettering',
   pointSubjectOnPhoto: 'Click Subject on Photo',
   pointSubjectPrompt: 'Click the subject you want to protect.',
   pointAtLightingArea: 'Point to Area',

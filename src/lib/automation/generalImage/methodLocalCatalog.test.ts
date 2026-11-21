@@ -27,7 +27,8 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   }],
   ['src/lib/automation/project/jobs/projectMethodKeep.ts', {
     qualified: '4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132',
-    equivalent: '86db1e18c24db41cab07460e4415eef804731ffe497e94220288a6b44cad14b6',
+    // Keep Again binds the selected Undo records before the existing publication path.
+    equivalent: 'b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0',
   }],
   ['src/lib/automation/project/jobs/projectMethodResources.ts', {
     qualified: 'b9cd5376dde80482f8f277c1d4e783004c95b43cd3d7ac0ee2d9116be79628c0',
@@ -44,6 +45,11 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   ['src/lib/library/projectDocuments.ts', {
     qualified: 'c0d64be3cbd0cf365f972f3d0086e3feca24d1af74bffe658961151107f82138',
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
+  }],
+  ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
+    // The optional local Ask crop size leaves saved Look validation and pixel execution intact.
+    qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
+    equivalent: '9c4dc848e63c7ea4ea82555f6bae25ccf75292db2589087fae9ac75db9545489',
   }],
 ]);
 
