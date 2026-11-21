@@ -9,7 +9,7 @@ import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings } from '@/l
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
-import { buildPng, type PngFixture } from '@/test/pngFixtures';
+import { buildPng, pngChunk, type PngFixture } from '@/test/pngFixtures';
 
 vi.mock('@/engine/readExportBitmapPixels', () => ({ readExportBitmapPixels: vi.fn() }));
 
@@ -195,6 +195,20 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     await expect(exportConfiguredProjectPhotoDetailed(linkedRef, 'broken.png', {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'full',
     }, async () => source)).rejects.toThrow(COPY.couldNotDecode('PNG palette index is out of range.'));
+  });
+
+  it('omits source metadata from a full-size Automatic PNG and preserves its straight pixels', async () => {
+    const data = Uint8Array.of(97, 23, 57, 0, 15, 234, 142, 71);
+    const png = encodeRgba8PngFastBytes({ width: 2, height: 1, data });
+    const sourceText = pngChunk('tEXt', new TextEncoder().encode('Comment\0Private product note'));
+    const source = new File([png.slice(0, 33), Uint8Array.from(sourceText), png.slice(33)], 'product.png', { type: 'image/png' });
+    const result = await exportConfiguredProjectPhotoDetailed(linkedRef, 'product.png', {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png',
+    }, async () => source);
+
+    expect(await result!.file.text()).not.toContain('Private product note');
+    expect(await result!.file.text()).toContain('iCCP');
+    expect((await decodeRgba8Png(new Uint8Array(await result!.file.arrayBuffer()))).data).toEqual(data);
   });
 
   it('records measured pixel dimensions from passed-through PNG files rather than stale Library record dimensions', async () => {
