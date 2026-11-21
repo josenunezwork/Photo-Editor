@@ -715,6 +715,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.select.all': { tier: 'agent-run', rationale: 'manage_selection operation select-all.' },
   'editor.select.alpha-to-selection': { tier: 'reviewed-local', rationale: "Derives a selection from a chosen layer's alpha through canvas readback; that source is not in manage_selection." },
   'editor.select.background': { tier: 'reviewed-local', rationale: 'A person reviews and explicitly accepts an exact on-device candidate, and CR7 can then scope one reviewed non-destructive adjustment to it; providers never receive or choose spatial mask coverage.' },
+  'editor.select.replace-background': { tier: 'reviewed-local', rationale: 'The person reviews a local subject outline and keeps an editable mask and backdrop.' },
   'editor.select.border': { tier: 'agent-run', rationale: 'manage_selection operation border with a bounded radius.' },
   'editor.select.color-range': { tier: 'agent-run', rationale: 'manage_selection computes Color Range locally from a human-established foreground, background, or last-picked source; no provider color or pixel sample is accepted.' },
   'editor.select.delete-saved-selection': { tier: 'manual-only', rationale: 'Deletes a human-chosen stored artifact through reversible document History; its review remains manual-only.' },

@@ -154,6 +154,7 @@ import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
@@ -3295,6 +3296,17 @@ export function MenuBar() {
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before selecting a background',
             onSelect: () => actions?.openLocalSegmentationSelection('background'),
+          },
+          {
+            commandId: 'editor.select.replace-background',
+            label: BACKGROUND_REPLACEMENT_COPY.menu,
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
+            disabledReason: !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
+              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
+            onSelect: () => actions?.openBackgroundReplacement(),
           },
           {
             commandId: 'editor.select.sky',

@@ -350,6 +350,7 @@ import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeyl
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -611,6 +612,7 @@ const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: 
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
 const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
+const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title);
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
@@ -8832,6 +8834,45 @@ export function CanvasView() {
       && Date.now() - lastViewportActivityAtRef.current >= 600 && !useEditorStore.getState().hubOpen,
     beginWandBusyOverlay, setSubjectSelectionPreview);
   const { select: selectSubject } = subjectSelection;
+  const [backdropReview, setBackdropReview] = useState<{
+    source: EditorDocument; bridge: LayerResourceBridge; selection: Selection | null; existingMask: boolean;
+  } | null>(null);
+  const closeBackdropReview = useCallback(() => {
+    setBackdropReview(null);
+    setSubjectSelectionPreview(null);
+  }, []);
+  useEffect(() => {
+    if (backdropReview && (document !== backdropReview.source || useEditorStore.getState().resourceBridge !== backdropReview.bridge)) closeBackdropReview();
+  }, [backdropReview, canvasGeneration, closeBackdropReview, document]);
+  const reviewBackdrop = useCallback((source: EditorDocument, selection: Selection | null) => {
+    const state = useEditorStore.getState();
+    const layer = activeRasterLayer(source);
+    if (state.document !== source || !state.resourceBridge || !layer || layer.clipToBelow
+      || (layer.hasMask ? !layer.maskEnabled : !selection?.bounds)) return false;
+    setBackdropReview({ source, bridge: state.resourceBridge, selection, existingMask: layer.hasMask });
+    setSubjectSelectionPreview(selection);
+    return true;
+  }, []);
+  const openBackgroundReplacement = useCallback(() => {
+    const { document } = useEditorStore.getState();
+    const layer = activeRasterLayer(document);
+    if (!document || !layer || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
+      || guideWorkflowEditIsActive() || hasPendingRasterCommit()) return;
+    if (layer.hasMask || document.selection?.bounds) {
+      if (!reviewBackdrop(document, layer.hasMask ? null : document.selection)) showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'info');
+      return;
+    }
+    void selectSubject('subject', 'replace', true, {
+      accept: reviewBackdrop, label: BACKGROUND_REPLACEMENT_COPY.continue,
+    });
+  }, [guideWorkflowEditIsActive, reviewBackdrop, selectSubject, showToast]);
+  const keepBackdrop = useCallback((color: string | null) => {
+    if (!backdropReview || guideWorkflowEditIsActive()) return false;
+    try {
+      return useEditorStore.getState().replaceLayerBackground(backdropReview.source, backdropReview.bridge, backdropReview.selection, color);
+    } catch { return false; }
+  }, [backdropReview, guideWorkflowEditIsActive]);
+
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     const currentDocument = useEditorStore.getState().document;
@@ -9670,6 +9711,7 @@ export function CanvasView() {
       sampleActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
+      openBackgroundReplacement,
       openSamSelection,
       requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,
@@ -10941,6 +10983,11 @@ export function CanvasView() {
         </div>
       </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
+      {backdropReview && (
+        <Suspense fallback={null}>
+          <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onLoadClose={closeBackdropReview} />
+        </Suspense>
+      )}
       {matchColorReview && (
         <Suspense fallback={null}>
           <MatchColorDialog review={matchColorReview} sample={sampleMatchColor} preview={previewTransientDocument} keep={keepMatchColor} close={closeMatchColorReview} onLoadClose={closeMatchColorReview} />

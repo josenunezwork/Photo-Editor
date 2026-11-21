@@ -143,7 +143,8 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
-import { srgbToLinearChannel } from '@/lib/color/color';
+import { hexToRgba, rgbaToLinearTuple, srgbToLinearChannel } from '@/lib/color/color';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import {
@@ -1318,6 +1319,7 @@ export interface EditorState extends AlphaSelectionSlice, AnnotationSlice, Brush
   toggleGroupCollapsed: (layerId: string) => void;
   setAllGroupsCollapsed: (collapsed: boolean) => void;
   addLayerMask: (fill: MaskFill) => void;
+  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null) => boolean;
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
@@ -7344,6 +7346,66 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           set({ activeEditTarget: beforeTarget });
         },
       });
+    },
+    replaceLayerBackground: (source, expectedBridge, subject, color) => {
+      const state = get();
+      const layer = activeLayerOf(source);
+      if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
+        || !layer || layer.type !== 'raster' || layer.locked || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
+        || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
+      if (!layer.hasMask && (!subject?.bounds || subject.width !== source.width || subject.height !== source.height)) return false;
+      if (layer.hasMask && color === null) return false;
+
+      const backdrop = color === null ? null : createRasterLayer({
+        name: layerName(source, BACKGROUND_REPLACEMENT_COPY.layer),
+        width: source.width, height: source.height, parentId: layer.parentId,
+      });
+      const fill = color === null ? undefined : rgbaToLinearTuple(hexToRgba(color));
+      const layers = source.layers.map(candidate => candidate !== layer || layer.hasMask ? candidate : {
+        ...candidate, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined,
+      });
+      if (backdrop) layers.splice(source.layers.indexOf(layer), 0, backdrop);
+      const after = replaceLayers(source, layers, layer.id);
+      if (!admitDocumentGrowthOrWarn(source, after)) return false;
+      const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : state.activeEditTarget;
+      if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
+
+      executeCommand({
+        label: BACKGROUND_REPLACEMENT_COPY.history,
+        memoryBytes: coverage?.data.byteLength ?? 0,
+        do: () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The backdrop source is unavailable.');
+          let maskAttempted = false;
+          try {
+            if (backdrop) bridge.createLayer(backdrop, fill);
+            if (coverage) {
+              maskAttempted = true;
+              bridge.createMask(layer, 1);
+              (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, coverage.width, coverage.height, coverage.data);
+            }
+            if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
+          } catch (error) {
+            if (maskAttempted) {
+              try { bridge.deleteMask(layer.id); } catch { /* Preserve the install failure. */ }
+            }
+            if (backdrop) {
+              try { bridge.disposeLayer(backdrop.id); } catch { /* Preserve the install failure. */ }
+            }
+            throw error;
+          }
+          setDocumentFromCommand(after, undefined, state.selectedLayerIds, afterTarget);
+        },
+        undo: () => {
+          const bridge = get().resourceBridge;
+          if (!bridge) throw new Error('The backdrop backing store is unavailable.');
+          if (coverage) bridge.deleteMask(layer.id);
+          if (backdrop) bridge.disposeLayer(backdrop.id);
+          setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
+        },
+      });
+      return get().document === after;
     },
     deleteLayerMask: (layerId) => {
       const document = get().document;

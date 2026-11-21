@@ -4,7 +4,7 @@ import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import type { SubjectPartsChoice, SubjectPartsReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+import type { ReviewedSubjectReceiver, SubjectPartsChoice, SubjectPartsReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
 
 type Controller = ReturnType<typeof import('@/ui/canvas/segmentation-lazy/subjectSelectionCanvas')['createCanvasSubjectSelectionController']>;
 type Ports = { editIsActive: () => boolean; notify: (message: string) => void; markDirty: () => void; canWarm: () => boolean };
@@ -14,7 +14,8 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
   const controller = useRef<Controller | null>(null), loading = useRef<Promise<Controller> | null>(null);
   const mounted = useRef(true), active = useRef<AbortController | null>(null);
   const pendingReview = useRef<SubjectPartsReview | null>(null);
-  const [review, setReview] = useState<{ mode: SelectionCombineMode; choice: SubjectPartsChoice } | null>(null);
+  const [review, setReview] = useState<{ mode: SelectionCombineMode; choice: SubjectPartsChoice; actionLabel?: string } | null>(null);
+  const reviewActionLabel = useRef<string>();
   const modifiers = useRef({ shiftKey: false, altKey: false });
   const ports = useRef<Ports>({ editIsActive, notify, markDirty, canWarm });
   ports.current = { editIsActive, notify, markDirty, canWarm };
@@ -29,7 +30,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     const pending = pendingReview.current;
     if (!pending) return;
     showPreview(pending.preview(choice));
-    setReview({ mode: pending.mode, choice });
+    setReview({ mode: pending.mode, choice, actionLabel: reviewActionLabel.current });
   }, [showPreview]);
   const keepReview = useCallback(() => {
     const pending = pendingReview.current;
@@ -78,7 +79,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     frame = requestAnimationFrame(() => { frame = requestAnimationFrame(afterPaint); });
     return () => { cancelled = true; cancelAnimationFrame(frame); window.cancelIdleCallback(idle); controller.current?.pause(); };
   }, [load, photo]);
-  const select = useCallback(async (target: 'subject' | 'background', mode?: SelectionCombineMode, reviewDetachedParts = true) => {
+  const select = useCallback(async (target: 'subject' | 'background', mode?: SelectionCombineMode, reviewDetachedParts = true, next?: { accept: ReviewedSubjectReceiver; label: string }) => {
     if (active.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy };
     if (ports.current.editIsActive()) { ports.current.notify(SUBJECT_SELECTION_COPY.busy); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.busy }; }
     closeReview();
@@ -92,9 +93,10 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
       if (abort.signal.aborted || !mounted.current) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
       if (useEditorStore.getState().document !== document) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.stale };
       return await service.select(target, combineMode, abort.signal, reviewDetachedParts ? pending => {
+        reviewActionLabel.current = next?.label;
         pendingReview.current = pending;
         choose('all');
-      } : undefined);
+      } : undefined, next?.accept);
     } catch { ports.current.notify(SUBJECT_SELECTION_COPY.unavailable); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.unavailable }; }
     finally { endBusy(); if (active.current === abort) active.current = null; controller.current?.resume(); }
   }, [beginBusy, choose, closeReview, load]);

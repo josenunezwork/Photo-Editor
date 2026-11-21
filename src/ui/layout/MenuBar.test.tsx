@@ -946,6 +946,17 @@ describe('menu information architecture', () => {
     expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
   });
 
+  it('offers replacement directly beside subject and background selection', () => {
+    renderMenusWithDocument();
+    const items = capturedMenu('Select');
+    const index = items.findIndex(item => item.commandId === 'editor.select.background');
+    expect(items[index + 1]).toMatchObject({
+      commandId: 'editor.select.replace-background',
+      disabled: false,
+      onSelect: expect.any(Function),
+    });
+  });
+
   it('folds Image into 23 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
     renderMenusWithDocument();
 
