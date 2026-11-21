@@ -504,6 +504,48 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     controller.dispose();
   });
 
+  it.each([49_999, 100_000])('uses the serial image path and its allowance after the batch (%i micros)', async maxImageCostMicros => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const pixels = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [90, 110, 140, 255]);
+    const calls: string[] = [];
+    let plannerTurns = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus()),
+      propose: vi.fn(async req => {
+        if (req.role === 'planner') {
+          plannerTurns += 1;
+          if (plannerTurns === 1) return generalImageTestTurn(req, twoPlans());
+          if (plannerTurns === 2) return generalImageTestTurn(req, { kind: 'image-edit', prompt: 'Refine the glass.', sourceAssetId: 'source', maskAssetId: 'mask', explanation: 'Follow up.' });
+          return generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'No allowance left.', unmet: [] });
+        }
+        if (req.batchReview) {
+          calls.push('batch-review');
+          return generalImageTestTurn(req, {
+            kind: 'batch-critique', ranking: ['A', 'B'], winnerLabel: 'A', summary: 'Both could use more work.',
+            candidates: (['A', 'B'] as const).map(label => ({ label, verdict: 'revise', summary: 'Refine glass.', issues: [], metRequirementIds: [], unmetRequirementIds: ['req-1'], findings: [] })),
+          });
+        }
+        return generalImageTestTurn(req, { kind: 'critique', verdict: 'accept', summary: 'Refined the glass.', issues: [] });
+      }),
+      experiment: vi.fn(),
+      experimentBatch: vi.fn(async () => {
+        calls.push('batch');
+        return { outcomes: [pixels, pixels].map(candidate => ({ kind: 'candidate', pixels: candidate, report: { summary: 'Draft.', measurements: {} } })) };
+      }),
+      imageEdit: vi.fn(async () => {
+        calls.push('image-edit');
+        return { pixels: makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [160, 80, 95, 255]), summary: 'Refined.', measurements: {}, chargedMicros: 12_000, costStatus: 'actual' };
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = makeController(worker, makeCanvas(source, mask));
+    await controller.start(makeTaskInput('Make what you see through the locker glass look real.', source, mask, { maxImageCostMicros }));
+    expect(calls).toEqual(maxImageCostMicros >= 50_000 ? ['batch', 'batch-review', 'image-edit'] : ['batch', 'batch-review']);
+    expect(controller.getSnapshot().imageCostMicros).toBe(maxImageCostMicros >= 50_000 ? 12_000 : 0);
+    controller.dispose();
+  });
+
   it('caps batch critic 100%/200% zoom crops to at most the top 2 candidates', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
     const mask = makeLeftHalfMask(8, 8);
