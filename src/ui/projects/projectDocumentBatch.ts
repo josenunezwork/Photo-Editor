@@ -1,4 +1,5 @@
 import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
+import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -33,8 +34,10 @@ export function captureProjectDocumentTargets(documents: readonly LibraryDocumen
 }
 
 export function projectDocumentFailureMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : COPY.mutationFailed;
-  return message.slice(0, 1024) || COPY.mutationFailed;
+  if (typeof error === 'string' && Object.values(PROJECT_EXPORT_DELIVERY_COPY).some(message => message === error)) {
+    return error;
+  }
+  return COPY.mutationFailed;
 }
 
 /** Membership checks are best effort; the native transaction owns final commit evidence. */

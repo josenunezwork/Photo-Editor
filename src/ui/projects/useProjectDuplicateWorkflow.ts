@@ -71,9 +71,8 @@ export function useProjectDuplicateWorkflow() {
       const next: ProjectDuplicateView = copy ? { source: request.view.source, phase: 'created',
         copy: { id: copy.id, name: copy.name, count: copy.documents.length } } : { source: request.view.source, phase: 'unavailable' };
       publish(request, next);
-    } catch (error) {
-      publish(request, { source: request.view.source, phase: 'unconfirmed',
-        ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) });
+    } catch {
+      publish(request, { source: request.view.source, phase: 'unconfirmed' });
     } finally {
       request.pending = false;
       if (owner.current === request) {

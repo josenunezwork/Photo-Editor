@@ -517,7 +517,7 @@ describe('Project Detail confirmation recovery', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Portrait from project' }));
     const confirm = await screen.findByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
     await user.click(confirm);
-    expect((await screen.findByRole('alert')).textContent).toContain('Removal write failed.');
+    expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.removeDocumentFailed);
     expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle }).textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Portrait', 'Portrait project'));
     expect(remove).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1');
 
@@ -588,7 +588,8 @@ describe('Project Detail confirmation recovery', () => {
     expect(screen.getByRole('alertdialog', { name: 'Restore Version' }).textContent).toContain(body);
 
     await user.click(screen.getByRole('button', { name: 'Restore Version' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Restore write failed.');
+    expect((await screen.findByRole('alert')).textContent).toContain(PROJECT_DETAIL_COPY.restoreVersionUnconfirmed);
+    expect(screen.getByRole('alert').textContent).not.toContain('Restore write failed.');
     expect(restore).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1', 'version-1', expect.objectContaining({
       expectedProjectCreatedAt: original.createdAt, expectedVersionTileDocumentId: original.documents[0].versions![0].tileDocumentId,
     }), expect.any(Function));
