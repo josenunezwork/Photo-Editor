@@ -9,6 +9,7 @@ import {
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
+import type { SubjectRecolorOperation, SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type {
   AskSetTileAnalyzeInput,
@@ -62,6 +63,15 @@ export interface AskPrepSetTileAnalyzeRequest {
   readonly payload: AskSetTileAnalyzeInput;
 }
 
+export interface AskPrepRecolorRequest {
+  readonly id: number;
+  readonly kind: 'prepare-recolor';
+  readonly recolor: SubjectRecolorRequest;
+  readonly sample: Readonly<{ width: number; height: number; data: Uint8Array }>;
+  readonly subject: Uint8Array;
+  readonly marked: boolean;
+}
+
 export interface AskPrepSetTileRenderRequest {
   readonly id: number;
   readonly kind: 'set-tile-render';
@@ -73,6 +83,7 @@ export type AskPreparationWorkerRequest =
   | AskPrepSha256Request
   | AskPrepExpandMaskRequest
   | AskPrepDigestMaskRequest
+  | AskPrepRecolorRequest
   | AskPrepSetTileAnalyzeRequest
   | AskPrepSetTileRenderRequest;
 
@@ -120,6 +131,20 @@ export interface AskPrepSetTileAnalyzeResponse {
   readonly result: AskSetTileAnalyzeOutput;
 }
 
+export interface AskPrepRecolorResult {
+  readonly operation: SubjectRecolorOperation;
+  readonly alpha8: Uint8Array;
+  readonly digest: string;
+  readonly flippedFloatMask: Float32Array;
+}
+
+export interface AskPrepRecolorResponse {
+  readonly id: number;
+  readonly ok: true;
+  readonly kind: 'prepare-recolor';
+  readonly result: AskPrepRecolorResult | null;
+}
+
 export interface AskPrepSetTileRenderResponse {
   readonly id: number;
   readonly ok: true;
@@ -138,6 +163,7 @@ export type AskPreparationWorkerResponse =
   | AskPrepSha256Response
   | AskPrepExpandMaskResponse
   | AskPrepDigestMaskResponse
+  | AskPrepRecolorResponse
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
   | AskPrepErrorResponse;
@@ -279,6 +305,24 @@ export async function executeAskPreparationRequest(
   request: AskPreparationWorkerRequest,
 ): Promise<{ readonly response: AskPreparationWorkerResponse; readonly transfer: Transferable[] }> {
   try {
+    if (request.kind === 'prepare-recolor') {
+      const { prepareSubjectRecolor } = await import('@/lib/automation/agent/creativePartner/regions/subjectRecolor');
+      const { sample, subject, recolor, marked } = request;
+      const prepared = prepareSubjectRecolor(recolor, sample, subject, new AbortController().signal, marked);
+      if (!prepared || !checkAlpha8Support(prepared.alpha8)) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const { alpha8 } = prepared;
+      const digest = reviewedSelectionAlpha8DigestV1(sample.width, sample.height, alpha8);
+      if (digest === null) {
+        return { response: { id: request.id, ok: true, kind: request.kind, result: null }, transfer: [] };
+      }
+      const flippedFloatMask = buildFlippedFloatMaskFromAlpha8(alpha8, sample.width, sample.height);
+      const transfer: Transferable[] = [flippedFloatMask.buffer];
+      if (alpha8.buffer instanceof ArrayBuffer) transfer.push(alpha8.buffer);
+      return { response: { id: request.id, ok: true, kind: request.kind, result: { ...prepared, digest, flippedFloatMask } }, transfer };
+    }
+
     if (request.kind === 'photo-statistics') {
       const dimensions = { width: request.width, height: request.height };
       const whole = analysePhotoStatistics(request.rgba, undefined, dimensions);

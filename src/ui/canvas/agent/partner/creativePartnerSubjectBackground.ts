@@ -63,7 +63,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     }
     return mask;
   }
-  async function resolvePrepared(target: SubjectBackgroundTarget, signal: AbortSignal): Promise<ResolvedSubjectBackgroundMask | null> {
+  async function resolvePrepared(target: SubjectBackgroundTarget, signal: AbortSignal, buildFlippedFloatMask = true): Promise<ResolvedSubjectBackgroundMask | null> {
     failure = null;
     if (disposed || !ports.isLocal() || signal.aborted || !admitted()) return null;
     const source = ports.read();
@@ -95,7 +95,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
         width: source.width,
         height: source.height,
         complement: target === 'background',
-        buildFlippedFloatMask: true,
+        buildFlippedFloatMask,
         signal,
       });
       if (disposed || signal.aborted || !ports.isLocal()) return null;

@@ -9,7 +9,7 @@ import {
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { prepareSubjectRecolor, type SubjectRecolorOperation } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import type { SubjectRecolorOperation } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
@@ -76,6 +76,7 @@ import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHo
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
 import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 import { askStarterModelKey, askStarterPhotoContentKey, renderAskQuickVersionV1, renderAskStarterThumbnailsBatchV1 } from './askStarterThumbnails';
+import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { isAskInputPending, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { CreativePartnerAuditionV1, CreativePartnerBeforeImageV1, CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1,
@@ -882,7 +883,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             ? (target.target === 'background' ? regionComplementMaskV1(markedSubject) : markedSubject)
             : null;
           if (target.recolor) {
-            const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal))?.alpha8;
+            const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
             if (!subject) return preparation.isSubjectLowConfidence() ? faceNeedsAreaInterpretation() : refused('unsupported');
             const env = bound;
@@ -897,13 +898,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (sample?.width !== width || sample.height !== height) return refused('proof-unavailable');
-            const prepared = prepareSubjectRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
+            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null);
+            if (signal.aborted) return refused('cancelled');
+            if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (!prepared) return refused('unsupported');
-            const digest = reviewedSelectionAlpha8DigestV1(width, height, prepared.alpha8);
-            let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === digest);
+            let region = request.graph.regions.find(candidate => candidate.provenance === 'local-match' && candidate.maskDigest === prepared.digest);
             if (!region) {
               const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt,
-                target: 'subject', alpha8: prepared.alpha8 }, signal);
+                target: 'subject', alpha8: prepared.alpha8, precomputed: {
+                  digest: prepared.digest, flippedFloatMask: prepared.flippedFloatMask, ownedAlpha8: true,
+                } }, signal);
               if (admitted.code !== 'accepted') return admitted;
               region = admitted.region;
             }
