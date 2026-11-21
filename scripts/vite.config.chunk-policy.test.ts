@@ -171,6 +171,13 @@ it.each([false, true])('emits engine probe worker imports only for agentic build
   if (agentic) expect(code).toContain('import("./generalImageConnectionProbe")');
 });
 
+it('keeps the Ask connection UI with the workspace and the engine host behind its own import', () => {
+  const directory = '/src/ui/automation/agentRun/generalImage/';
+  expect(manualChunkForPinnedSource(directory + 'GeneralImageConnectionStatus.tsx', 'agentic')).toBe('agent-run');
+  expect(manualChunkForPinnedSource('/src/lib/automation/generalImage/money.ts', 'agentic')).toBe('agent-run');
+  expect(manualChunkForPinnedSource(directory + 'GeneralImageTaskHost.tsx', 'agentic')).toBe('agent-image-task');
+});
+
 /**
  * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
  * precache manifest builder. Enumeration is belt-and-braces — a directory the
@@ -1153,10 +1160,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/GeneralImageAssignmentLedger.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx': ['agent-image-task', 'agent-run'],
+  'src/lib/automation/generalImage/candidateOptions.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/money.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/upscale.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/GeneralImageCandidateOptions.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticCandidateObservation.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageDiagnosticObservation.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageFailedOptions.tsx': ['agent-image-task', 'agent-run'],
@@ -1235,22 +1245,22 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageActionCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageAreaPreview.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageAsset.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionIndividualCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionLearningCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCollectionRevisionCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCompareCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageDiagnosticCandidateCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDiagnosticCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
@@ -1259,7 +1269,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageMethodLocalizationCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodsCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodsSelection.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageOriginalReferenceIntake.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts': ['agent-image-task', 'agent-run'],
@@ -1270,8 +1280,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts': ['agent-image-task', 'agent-run'],
@@ -1281,7 +1291,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],

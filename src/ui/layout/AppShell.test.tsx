@@ -1778,6 +1778,11 @@ describe('AppShell editor-chrome Suspense seats', () => {
     );
     expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
   });
+
+  it('warms editor chrome on editor entry intent without scheduling it at Hub mount', () => {
+    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorChromeSurfaces)');
+    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorChromeSurfaces\b/);
+  });
 });
 
 it('keeps a closed Ask mounted with its words while returning the row to the dock', async () => {

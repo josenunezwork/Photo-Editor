@@ -131,13 +131,9 @@ const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 }), 'Automation', 'inline');
 
-// IMP13 Lane B — the editor chrome renders only when the editor is active
-// (`!hubOpen`), so the hub's cold boot should not parse it. All five lazy
-// components resolve from the same `EditorChrome` barrel, so Rollup emits one
-// chunk for the whole group (including the panel graph behind `PanelDock`).
-// `prefetchEditorChrome` warms that chunk once the hub is idle: the boundary
-// exists to move parse/execute off the boot path, not to make the editor lazy
-// in the user-visible sense.
+// All five lazy seats share the EditorChrome barrel. Hub actions that open the
+// editor can start that import while preparing the document, leaving Hub-only
+// visits free of the chrome's fetch and evaluation.
 //
 // Offline cost depends on the build. The offline/static build registers the
 // service worker, which precaches every chunk at install, so the boundary is
@@ -176,13 +172,6 @@ const warmEditorChromeSurfaces = (): void => {
     StatusBar.preload(),
     PanelDock.preload(),
   ]);
-};
-const prefetchEditorChrome = (): void => {
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(warmEditorChromeSurfaces, { timeout: 250 });
-  } else {
-    window.setTimeout(warmEditorChromeSurfaces, 120);
-  }
 };
 
 // The dedicated Agent workspace. It replaces the right column while it is open
@@ -841,13 +830,7 @@ export function AppShell() {
     return true;
   }, [retireAutomationShow]);
 
-  // Warm the editor-chrome chunk as soon as boot settles so leaving the hub
-  // never waits on a fetch/parse. Suspense would fetch it on demand anyway;
-  // this only moves the work into idle time.
-  useEffect(() => {
-    prefetchEditorChrome();
-    return registerEditorEntryWarmup(warmEditorChromeSurfaces);
-  }, []);
+  useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
 
   // UX10 F2 — the engine's printed `#engine=` link lands in Ask, as the Start screen's Open Ask does.
   useEffect(() => {
