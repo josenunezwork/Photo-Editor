@@ -9,6 +9,8 @@
  */
 import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
+import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -209,13 +211,16 @@ export function formatNeedCheckCsv(
     for (const row of group.rows) {
       const photo = photos.get(row.documentRefId);
       const filename = photo?.originalHandle?.name
-        ?? (photo?.source.kind === 'handle' ? photo.source.handle.name : photo?.title)
+        ?? (photo?.source.kind === 'handle' ? photo.source.handle.name : undefined)
+        ?? photo?.importedSnapshot?.sourceFilename
+        ?? photo?.title
         ?? row.documentRefId;
       const size = row.failure?.sourceSize ?? photo;
       const reason = needCheckReason(row, group.kind, terminal);
       lines.push([
         filename, reason, size && size.width > 0 ? String(size.width) : '',
-        size && size.height > 0 ? String(size.height) : '', group.fix,
+        size && size.height > 0 ? String(size.height) : '',
+        terminal && canRetryNeedCheckCutout(row) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
       ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
     }
   }
@@ -275,6 +280,13 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'implausible-subject-size',
   'admitted-matte-required',
 ]);
+
+export function canRetryNeedCheckCutout(row: ProjectMethodResultRow): boolean {
+  const failure = row.failure;
+  return row.state === 'needs-check' && !row.missing && !row.peerBusy && failure !== undefined
+    && !failure.failedCapability && !failure.capabilityVerdicts?.some(verdict => !verdict.pass)
+    && isMethodPointCutoutFailure(failure.failures);
+}
 
 const NO_PRODUCT_TOKENS = new Set([
   'no-subject',

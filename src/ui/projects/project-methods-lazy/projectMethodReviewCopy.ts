@@ -12,4 +12,13 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   checkPosition: (position: number, count: number) => `${position} of ${count}`,
   downloadCheckList: 'Download check list (.csv)',
   downloadGroupCheckList: (group: string) => `Download check list (.csv) for ${group}`,
+  pointCutout: 'Click product to retry cutout',
+  closePointCutout: 'Close cutout retry',
+  pointCutoutPicker: (photo: string) => `Choose a point on the product in ${photo}`,
+  pointCutoutHelp: 'Click the product, or move the marker with the arrow keys and press Enter.',
+  pointCutoutLoading: 'Opening the original…',
+  pointCutoutUnavailable: 'The original used for this run is unavailable.',
+  pointCutoutWorking: 'Checking the cutout…',
+  pointCutoutHeld: 'This cutout still needs a check. Try another point on the product.',
+  pointCutoutReady: 'Cutout ready to keep.',
 } as const;

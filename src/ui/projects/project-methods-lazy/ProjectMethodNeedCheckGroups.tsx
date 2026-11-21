@@ -7,7 +7,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -34,10 +34,13 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
+  preparePointCutoutInReview,
   scanMarginTextGroupMarks,
+  type PreparedPointCutoutReview,
+  type ProductCutoutPoint,
   type ScannedMarginTextMarks,
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -82,6 +85,114 @@ function OriginalThumbnail({ photo, title }: {
       )}
     </span>
   );
+}
+
+const CENTER_POINT: ProductCutoutPoint = { x: 0.5, y: 0.5 };
+const POINT_STEP = 0.05;
+const clampPoint = (n: number) => Math.max(0, Math.min(1, n));
+
+function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox, busy }: {
+  readonly title: string;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly documentRefId: string;
+  readonly project: LibraryProject;
+  readonly readSource: ProjectMethodSourceReader;
+  readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly busy: boolean;
+}) {
+  const helpId = useId();
+  const [point, setPoint] = useState(CENTER_POINT);
+  const [state, setState] = useState<'loading' | 'unavailable' | 'pick' | 'checking' | 'held' | 'ready'>('loading');
+  const [preview, setPreview] = useState<RgbaPixels | null>(null);
+  const review = useRef<PreparedPointCutoutReview['retry'] | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const retryRunning = useRef(false);
+  useEffect(() => {
+    const active = new AbortController();
+    controller.current = active;
+    setPreview(null);
+    setState('loading');
+    void preparePointCutoutInReview({
+      jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox,
+      database: automationJobsDatabase, signal: active.signal,
+    }).then(prepared => {
+      if (active.signal.aborted) return;
+      if (prepared) {
+        setPreview(downscaleRgba(prepared.source, DRAFT_PREVIEW_EDGE));
+        review.current = prepared.retry;
+        setState('pick');
+      } else {
+        setState('unavailable');
+      }
+    }).catch(() => {
+      if (!active.signal.aborted) setState('unavailable');
+    });
+    return () => {
+      active.abort();
+      review.current = null;
+      retryRunning.current = false;
+    };
+  }, [documentRefId, jobId, openCapabilitySandbox, ordinal, project, readSource]);
+
+  const canPick = !busy && (state === 'pick' || state === 'held');
+  const retry = async (nextPoint: ProductCutoutPoint) => {
+    const active = controller.current;
+    if (!canPick || !active || !review.current || retryRunning.current) return;
+    retryRunning.current = true;
+    setPoint(nextPoint);
+    setState('checking');
+    try {
+      const ready = await review.current(nextPoint, active.signal);
+      if (!active.signal.aborted) setState(ready ? 'ready' : 'held');
+    } catch {
+      if (!active.signal.aborted) setState('held');
+    } finally {
+      if (!active.signal.aborted) retryRunning.current = false;
+    }
+  };
+
+  return <>
+    <div className={FRAME}>
+      {preview ? (
+        <button aria-describedby={helpId} aria-disabled={!canPick} aria-label={REVIEW_COPY.pointCutoutPicker(title)}
+          className={`focus-ring group/point relative flex max-h-full max-w-full items-center justify-center ${canPick ? 'cursor-crosshair' : 'cursor-default'}`}
+          onClick={event => {
+            if (event.detail === 0) {
+              void retry(point);
+              return;
+            }
+            const image = event.currentTarget.querySelector('canvas')?.getBoundingClientRect();
+            if (!image || !image.width || !image.height || event.clientX < image.left || event.clientX > image.right
+              || event.clientY < image.top || event.clientY > image.bottom) return;
+            void retry({ x: (event.clientX - image.left) / image.width, y: (event.clientY - image.top) / image.height });
+          }}
+          onKeyDown={event => {
+            if (!canPick || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const dx = event.key === 'ArrowLeft' ? -POINT_STEP : event.key === 'ArrowRight' ? POINT_STEP : 0;
+            const dy = event.key === 'ArrowUp' ? -POINT_STEP : event.key === 'ArrowDown' ? POINT_STEP : 0;
+            if (!dx && !dy) return;
+            event.preventDefault();
+            setPoint(current => ({ x: clampPoint(current.x + dx), y: clampPoint(current.y + dy) }));
+          }}
+          type="button"
+        >
+          <span className="relative flex max-h-full max-w-full">
+            <RgbaView className="max-h-[6.875rem] max-w-full" label={title} pixels={preview} />
+            <span aria-hidden="true" className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black opacity-0 group-focus-visible/point:opacity-100"
+              style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} />
+          </span>
+        </button>
+      ) : <span className="px-2 text-center text-[11px] text-secondary" role="status">
+        {state === 'loading' ? REVIEW_COPY.pointCutoutLoading : REVIEW_COPY.pointCutoutUnavailable}
+      </span>}
+    </div>
+    {preview ? <p className="text-[11px] text-secondary" id={helpId} role="status">
+      {state === 'checking' ? REVIEW_COPY.pointCutoutWorking
+        : state === 'held' ? REVIEW_COPY.pointCutoutHeld
+          : state === 'ready' ? REVIEW_COPY.pointCutoutReady : REVIEW_COPY.pointCutoutHelp}
+    </p> : null}
+  </>;
 }
 
 export interface ProjectMethodNeedCheckGroupsProps {
@@ -170,6 +281,8 @@ export function ProjectMethodNeedCheckGroups({
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
   const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
+  const [pointCutoutOrdinal, setPointCutoutOrdinal] = useState<number | null>(null);
+  const previousCheckIndex = useRef(-1);
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
   const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
@@ -207,7 +320,7 @@ export function ProjectMethodNeedCheckGroups({
   );
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
   const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
-  const focusCheck = (index: number) => {
+  const focusCheck = useCallback((index: number) => {
     const row = orderedChecks[index];
     if (!row) return;
     const card = document.getElementById(`${groupId}-photo-${row.ordinal}`);
@@ -216,7 +329,17 @@ export function ProjectMethodNeedCheckGroups({
     if (details) details.open = true;
     card.focus({ preventScroll: true });
     card.scrollIntoView?.({ block: 'nearest' });
-  };
+  }, [groupId, orderedChecks]);
+  useLayoutEffect(() => {
+    if (activeIndex < 0 && activeOrdinal === pointCutoutOrdinal && pointCutoutOrdinal !== null
+      && previousCheckIndex.current >= 0) {
+      setPointCutoutOrdinal(null);
+      if (document.activeElement === document.body) {
+        focusCheck(Math.min(previousCheckIndex.current, orderedChecks.length - 1));
+      }
+    }
+    previousCheckIndex.current = activeIndex;
+  }, [activeIndex, activeOrdinal, focusCheck, orderedChecks.length, pointCutoutOrdinal]);
   const stepCheck = (direction: -1 | 1) => {
     focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
   };
@@ -465,6 +588,9 @@ export function ProjectMethodNeedCheckGroups({
     const title = ref?.title ?? row.documentRefId;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
+    const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
+      && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
+    const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
     const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
@@ -517,10 +643,22 @@ export function ProjectMethodNeedCheckGroups({
             </div>
           ) : (
             <figcaption className="text-[11px] text-secondary">
-              {draft ? COPY.resultDraft : COPY.original}
+              {draft && !pointCutoutOpen ? COPY.resultDraft : COPY.original}
             </figcaption>
           )}
-          {activeView === 'mask' && inspectableMask ? (
+          {canPointCutout ? <button
+            aria-expanded={pointCutoutOpen}
+            className={`${BUTTON} justify-self-start`}
+            disabled={busy}
+            onClick={() => setPointCutoutOrdinal(pointCutoutOpen ? null : row.ordinal)}
+            type="button"
+          >
+            {pointCutoutOpen ? REVIEW_COPY.closePointCutout : REVIEW_COPY.pointCutout}
+          </button> : null}
+          {pointCutoutOpen ? (
+            <PointCutoutPicker title={title} jobId={jobId} ordinal={row.ordinal} documentRefId={row.documentRefId}
+              project={project} readSource={readDraftSource} openCapabilitySandbox={openCapabilitySandbox} busy={busy} />
+          ) : activeView === 'mask' && inspectableMask ? (
             <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
               {maskEntry?.status === 'ready' ? (
                 <RgbaView

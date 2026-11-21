@@ -3,11 +3,13 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
+import * as fileExport from '@/lib/export/encode';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
+import * as reviewResolve from './projectMethodReviewResolve';
 import {
   PROJECT_METHODS_COPY as COPY,
   PROJECT_METHOD_NEED_CHECK_GROUPS,
@@ -52,6 +54,55 @@ function row(ordinal: number, documentRefId: string, extra: Partial<ProjectMetho
 }
 
 describe('ProjectMethodNeedCheckGroups', () => {
+  it('opens an inline source picker only for cutout holds and passes the clicked image point to retry', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 10, y: 20, left: 10, top: 20, right: 110, bottom: 100, width: 100, height: 80, toJSON: vi.fn(),
+    });
+    const retry = vi.fn().mockResolvedValue(false);
+    const prepare = vi.spyOn(reviewResolve, 'preparePointCutoutInReview').mockResolvedValue({
+      source: { width: 100, height: 80, rgba: new Uint8Array(100 * 80 * 4) }, retry,
+    });
+    const project = makeProject(['a', 'b']);
+    const before = structuredClone(project);
+    const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Review cutouts', request: 'Center the product' });
+    render(<ProjectMethodNeedCheckGroups jobId="job-1" project={project} lookDefinition={version.definition}
+      rows={[
+        row(0, 'a', { failure: { failures: ['more-than-one-product'] } }),
+        row(1, 'b', { failure: { failures: ['person-or-animal'] } }),
+      ]} busy={false} connected={false} terminal />);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.pointCutout }));
+    const picker = await screen.findByRole('button', { name: REVIEW_COPY.pointCutoutPicker('Photo a') });
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ ordinal: 0, documentRefId: 'a', project }));
+    fireEvent.click(picker, { clientX: 5, clientY: 80, detail: 1 });
+    expect(retry).not.toHaveBeenCalled();
+    fireEvent.click(picker, { clientX: 35, clientY: 80, detail: 1 });
+    expect(retry).toHaveBeenCalledExactlyOnceWith({ x: 0.25, y: 0.75 }, expect.any(AbortSignal));
+    await screen.findByText(REVIEW_COPY.pointCutoutHeld);
+    fireEvent.keyDown(picker, { key: 'ArrowRight' });
+    fireEvent.click(picker, { detail: 0 });
+    expect(retry).toHaveBeenLastCalledWith({ x: 0.3, y: 0.75 }, expect.any(AbortSignal));
+    await screen.findByText(REVIEW_COPY.pointCutoutHeld);
+    expect(project).toEqual(before);
+  });
+
+  it('downloads all held rows or just the chosen reason group as a local CSV', () => {
+    const download = vi.spyOn(fileExport, 'saveTextFile').mockImplementation(() => undefined);
+    render(<ProjectMethodNeedCheckGroups jobId="job-1" project={makeProject(['a', 'b'])}
+      rows={[
+        row(0, 'a', { reason: 'Unclear edges', failure: { failures: ['not-separated'] } }),
+        row(1, 'b', { reason: 'Too small', failure: { failures: ['source-enlargement-required'] } }),
+      ]} busy={false} connected={false} terminal />);
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.downloadCheckList }));
+    expect(download).toHaveBeenLastCalledWith('check-list.csv', expect.stringContaining('Photo a,Unclear edges,320,320'), 'text/csv;charset=utf-8');
+    expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
+    fireEvent.click(screen.getByRole('button', {
+      name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title),
+    }));
+    expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
+    expect(download.mock.lastCall?.[1]).not.toContain('Photo a');
+  });
+
   it('steps across reason groups, opens a collapsed group and leaves text entry alone', () => {
     const project = makeProject(['a', 'b', 'c']);
     const { container } = render(<ProjectMethodNeedCheckGroups
