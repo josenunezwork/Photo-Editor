@@ -9,10 +9,22 @@ import type { LocalMethodParameters } from '@/lib/automation/generalImage/method
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
 const usage = [
+  'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
   'Apply a saved .look.json locally to PNG, JPEG and WebP files in nested folders. No photos are uploaded.',
+  '',
+  'Create options',
+  '  --margin FRACTION      Margin on each side of the limiting axis (0.05–0.45, default 0.075).',
+  '  --background #RRGGBB  Background colour (default #ffffff).',
+  '  --shadow keep|remove  Contact shadow policy (default keep).',
+  '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
+  '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
+  '  --remove-logo         Remove learned marks without adding a replacement.',
+  '  --logo-corner CORNER  top-left, top-right, bottom-left or bottom-right (default bottom-right).',
+  '  --logo-width FRACTION Replacement width relative to canvas width (0.05–0.35).',
+  '  --logo-inset FRACTION Distance from both edges (0–0.15, default 0.02).',
   '',
   'Run options',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
@@ -101,6 +113,29 @@ async function main() {
     console.log(usage);
     return;
   }
+  if (subcommand === 'create') {
+    const flags = parseFlags(args, [
+      '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
+      '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset',
+    ], ['--remove-logo']);
+    const { createMethodFile } = await import('./catalogue/methodCreate');
+    const result = await createMethodFile({
+      file: requiredFlag(flags, '--file'),
+      name: requiredFlag(flags, '--name'),
+      size: requiredFlag(flags, '--size'),
+      margin: flags.get('--margin'),
+      background: flags.get('--background'),
+      shadow: flags.get('--shadow'),
+      maxEnlargement: flags.get('--max-enlargement'),
+      replacement: flags.get('--replace-logo'),
+      removeLogo: flags.has('--remove-logo'),
+      logoCorner: flags.get('--logo-corner'),
+      logoWidth: flags.get('--logo-width'),
+      logoInset: flags.get('--logo-inset'),
+    });
+    console.log(JSON.stringify({ type: 'created-look', ...result }));
+    return;
+  }
   if (subcommand === 'proof-sheet') {
     const flags = parseFlags(args, ['--method', '--in', '--out', '--file', '--photos', '--pairs-per-page']);
     const pairs = flags.has('--pairs-per-page') ? Number(flags.get('--pairs-per-page')) : 12;
@@ -119,8 +154,7 @@ async function main() {
     console.log(JSON.stringify({ type: 'proof-sheet', ...summary }));
     return;
   }
-
-  if (subcommand !== 'run') throw usageError('Choose run or proof-sheet.');
+  if (subcommand !== 'run') throw usageError('Choose create, run or proof-sheet.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
     '--proof-sheet', '--image-cost-micros',

@@ -16,6 +16,7 @@ import { openCatalogueSubjectSupport, reportMethodExecutionError } from './local
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { readRegularMethodFile as readOriginal } from './methodFileIO';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
@@ -43,17 +44,6 @@ export interface MethodRunRow {
 
 export function assertMethodDestination(input: string, destination: string) {
   if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) throw new Error('Input and output must be separate.');
-}
-async function readOriginal(path: string, maximumBytes: number): Promise<Uint8Array> {
-  // Inspect the open descriptor without blocking on a named pipe in the input folder.
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > maximumBytes) throw new Error('Source must be a regular file within the method byte limit.');
-    const bytes = await file.readFile();
-    if (bytes.byteLength > maximumBytes) throw new Error('Source exceeds the method byte limit.');
-    return bytes;
-  } finally { await file.close(); }
 }
 export async function verifyMethodOriginal(path: string, digest: string, maximumBytes: number) {
   if (hash(await readOriginal(path, maximumBytes)) !== digest) throw new Error('original-changed-during-run');

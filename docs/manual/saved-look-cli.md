@@ -2,7 +2,21 @@
 
 Run these commands from the GIMPshop Web checkout with its npm dependencies installed.
 Use **Make These Consistent → Saved Looks → More → Save Look to a File…** to get a
-`.look.json` from the current editor. Use a folder containing only the source photos.
+`.look.json` from the current editor. To create an on-device look directly from the
+command line, choose a new look file and pass the settings you want to use.
+
+```sh
+npm --silent run method -- create --file /shop/studio.look.json --name "Shop studio" \
+  --size 1000x1000 --background "#ffffff" --margin 0.12 --shadow remove \
+  --replace-logo /shop/new-mark.png --logo-corner bottom-right --logo-width 0.16
+```
+
+Supply a still 8-bit sRGB PNG for the new mark. The run learns old marks from the
+source photos. Inspect the output before using it in a catalogue. The margin is
+the space on each side of the product's limiting axis. The look may move the
+product farther from a reserved logo corner to keep the two apart.
+
+Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
 and put the redirected logs beside it.
 
