@@ -47,8 +47,7 @@ const card = (title: string) => within(screen.getByRole('heading', { name: title
 
 async function openUndoAll(footer: ReturnType<typeof renderReview>, count: number) {
   const user = userEvent.setup();
-  await user.click(await footer.findByRole('button', { name: COPY.reviewMore }));
-  await user.click(await screen.findByRole('menuitem', { name: COPY.undoAllKept(count) }));
+  await user.click(await footer.findByRole('button', { name: COPY.undoAllKept(count) }));
   const dialog = await screen.findByRole('alertdialog', { name: COPY.undoAllTitle });
   return { user, dialog: within(dialog) };
 }
@@ -84,8 +83,7 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   for (const id of KEPT) expect(card(`Photo ${id}`).getByText(COPY.undone)).toBeTruthy();
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
-  // Nothing is left to put back, so the menu has nothing to offer.
-  expect(footer.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
+  expect(footer.queryByRole('button', { name: /^Undo All Kept/ })).toBeNull();
   // Keep All never includes undone results, so Keep All Ready (0) is hidden and Done becomes primary; each card keeps its own Keep.
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
   expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
@@ -149,6 +147,6 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
     for (const id of ['b', 'c', 'd']) expect(card(`Photo ${id}`).getByText(COPY.kept)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: COPY.undoAllShowThose }));
     expect(screen.queryByRole('heading', { name: 'Photo a' })).toBeNull();
-    expect(footer.getByRole('button', { name: COPY.reviewMore })).toBeTruthy();
+    expect(footer.getByRole('button', { name: COPY.undoAllKept(3) })).toBeTruthy();
   });
 }
