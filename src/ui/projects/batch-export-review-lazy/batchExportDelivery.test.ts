@@ -340,7 +340,7 @@ it('keeps an individual download receipt when the optional CSV fails', async () 
   const current = () => true;
   try {
     const result = await runConfiguredBatchExport({
-      project: { id: 'shop', name: 'Shop', createdAt: 1, documents: [ref!] },
+      project: { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [ref!] },
       scope: 'Single',
       refs: [ref!],
       names: [{ id: ref!.id, title: ref!.title, fileName: photo.name }],
