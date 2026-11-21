@@ -878,6 +878,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     originalMask[(4 * 8) * 4 + 3] = 63;
     const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, ...encodeGeneralImagePixels(8, 8, originalMask)! };
     const targetAlpha = new Uint8Array(8 * 8).map((_, index) => index % 8 < 4 ? 255 : 0);
+    const adjacentAlpha = targetAlpha.map(alpha => 255 - alpha);
     const personAlpha = new Uint8Array(8 * 8);
     const animalAlpha = new Uint8Array(8 * 8);
     personAlpha[0] = 255;
@@ -902,10 +903,10 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
         checkpointSha256: SAM31_CHECKPOINT_SHA256,
         backend: 'mps' as const,
         mode: req.mode,
-        masks: req.mode === 'text' && ['person', 'animal', 'backdrop'].includes(req.text)
-          ? [{ alpha8Base64: Buffer.from(req.text === 'person' ? personAlpha : req.text === 'animal' ? animalAlpha : targetAlpha).toString('base64'), score: 0.96, scoreKind: 'detector-confidence' as const }]
+        masks: req.mode === 'text' && ['person', 'animal', 'backdrop', 'adjacent'].includes(req.text)
+          ? [{ alpha8Base64: Buffer.from(req.text === 'person' ? personAlpha : req.text === 'animal' ? animalAlpha : req.text === 'adjacent' ? adjacentAlpha : targetAlpha).toString('base64'), score: 0.96, scoreKind: 'detector-confidence' as const }]
           : [],
-        detectedCount: req.mode === 'text' && ['person', 'animal', 'backdrop'].includes(req.text) ? 1 : 0,
+        detectedCount: req.mode === 'text' && ['person', 'animal', 'backdrop', 'adjacent'].includes(req.text) ? 1 : 0,
         hasMore: false,
         elapsedMs: { encode: 1, decode: 1 },
       })),
@@ -914,7 +915,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
 
     const runner = {
       available: vi.fn(async () => true),
-      experiment: vi.fn(async () => ({
+      experiment: vi.fn(async (_request: GeneralImageExperimentRequest) => ({
         kind: 'candidate' as const,
         pixels: makePixels(8, 8, [220, 30, 30, 255]),
         report: { summary: 'Painted whole frame.', measurements: {} },
@@ -984,7 +985,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     });
     expect((await seedTurn('task-batch-people')).status).toBe(200);
 
-    const batchRequest = (taskId: string, assets: readonly GeneralImageExperimentRequest['assets'][number][], targetRegionId?: string) => ({
+    const batchRequest = (taskId: string, assets: readonly GeneralImageExperimentRequest['assets'][number][], targetRegionId?: string, auxiliaryRegionId?: string) => ({
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
       intentEpoch: 0,
@@ -995,6 +996,7 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
         program,
         assets,
         ...(targetRegionId === undefined ? {} : { targetRegionId }),
+        ...(auxiliaryRegionId === undefined ? {} : { maskRegionIds: [auxiliaryRegionId] }),
       })),
     });
     const task = 'task-batch-people';
@@ -1002,14 +1004,22 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
     expect(runner.experiment).not.toHaveBeenCalled();
 
     let targetRegionId: string | undefined;
+    let auxiliaryRegionId: string | undefined;
     if (area === 'target-region') {
-      const region = await post('region', {
-        version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: 0, assets: [source],
-        operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'backdrop', exemplarBox: null } },
-      });
-      expect(region.status).toBe(200);
-      targetRegionId = (await region.json() as { regions: Array<{ id: string }> }).regions[0]?.id;
-      expect(targetRegionId).toBeTruthy();
+      const segment = async (text: string) => {
+        const region = await post('region', {
+          version: GENERAL_IMAGE_PROTOCOL, taskId: task, intentEpoch: 0, assets: [source],
+          operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text, exemplarBox: null } },
+        });
+        expect(region.status).toBe(200);
+        const id = (await region.json() as { regions: Array<{ id: string }> }).regions[0]?.id;
+        if (!id) throw new Error('Expected a registered region.');
+        return id;
+      };
+      targetRegionId = await segment('backdrop');
+      auxiliaryRegionId = await segment('adjacent');
+      expect((await post('experiment-batch', batchRequest(task, [source], undefined, auxiliaryRegionId))).status).toBe(409);
+      expect(runner.experiment).not.toHaveBeenCalled();
     } else {
       // An engine-size footprint cannot acquire whole-photo scope by subtracting a subject first.
       const wholeMask = { ...mask, ...makePixels(8, 8, [255, 255, 255, 255]) };
@@ -1019,13 +1029,18 @@ describe('worker /v1/experiment-batch parallel execution and per-branch pixel lo
       expect((await whole.json() as GeneralImageExperimentBatchResult).outcomes.map(outcome => outcome.kind)).toEqual(['refused', 'refused']);
       expect(runner.experiment).not.toHaveBeenCalled();
     }
-    const batchRes = await post('experiment-batch', batchRequest(task, area === 'task-mask' ? [source, mask] : [source], targetRegionId));
+    const request = batchRequest(task, area === 'task-mask' ? [source, mask] : [source], targetRegionId, auxiliaryRegionId);
+    const batchRes = await post('experiment-batch', packGeneralImageExperimentBatchRequest(request));
     expect(batchRes.status).toBe(200);
     const batchOut = await batchRes.json() as GeneralImageExperimentBatchResult;
     const exclusionMap = decodeBatchSubjectExclusions(batchOut.subjectExclusions!, 64)!;
     expect(exclusionMap[0]! & 1).toBe(1);
     expect(exclusionMap[7]! & 1).toBe(1);
     expect(batchOut.outcomes.map(outcome => outcome.kind)).toEqual(['candidate', 'candidate']);
+    if (auxiliaryRegionId) {
+      expect(runner.experiment.mock.calls.map(([branch]) => branch.assets.find(asset => asset.id === auxiliaryRegionId)?.role))
+        .toEqual(['reference', 'reference']);
+    }
     for (const outcome of batchOut.outcomes) {
       if (outcome.kind !== 'candidate') throw new Error('Expected candidate.');
       const bytes = decodeGeneralImagePixels(outcome.pixels)!;

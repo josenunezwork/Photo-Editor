@@ -27,6 +27,7 @@ import {
   batchRankingMatchesShortlist,
   parseGeneralImageBatchReviewContext,
   parseGeneralImageMultiPlanPlanningContext,
+  readGeneralImageMultiPlanProposal,
 } from '@/lib/automation/generalImage/multiPlanPolicy';
 import {
   GENERAL_IMAGE_MULTI_PLAN_LIMITS,
@@ -53,6 +54,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MAX_MASK_REGIONS, generalImageRegionChainCapacity, generalImageRegionChainProposalAllowed, parseGeneralImageProposal, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageVerifiedFacts } from '@/lib/automation/generalImage/types';
+import { isWholePhotoEngineRegionCoverage } from '@/lib/automation/generalImage/editScope';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Planner Guidance and Request Context      — Static planner guidance and the request-derived input contexts.
@@ -68,7 +70,8 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImag
 // ── 1. Planner Guidance and Request Context ──────────────────────────────────
 const IMAGE_VARIANTS_GUIDANCE = ' The optional imageVariants projection permits image-edit-variants only when maxVariantsNow is at least two. It is one optional batch of two or three meaningfully differentiated prompts over the exact ORIGINAL source and original task mask. Single image-edit remains available. Do not use CURRENT, REPAIR, references, methods, regions, intermediate artifacts, cohorts or collections. Every prompt must independently describe the full requested result and relevant preservation requirements; no arm may depend on another. All image calls, first expert reviews and one restricted selection call must fit existing task allowances before generation. Extra inspections or malformed reviews still use remaining capacity. A selector can express preference only among canonically accepted variants; it cannot establish acceptance or visual superiority. Capacity is advisory, never execution authority or a guarantee of improvement. Do not silently shrink a requested batch, retry an arm, create child tasks, choose a first arrival or claim unreviewed output succeeded.';
 
-const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan). You may run 2 to 3 distinct on-device Python experiments together. Each branch uses base source and needs the task mask or a targetRegionId on the original source. The previous candidate is a read-only reference when available. Use distinct helpers or strategies. Paid image edits, CURRENT, REPAIR, and complementary merges use ordinary single actions. After the local batch review, propose one ordinary action if more work is needed.';
+const MULTI_PLAN_GUIDANCE = ' Hard-task branching is active (multiPlan). For the first local edit with a usable footprint, prefer one multi-plan proposal comparing two genuinely different Python approaches. Use a third only when multiPlan.maxPlans allows it and the approach adds something distinct. Each plan needs a unique id and short strategy, base "source", a helpers list, and an action of kind "experiment". Use different helper sets and approaches across branches. Changing only parameters or the strategy name is a duplicate. Set targetRegionId to a listed targetRegionIds handle, or null when useTaskMask is true. The edit footprint is exposed as images["mask"]. Optional maskRegionIds are extra read-only source masks exposed under their listed ids, including when a branch has a targetRegionId. Use null when you need none. These extra masks never enlarge the edit footprint. If you need a footprint covering multiple regions, derive it first and use its id as targetRegionId. Use only admitted visual requirementIds or null. Each branch starts from the original source. The previous candidate is a read-only reference when available. Paid edits, attached reference inputs, CURRENT, REPAIR, and complementary merges use ordinary single actions. After the local batch review, propose one ordinary action if more work is needed.';
+const COMPOSITE_MULTI_PLAN_GUIDANCE = ' Intent: composite room grounding. Keep both lighting match and floor contact shadow in each approach. If the task mask does not already cover the subject and its contact seam, derive a bounded target that includes both before comparing edits. In a multi-plan branch, use that target as targetRegionId and pass the separate subject, floor and any nearby person masks in maskRegionIds. Use the person masks to protect identities and the floor mask to shape the shadow. For one approach, combine harmonize_subject_to_scene with add_contact_shadow using the harmonized pixels and bridge_gap_px=12. Compare it against a different lighting or edge-integration technique, retaining both the lighting match and continuous shadow. Preserve the room, markings, people and hardware. For a single repair or merge after review, keep the accepted lighting or shadow and change only the remaining defect.';
 const PLAN_DIFFICULTY_GUIDANCE = ' If you return an initial plan, rate it easy if one direct approach is likely to work, or hard if the photo warrants comparing distinct approaches.';
 
 const BATCH_REVIEW_GUIDANCE = ' Review ORIG and the labeled candidates on one overview sheet. Return batch-critique with a complete ranking, winnerLabel equal to ranking[0], and a verdict and localized findings per candidate. For each accept or revise verdict, list every visual requirement exactly once as met or unmet. For 100% or 200% detail, first declare exactly two candidate labels in the inspect shortlist. Include only shortlisted candidate assets in views; the editor supplies their matching source crops. Keep both shortlisted candidates at the top of the final ranking. Record findings for the other candidates from the overview.';
@@ -77,11 +80,35 @@ function complementaryMergeGuidance(merge: GeneralImageComplementaryMergeHint): 
   return ` Two prior candidates satisfied different requirements (${merge.primaryCandidateId} as images["${merge.primaryAssetId}"]: ${merge.primaryStrengths.join(', ')}; ${merge.donorCandidateId} as images["${merge.donorAssetId}"]: ${merge.donorStrengths.join(', ')}). Combine their strengths with pythonTools merge_candidate_regions(images["${merge.primaryAssetId}"], images["${merge.donorAssetId}"], donor_mask, source_rgba=images[context["sourceAssetId"]], mode=..., protect_mask=..., edit_mask=...) in an on-device experiment instead of restarting from source and discarding either strength.`;
 }
 
-function multiPlanPlanning(request: GeneralImageModelRequest): GeneralImageMultiPlanPlanningContext | null {
-  if (request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision
-    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence
-    || !request.assets.some(asset => asset.role === 'mask') && !request.regions?.some(region => region.sourceAssetId === request.assets.find(asset => asset.role === 'source')?.id)) return null;
-  return request.multiPlan === undefined ? null : parseGeneralImageMultiPlanPlanningContext(request.multiPlan);
+interface MultiPlanPlanning extends GeneralImageMultiPlanPlanningContext {
+  readonly useTaskMask: boolean;
+  readonly targetRegionIds: readonly string[];
+  readonly auxiliaryRegionIds: readonly string[];
+  readonly maxAuxiliaryMasks: number;
+  readonly maxProgramCharacters: number;
+}
+
+function multiPlanPlanning(request: GeneralImageModelRequest): MultiPlanPlanning | null {
+  if (!request.multiPlan || request.role !== 'planner' || !request.shareEvidence || request.planRequired || request.criteriaRevision
+    || request.loadedMethod || request.collectionBinding || request.browserCompositionEvidence) return null;
+  const admitted = parseGeneralImageMultiPlanPlanningContext(request.multiPlan);
+  const source = request.assets.find(asset => asset.role === 'source');
+  if (!admitted || !source || Math.min(request.remainingExperiments, admitted.maxConcurrentOnDevice) < admitted.minPlans) return null;
+  const regions = (request.regions ?? []).filter(region => region.sourceAssetId === source.id);
+  const useTaskMask = request.assets.some(asset => asset.role === 'mask');
+  const targetRegionIds = regions.filter(region => region.coverage > 0 && (useTaskMask || !isWholePhotoEngineRegionCoverage(region.coverage))).map(region => region.id);
+  if (!useTaskMask && targetRegionIds.length === 0) return null;
+  // Reserve the effective mask and an optional previous candidate in every branch.
+  const maxAuxiliaryMasks = Math.max(0, Math.min(regions.length, GENERAL_IMAGE_MAX_MASK_REGIONS,
+    GENERAL_IMAGE_LIMITS.maxAssets - 3, Math.floor(GENERAL_IMAGE_LIMITS.maxTotalPixels / (source.width * source.height)) - 3));
+  return {
+    ...admitted,
+    maxPlans: admitted.maxPlans === 3 && request.remainingExperiments >= 3 && admitted.maxConcurrentOnDevice >= 3 ? 3 : 2,
+    useTaskMask, targetRegionIds,
+    auxiliaryRegionIds: maxAuxiliaryMasks > 0 ? regions.map(region => region.id) : [],
+    maxAuxiliaryMasks,
+    maxProgramCharacters: isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_PROGRAM_LIMIT : GENERAL_IMAGE_LIMITS.maxProgramCharacters,
+  };
 }
 
 function batchReviewContext(request: GeneralImageModelRequest): GeneralImageBatchReviewContext | null {
@@ -843,7 +870,7 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
 const LOCAL_FIRST_OVERLAY_GUIDANCE = ' This image service can redraw doors, locks and original labels even in a local edit. Locate the text strokes with a standalone text region or a region-only chain (edit: null). Try the on-device route first: call unmix_overlay_text(src, mask, mode="auto"), then refine_overlay_residue(unmixed["pixels"], src, mask) for shadows and outlines, then unmix_overlay_text(src, mask, mode="plates", base_rgba=refined["pixels"], edit_mask=mask) for recoverable original lettering. Review that draft at native scale, especially where strokes cross seams and plates. Keep recovered detail when a shadow is present; if recovery is uncertain, leave those pixels for a focused refinement. Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.';
 const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the grown text mask when an approved image service is available. The worker narrows it to the strokes and measured shadow. Then restore the original plate lettering on device with unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) when the original plate is recoverable. For this route, running mode="auto" before an image edit is reserved for a purely translucent overlay without drop shadow (hasDropShadow == 0 / unmixFirstAllowed == 1, with no companion within 16 px).';
 
-function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): string {
+function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null, multiPlan: MultiPlanPlanning | null): string {
   if (request.role !== 'planner') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const hasToolkit = pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION && request.remainingExperiments !== 0;
@@ -873,6 +900,7 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
       return ` Intent: composite and glass realism. Relight and soften the edges of the items seen through the glass.${local} Use the paid image service only after two on-device attempts fail, and only when already authorized. ${glassImageEditGuidance}`;
     }
     case 'composite-grounding':
+      if (hasToolkit && multiPlan) return COMPOSITE_MULTI_PLAN_GUIDANCE;
       return hasToolkit
         ? ' Intent: composite room grounding. Try the deterministic on-device Python helpers first: segment the subject, continuous visible floor (including floor markings) and any nearby people to preserve. Combine harmonize_subject_to_scene on the subject with the protected people and floor in protect_mask, then add_contact_shadow using the harmonized pixels, lit["subjectMask"] as subject_mask, the floor as ground_mask, the people as protect_mask and bridge_gap_px=12. The repaired subject mask closes small SAM gaps. Name the subject and floor with maskRegionIds so the host does not clip the bridged seam to either SAM mask. Use the original task edit_mask when supplied, including only the permitted part of the bridge. The helper fills small floor-mask dropouts by default. Include nearby people in protect_mask so holes over them stay out. Leave cast_strength and softness_px unset for a wide standing object and light_dir_deg unset unless a room shadow shows a direction. Keep the shadow away from nearby people if a reliable person mask is unavailable. Use defringe_subject_edges for any separately visible outer cut-out rim in the same on-device experiment using maskRegionIds with targetRegionId null; call the image service only if the deterministic pass fails the gate or leaves visible seams, shadows, or reflections unresolved. Do not split lighting match and contact shadow into separate from-source passes, never omit lighting match for a later pass, and never combine maskRegionIds with a non-null targetRegionId. When two candidates solved complementary regions (for example, one has the right subject lighting/colours and another — available as images["previous-candidate"] or images["REPAIR"] — produced a good floor contact shadow), do NOT discard the good region or hand-write a shadow loop: use maskRegionIds carrying the SAM subject and floor masks (targetRegionId null, on an ordinary experiment or input "repair-integration") and call pythonTools merge_candidate_regions(base, donor, floor_mask, source_rgba=src, mode="darken_ratio", protect_mask=subject_mask, edit_mask=approved_mask) or composite_floor_shadow(base, images["previous-candidate"], floor_mask, source_rgba=src, subject_mask=subject_mask, edit_mask=approved_mask) to transfer ONLY the desired region (such as the floor shadow strictly inside the floor-only approved area) while keeping subject colours, frames, people, and outside-mask bytes unchanged. If an image-edit is needed, authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room lighting integration, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.'
         : ' Intent: composite room grounding. Authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room colour-temperature/contrast matching, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.';
@@ -1126,7 +1154,7 @@ function workingInputAllowed(request: GeneralImageModelRequest): boolean {
  */
 const ASSET_ID = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
 
-function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0, multiPlan: GeneralImageMultiPlanPlanningContext | null = null, batchReview: GeneralImageBatchReviewContext | null = null, planDifficultyAllowed = false, branchInspectionPairs?: number, roundForecast?: GeneralImageModelRequest['roundForecast']): Record<string, unknown> {
+function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boolean, inspectableIds: readonly string[], expertAuthor: boolean, planRequired: boolean, regionsAllowed: boolean, imageServicesAllowed: boolean, methodRegionPreparationAllowed: boolean, methodPreparedReferenceAllowed: boolean, methodSupportSetAllowed: boolean, currentAllowed: boolean, repairAllowed: boolean, localRepairAllowed: boolean, currentRegionIds: readonly string[] | null, segmentationSourceIds: readonly string[], nativeAdjustment: NativeAdjustmentPlanning | null, currentRequirementIds: readonly string[], qualityContext: GeneralImageQualityReviewContext | null, diagnostics: readonly Record<string, unknown>[] = [], reconciliation: readonly Record<string, unknown>[] = [], originalReferenceTargets: readonly string[] = [], variantsMax = 0, variantsMask: string | null = null, regionMaskCapacity = 0, regionChainCapacity = 0, localRepairRegionMaskCap = 0, multiPlan: MultiPlanPlanning | null = null, batchReview: GeneralImageBatchReviewContext | null = null, planDifficultyAllowed = false, branchInspectionPairs?: number, roundForecast?: GeneralImageModelRequest['roundForecast']): Record<string, unknown> {
   const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
   const inspectRect = closedObject({ x: { type: 'integer', minimum: 0 }, y: { type: 'integer', minimum: 0 }, width: { type: 'integer', minimum: 1, maximum: 512 }, height: { type: 'integer', minimum: 1, maximum: 512 } }, ['x', 'y', 'width', 'height']);
   const inspectZoom = { type: 'integer', enum: [1, 2], description: '1 for 100% native pixels (box up to 512x512); 2 for 200% pixel zoom (box up to 256x256, rendered up to 512x512).' };
@@ -1230,22 +1258,45 @@ function responseSchema(role: GeneralImageModelRequest['role'], planAllowed: boo
     cropObservations: { type: 'array', maxItems: branchInspectionPairs, items: comparisonText },
   }, ['confidence', 'cropObservations']);
   const critique = closedObject({ ...(role === 'critic' ? { sourceComparison } : {}), ...(branchCheck ? { branchCheck } : {}), kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject', 'uncertain'] }, uncertainReason: { type: ['string', 'null'], enum: ['insufficient-evidence', 'ambiguous-result', null] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, [...(role === 'critic' ? ['sourceComparison'] : []), ...(branchCheck ? ['branchCheck'] : []), 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
-  const multiPlanProposal = multiPlan ? closedObject({
-    kind: { type: 'string', enum: ['multi-plan'] },
-    explanation: { type: 'string', minLength: 1, maxLength: 4000 },
-    plans: {
-      type: 'array',
-      minItems: multiPlan.minPlans,
-      maxItems: multiPlan.maxPlans,
-      items: closedObject({
-        id: ASSET_ID,
-        strategy: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters },
-        base: { type: 'string', enum: ['source'] },
-        helpers: { type: 'array', maxItems: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch, items: { type: 'string', pattern: '^[a-zA-Z0-9_.-]{1,64}$' } },
-        action: { anyOf: [experiment, ...(regionMaskCapacity > 0 ? [regionMaskExperiment] : [])] },
-      }, ['id', 'strategy', 'base', 'helpers', 'action']),
-    },
-  }, ['kind', 'explanation', 'plans']) : null;
+  const multiPlanProposal = multiPlan ? (() => {
+    const targetRegionId = multiPlan.targetRegionIds.length === 0 ? { type: 'null' } : {
+      type: multiPlan.useTaskMask ? ['string', 'null'] : 'string',
+      enum: [...multiPlan.targetRegionIds, ...(multiPlan.useTaskMask ? [null] : [])],
+    };
+    const action = closedObject({
+      kind: { type: 'string', enum: ['experiment'] },
+      program: { type: 'string', minLength: 1, maxLength: multiPlan.maxProgramCharacters },
+      explanation: { type: 'string', minLength: 1, maxLength: 4000 },
+      targetRegionId,
+      requirementIds: {
+        type: ['array', 'null'],
+        maxItems: currentRequirementIds.length ? GENERAL_IMAGE_LIMITS.maxRequirements : 0,
+        items: { type: 'string', ...(currentRequirementIds.length ? { enum: currentRequirementIds } : {}) },
+      },
+      maskRegionIds: multiPlan.maxAuxiliaryMasks === 0 ? { type: 'null' } : {
+        type: ['array', 'null'],
+        minItems: 1,
+        maxItems: multiPlan.maxAuxiliaryMasks,
+        items: { type: 'string', enum: multiPlan.auxiliaryRegionIds },
+      },
+    }, ['kind', 'program', 'explanation', 'targetRegionId', 'requirementIds', 'maskRegionIds']);
+    return closedObject({
+      kind: { type: 'string', enum: ['multi-plan'] },
+      explanation: { type: 'string', minLength: 1, maxLength: 4000 },
+      plans: {
+        type: 'array',
+        minItems: multiPlan.minPlans,
+        maxItems: multiPlan.maxPlans,
+        items: closedObject({
+          id: ASSET_ID,
+          strategy: { type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxStrategyCharacters },
+          base: { type: 'string', enum: ['source'] },
+          helpers: { type: 'array', maxItems: GENERAL_IMAGE_MULTI_PLAN_LIMITS.maxHelpersPerBranch, items: { type: 'string', pattern: '^[a-zA-Z0-9_.-]{1,64}$' } },
+          action,
+        }, ['id', 'strategy', 'base', 'helpers', 'action']),
+      },
+    }, ['kind', 'explanation', 'plans']);
+  })() : null;
   const batchLabels = batchReview ? batchReview.candidates.map(candidate => candidate.label) : [];
   const batchInspect = batchReview && inspectableIds.length > 0 ? closedObject({
     ...inspect.properties,
@@ -1749,10 +1800,8 @@ function normalizeModelProposalEnvelope(raw: Record<string, unknown>): Record<st
       ...raw,
       plans: raw.plans.map(item => {
         if (!isRecord(item) || !isRecord(item.action)) return item;
-        const action = (item.action.kind === 'experiment' || item.action.kind === 'image-edit') && item.action.targetRegionId === null
-          ? stripKey(item.action, 'targetRegionId')
-          : item.action;
-        return { ...item, action };
+        if (item.action.kind !== 'experiment' || item.action.maskRegionIds !== null) return item;
+        return { ...item, action: stripKey(item.action, 'maskRegionIds') };
       }),
     };
   }
@@ -1773,6 +1822,12 @@ function modelProposal(value: unknown, role: GeneralImageModelRequest['role'], p
   const raw = value.proposal;
   // The strict model envelope requires every field. Null is the closed-envelope spelling of omitted optional fields.
   const normalized = normalizeModelProposalEnvelope(raw);
+  if (raw.kind === 'multi-plan') {
+    const proposal = readGeneralImageMultiPlanProposal(normalized);
+    if (!proposal) throw new GeneralImageModelTurnError('invalid-proposal', null, 'multi-plan proposal does not parse. Use two or three source experiments with bounded programs, short strategy names and schema-listed fields.');
+    if (role !== 'planner') throw new GeneralImageModelTurnError('wrong-role');
+    return proposal;
+  }
   if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
   const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
@@ -2072,12 +2127,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const localOverlayFirst = overlayLocalFirst(request, pythonTools);
   const guidance = [
     ...(request.role === 'planner' ? plannerTurnGuidance(request, pythonTools) : []),
-    plannerIntentGuidance(request, pythonTools),
+    plannerIntentGuidance(request, pythonTools, multiPlan),
     criticIntentGuidance(request, quality, overlayPlateReview),
     (request.planDifficultyAllowed === true && request.planAllowed ? PLAN_DIFFICULTY_GUIDANCE : ''),
-    (multiPlan ? MULTI_PLAN_GUIDANCE : ''),
     (request.roundForecast ? ' Use the reviewed round trajectory in feedback to decide whether another reviewed attempt will help. Return round-forecast: stop with a plain reason, or continue with the IDs of the open findings you expect to close, the number of further rounds you expect (one to three within the advertised limit), why that approach can close them, and one next action. Your forecast is checked after the next reviewed attempt. If the prior forecast missed and the best score did not improve, only continue with a different approach from the last two attempts.' : ''),
-    (multiPlan?.complementaryMerge ? complementaryMergeGuidance(multiPlan.complementaryMerge) : ''),
     (batchReview ? BATCH_REVIEW_GUIDANCE : ''),
     (request.branchInspectionPairs === undefined ? '' : ` This is a single-candidate check. Compare the overview and each of the ${request.branchInspectionPairs} matched 100% source and candidate crop pairs. In branchCheck, give one concrete comparison per pair you actually examined, in candidate crop order. Give high confidence only when these views prove every required outcome and you see no major or critical issue. Report uncertainty when a relevant area needs a closer look.`),
     (!localOverlayFirst && !glassContents && imageEditPreference(request) && !hasRecolorToolkit ? IMAGE_EDIT_PREFERENCE_GUIDANCE : ''),
@@ -2108,12 +2161,15 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (compositeRealismPlanning(request, pythonTools) ? COMPOSITE_REALISM_PLANNER_GUIDANCE : ''),
     (currentRegions !== null ? CURRENT_REGION_PLANNER_GUIDANCE : ''),
     (generalImageRegionChainCapacity(request) > 0 && !localOverlayFirst ? ' On clear single-intent requests where the intended edit area follows directly from local segmentation, prefer one chain (segment -> optional derive -> image-edit, directly or as plan.initialAction with edit.requirementIds null, or a region-only chain before Python) over separate planner turns so segmentation, editing and gate checks complete in one round-trip. For locker contents or a corner badge or logo on a near-uniform background, use a region-only chain (edit: null) before the first on-device experiment rather than chaining directly to a paid image-edit. Number steps $1 through $4 in order and refer only to earlier step IDs in region operations. For an object to keep unchanged during a background replacement, segment it first, then invert its mask and point edit.stepId at the inverted region, which is the area to EDIT. Give each step justified minCoverage and maxCoverage as fractions of the whole source. Require minScore and the matching scoreKind on segmentation and refinement. Set both null on derived steps. Text segmentation in a chain needs one complete match (or one combined all-instances union mask). If you need to inspect the mask before choosing what to edit, use standalone region steps. Use edit null for a region-only chain. The worker runs the chain locally and can dispatch the image edit only after every step passes.' : ''),
-    (regionMaskCapacity(request) > 0 && regionMaskIds(request).length > 0 ? REGION_MASK_EXPERIMENT_GUIDANCE : ''),
+    (regionMaskCapacity(request) > 0 && regionMaskIds(request).length > 0
+      ? (multiPlan ? ' For single experiments only:' : '') + REGION_MASK_EXPERIMENT_GUIDANCE : ''),
     (nativeAdjustment ? ` ${NATIVE_ADJUSTMENT_PLANNER_GUIDANCE}` : ''),
     (methodSupportSetAllowed ? ' A reusable general-image-method-v5 uses the advertised methodSupportSet capability to prepare one source-only support set from one to three ordered named target groups. Each group requires exactly one complete instance or all complete instances, at most four per group and six overall. The host combines the groups, optionally inverts once, and intersects original task permission. Keep the existing eight-operation and eleven-region bounds. Use only a Python artifact or a region-required image-service artifact when image services are allowed. No references, cohorts, collections, arbitrary masks or cross-task handles are admitted. Submit original parameters, no reference bindings and no targetRegionId; the host prepares fresh support or verifies an exact same-task support memo. Definition creation needs enough fresh operation capacity. An existing method-use can request a private memo at zero remaining region operations; a real miss is refused before fresh work. Each new result still needs independent review; definitions are not qualified merely by being created.' : ''),
     (workingInputAllowed(request) ? ' For a one-off image edit that builds on the accepted working result, set sourceAssetId to CURRENT. The trusted host chooses the actual current accepted pixels; do not name a candidate, asset handle, URL, path or arbitrary pixels. Keep the original task mask and targetRegionId null. CURRENT cannot use arbitrary reference assets, reusable methods, cohorts or a region localized against the original. The separately advertised originalReference selector is the only optional ORIGINAL image-reference exception. Preserve previous accepted changes and every original protection. This uses the already disclosed image recipient and remaining task allowance; it grants no publication.' : ''),
     (methodPreparedReferenceAllowed ? ' A reusable general-image-method-v4 may combine the advertised methodPreparedReference source SAM preparation with exactly one required named reference slot and a Python artifact. Bind that slot to the one admitted reference. SAM segments only the source, never the reference; Python receives the reference for composition within the freshly prepared source support. Submit original parameters and reference binding with no targetRegionId; never invent a handle. V4 excludes image-service and native artifacts, cohorts and automatic numeric repair. Each trial requires fresh preparation and current source, reference and support review; a created or saved definition is not prequalified.' : ''),
     (endGame(request, repair !== null || localRepair !== null) ? END_GAME_GUIDANCE : ''),
+    (multiPlan ? MULTI_PLAN_GUIDANCE : ''),
+    (multiPlan?.complementaryMerge ? complementaryMergeGuidance(multiPlan.complementaryMerge) : ''),
   ];
   const metadata = requestMetadata(request, pythonTools);
   const upscaleBlocked = request.role === 'planner' && upscaleExceedsSourceDimensions(request) !== null;
@@ -2232,18 +2288,18 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     if (!multiPlan || proposal.plans.length < multiPlan.minPlans || proposal.plans.length > multiPlan.maxPlans) throw notAllowed(proposal);
     const duplicate = findNearDuplicateMultiPlanBranches(proposal.plans);
     if (duplicate !== null) {
-      throw new GeneralImageModelTurnError('invalid-proposal', null, `multi-plan contains near-duplicate branches (${duplicate.reason})`);
+      throw new GeneralImageModelTurnError('invalid-proposal', null, `multi-plan branches ${duplicate.firstIndex + 1} and ${duplicate.duplicateIndex + 1} are near-duplicates (${duplicate.reason}). Use unique ids, strategy names and helper sets.`);
     }
     const visualReqIds = new Set(request.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
-    for (const branch of proposal.plans) {
-      const action = branch.action;
-      const sourceId = request.assets.find(asset => asset.role === 'source')?.id;
-      const sourceRegion = (id: string) => request.regions?.some(region => region.id === id && region.sourceAssetId === sourceId);
+    for (const { action } of proposal.plans) {
+      if (action.program.length > multiPlan.maxProgramCharacters) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, `multi-plan branch program exceeds ${multiPlan.maxProgramCharacters} characters`);
+      }
+      if (action.targetRegionId === undefined ? !multiPlan.useTaskMask : !multiPlan.targetRegionIds.includes(action.targetRegionId)) {
+        throw new GeneralImageModelTurnError('invalid-proposal', null, 'multi-plan needs a listed targetRegionId or an available task mask. Read-only maskRegionIds cannot supply the edit footprint.');
+      }
       if (action.requirementIds?.some(id => !visualReqIds.has(id))
-        || (action.targetRegionId ? !sourceRegion(action.targetRegionId) : !request.assets.some(asset => asset.role === 'mask'))
-        || action.maskRegionIds?.some(id => !sourceRegion(id))) throw notAllowed(proposal);
-      // Validate every branch action through the exact same single-action capability checks.
-      validateGeneralImageModelProposal({ proposal: action }, { ...request, planRequired: false, multiPlan: undefined });
+        || action.maskRegionIds && (action.maskRegionIds.length > multiPlan.maxAuxiliaryMasks || action.maskRegionIds.some(id => !multiPlan.auxiliaryRegionIds.includes(id)))) throw notAllowed(proposal);
     }
   }
   if (request.remainingMethodCreations === 0 && proposal.kind === 'method-create') throw notAllowed(proposal);

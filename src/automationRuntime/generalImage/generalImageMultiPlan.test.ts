@@ -5,7 +5,9 @@ import { createGeneralImageTaskController } from './generalImageTaskController';
 import { pickGatePassingBatchWinner } from './generalImageMultiPlan';
 import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanProposal } from '@/lib/automation/generalImage/multiPlanTypes';
 import * as pixelsModule from '@/lib/automation/generalImage/pixels';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { GeneralImageWorkingInputs } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA } from '@/lib/automation/generalImage/featureCapabilities';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
@@ -760,6 +762,71 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     expect(worker.experimentBatch).not.toHaveBeenCalled();
     expect(worker.imageEdit).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', imageCostMicros: 0 });
+    controller.dispose();
+  });
+
+  it('offers the composite batch as soon as a bounded source region exists and forwards auxiliary masks', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(source)!);
+    const makeRegion = async (id: string, width: number): Promise<GeneralImageRegionResource> => {
+      const alpha = Uint8Array.from({ length: 64 }, (_, index) => index % 8 < width ? 255 : 0);
+      return {
+        id, taskId: 'task-1', intentEpoch: 0, sourceAssetId: source.id, sourceSha256,
+        maskSha256: await sha256Bytes(alpha), width: 8, height: 8, version: 1,
+        bounds: { x: 0, y: 0, width, height: 8 }, coverage: width / 8,
+        provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64),
+        score: 0.9, scoreKind: 'detector-confidence', parentIds: [], overlayPreviewId: null,
+        alpha8Base64: Buffer.from(alpha).toString('base64'),
+      };
+    };
+    const [broad, floor] = await Promise.all([makeRegion('scene', 8), makeRegion('floor', 4)]);
+    const operation = (text: string) => ({
+      kind: 'region' as const, explanation: 'Locate the target.',
+      operation: { kind: 'segment' as const, sourceAssetId: source.id, modelId: 'sam3.1-multiplex' as const,
+        prompt: { kind: 'text' as const, text, exemplarBox: null } },
+    });
+    const proposals = twoPlans();
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...makeStatus(false),
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex' as const, checkpointSha256: 'c'.repeat(64),
+          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      region: vi.fn()
+        .mockResolvedValueOnce({ regions: [broad], outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false } })
+        .mockResolvedValueOnce({ regions: [floor], outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false } }),
+      propose: vi.fn()
+        .mockImplementationOnce(async req => {
+          expect(req.multiPlan).toBeUndefined();
+          return generalImageTestTurn(req, operation('scene'));
+        })
+        .mockImplementationOnce(async req => {
+          expect(req.multiPlan).toBeUndefined();
+          return generalImageTestTurn(req, operation('floor'));
+        })
+        .mockImplementationOnce(async req => {
+          expect(req.multiPlan?.trigger).toBe('hard-intent');
+          return generalImageTestTurn(req, {
+            ...proposals, plans: proposals.plans.map(plan => ({
+              ...plan, action: { ...plan.action, targetRegionId: floor.id, maskRegionIds: [broad.id] },
+            })),
+          });
+        })
+        .mockImplementation(async req => generalImageTestTurn(req, { kind: 'finish', outcome: 'partial', summary: 'Finished.', unmet: [] })),
+      experiment: vi.fn(),
+      experimentBatch: vi.fn(async () => ({ subjectExclusions: null, outcomes: [] })),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas = makeCanvas(source);
+    const controller = makeController(worker, canvas);
+    await controller.start(makeTaskInput('The lockers look pasted onto the floor. Make them sit in the room.', source, null, { areaOrigin: 'engine' }));
+    expect(worker.experimentBatch).toHaveBeenCalledOnce();
+    expect(worker.experimentBatch).toHaveBeenCalledWith(expect.objectContaining({
+      experiments: Array.from({ length: 2 }, () => expect.objectContaining({ targetRegionId: floor.id, maskRegionIds: [broad.id], assets: [source] })),
+    }), expect.any(AbortSignal));
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    expect(canvas.publish).not.toHaveBeenCalled();
     controller.dispose();
   });
 
