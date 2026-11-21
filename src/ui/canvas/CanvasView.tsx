@@ -382,7 +382,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
@@ -9803,36 +9803,6 @@ export function CanvasView() {
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
-  // Circle It positions its anchors in canvas coordinates. Measure the
-  // bottom controls when Ask lifts them so the anchors clear both surfaces.
-  const [bottomControlsInsetPx, setBottomControlsInsetPx] = useState(0);
-  useEffect(() => {
-    const node = containerRef.current;
-    if (!node || typeof window === 'undefined') return;
-    const controls = node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]');
-    const read = () => {
-      const published = Number.parseFloat(
-        window.getComputedStyle(node).getPropertyValue(CANVAS_PEEK_INSET_VARIABLE),
-      );
-      const strip = Number.isFinite(published) && published > 0 ? published : 0;
-      if (strip <= 0) { setBottomControlsInsetPx(0); return; }
-      const chrome = controls?.getBoundingClientRect();
-      const box = node.getBoundingClientRect();
-      setBottomControlsInsetPx(
-        chrome && chrome.height > 0 ? Math.max(strip, box.bottom - chrome.top) : strip,
-      );
-    };
-    read();
-    const resize = new ResizeObserver(read);
-    if (controls) resize.observe(controls);
-    let declaring: HTMLElement | null = node;
-    while (declaring && declaring.style.getPropertyValue(CANVAS_PEEK_INSET_VARIABLE) === '') {
-      declaring = declaring.parentElement;
-    }
-    const style = declaring === null ? null : new MutationObserver(read);
-    if (declaring && style) style.observe(declaring, { attributeFilter: ['style'], attributes: true });
-    return () => { resize.disconnect(); style?.disconnect(); };
-  }, []);
   useCanvasFitInsets(containerRef);
 
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);

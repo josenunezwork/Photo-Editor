@@ -219,16 +219,8 @@ describe('CanvasView transient-document preview wiring', () => {
   });
 
   it('offsets the bottom canvas controls by the measured phone-peek inset', () => {
-    /*
-      The view bar moved to `overlay/CanvasViewBar.tsx` on 2026-09-15 (ADR 0068
-      §4) and the corner's four seats to `overlay/canvasCornerSeats.ts`, so this
-      pin splits rather than following one of them: the VARIABLE is declared in
-      the seats module and still exported under its old name from CanvasView,
-      which is what other modules and this contract have always named; the seat
-      that reads it is applied by the bar; and the stacked left-hand inset and
-      the pin-clearance measurement below stay here, in CanvasView, because that
-      is where the surfaces that use them render.
-    */
+    // CanvasView re-exports the variable for its publishers. The canvas seats
+    // consume it where they render so they move together when the peek opens.
     expect(seatsSource).toContain("export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';");
     expect(source).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
     expect(viewBarSource).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
@@ -249,10 +241,7 @@ describe('CanvasView transient-document preview wiring', () => {
     // rename here cannot silently leave the bell under the strip.
     expect(notificationCenterSource).toContain('NOTIFICATION_TRIGGER_INSET_CLASS');
     expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
-    // Circle It anchors must clear the controls as well as the Ask strip.
-    expect(source).toContain('bottomControlsInsetPx={bottomControlsInsetPx}');
     expect(viewBarSource).toContain(`data-canvas-bottom-controls="true"`);
-    expect(source).toContain(`node.querySelector<HTMLElement>('[data-canvas-bottom-controls="true"]')`);
   });
 });
 
