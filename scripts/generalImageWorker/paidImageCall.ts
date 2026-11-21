@@ -490,8 +490,8 @@ export function createPaidImageCallRunner(
     const ledger = getLedger();
     const evidence = overrideEvidence !== undefined ? overrideEvidence : getAdapterSettlementEvidence(failure);
     const failureReceipt = overrideReceipt ?? failure.receipt;
-    if (failure.dispatch === 'notSent' && failureReceipt === undefined && !evidence?.reportedUsage) {
-      await ledger.release(reservationId);
+    if (failure.dispatch === 'notSent' && failureReceipt === undefined && !failure.receipts?.length && evidence === null) {
+      await ledger.release(reservationId, 'notSent');
       callbacks?.onNotSent?.();
       return Object.freeze({ kind: 'notSent', reservationId, failure });
     }
