@@ -75,6 +75,31 @@ export function assertMultiPlanPaidAllowance(input: MultiPlanPaidAllowanceInput)
   return Object.freeze({ ok: true, paidBranchCount: 1 as const });
 }
 
+export interface MultiPlanPaidSettlementFence {
+  readonly settled: boolean;
+  readonly stopped: boolean;
+  readonly runLive: boolean;
+  readonly reservationAssignmentId: string | null;
+  readonly currentAssignmentId: string | null;
+  readonly reservationTaskId: string | null;
+  readonly currentTaskId: string | null;
+  readonly reservationBranchId: string;
+  readonly activeBranchId: string;
+}
+
+/**
+ * Fences late paid-branch settlement and refunds strictly to the originating task, assignment,
+ * run epoch, and branch so a stopped or superseded task can never lower another task's spend
+ * or paid-call count.
+ */
+export function canApplyMultiPlanPaidSettlement(fence: MultiPlanPaidSettlementFence): boolean {
+  if (fence.settled || fence.stopped || !fence.runLive) return false;
+  if (fence.currentAssignmentId !== fence.reservationAssignmentId) return false;
+  if (fence.currentTaskId !== fence.reservationTaskId) return false;
+  if (fence.activeBranchId !== fence.reservationBranchId) return false;
+  return true;
+}
+
 /** Runs async work items with a strict upper bound on simultaneous in-flight executions. */
 export async function runBoundedConcurrent<T, R>(
   items: readonly T[],

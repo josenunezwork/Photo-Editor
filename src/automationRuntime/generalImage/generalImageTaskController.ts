@@ -53,6 +53,7 @@ import { buildGeneralImagePlannerJournal, extractGeneralImageHelperNames, format
 import {
   assertMultiPlanPaidAllowance,
   buildBatchQualityEvidenceForCandidate,
+  canApplyMultiPlanPaidSettlement,
   enforceBatchInspectTop2Cap,
   pickGatePassingBatchWinner,
   runBoundedConcurrent,
@@ -5352,17 +5353,44 @@ export function createGeneralImageTaskController(
           if (reserved <= 0 || turnPaidImageCalls >= turnPaidImageCallLimit || taskImageCeilings + reserved > input!.maxImageCostMicros || assignmentReserved + reserved > assignmentAllowance) {
             return Object.freeze({ index: paidItem.index, label: paidItem.label, branch: paidItem.branch, paid: true, failedMessage: 'Paid branch refused by spending allowance guard.' });
           }
+          const reservationAssignment = view.assignmentId;
+          const reservationTask = view.taskId;
+          const reservationBranchId = paidItem.branch.id;
           imageHeldMicros += reserved;
           recomputeAssignmentReserved();
           taskImageCeilings += reserved;
           taskImageCalls += 1;
           turnPaidImageCalls += 1;
-          set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+          set({ imageCostMicros: assignmentReserved, imageHeldMicros, stopSettlement: null });
           const active = beginRequest('image-edit', { reservedMicros: reserved });
+          const inFlight: InFlightImageEdit = {
+            assignmentId: reservationAssignment,
+            taskId: reservationTask,
+            reserved,
+            count: 1,
+            kind: 'single',
+            priorReservationIds: snapshotPriorReservationIds(),
+            callAbort: new AbortController(),
+            stopped: false,
+            settled: false,
+          };
+          openImageCalls.add(inFlight);
+          let keepActiveForLateSettlement = false;
+          const settlementFence = (): boolean => canApplyMultiPlanPaidSettlement({
+            settled: inFlight.settled,
+            stopped: inFlight.stopped,
+            runLive: live(runEpoch),
+            reservationAssignmentId: reservationAssignment,
+            currentAssignmentId: view.assignmentId,
+            reservationTaskId: reservationTask,
+            currentTaskId: view.taskId,
+            reservationBranchId,
+            activeBranchId: paidItem.branch.id,
+          });
           try {
-            const service = await worker.imageEdit({
+            const editPromise = worker.imageEdit({
               version: GENERAL_IMAGE_PROTOCOL,
-              taskId: view.taskId!,
+              taskId: reservationTask!,
               intentEpoch: requestRevision,
               prompt: editAction.prompt,
               source,
@@ -5372,12 +5400,73 @@ export function createGeneralImageTaskController(
               ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
               ...(paidTargetRegionId !== undefined ? { targetRegionId: paidTargetRegionId } : {}),
               ...(paidEditScope ? { editScope: paidEditScope } : {}),
-            }, abort!.signal);
+            }, inFlight.callAbort.signal);
+            let detachedOnStop = false;
+            const raceSignal = abort!.signal;
+            const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
+              const onTaskAbort = () => {
+                detachedOnStop = true;
+                keepActiveForLateSettlement = true;
+                resolve(null);
+              };
+              if (raceSignal.aborted) {
+                onTaskAbort();
+                return;
+              }
+              raceSignal.addEventListener('abort', onTaskAbort, { once: true });
+              editPromise.then(
+                value => {
+                  raceSignal.removeEventListener('abort', onTaskAbort);
+                  if (detachedOnStop) {
+                    try {
+                      const validStoppedCharge = Number.isSafeInteger(value.chargedMicros) && value.chargedMicros >= 0 && (value.chargedMicros <= reserved || value.costStatus === 'actual');
+                      const stoppedReceipt: GeneralImageImageReceipt = validStoppedCharge
+                        ? generalImageReceiptFromResult(value)
+                        : { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved };
+                      settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: stoppedReceipt });
+                    } finally {
+                      endRequest(active);
+                    }
+                    return;
+                  }
+                  resolve(value);
+                },
+                error => {
+                  raceSignal.removeEventListener('abort', onTaskAbort);
+                  if (detachedOnStop) {
+                    try {
+                      const classified = error instanceof GeneralImageImageServiceError ? error : null;
+                      if (classified?.receipt) settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: classified.receipt });
+                      else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(inFlight, { kind: 'notSent' });
+                      else if (classified?.dispatch === 'sent') settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved } });
+                      else settleStoppedImageEdit(inFlight, { kind: 'unconfirmed' });
+                    } finally {
+                      endRequest(active);
+                    }
+                    return;
+                  }
+                  reject(error);
+                },
+              );
+            });
+            if (detachedOnStop || service === null) return null;
+            if (inFlight.settled) return null;
+            if (!settlementFence()) {
+              const validStoppedCharge = Number.isSafeInteger(service.chargedMicros) && service.chargedMicros >= 0 && (service.chargedMicros <= reserved || service.costStatus === 'actual');
+              const stoppedReceipt: GeneralImageImageReceipt = validStoppedCharge
+                ? generalImageReceiptFromResult(service)
+                : { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved };
+              settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: stoppedReceipt });
+              return null;
+            }
+            inFlight.settled = true;
+            openImageCalls.delete(inFlight);
             imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
             if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || (service.chargedMicros > reserved && service.costStatus !== 'actual')) {
               assignmentSettled += reserved;
               recomputeAssignmentReserved();
               set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+              if (worker.spendLedger) void syncFromWorkerLedger();
               return Object.freeze({ index: paidItem.index, label: paidItem.label, branch: paidItem.branch, paid: true, failedMessage: 'Paid branch returned an invalid charge.' });
             }
             const settledCharge = service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound'
@@ -5390,6 +5479,7 @@ export function createGeneralImageTaskController(
             set({ imageCostMicros: assignmentReserved, imageHeldMicros, imageReceipts: [...(view.imageReceipts ?? []), imageReceipt] });
             journal('plan', generalImageSpendCopy(imageReceipt));
             if (service.chargedMicros > reserved) imageServiceBlocked = 'billing';
+            if (worker.spendLedger) void syncFromWorkerLedger();
             let pixels = service.pixels;
             if (paidLockMask !== null) {
               const locked = enforceServiceCandidatePixelLock(source, service.pixels, paidLockMask, { mutate: !service.workingOutput });
@@ -5409,22 +5499,48 @@ export function createGeneralImageTaskController(
               editScope: paidEditScope,
             });
           } catch (error) {
-            imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
             const classified = error instanceof GeneralImageImageServiceError ? error : null;
-            if (classified?.dispatch === 'notSent') {
+            if (inFlight.settled) return null;
+            if (!settlementFence()) {
+              if (classified?.receipt) settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: classified.receipt });
+              else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(inFlight, { kind: 'notSent' });
+              else if (classified?.dispatch === 'sent') settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved } });
+              else settleStoppedImageEdit(inFlight, { kind: 'unconfirmed' });
+              return null;
+            }
+            inFlight.settled = true;
+            openImageCalls.delete(inFlight);
+            imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
+            const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision;
+            if (released) {
               taskImageCeilings -= reserved;
               turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
             } else if (classified?.receipt) {
               assignmentSettled += classified.receipt.chargedMicros;
               taskImageCeilings += classified.receipt.chargedMicros - reserved;
-            } else {
+              set({ imageReceipts: [...(view.imageReceipts ?? []), classified.receipt] });
+              journal('plan', generalImageSpendCopy(classified.receipt));
+              if (classified.receipt.chargedMicros > reserved) imageServiceBlocked = 'billing';
+            } else if (classified?.dispatch === 'sent') {
               assignmentSettled += reserved;
+            } else {
+              const entry: GeneralImageSpendCallEntry = Object.freeze({
+                reservationId: `unconfirmed-${++localUnconfirmedSeq}`,
+                assignmentId: reservationAssignment ?? 'assignment',
+                taskId: reservationTask ?? 'task',
+                status: 'unconfirmed',
+                reservedMicros: reserved,
+                heldAt: now(),
+              });
+              unconfirmedHolds = Object.freeze([...unconfirmedHolds, entry]);
+              imageUnconfirmedMicros += reserved;
             }
             recomputeAssignmentReserved();
-            set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+            set({ imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds });
+            if (worker.spendLedger) void syncFromWorkerLedger();
             return Object.freeze({ index: paidItem.index, label: paidItem.label, branch: paidItem.branch, paid: true, failedMessage: classified?.message ?? 'Paid branch image-edit failed.' });
           } finally {
-            endRequest(active);
+            if (!keepActiveForLateSettlement) endRequest(active);
           }
         };
 

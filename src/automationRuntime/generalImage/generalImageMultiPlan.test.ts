@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from './generalImageTaskController';
-import { assertMultiPlanPaidAllowance, enforceBatchInspectTop2Cap, runBoundedConcurrent } from './generalImageMultiPlan';
+import { assertMultiPlanPaidAllowance, canApplyMultiPlanPaidSettlement, enforceBatchInspectTop2Cap, runBoundedConcurrent } from './generalImageMultiPlan';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_DONOR_CANDIDATE_ASSET_ID, type GeneralImageMultiPlanBranch } from '@/lib/automation/generalImage/multiPlanTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA } from '@/lib/automation/generalImage/featureCapabilities';
@@ -827,6 +828,179 @@ describe('generalImage multi-plan hard-task controller flow', () => {
     });
     expect(peak).toBe(3);
     expect(out).toEqual([2, 4, 6, 8, 10, 12]);
+  });
+
+  it('fences late paid branch settlement and notSent refund by task, assignment, and branch so a stopped task cannot lower another task paid-call count or spend', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...makeRgba(8, 8, [30, 30, 30, 255]) };
+    const mask = makeLeftHalfMask(8, 8);
+    const candPy = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [70, 80, 90, 255]);
+    const candPaid1 = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [140, 90, 60, 255]);
+    const candPaid2 = makeMaskedEditPixels(8, 8, [30, 30, 30, 255], [180, 120, 70, 255]);
+
+    let rejectTaskA!: (err: unknown) => void;
+    let taskAImageStarted!: () => void;
+    const taskAImageStartedPromise = new Promise<void>(resolve => { taskAImageStarted = resolve; });
+    let resolveTaskBImage!: (value: GeneralImageServiceResult) => void;
+    let taskBImageStarted!: () => void;
+    const taskBImageStartedPromise = new Promise<void>(resolve => { taskBImageStarted = resolve; });
+
+    let taskBPlannerTurns = 0;
+    const imageCallsByTask = new Map<string, number>();
+
+    const makeMultiPlan = (suffix: string) => ({
+      kind: 'multi-plan' as const,
+      explanation: `Run python plus paid branch ${suffix}.`,
+      plans: [
+        {
+          id: `py-${suffix}`,
+          strategy: `glass-recess-${suffix}`,
+          base: 'source' as const,
+          helpers: ['glass_recess'],
+          action: {
+            kind: 'experiment' as const,
+            program: `# ${suffix}\ndef edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3] > 0)`,
+            explanation: 'Python glass recess.',
+          },
+        },
+        {
+          id: `paid-${suffix}`,
+          strategy: `paid-glass-${suffix}`,
+          base: 'source' as const,
+          helpers: [],
+          action: {
+            kind: 'image-edit' as const,
+            prompt: `LOCAL EDIT: Glass realism ${suffix}.`,
+            sourceAssetId: 'source',
+            maskAssetId: 'mask',
+            explanation: 'Bounded paid glass edit.',
+          },
+        },
+      ],
+    });
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => makeStatus(true)),
+      propose: vi.fn(async (req: GeneralImageModelRequest) => {
+        if (req.role === 'planner') {
+          if (req.taskId === 'task-1') {
+            return generalImageTestTurn(req, makeMultiPlan('a'));
+          }
+          taskBPlannerTurns += 1;
+          if (taskBPlannerTurns === 1) {
+            return generalImageTestTurn(req, makeMultiPlan('b1'));
+          }
+          if (taskBPlannerTurns === 2) {
+            // Attempt a second paid call in Task B — must be refused because Task B's turn cap (1) and task spend limit (50k) are already used!
+            return generalImageTestTurn(req, makeMultiPlan('b2'));
+          }
+          return generalImageTestTurn(req, {
+            kind: 'finish',
+            outcome: 'partial',
+            summary: 'Stopped after second paid call was refused.',
+            unmet: [],
+          });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'batch-critique',
+          ranking: ['B', 'A'],
+          winnerLabel: 'B',
+          summary: 'Needs one more refinement.',
+          candidates: [
+            { label: 'B', verdict: 'revise', summary: 'Still slightly flat.', issues: ['Flat'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+            { label: 'A', verdict: 'revise', summary: 'Too dark.', issues: ['Dark'], metRequirementIds: [], unmetRequirementIds: [], findings: [] },
+          ],
+        });
+      }),
+      experiment: vi.fn(async () => ({
+        kind: 'candidate' as const,
+        pixels: candPy,
+        report: { summary: 'Python ran.', measurements: {} },
+      })),
+      imageEdit: vi.fn((req): Promise<GeneralImageServiceResult> => {
+        imageCallsByTask.set(req.taskId, (imageCallsByTask.get(req.taskId) ?? 0) + 1);
+        if (req.taskId === 'task-1') {
+          taskAImageStarted();
+          return new Promise<GeneralImageServiceResult>((_resolve, reject) => {
+            rejectTaskA = reject;
+          });
+        }
+        if ((imageCallsByTask.get(req.taskId) ?? 0) === 1) {
+          taskBImageStarted();
+          return new Promise<GeneralImageServiceResult>(resolve => {
+            resolveTaskBImage = resolve;
+          });
+        }
+        return Promise.resolve({
+          pixels: candPaid2,
+          summary: 'Second paid edit should never run.',
+          measurements: {},
+          chargedMicros: 50_000,
+          costStatus: 'actual',
+        });
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+
+    const controller = makeController(worker, makeCanvas(source, mask));
+    const taskAPromise = controller.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+      { assignmentId: 'assign-fence', maxImageCostMicros: 50_000, assignmentAllowanceMicros: 200_000 },
+    ));
+    await taskAImageStartedPromise;
+
+    // Stop Task A while its paid imageEdit is still in-flight!
+    controller.stop();
+    await taskAPromise;
+
+    // Start Task B under a fresh task (same assignment, task cap 50_000, turn cap 1).
+    const taskBPromise = controller.start(makeTaskInput(
+      'Make what you see through the locker glass look real.',
+      source,
+      mask,
+      { assignmentId: 'assign-fence', maxImageCostMicros: 50_000, assignmentAllowanceMicros: 200_000 },
+    ));
+    await taskBImageStartedPromise;
+
+    // NOW Task A's late notSent error arrives AFTER Task B has reserved its paid call!
+    rejectTaskA(new GeneralImageImageServiceError('input', 'notSent'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Now Task B's first paid call settles with actual charge 50_000.
+    resolveTaskBImage({
+      pixels: candPaid1,
+      summary: 'First paid edit in Task B.',
+      measurements: {},
+      chargedMicros: 50_000,
+      costStatus: 'actual',
+    });
+    await taskBPromise;
+
+    // Task B MUST have dispatched at most ONE paid imageEdit call and never bypassed its turn cap or task spend cap!
+    expect(imageCallsByTask.get('task-2')).toBe(1);
+    expect(controller.getSnapshot().imageCostMicros).toBe(50_000);
+    // Direct fencing assertions by task, assignment, branch, stopped, and settled state.
+    const baseFence = {
+      settled: false,
+      stopped: false,
+      runLive: true,
+      reservationAssignmentId: 'assign-1',
+      currentAssignmentId: 'assign-1',
+      reservationTaskId: 'task-1',
+      currentTaskId: 'task-1',
+      reservationBranchId: 'paid-a',
+      activeBranchId: 'paid-a',
+    };
+    expect(canApplyMultiPlanPaidSettlement(baseFence)).toBe(true);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, currentTaskId: 'task-2' })).toBe(false);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, currentAssignmentId: 'assign-2' })).toBe(false);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, activeBranchId: 'paid-b' })).toBe(false);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, stopped: true })).toBe(false);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, settled: true })).toBe(false);
+    expect(canApplyMultiPlanPaidSettlement({ ...baseFence, runLive: false })).toBe(false);
+    controller.dispose();
   });
 });
 
