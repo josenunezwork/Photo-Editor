@@ -80,7 +80,7 @@ import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { isExplicitImageEngineRequest, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
@@ -1689,6 +1689,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && isExplicitImageEngineRequest(input.text)) {
+        retireInitialRequest();
+        setInstantUnserved(null);
+        setFailure(null);
+        recordMessage(input.text);
+        changeDraft({ text: '', context: null });
+        openEngine(input.text);
+        return { code: 'accepted' as const };
+      }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
@@ -1846,8 +1855,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setEngineSetupRequest(value => value + 1);
       return;
     }
-    // A retouch handoff always opens send review, including when the workspace already remembers an engine setup.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text)) { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); return; }
+    // Retouch and requests that name the engine open sharing review even with remembered settings.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text)) {
+      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+      return;
+    }
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {

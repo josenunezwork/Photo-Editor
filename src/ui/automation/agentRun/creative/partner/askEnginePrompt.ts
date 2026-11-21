@@ -36,10 +36,16 @@ const PHOTO_CONTENT = /\b(?:in|on|onto|into|over|from|off) (?:the |this |that |m
 const NON_PHOTO_ACTION = /^(?:export|import|download|save|write|draft|compose|email|send|book|schedule|calculate|summari[sz]e|translate|list|update|sort|organize|add|delete|remove|replace|find|look up|show me|tell me|open|create|make|give me|generate)\b/u;
 const PHOTO_QUESTION = /\b(?:photos?|images?|pictures?|draft|edit|changed?|colour|color|contrast|exposure|lighting|background|foreground|crop|layer|selection|mask|canvas|undo)\b/u;
 const INFORMATION_REQUEST = /^(?:(?:what|who|where|when|why|how|is|are)\b|(?:do|does) (?:i|you|we|they|it)\b|tell me (?:about|the)\b|explain\b|calculate\b)/u;
+const IMAGE_ENGINE_DIRECTIVE = /^(?:use|using) (?:the )?(?:image engine|(?:paid )?image service)(?: to |,\s*)(\S.+)$/u;
+
+export function isExplicitImageEngineRequest(text: string): boolean {
+  return IMAGE_ENGINE_DIRECTIVE.test(stripConversationalEdgesV1(text));
+}
 
 /** Requests for other kinds of work should never open the image engine. */
 export function isNonPhotoRequest(text: string): boolean {
-  const words = stripConversationalEdgesV1(text);
+  const normalized = stripConversationalEdgesV1(text);
+  const words = IMAGE_ENGINE_DIRECTIVE.exec(normalized)?.[1] ?? normalized;
   if (/^(?:hello|hi|hey|good morning|good evening)$/u.test(words)) return true;
   if (INFORMATION_REQUEST.test(words) && !PHOTO_QUESTION.test(words)
     && !isCreativeAssignmentInspectionQuestionV1(words)) return true;
@@ -95,8 +101,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
     };
   }
 
-  const generationRequest = isGenerationOnlyRequest(requestText);
-  if (!input.onDeviceCannot && !generationRequest) return { kind: 'none' };
+  if (!input.onDeviceCannot && !isGenerationOnlyRequest(requestText) && !isExplicitImageEngineRequest(requestText)) return { kind: 'none' };
 
   if (input.alreadyPrompted && imageEngineFallbackKind(requestText) === null) {
     return {
