@@ -718,14 +718,16 @@ export function AskExperience(props: AskExperienceProps) {
     </button>
   ) : null;
   const compoundEngineAction = compoundHandoff?.engineWords && props.onReviewCompoundEngine ? <div className="grid gap-1 px-1" data-ask-engine-remainder="true">
-    <p className="text-secondary">{ASK_COPY.compoundEngineReason}</p>
-    {liveDraftActive ? <p className="text-secondary">{ASK_COPY.compoundKeepFirst}</p> : null}
-    <button type="button" className={ASK_CONTROL_CLASS}
+    <div id={`${id}-compound-engine-help`} className="grid gap-1 text-secondary">
+      <p>{ASK_COPY.compoundEngineReason}</p>
+      {liveDraftActive ? <p>{ASK_COPY.compoundKeepFirst}</p> : null}
+    </div>
+    <button type="button" className={ASK_CONTROL_CLASS} aria-describedby={`${id}-compound-engine-help`}
       onClick={() => props.onReviewCompoundEngine?.(compoundHandoff.engineWords)}>{ASK_COPY.engineOneLineLink(compoundHandoff.engineWords)}</button>
   </div> : null;
-  const compoundUpscaleAction = compoundHandoff?.upscaleWords && props.onOpenCompoundUpscale ? <div className="grid gap-1 px-1">
-    <p className="text-secondary">{ASK_COPY.compoundUpscaleReason}</p>
-    <button type="button" className={ASK_CONTROL_CLASS}
+  const compoundUpscaleAction = compoundHandoff?.upscaleWords && props.onOpenCompoundUpscale ? <div className="grid gap-1 px-1" data-ask-upscale-remainder="true">
+    <p id={`${id}-compound-upscale-help`} className="text-secondary">{ASK_COPY.compoundUpscaleReason}</p>
+    <button type="button" className={ASK_CONTROL_CLASS} aria-describedby={`${id}-compound-upscale-help`}
       onClick={() => { if (compoundHandoff.upscaleWords) props.onOpenCompoundUpscale?.(compoundHandoff.upscaleWords); }}>{ASK_COPY.compoundUpscale}</button>
   </div> : null;
   const retouchEngineAction = !retouchReply || props.engineSetupOpen ? null : enginePrompt.kind === 'full'
@@ -803,12 +805,12 @@ export function AskExperience(props: AskExperienceProps) {
     const container = conversationScrollRef.current;
     const row = container?.querySelector('[data-ask-reply="true"], [data-ask-keep="panel"]')?.parentElement;
     if (!container || !row || !container.contains(row)) return;
-    const chips = container.querySelector('[data-ask-follow-ups="true"]');
-    const remainder = container.querySelector('[data-ask-engine-remainder="true"]');
-    const bottom = Math.max(row.getBoundingClientRect().bottom, chips?.getBoundingClientRect().bottom ?? 0, remainder?.getBoundingClientRect().bottom ?? 0);
+    const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
+      + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions]');
+    const bottom = Math.max(row.getBoundingClientRect().bottom, ...Array.from(result, node => node.getBoundingClientRect().bottom));
     const overflow = bottom - container.getBoundingClientRect().bottom;
     if (overflow > 0) container.scrollTop += overflow + 12;
-  }, [replyLine, messages.length, enginePrompt.kind]);
+  }, [replyLine, messages.length, enginePrompt.kind, view.currentDraft?.graphDigest, compoundHandoff?.engineWords, compoundHandoff?.upscaleWords]);
   const draftCrop = draftOnPhoto && view.currentDraft && !orderedCreativeAssignmentFrameV1(view.currentDraft.graph)
     ? findWholePhotoCropV1(view.currentDraft.graph) : null;
   const draftStraightenOp = view.currentDraft?.graph.operations.find(op => op.kind === 'straighten' && op.scope.kind === 'whole-photo');
@@ -878,6 +880,7 @@ export function AskExperience(props: AskExperienceProps) {
       && hasOpenPhoto
       && replySettled
       && canDraftInRegion
+      && !liveDraftActive
       && latestWords.trim().length > 0
       && armedPendingKey.current !== replyRequestKey
     ) {
@@ -891,7 +894,7 @@ export function AskExperience(props: AskExperienceProps) {
         ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
       });
     }
-  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
+  }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, needsLightingPoint, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
 
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); emit({ type: 'dismiss-preview' }); inputRef.current?.focus({ preventScroll: true }); };
@@ -1019,7 +1022,9 @@ export function AskExperience(props: AskExperienceProps) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,
                 text: liveDraftActive && needsAreaClauses.length > 0 ? regionDraftWords.join(' and ') : latestWords,
-                prompt: lightingAreaPrompt ?? replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea,
+                prompt: lightingAreaPrompt ?? (liveDraftActive
+                  ? needsSubjectPointConfirm ? ASK_COPY.pointSubjectPrompt : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea
+                  : replyLine ?? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.needsArea),
                 mode: areaMode,
                 ...(needsLightingPoint ? { pointTarget: 'area' as const } : {}),
               });

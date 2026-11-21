@@ -66,6 +66,7 @@ export const ASK_COPY = Object.freeze({
   markArea: 'Mark Area',
   brushAreaOnPhoto: 'Brush on Photo',
   pointSubjectOnPhoto: 'Click Subject on Photo',
+  pointSubjectPrompt: 'Click the subject you want to protect.',
   pointAtLightingArea: 'Point to Area',
   pointAtLightingAreaHint: 'Click a neutral surface under the light you want to correct.',
   retouchTools: (target: string, engine: boolean) => engine

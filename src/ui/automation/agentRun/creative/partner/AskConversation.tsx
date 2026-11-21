@@ -155,8 +155,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
       <ol className="list-decimal space-y-0.5 pl-5">{draftSteps.map(step => <li key={step} className="break-words">{step}</li>)}</ol>
     </section> : null}
-    {followUps}
-    {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining}>
+    {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining} data-ask-unmet-steps="true">
       {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
           clauses listed below. A clause carried in from an earlier submission that the current
           request never claimed leaves the result complete, so the card goes back to naming what
@@ -172,6 +171,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
           onClick={() => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); }}>{ASK_COPY.withdraw}</button> : null}
       </li>)}</ul>
     </section> : null}
+    {followUps}
   </div>;
 }
 
