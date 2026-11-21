@@ -50,8 +50,9 @@ evidence.
   project-local attachment memory (“Use for this project”), and unified recipient disclosure copy.
 - `GeneralImageServiceRequest` and `parseGeneralImageServiceRequest` validate disclosed
   `approvedReference` / `approvedReferences` (up to four bounded references) and verify
-  `approvedReferenceDigests` fail-closed before any outbound provider call; image services that do
-  not admit reference sharing (OpenAI) continue to refuse fail-closed before sending bytes.
+  `approvedReferenceDigests` fail-closed before any outbound provider call. The worker permits
+  Gemini and the standalone OpenAI `openai-image-png-v6` revision to accept reference photos.
+  Other service revisions refuse before dispatch. See [ADR 0167](0167-configure-the-image-service-and-benchmark-judge-independently.md).
 - `GeneralImageTaskController` computes and records the sent reference pixel SHA-256 digests on
   the request and task view, and never attaches reference bytes when unticked.
 - Planner guidance in `modelContract.ts` instructs image-edit prompts to take interior look,

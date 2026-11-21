@@ -173,3 +173,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0164 | [Person-Attached Reference Photos for Engine Edits](0164-person-attached-reference-photos.md) |
 | 0165 | [Ask Uses the Alpha of Cutout Photos](0165-ask-uses-the-alpha-of-cutout-photos.md) |
 | 0166 | [Ask Keeps an Initial Refusal in the Conversation](0166-ask-keeps-an-initial-refusal-in-the-conversation.md) |
+| 0167 | [Configure the Image Service and Benchmark Judge Independently](0167-configure-the-image-service-and-benchmark-judge-independently.md) |
