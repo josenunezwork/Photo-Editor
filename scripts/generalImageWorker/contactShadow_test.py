@@ -512,6 +512,35 @@ class ContactShadowTest(unittest.TestCase):
         self.assertLess(np.ptp(drop[near]), 6)
         np.testing.assert_array_equal(out[subject | occlusion | ~allowed], img[subject | occlusion | ~allowed])
 
+    def test_recovers_shade_beyond_a_truncated_floor_mask(self):
+        h, w = 230, 300
+        y, x = np.ogrid[:h, :w]
+        below = y - (155 - x // 5)
+        subject = (y >= 35) & (below <= 0) & (x >= 25) & (x < 275)
+        floor = (below >= 5) & ((below <= 12) | (x < 125))
+        floor[:, 155:165] = False
+        img = np.full((h, w, 4), 165, np.uint8)
+        img[..., 3] = 255
+        img[subject, :3] = 45
+        out = shadow(img, subject, ground_mask=floor, bridge_gap_px=10, softness_px=14, cast_strength=0)["pixels"]
+        drop = (img[..., 0].astype(int) - out[..., 0].astype(int))[below == 16]
+        self.assertGreater(drop[180], 4)
+        self.assertLessEqual(abs(int(drop[180]) - int(drop[90])), 2)
+        self.assertLessEqual(abs(int(drop[160]) - int(drop[90])), 2)
+
+    def test_keeps_contact_attached_when_floor_mask_starts_after_a_cropped_diagonal(self):
+        h, w = 210, 300
+        y, x = np.ogrid[:h, :w]
+        below = y - (212 - x // 3)
+        subject = (y >= 35) & (below <= 0) & (x < 250)
+        floor = (below >= 4) & (x >= 46)
+        img = np.full((h, w, 4), 164, np.uint8)
+        img[..., 3] = 255
+        img[subject, :3] = 45
+        out = shadow(img, subject, ground_mask=floor, bridge_gap_px=12, cast_strength=0)["pixels"]
+        self.assertLess(out[203, 40, 0], 145)
+        np.testing.assert_array_equal(out[subject], img[subject])
+
     def test_dark_floor_detail_does_not_pull_a_column_of_shadow_down_to_its_level(self):
         h, w = 220, 320
         img = np.full((h, w, 4), 165, np.uint8)
