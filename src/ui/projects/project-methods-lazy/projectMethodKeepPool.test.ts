@@ -84,6 +84,21 @@ describe('Keep preparation window', () => {
     pool.dispose();
   });
 
+  it('starts the longest camera preparations first and can publish before the smallest one starts', async () => {
+    const camera = [12_462_493, 17_976_776, 22_118_400].map((pixels, index) =>
+      ({ ...work[index]!, workingBytes: projectMethodKeepWorkingBytes(pixels) }));
+    const slots = [new FakeWorker(), new FakeWorker()];
+    let spawned = 0;
+    const pool = createProjectMethodKeepPool(camera, { workers: 2, window: 3, budget: 1.8 * 1024 ** 3 }, undefined,
+      () => slots[spawned++]! as unknown as Worker);
+    expect(slots.map(slot => slot.postMessage.mock.lastCall?.[0].ordinal)).toEqual([2, 1]);
+    const ready = pool.takeNext(new Set([0, 1, 2]));
+    slots[1]!.finish();
+    expect(await ready).toMatchObject({ index: 1, result: { ordinal: 1 } });
+    expect(slots[1]!.postMessage.mock.lastCall?.[0].ordinal).toBe(0);
+    pool.dispose();
+  });
+
   it('hands off a finished photo while the first photo is still rendering and charges it through publication', async () => {
     const workers: FakeWorker[] = [];
     const pool = createProjectMethodKeepPool(work, { workers: 2, window: 3, budget: Infinity }, undefined, () => {

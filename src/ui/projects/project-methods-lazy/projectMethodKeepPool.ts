@@ -58,6 +58,25 @@ export function projectMethodKeepPoolLimits(count: number, capacity: PoolCapacit
 
 export const projectMethodKeepWorkingBytes = (pixels: number) => 48 * MiB + 36 * pixels;
 
+function workerOrder(work: readonly (ProjectMethodKeepWork | null)[]): number[] {
+  const order: number[] = [];
+  const camera: number[] = [];
+  const cameraBytes = projectMethodKeepWorkingBytes(12_000_000);
+  const flush = () => {
+    camera.sort((a, b) => work[b]!.workingBytes - work[a]!.workingBytes);
+    order.push(...camera);
+    camera.length = 0;
+  };
+  for (const [index, request] of work.entries()) {
+    // Start the longest camera renders early. Small or editor-path photos keep
+    // their place so a camera run cannot delay their first available result.
+    if (request && request.workingBytes >= cameraBytes) camera.push(index);
+    else { flush(); order.push(index); }
+  }
+  flush();
+  return order;
+}
+
 function retainedBytes(result: ProjectMethodKeepWorkResult | null): number {
   if (!result) return 0;
   // Transferred CAS buffers stay charged through publication. Account for a copy
@@ -87,6 +106,7 @@ export function createProjectMethodKeepPool(
     result?: ProjectMethodKeepWorkResult | null;
     bytes: number;
   }>();
+  const order = workerOrder(work);
   let reserved = 0;
   let next = 0;
   let lastTaken: number | undefined;
@@ -108,10 +128,12 @@ export function createProjectMethodKeepPool(
   };
 
   const fill = () => {
-    while (!stopped && next < work.length && pending.size < limits.window) {
-      const request = work[next];
+    while (!stopped && next < order.length && pending.size < limits.window) {
+      const index = order[next]!;
+      const request = work[index];
       if (!request) {
-        pending.set(next++, { result: null, bytes: 0 });
+        pending.set(index, { result: null, bytes: 0 });
+        next++;
         continue;
       }
       // A single photo can run on tight devices. A second must fit beside all
@@ -130,7 +152,7 @@ export function createProjectMethodKeepPool(
       }
       const workerSlot = slot;
       const { worker } = workerSlot;
-      const index = next++;
+      next++;
       const entry: { bytes: number; result?: ProjectMethodKeepWorkResult | null } = { bytes: request.workingBytes };
       pending.set(index, entry);
       reserved += entry.bytes;
@@ -176,6 +198,7 @@ export function createProjectMethodKeepPool(
       fill();
       const first = remaining.values().next().value!;
       while (!stopped && work[first]) {
+        let failed: number | undefined;
         for (const index of remaining) {
           // Open photos and other rows prepared on the editor path are ordered barriers.
           if (!work[index]) break;
@@ -184,10 +207,14 @@ export function createProjectMethodKeepPool(
             lastTaken = index;
             return { index, result };
           }
+          if (failed === undefined && result === null) failed = index;
         }
         // A preparation that settles without a bundle can fall back once it is first.
-        const prior = pending.get(first);
-        if (!prior || prior.result === null) break;
+        if (failed === first) break;
+        if (![...active].some(slot => slot.finish)) {
+          lastTaken = failed ?? first;
+          return { index: lastTaken, result: null };
+        }
         await new Promise<void>(done => { wakePublisher = done; });
         wakePublisher = undefined;
       }
