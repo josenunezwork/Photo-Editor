@@ -9,6 +9,7 @@ import type { EvalTaskDefinition, EvalTaskSplit } from './types';
 
 type Family = EvalTaskDefinition['category'];
 export type ScoreCohort = EvalTaskSplit | 'heldout-fresh';
+const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'heldout', 'heldout-fresh'];
 
 export function evalScoreMeasures(
   task: EvalTaskDefinition, source: { readonly width: number; readonly height: number },
@@ -108,7 +109,7 @@ export function summarizeFamilyScores(trials: readonly EvalReportTrial[]): reado
       medianDraftMs: median(drafts),
       accountedMicros,
     };
-  }).sort((a, b) => key(a).localeCompare(key(b)));
+  }).sort((a, b) => COHORT_ORDER.indexOf(a.cohort) - COHORT_ORDER.indexOf(b.cohort) || a.family.localeCompare(b.family));
 }
 
 export async function scoreCohortDigest(tasks: readonly EvalTaskDefinition[], photoRoot: string, nearMissRoot: string | null): Promise<string> {
