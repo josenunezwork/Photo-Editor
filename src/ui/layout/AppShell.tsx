@@ -6,6 +6,7 @@ import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -32,7 +33,7 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
-import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice, EditorNoticeSeatContext } from './EditorNoticeSeat';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import {
   ConfirmDialog,
@@ -738,6 +739,7 @@ export function AppShell() {
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
+  const outsideNotice = useContext(EditorNoticeContentContext);
   useAskStageFit(!hubOpen && agentWorkspaceActive && agentWorkspaceSurface === 'ask' && !agentSheetViewport, canvasStageRef);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceModalFrameRef = useRef<HTMLDivElement | null>(null);
@@ -1274,7 +1276,7 @@ export function AppShell() {
                   <ToolOptionsBar />
                 </Suspense>
               )}
-              <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat} />
+              <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat}>{outsideNotice}</div>
               <main
                 className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
                 data-agent-workspace={

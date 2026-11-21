@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export const EditorNoticeSeatContext = createContext<HTMLElement | null | undefined>(undefined);
+export const EditorNoticeContentContext = createContext<ReactNode>(null);
 
 export function useEditorNoticeSeat() {
   return useContext(EditorNoticeSeatContext);

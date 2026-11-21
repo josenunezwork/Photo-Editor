@@ -53,6 +53,7 @@ import {
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
@@ -756,7 +757,14 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
           if (element) element.inert = blocked;
         }}
       >
-        {workspaceActivated ? children : null}
+        <EditorNoticeContentContext.Provider value={!blocked && billingNoticeText ? (
+          <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel-raised'} role="status">
+            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{billingNoticeText}</span>
+            <button aria-label="Dismiss billing notice" className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
+          </div>
+        ) : null}>
+          {workspaceActivated ? children : null}
+        </EditorNoticeContentContext.Provider>
       </div>
       {currentGrant && grantBinding && sessionIdentity && userId && getSyncClient ? (
         <ProjectSyncController
@@ -781,12 +789,6 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         */}
       <TooltipProvider>
         {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
-        {!blocked && billingNoticeText ? (
-          <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
-            {billingNoticeText}
-            <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-secondary hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
-          </div>
-        ) : null}
         <SignOutChoiceDialog
           busy={signOutBusy}
           onCancel={() => setSignOutPromptOpen(false)}
