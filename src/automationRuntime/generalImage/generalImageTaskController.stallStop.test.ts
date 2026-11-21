@@ -828,8 +828,11 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
     const maskBytes = new Uint8Array(W * H * 4);
     for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) maskBytes[(y * W + x) * 4 + 3] = 255;
     const mask: GeneralImageAsset = { id: 'mask', name: 'panes', role: 'mask', ...encodeGeneralImagePixels(W, H, maskBytes)! };
+    const overlayBytes = sourceBytes.slice();
+    for (let y = 6; y < 14; y++) for (let x = 6; x < 14; x++) overlayBytes.set([190, 65, 45, 255], (y * W + x) * 4);
+    const overlaySource = { ...source, ...encodeGeneralImagePixels(W, H, overlayBytes)! };
     const maskedPixels = (step: number) => {
-      const bytes = new Uint8Array(sourceBytes);
+      const bytes = overlayBytes.slice();
       // Large pixel shifts on each pass that previously tricked visualImproved into resetting reviseStall.
       const v = Math.max(0, 150 - step * 35);
       for (let y = 6; y < 14; y++) for (let x = 6; x < 14; x++) bytes.set([v, v, v, 255], (y * W + x) * 4);
@@ -905,7 +908,7 @@ describe('early stop on stalled revise loops (Attempt A replay fixture)', () => 
 
     await controller.start({
       goal: 'Remove the red promotional text.',
-      assets: [source, mask],
+      assets: [overlaySource, mask],
       areaOrigin: 'person',
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,

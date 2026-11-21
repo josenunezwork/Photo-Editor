@@ -19,4 +19,4 @@ export function generalImageDeliveryGateNoteCopy(note: string): string {
   return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
 }
 
-export const GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED = 'The edit changed details outside the lettering, such as seams, hardware, or original labels.';
+export const GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED = 'The edit changed original details such as seams, hardware, or labels.';

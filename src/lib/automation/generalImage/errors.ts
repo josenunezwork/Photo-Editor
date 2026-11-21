@@ -127,6 +127,8 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
   'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
+  'overlay-structure-changed': 'The image service changed original details such as seams, hardware, or labels.',
+  'overlay-strokes-unavailable': 'I couldn’t isolate the remaining lettering for the image service. Nothing was sent.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',
   'boundary-spill-rejected': 'This draft spilled across the area edge and left a visible cut when locked to the area. Try again or adjust the area.',
   'misaligned-candidate': 'The result did not line up with your photo.',

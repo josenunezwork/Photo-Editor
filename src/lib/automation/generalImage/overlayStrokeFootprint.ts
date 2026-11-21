@@ -454,7 +454,7 @@ export function overlayStrokeFootprint(
   // tail without that margin, or the smaller antialias collar when there is no confirmed shadow.
   const measured = measureTextOverlayDilateRadius(core, rgba, width, height);
   const floor = measureTextOverlayDilateRadius(core, null, width, height);
-  const radiusPx = Math.max(1, measured > floor ? measured - 3 : Math.floor(floor * 0.75));
+  const radiusPx = Math.max(1, measured > floor ? Math.max(floor, measured - 3) : Math.floor(floor * 0.75));
   const alpha = dilateSquare(core, width, height, radiusPx);
   let footprintSize = 0;
   for (let i = 0; i < count; i++) {

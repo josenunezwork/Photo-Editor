@@ -11,6 +11,15 @@ describe('overlay structure delivery check', () => {
     const check = (name: string) => checkOverlayStructure(source, read(name).data, width, height, { colour: 'red' }, null);
     expect(check('gemini-pass').pass).toBe(true);
     expect(check('openai-first')).toMatchObject({ pass: false, worstTile: expect.objectContaining({ width: 24, height: 24 }) });
+    const footprint = overlayStrokeFootprint(source, width, height, 'red')!;
+    const provider = read('openai-first').data;
+    const clipped = new Uint8Array(source);
+    for (let i = 0; i < footprint.alpha.length; i++) {
+      if (footprint.alpha[i]) clipped.set(provider.subarray(i * 4, i * 4 + 3), i * 4);
+    }
+    expect(evaluateOverlayStructure(source, clipped, width, height, footprint.alpha).pass).toBe(true);
+    expect(checkOverlayStructure(source, clipped, width, height, { colour: 'red' }, null).pass).toBe(false);
+
   });
 
   it('rejects a moved seam and altered original plate without any semantic detector', () => {

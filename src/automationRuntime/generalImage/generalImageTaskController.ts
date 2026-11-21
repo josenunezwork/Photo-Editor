@@ -6380,6 +6380,11 @@ export function createGeneralImageTaskController(
                 const refusal = refusalGuard.refused(refusalPath, `${classified.kind}${classified.diagnostic ? ` ${classified.diagnostic.reason}` : ''}: ${classified.message}`);
                 if (refusal.disabled) journal('failure', refusalPath === 'repair' ? `REPAIR image edits were refused before dispatch ${refusal.count} times in a row; they are no longer offered for this task.` : `Image edits on the ${refusalPath.toUpperCase()} path were refused before dispatch ${refusal.count} times in a row; image edits are disabled for this task.`);
               }
+              if (classified?.reason === 'overlay-strokes-unavailable' && classified.dispatch === 'notSent') {
+                feedback = `${reason} Locate the text strokes on the original or refine the current result on device.`;
+                continueOuter = true;
+                break;
+              }
               if (classified?.kind === 'input' && classified.dispatch === 'notSent') {
                 set({ imageServiceFailure: classified.reason ?? 'invalid-input' });
                 fail(runEpoch, 'provider-unavailable', reason, hasDeliverable() ? 'partial' : 'failed');
