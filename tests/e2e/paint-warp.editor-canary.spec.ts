@@ -823,6 +823,15 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   expect(status.structure).toMatchObject({ layerCount: 7, maskCount: 1 });
   expect(status.structure.effectCount).toBeGreaterThan(0);
 
+  const setCanonicalViewport = () => page.evaluate(async (viewport) => {
+    const { useEditorStore } = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    useEditorStore.getState().setViewport(viewport);
+  }, status.viewport);
+  // Essentials and Pro reserve different space for their controls. Hold the
+  // framing fixed so the comparison measures the rendered document.
+  await setCanonicalViewport();
+  await settleRender(page);
+
   const canonical = await canvasArtifact(page, testInfo, 'sample-after');
   expect(canonical.hash).not.toBe(blank.hash);
 
@@ -846,9 +855,7 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
-  // Pro's 26 tools take two rail columns at this height, so the canvas box narrows and an
-  // untouched fit refits. Widen the window by the rail's growth so the capture frames the
-  // same box as the Essentials one: the mode toggle itself must not change a pixel.
+  // Pro's second tool column narrows the canvas. Match the capture's box as well as its framing.
   await expect(rail).toHaveAttribute('data-tool-columns', '2');
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: viewport.width + Math.round((await railWidth()) - essentialsRail), height: viewport.height });
@@ -891,6 +898,7 @@ test('sample, comparison, mode toggle, and project roundtrip preserve the render
   await expect(page.getByText('Opened ' + basename(projectPath), { exact: true }))
     .toBeVisible({ timeout: GPU_PHASE_TIMEOUT_MS });
   await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  await setCanonicalViewport();
   await settleRender(page);
   const reopened = await canvasArtifact(page, testInfo, 'sample-project-reopened');
   expectCanvasArtifactsEqual(reopened, canonical, { maxChangedPixelRatio: 0.005, maxChannelDelta: 3 });
