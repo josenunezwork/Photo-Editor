@@ -1212,7 +1212,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     ports.copyTarget(target, backupId);
     const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
     const sourcePixels = sourceSnapshot
-      ? { width: sourceSize.w, height: sourceSize.h, data: new Uint8Array(0) }
+      ? { width: sourceSnapshot.width, height: sourceSnapshot.height, data: new Uint8Array(0) }
       : sampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
     if (!sourcePixels) {
       useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
