@@ -34,7 +34,7 @@ import { sameGeneralImageCurrentRegionBase, generalImageTaskRegionCurrentInput, 
 import type { GeneralImageCurrentRegionSelection } from './generalImageWorkingInput';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, isGeneralImageCriticInspectionFeedback } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_CRITIC_INSPECTION_COPY } from './generalImageCriticInspectionCopy';
-import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
+import { GeneralImageCriticEvidence, pairGeneralImageCriticInspection, generalImageCriticInspectionCapacity, generalImageCriticEvidenceCapacity, generalImagePriorFindingRects, generalImageAutoEvidenceRects, generalImageCoveringRects, generalImageTargetCropEvidence, createGeneralImageTargetCropPairs, formatGeneralImageTargetCropEvidence, measureGeneralImagePaneStreakRepetition, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS, GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS, GENERAL_IMAGE_FRESH_AUTO_EVIDENCE_RECTS, GENERAL_IMAGE_CONTINUATION_AUTO_EVIDENCE_RECTS, generalImageUnaddressedCollateralBoxes, generalImageWithCollateralFindings } from './generalImageCriticEvidence';
 import { createGeneralImageSubjectMaskCache, extractCollateralBoxes, formatGeneralImageCoverageBox as formatCoverageBox, generalImageCriticCoverage, generalImageCriticCoverageFeedback as criticCoverageFeedback, type GeneralImageCriticCoverage } from './generalImageChangeAtlas';
 import { GENERAL_IMAGE_BUDGET_DELIVERY_CALLS, GENERAL_IMAGE_BUDGET_DELIVERY_COPY, GENERAL_IMAGE_DEADLINE_RESERVE_COPY, generalImageCycleEstimate, generalImageCycleFits, generalImageMinorFindingDelivery, generalImageWithinDeadlineReserve } from './generalImageDeadlineReserve';
 import { generalImageRegionChainProposalAllowed, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
@@ -1230,6 +1230,11 @@ export function createGeneralImageTaskController(
   let plannerCritiqueInspections: number | null = null;
   // An autonomous task may turn one uncertain verdict into a repair turn; a second uncertain verdict ends it.
   let uncertainRepairUsed = false;
+  // When an uncertain verdict on a paid draft triggers one on-device repair turn, forbid additional paid image calls for that turn.
+  let uncertainPaidOnDeviceRepairActive = false;
+  const UNCERTAIN_MISSING_COVERAGE_RE = /\b(?:lacks?\s+(?:full\s+|a\s+|matched\s+|paired\s+)*(?:2×|2x|100%|native|zoomed?)?\s*(?:coverage|crops?|views?)|(?:uninspected|unverified|uncovered)\b[^.\n]{0,80}\b(?:panel|strip|area|side|plate|label|finish|region|crop|view|edge)|(?:panel|strip|area|side|plate|label|finish|region)\b[^.\n]{0,80}\b(?:uninspected|unverified|uncovered)|no\s+inspections?\s+remain|requires?\s+(?:at\s+least\s+one\s+100%|a\s+2×|a\s+2x)\s+(?:native\s+|zoomed?\s+)?(?:view|crop)|missing\s+(?:crop|inspection|2×|2x|native)\s+(?:coverage|view)|allow\s+verification\s+of\s+(?:its|the)\s+finish|does\s+not\s+establish\s+sufficient\s+visual\s+evidence)\b/i;
+  const uncertainCitesMissingInspectionCoverage = (proposal: Extract<GeneralImageProposal, { kind: 'critique' }>): boolean =>
+    UNCERTAIN_MISSING_COVERAGE_RE.test(`${proposal.summary} ${proposal.issues.join(' ')}`);
   // The candidate the deadline-delivery path handed over; Keep admits exactly it after the deadline.
   let deadlineDelivery: Readonly<{ taskId: string; candidateId: string }> | null = null;
   // Wall time of this task's completed cycles, from the planner turn that issued a candidate to its settled review.
@@ -2285,8 +2290,8 @@ export function createGeneralImageTaskController(
       ...(repairAvailable() && repair && workingContext() ? { repairInput: workingInputs.repairPlanning(repair, workingContext()!) } : {}),
       ...(!observedRead && input.sharePreviews && isGeneralImageWorkerFeatureReady(status, 'native-adjustment') && canvas.stageNativeAdjustmentStep ? { nativeAdjustmentStep: { version: 'general-image-native-adjustment-step-v1' as const, bases: nativeAvailable() ? ['ORIGINAL' as const, 'CURRENT' as const] : ['ORIGINAL' as const], remainingOperations: Math.max(0, GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments) } } : {}),
       ...(referenceCapability && originalReferenceSharing ? { originalReference: referenceCapability, originalReferenceAdmission: originalReferenceSharing.admission, originalReferenceEligible: workingAvailable() || repairAvailable() } : {}),
-      ...(input.sharePreviews && imageServiceCapacity() && !refusalGuard.imageEditsDisabled() && parseGeneralImageImageVariantsCapability(status?.imageVariants)?.ready === true ? { imageVariants: variantsCapacity(status?.modelRouting[routingReason === 'routine' ? 'routine' : 'repair'].maxCostMicrosPerCall ?? 0)! } : {}),
-      imageServicesAllowed: imageServiceCapacity() && !refusalGuard.imageEditsDisabled(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
+      ...(input.sharePreviews && !uncertainPaidOnDeviceRepairActive && imageServiceCapacity() && !refusalGuard.imageEditsDisabled() && parseGeneralImageImageVariantsCapability(status?.imageVariants)?.ready === true ? { imageVariants: variantsCapacity(status?.modelRouting[routingReason === 'routine' ? 'routine' : 'repair'].maxCostMicrosPerCall ?? 0)! } : {}),
+      imageServicesAllowed: !uncertainPaidOnDeviceRepairActive && imageServiceCapacity() && !refusalGuard.imageEditsDisabled(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(view) - view.inspections, plannerCritiqueInspections === null ? GENERAL_IMAGE_LIMITS.maxInspections : GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS - plannerCritiqueInspections)),
@@ -2492,6 +2497,9 @@ export function createGeneralImageTaskController(
     let autoEvidenceAttached = false;
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
+    // At most one extra inspection turn is granted when the critic ran out of turns with an uncovered area cited.
+    let extraCoverageInspectionUsed = false;
+    let extraCoverageFeedback: string | null = null;
     // Routine critic (low effort) is the default; expert-critic runs only for the final candidate before Keep, method qualification, or uncertain escalation.
     let expert: 'none' | 'qualification' | 'uncertain' | 'generative' = requiresGenerative && pendingMethod === null && !routineFirst ? 'generative' : 'none';
     let scopeDigest: string | null = null;
@@ -2559,7 +2567,12 @@ export function createGeneralImageTaskController(
         const prepared = await criticRequest(run, reviewRevision, candidate, evidence.read(evidenceBinding), expert);
         if (prepared === null) return reviewRevision !== view.intentRevision || preparedDirection !== pendingDirection ? 'stale' : null;
         const inspectionLimit = finalVerdict || generalImageWithinDeadlineReserve(deadline, now()) ? 0 : evidence.remainingInspections(evidenceBinding, { ...prepared, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections });
-        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict ? { feedback: GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK } : {}) };
+        const feedbackForTurn = finalVerdict
+          ? GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK
+          : extraCoverageFeedback !== null
+            ? [prepared.feedback, extraCoverageFeedback].filter(Boolean).join('\n')
+            : prepared.feedback;
+        const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict || extraCoverageFeedback !== null ? { feedback: feedbackForTurn } : {}) };
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const previousReceipt = view.modelReceipts.at(-1);
@@ -2572,6 +2585,24 @@ export function createGeneralImageTaskController(
         const quality = proposal.kind === 'critique' ? retainGeneralImageHostQualityReview(proposal, request.qualityEvidence, request.requirements) : null;
         if (proposal.kind === 'critique' && (request.qualityEvidence || proposal.qualityEvidence) && !quality) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.invalid, 'partial'); return null; }
         if (proposal.kind === 'critique' && proposal.verdict === 'uncertain' && proposal.uncertainReason === 'ambiguous-result' && expert === 'none') { expert = 'uncertain'; continue; }
+        if (
+          proposal.kind === 'critique'
+          && proposal.verdict === 'uncertain'
+          && !finalVerdict
+          && !extraCoverageInspectionUsed
+          && request.remainingInspections === 0
+          && evidence.inspectionsUsed(evidenceBinding) >= GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS
+          && uncertainCitesMissingInspectionCoverage(proposal)
+          && !generalImageWithinDeadlineReserve(deadline, now())
+          && criticInspectionCapacity(expert !== 'none', true, { previews: request.previews, continuationReview: request.continuationReview, workingReview: request.workingReview, qualityEvidence: request.qualityEvidence, routing: request.routing }) >= 1
+          && evidence.grantExtraCoverageInspection(evidenceBinding)
+        ) {
+          extraCoverageInspectionUsed = true;
+          const citedGap = proposal.issues.filter(Boolean).join(' ').trim() || proposal.summary;
+          extraCoverageFeedback = `Extra inspection granted (1 turn only, uncovered area only): inspect ONLY the uncovered area cited in your previous turn (${citedGap.slice(0, 400)}); already-covered crops are refused. After this close-up, return your final verdict.`;
+          journal('review', 'Granted one extra close-up inspection for the uncovered area cited by the critic.', candidate.id);
+          continue;
+        }
         if (proposal.kind !== 'inspect') {
           const settled = proposal.kind === 'critique' && requiresGenerative ? coverageVerdict(candidate, proposal, quality) : { proposal, quality };
           return Object.freeze({ ...(settled.quality ? { quality: settled.quality } : {}), proposal: settled.proposal, revision: reviewRevision, scopeDigest, reviewBasis: currentReceipt !== previousReceipt && currentReceipt?.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt.route === 'expert-critic' ? 'expert' : currentReceipt.route === 'critic' ? 'routine' : 'none' : 'none', expertReceipt: expert !== 'none' && currentReceipt !== previousReceipt && currentReceipt?.route === 'expert-critic' && currentReceipt.taskId === view.taskId && currentReceipt.intentEpoch === reviewRevision ? currentReceipt : null });
@@ -2580,18 +2611,22 @@ export function createGeneralImageTaskController(
         const admission = evidence.inspection(evidenceBinding, paired, request);
         // A repeated close-up goes straight to the inspection-free verdict; a corrective re-ask mostly bought another inspect.
         if (admission === 'redundant') {
-          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
+          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; extraCoverageFeedback = null; continue; }
           updateCandidate(candidate, 'unreviewed', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated);
           fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.repeated, 'partial'); return null;
         }
         const nextCrops = await inspectionPreviews(run, reviewRevision, paired, candidate);
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return 'stale';
-          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; continue; }
+          if (!finalVerdict && request.remainingInspections > 0) { finalVerdict = true; extraCoverageFeedback = null; continue; }
           updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'inspection-limit', GENERAL_IMAGE_CRITIC_INSPECTION_COPY.outsideLimits, 'partial'); return null;
         }
         if (sourceAsset(input.assets) !== evidenceBinding.source || !view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels)) return 'stale';
         if (evidence.retain(evidenceBinding, nextCrops, admission === 'focus') === null) { fail(run, 'quality-evidence-unavailable', QUALITY_COPY.unavailable, 'partial'); return null; }
+        if (extraCoverageFeedback !== null) {
+          extraCoverageFeedback = null;
+          finalVerdict = true;
+        }
       } catch (error) {
         if (live(run)) {
           if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
@@ -3317,10 +3352,21 @@ export function createGeneralImageTaskController(
     if (verdict.verdict === 'uncertain') {
       if (repairCandidateId === candidate.id) selectRepairCandidate(null);
       const unreviewed = updateCandidate({ ...candidate, reviewRevision: revision }, 'unreviewed', verdict.summary, []);
-      if (!paidImageDraft && view.pace === 'until-complete' && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed && hasWorkCapacity() && view.modelCalls < modelCallCap && !generalImageWithinDeadlineReserve(deadline, now())) {
+      const allowPaidUncertainOnDeviceRepair = paidImageDraft
+        && view.pace !== 'each-candidate'
+        && !uncertainCitesMissingInspectionCoverage(verdict);
+      if ((allowPaidUncertainOnDeviceRepair || (!paidImageDraft && view.pace === 'until-complete'))
+        && pendingDirection === null && pendingMethod === null && !uncertainRepairUsed
+        && hasWorkCapacity() && view.modelCalls < modelCallCap && !generalImageWithinDeadlineReserve(deadline, now())) {
         uncertainRepairUsed = true; plannerCritiqueInspections = 0;
+        if (paidImageDraft) uncertainPaidOnDeviceRepairActive = true;
         updateAttempt(unreviewed);
-        setBrief(`${verdict.summary} ${verdict.issues.join(' ')}`.trim(), 'result', revision);
+        const onDeviceHint = paidImageDraft
+          ? isOverlayTextRemovalIntent([view.goal, ...userDirections])
+            ? 'Refine images["previous-candidate"] on device using refine_overlay_residue (with images[context["sourceAssetId"]] as source_rgba) rather than restarting from source; no additional paid image call is available for this turn.'
+            : 'Make one bounded on-device repair of images["previous-candidate"] rather than restarting from source; no additional paid image call is available for this turn.'
+          : '';
+        setBrief(`${verdict.summary} ${verdict.issues.join(' ')} ${onDeviceHint}`.trim(), 'result', revision);
         routingReason = 'candidate-revision';
         restoreIncumbent();
         return 'repair';
@@ -5058,6 +5104,7 @@ export function createGeneralImageTaskController(
           fail(runEpoch, 'model-allowance', GENERAL_IMAGE_GENERATIVE_REVIEW_COPY.unavailable, 'partial'); return;
         }
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
+        if (uncertainPaidOnDeviceRepairActive) { feedback = 'This uncertain recovery turn is limited to one on-device repair; do not call the paid image service.'; continue; }
         if (!imageServiceCapacity()) { feedback = generalImageServiceAvailabilityFeedback(serviceAvailability()); continue; }
         const usesCurrent = proposal.sourceAssetId === GENERAL_IMAGE_CURRENT_ASSET_ID;
         const usesRepair = proposal.sourceAssetId === GENERAL_IMAGE_REPAIR_ASSET_ID;
@@ -5496,6 +5543,7 @@ export function createGeneralImageTaskController(
         continue;
       }
       sandboxRefusalCounts.clear();
+      uncertainPaidOnDeviceRepairActive = false;
       if (proposal.kind === 'experiment' && candidateProgram !== null) { lastProgram = candidateProgram; lastFailedProgram = ''; }
       const candidateShape = requirementShape();
       if (pendingMethod?.execution.preparation) {
@@ -5786,7 +5834,7 @@ export function createGeneralImageTaskController(
           if (!retainedIds.has(key)) map.delete(key);
         }
       };
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; repairTurnDeadlines = 0; reviseRepairAttempts = 0; completedRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
       const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
       candidateDiagnostics.reset();
       transition = null;
@@ -5903,7 +5951,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; activeAttemptMeta = null; candidateRestartedFromSource.clear(); sandboxRefusalCounts.clear(); repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; activeAttemptMeta = null; candidateRestartedFromSource.clear(); sandboxRefusalCounts.clear(); repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       const preparedApprovedRefs: (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
       for (const entry of nextInput.approvedImageReferences ?? []) {
         const refAsset = nextInput.assets.find(asset => asset.id === entry.assetId && asset.role === 'reference');
