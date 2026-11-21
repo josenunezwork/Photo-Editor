@@ -13,7 +13,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
-const POST_CANDIDATE_TURN_TIMEOUT_MS = 90_000;
+const POST_CANDIDATE_TURN_TIMEOUT_MS = 150_000;
 
 const W = 100;
 const H = 100;
@@ -54,8 +54,8 @@ function makeFinding(
   };
 }
 
-describe('convergence replays of recorded benchmark loops (T3__r2 and T5)', () => {
-  it('replays T3-mailbox-text-02__r2: delivers 4/4 candidate-1 promptly on the first 90s post-candidate repair deadline instead of burning 8+ minutes', async () => {
+describe('convergence replays of recorded benchmark loops (T3__r2, T5, and T11)', () => {
+  it('replays T3-mailbox-text-02__r2: retries once when 0 repairs have completed and stops on the second post-candidate repair deadline delivering 4/4 candidate-1', async () => {
     let clockMs = 0;
     let firstResultMs: number | null = null;
     let plannerTurn = 0;
@@ -153,22 +153,160 @@ describe('convergence replays of recorded benchmark loops (T3__r2 and T5)', () =
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Planner turn 2 saw the open defect box (not displaced by the nonissue check) and the structured ledger.
-    expect(plannerTurn).toBe(2);
+    // Planner turn 2 saw the open defect box (not displaced by the nonissue check) and the structured ledger;
+    // with 0 completed repairs, the first deadline retried once (Turn 3) before stopping on the second deadline.
+    expect(plannerTurn).toBe(3);
     expect(plannerRequests[1]!.feedback).toContain('px=[31:40,22:60]');
     expect(plannerRequests[1]!.feedback).toContain('Verified clean — keep untouched');
     expect(plannerRequests[1]!.feedback).toContain('candidate-1 [BEST #1]');
     expect(plannerRequests[1]!.feedback).toContain('gate=PASS');
     expect(plannerRequests[1]!.journal.some(entry => entry.candidateId === 'candidate-1' && entry.summary.includes('candidate-1 [BEST #1]'))).toBe(true);
 
-    // Task delivered 4/4 gate-passing candidate-1 shortly after arrival (137s total, 115s after candidate-1 vs 578s / 556s before).
+    // Task delivered 4/4 gate-passing candidate-1 after at most two bounded repair deadlines (347s total vs 578s before).
     expect(firstResultMs).toBe(22_000);
-    expect(clockMs).toBe(137_000);
-    expect(clockMs - firstResultMs!).toBeLessThan(120_000);
+    expect(clockMs).toBe(347_000);
     expect(view.phase).toBe('partial');
     expect(view.terminalReason).toBe('stalled-no-progress');
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', gate: { pass: true } });
+  });
+
+  it('replays T11-recolor-92: does not abort before its first repair completes when a gate-passing candidate-1 hits a repair-turn deadline', async () => {
+    let clockMs = 0;
+    let plannerTurn = 0;
+    let criticTurn = 0;
+    let expIndex = 0;
+    const recoloredLocker1 = makeAsset('cand-1', 'source', (x, y) => (x >= 20 && x < 80 && y >= 15 && y < 85 ? [28, 56, 114, 255] : [240, 240, 240, 255]));
+    const recoloredLocker2 = makeAsset('cand-2', 'source', (x, y) => (x >= 20 && x < 80 && y >= 15 && y < 85 ? [26, 52, 110, 255] : [240, 240, 240, 255]));
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'replay-t11',
+        runtime: 'ready' as const,
+        provider: 'agy-cli',
+        model: 'gemini-4-carbon-low',
+        providerReady: true,
+        modelRouting: {
+          ...GENERAL_IMAGE_TEST_POLICY,
+          plannerProvider: 'agy-cli' as const,
+          plannerAdapterRevision: 'agy-cli-acp-v1' as const,
+          maxRepairCallsPerTask: 10,
+        },
+        imageService: null,
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerTurn += 1;
+          if (plannerTurn === 1) {
+            clockMs += 8_000;
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"], (28, 56, 114))',
+              explanation: 'Initial dark-blue recolour pass.',
+              requirementIds: [request.requirements[0]!.id],
+            });
+          }
+          if (plannerTurn === 2) {
+            // Turn 8 in T11: planner requests a close-up inspection of the handle/plate fringes before repairing.
+            expect(request.routing.route).toBe('repair');
+            clockMs += 7_000;
+            return generalImageTestTurn(request, {
+              kind: 'inspect',
+              views: [{ assetId: 'source', rect: { x: 20, y: 20, width: 40, height: 40 } }],
+            });
+          }
+          if (plannerTurn === 3) {
+            // Turn 9 in T11: first repair turn hits turn-deadline (previously aborted T11 with 0 completed repairs!).
+            expect(request.routing.route).toBe('repair');
+            clockMs += POST_CANDIDATE_TURN_TIMEOUT_MS;
+            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:deadline', 'turn-deadline');
+          }
+          // Retry turn succeeds with a bounded repair cleaning the recessed handle and number plate fringes.
+          expect(request.routing.route).toBe('repair');
+          expect(request.feedback).toContain('timed out before replying');
+          clockMs += 19_000;
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: 'def edit(images, context):\n    return recolor_to_target(images["source"], images["mask"], (26, 52, 110))',
+            explanation: 'Clean recessed handle and number plate fringes.',
+            requirementIds: [request.requirements[0]!.id],
+          });
+        }
+        criticTurn += 1;
+        clockMs += 18_000;
+        if (criticTurn === 1) {
+          return generalImageTestTurn(request, {
+            kind: 'critique',
+            verdict: 'revise',
+            summary: 'Recolored the locker dark blue, though ragged gray fringes and blue bleed remain around the recessed metal handles and number plates.',
+            issues: [
+              'Jagged gray background strips and blue color bleed appear along the borders of the recessed metal handles.',
+              'Ragged gray edge pixels surround the oval metal number plate.',
+            ],
+            metRequirementIds: [],
+            unmetRequirementIds: [request.requirements[0]!.id],
+            qualityEvidence: {
+              version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+              viewSetDigest: request.qualityEvidence!.viewSetDigest,
+              findings: [
+                makeFinding(request, { x: 0.30, y: 0.40, width: 0.12, height: 0.12 }, { origin: 'introduced', category: 'matte-edge', candidateObservation: 'Blue bleed around recessed handles.' }),
+              ],
+            },
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Clean dark blue locker with crisp silver handles and number plates.',
+          issues: [],
+          metRequirementIds: [request.requirements[0]!.id],
+          unmetRequirementIds: [],
+          qualityEvidence: {
+            version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
+            viewSetDigest: request.qualityEvidence!.viewSetDigest,
+            findings: [],
+          },
+        });
+      }),
+      experiment: vi.fn(async () => {
+        expIndex += 1;
+        clockMs += 2_000;
+        const pixels = expIndex === 1 ? recoloredLocker1 : recoloredLocker2;
+        return { kind: 'candidate' as const, pixels: { width: W, height: H, rgbaBase64: pixels.rgbaBase64 }, report: { summary: `Recolour pass ${expIndex}`, measurements: {} } };
+      }),
+      imageEdit: vi.fn(async () => { throw new Error('Image service not used.'); }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const gate = vi.fn(async () => ({ pass: true, failures: [], measured: ['product-lettering'] }));
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => clockMs,
+      createTaskId: () => 't11-replay',
+      deliveryPolicy: { gate, gateVetoesAccept: true, relaxedAccept: true },
+    });
+
+    await controller.start({
+      goal: 'Make this locker dark blue. Keep everything else the same.',
+      assets: [mailboxSource, mailboxMask],
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-t11', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    const view = controller.getSnapshot();
+    controller.dispose();
+
+    expect(plannerTurn).toBe(4);
+    expect(criticTurn).toBe(2);
+    expect(view.phase).toBe('ready');
+    expect(view.terminalReason).toBe('accepted');
+    expect(view.selectedCandidateId).toBe('candidate-2');
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'accepted', gate: { pass: true } });
   });
 
   it('replays T5-mailbox-text-39: forwards all 3 localized defect boxes to planner & Python, and stops immediately on repeated sandbox refusals delivering candidate-1', async () => {

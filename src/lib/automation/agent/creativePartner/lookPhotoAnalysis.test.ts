@@ -25,6 +25,8 @@ describe('photo-aware looks', () => {
     const photo = sample();
     const statistics = analyseLookPhoto(photo, analysePhotoStatistics(photo.data, undefined, photo))!;
     expect(statistics.subjectBounds).toEqual({ x: .1, y: .25, width: .2, height: .5 });
+    expect(statistics.subjectMedianLuminance).toBeDefined();
+    expect(statistics.subjectMedianLuminance!).toBeLessThan(0.2);
     const result = interpretCreativeAssignmentLocallyV1({ ...request('cinematic'), photoStatistics: statistics });
     expect(result.code).toBe('interpreted');
     if (result.code !== 'interpreted') return;

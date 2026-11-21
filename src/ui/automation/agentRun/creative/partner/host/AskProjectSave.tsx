@@ -1,5 +1,6 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice, useCanvasConflictTarget } from '@/ui/projects/projectPhotoConflictPlacement';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
@@ -7,7 +8,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { documentTabHasUnsavedWork, useProjectCollectionSaveStore, useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
-import { getProjectDocumentLink, projectPhotoIsStale } from '@/ui/projects/projectDocumentLinkage';
+import { getProjectDocumentLink, projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -15,6 +17,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 const PRIMARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded bg-action px-2.5 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const SECONDARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
@@ -31,6 +34,9 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   const link = document ? getProjectDocumentLink(document.id) : null;
   const project = projects.find(item => item.id === link?.projectId);
   const ref = project?.documents.find(item => item.id === link?.refId);
+  const openableDocs = project?.documents.filter(item => item.source.kind !== 'placeholder') ?? [];
+  const currentIndex = ref ? openableDocs.findIndex(item => item.id === ref.id) : -1;
+  const nextRef = currentIndex >= 0 && currentIndex + 1 < openableDocs.length ? openableDocs[currentIndex + 1]! : null;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const owner = useRef(0);
@@ -48,7 +54,31 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     && documentTabHasUnsavedWork({ dirty: tabDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
   if (!dirtyInProject && !stale && !notice) return null;
-  const save = async (expectedHead?: ProjectPhotoHead) => {
+  const openNextPhoto = async (projectId: string, nextRefId: string) => {
+    const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
+    const latestNext = latestProject?.documents.find(item => item.id === nextRefId);
+    if (!latestProject || !latestNext || latestNext.source.kind === 'placeholder') return false;
+    const tabsState = useDocumentTabsStore.getState();
+    const existing = projectEditorSession(latestProject.id, latestNext.id, tabsState.tabs, tabsState.activeTabId, useEditorStore.getState().document);
+    if (existing) {
+      await actions.switchDocumentTab(existing.tabId);
+      return true;
+    }
+    const before = useEditorStore.getState().document;
+    let opened = false;
+    if (latestNext.source.kind === 'snapshot') {
+      opened = (await actions.openLibrarySnapshotInTab(latestNext.source.tileDocumentId, latestNext.title)).opened;
+    } else if (await ensureReadPermission(latestNext.source.handle)) {
+      const file = await latestNext.source.handle.getFile();
+      opened = (await actions.openFileByMode(file, 'open', undefined, latestNext.source.handle)).opened;
+    }
+    const nextDoc = useEditorStore.getState().document;
+    if (!opened || !nextDoc || nextDoc === before) return false;
+    rememberProjectDocumentLink(nextDoc.id, projectDocumentLink(latestProject.id, latestNext, nextDoc.revision, latestProject.createdAt));
+    void useLibraryStore.getState().touchProjectOpened(latestProject.id, latestNext.id);
+    return true;
+  };
+  const save = async (expectedHead?: ProjectPhotoHead, openNextRefId?: string) => {
     if (running.current) return;
     running.current = true; setBusy(true); setNotice(null);
     const ticket = owner.current;
@@ -58,6 +88,11 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       if (owner.current !== ticket) return;
       if (assessment.decision !== 'save-requested') { setNotice(COPY.editableRequired); return; }
       await saveProjectEdit(project.id, ref, document, actions, 'editable', { assertMaySave: mayPublish, expectedHead });
+      if (owner.current !== ticket) return;
+      if (openNextRefId && !useEditorStore.getState().hubOpen) {
+        const openedNext = await openNextPhoto(project.id, openNextRefId).catch(() => false);
+        if (openedNext) return;
+      }
       if (owner.current === ticket) setNotice(PROJECT_LINKED_COPY.saved);
     } catch (error) {
       if (owner.current !== ticket) return;
@@ -68,7 +103,10 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
     {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
-      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.saveToProject(project.name)}</button> : null}
+      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.saveToProject(project.name)}</button>
+        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{COPY.saveAndNext}</button> : null}
+      </div> : null}
     {notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
   </section>;
 }

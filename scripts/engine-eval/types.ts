@@ -127,6 +127,11 @@ export interface RecordedExperimentCall {
   readonly targetRegionId: string | null;
   readonly maskRegionIds: readonly string[];
   readonly program: string;
+  readonly startFrom?: 'source' | 'REPAIR' | 'previous-candidate';
+  readonly hasLocalRepairInput?: boolean;
+  readonly localRepairParentKind?: string | null;
+  readonly repairScope?: string | null;
+  readonly openFindingBoxesCount?: number;
   readonly outcomeKind: string | null;
   readonly summary: string | null;
   readonly measurements: Readonly<Record<string, number>> | null;
@@ -140,6 +145,7 @@ export interface RecordedImageEditCall {
   readonly kind: 'image-edit' | 'image-variants';
   readonly startedAtMs: number;
   readonly durationMs: number;
+  readonly budgetWaitMs?: number;
   readonly prompt: string;
   readonly hasMask: boolean;
   readonly maskOrigin: string | null;

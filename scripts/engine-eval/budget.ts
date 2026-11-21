@@ -1,8 +1,155 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import type { BudgetLedgerEntry, BudgetLedgerSnapshot } from './types';
 
 export const DEFAULT_EVAL_BUDGET_MICROS = 8_000_000;
+
+const LOCK_RETRY_MIN_MS = 5;
+const LOCK_RETRY_MAX_MS = 18;
+const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
+const STALE_LOCK_MS = 30_000;
+
+const inProcessLedgerLocks = new Map<string, Promise<void>>();
+
+function isErrno(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === code;
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !isErrno(error, 'ESRCH');
+  }
+}
+
+function maxCallSequence(entries: readonly BudgetLedgerEntry[]): number {
+  let max = entries.length;
+  for (const entry of entries) {
+    const match = /^call-(\d+)$/.exec(entry.callId);
+    if (match) {
+      const value = Number(match[1]);
+      if (Number.isSafeInteger(value) && value > max) max = value;
+    }
+  }
+  return max;
+}
+
+async function withInProcessMutex<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = inProcessLedgerLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>(resolveWait => {
+    release = resolveWait;
+  });
+  const chained = previous.then(() => current);
+  inProcessLedgerLocks.set(key, chained);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (inProcessLedgerLocks.get(key) === chained) {
+      inProcessLedgerLocks.delete(key);
+    }
+  }
+}
+
+async function tryReclaimStaleLock(lockPath: string): Promise<void> {
+  let info;
+  try {
+    info = await stat(lockPath);
+  } catch {
+    return;
+  }
+  if (Date.now() - info.mtimeMs < STALE_LOCK_MS) return;
+  let ownerAlive = false;
+  try {
+    const text = await readFile(lockPath, 'utf8');
+    const pid = Number(text.split('\n')[0]?.trim() ?? '');
+    ownerAlive = isProcessAlive(pid);
+  } catch {
+    ownerAlive = false;
+  }
+  if (ownerAlive) return;
+  // Rename before unlink so two concurrent reclaimers cannot delete a freshly acquired lock.
+  const stalePath = `${lockPath}.stale.${process.pid}.${randomBytes(4).toString('hex')}`;
+  try {
+    await rename(lockPath, stalePath);
+    await unlink(stalePath).catch(() => undefined);
+  } catch {
+    // Another process already moved or released the lock.
+  }
+}
+
+async function withCrossProcessFileLock<T>(
+  ledgerPath: string,
+  fn: () => Promise<T>,
+  timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
+): Promise<T> {
+  const resolvedPath = resolve(ledgerPath);
+  const lockPath = `${resolvedPath}.lock`;
+  return await withInProcessMutex(resolvedPath, async () => {
+    await mkdir(dirname(resolvedPath), { recursive: true });
+    const deadline = Date.now() + timeoutMs;
+    let acquired = false;
+    while (!acquired) {
+      try {
+        const handle = await open(lockPath, 'wx', 0o600);
+        try {
+          await handle.writeFile(`${process.pid}\n${Date.now()}\n`, 'utf8');
+        } finally {
+          await handle.close();
+        }
+        acquired = true;
+      } catch (error) {
+        if (!isErrno(error, 'EEXIST')) throw error;
+        if (Date.now() >= deadline) {
+          throw new Error(`Timed out waiting for budget ledger lock "${lockPath}".`);
+        }
+        await tryReclaimStaleLock(lockPath);
+        const delay = LOCK_RETRY_MIN_MS + Math.floor(Math.random() * (LOCK_RETRY_MAX_MS - LOCK_RETRY_MIN_MS + 1));
+        await new Promise(resolveWait => setTimeout(resolveWait, delay));
+      }
+    }
+    try {
+      return await fn();
+    } finally {
+      await unlink(lockPath).catch(() => undefined);
+    }
+  });
+}
+
+async function writeJsonAtomic(filePath: string, payload: string): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`;
+  try {
+    await writeFile(tmpPath, payload, { encoding: 'utf8', mode: 0o600 });
+    await rename(tmpPath, filePath);
+  } catch (error) {
+    await unlink(tmpPath).catch(() => undefined);
+    throw error;
+  }
+}
+
+function parseLedgerSnapshotText(text: string, ledgerPath: string): BudgetLedgerSnapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`Unreadable budget ledger "${ledgerPath}": invalid JSON.`);
+  }
+  if (
+    typeof parsed !== 'object'
+    || parsed === null
+    || !Array.isArray((parsed as Partial<BudgetLedgerSnapshot>).entries)
+  ) {
+    throw new Error(`Unreadable budget ledger "${ledgerPath}": missing entries array.`);
+  }
+  return parsed as BudgetLedgerSnapshot;
+}
 
 export class EvalBudgetExceededError extends Error {
   readonly code = 'eval-budget-exceeded';
@@ -27,15 +174,26 @@ export class EvalTaskCallCapError extends Error {
   }
 }
 
+export interface ReserveBudgetInput {
+  readonly taskRunId: string;
+  readonly kind: BudgetLedgerEntry['kind'];
+  readonly holdMicros: number;
+  readonly taskImageCap?: number;
+  readonly callWeight?: number;
+  readonly note?: string;
+}
+
 /**
- * Enforces a hard cumulative spend ceiling across all tasks and judge calls.
+ * Enforces a hard cumulative spend ceiling across all tasks, parallel workers, and judge calls.
  * Reservations are checked fail-closed before dispatch so settled + held never exceeds budgetMicros.
+ * Cross-process mutations serialize under an exclusive lock file and atomic temp-file rename.
  */
 export class EvalBudgetTracker {
-  private readonly budgetMicros: number;
+  private budgetMicros: number;
   private entries: BudgetLedgerEntry[];
   private sequence = 0;
   private readonly ledgerPath: string | null;
+  private readonly memoryMutexKey: string;
 
   constructor(options: { readonly budgetMicros?: number; readonly ledgerPath?: string | null; readonly initial?: BudgetLedgerSnapshot } = {}) {
     const budgetMicros = options.budgetMicros ?? options.initial?.budgetMicros ?? DEFAULT_EVAL_BUDGET_MICROS;
@@ -44,26 +202,27 @@ export class EvalBudgetTracker {
     }
     this.budgetMicros = budgetMicros;
     this.ledgerPath = options.ledgerPath ?? null;
+    this.memoryMutexKey = this.ledgerPath ? resolve(this.ledgerPath) : `mem:${randomBytes(8).toString('hex')}`;
     this.entries = options.initial ? [...options.initial.entries] : [];
-    this.sequence = this.entries.length;
+    this.sequence = maxCallSequence(this.entries);
   }
 
   static async open(ledgerPath: string, budgetMicros = DEFAULT_EVAL_BUDGET_MICROS): Promise<EvalBudgetTracker> {
     try {
       const text = await readFile(ledgerPath, 'utf8');
-      const parsed = JSON.parse(text) as BudgetLedgerSnapshot;
-      if (parsed && Array.isArray(parsed.entries)) {
-        // Any in-flight hold left behind by a crashed prior run remains held fail-closed.
-        return new EvalBudgetTracker({
-          budgetMicros: Math.min(budgetMicros, parsed.budgetMicros ?? budgetMicros),
-          ledgerPath,
-          initial: parsed,
-        });
+      const parsed = parseLedgerSnapshotText(text, ledgerPath);
+      // Any in-flight hold left behind by a crashed prior run remains held fail-closed.
+      return new EvalBudgetTracker({
+        budgetMicros: Math.min(budgetMicros, parsed.budgetMicros ?? budgetMicros),
+        ledgerPath,
+        initial: parsed,
+      });
+    } catch (error) {
+      if (isErrno(error, 'ENOENT')) {
+        return new EvalBudgetTracker({ budgetMicros, ledgerPath });
       }
-    } catch {
-      // Fresh ledger on first run.
+      throw error;
     }
-    return new EvalBudgetTracker({ budgetMicros, ledgerPath });
   }
 
   get capMicros(): number {
@@ -109,14 +268,7 @@ export class EvalBudgetTracker {
     ).length;
   }
 
-  reserve(input: {
-    readonly taskRunId: string;
-    readonly kind: BudgetLedgerEntry['kind'];
-    readonly holdMicros: number;
-    readonly taskImageCap?: number;
-    readonly callWeight?: number;
-    readonly note?: string;
-  }): string {
+  reserve(input: ReserveBudgetInput): string {
     if (!Number.isSafeInteger(input.holdMicros) || input.holdMicros < 0) {
       throw new Error('Reservation holdMicros must be a non-negative integer.');
     }
@@ -194,6 +346,120 @@ export class EvalBudgetTracker {
     });
   }
 
+  private async runLocked<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.ledgerPath) {
+      return await withCrossProcessFileLock(this.ledgerPath, fn);
+    }
+    return await withInProcessMutex(this.memoryMutexKey, fn);
+  }
+
+  private async reloadFromDiskUnlocked(): Promise<void> {
+    if (!this.ledgerPath) return;
+    try {
+      const text = await readFile(this.ledgerPath, 'utf8');
+      const parsed = parseLedgerSnapshotText(text, this.ledgerPath);
+      if (typeof parsed.budgetMicros === 'number' && Number.isSafeInteger(parsed.budgetMicros) && parsed.budgetMicros >= 0) {
+        this.budgetMicros = Math.min(this.budgetMicros, parsed.budgetMicros);
+      }
+      this.entries = [...parsed.entries];
+      this.sequence = maxCallSequence(this.entries);
+    } catch (error) {
+      if (isErrno(error, 'ENOENT')) return;
+      throw error;
+    }
+  }
+
+  private async writeToDiskUnlocked(): Promise<void> {
+    if (!this.ledgerPath) return;
+    await writeJsonAtomic(this.ledgerPath, JSON.stringify(this.snapshot(), null, 2) + '\n');
+  }
+
+  /** Reloads the latest persisted ledger state under lock so cross-process holds and settlements are visible. */
+  async refresh(): Promise<BudgetLedgerSnapshot> {
+    return await this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      return this.snapshot();
+    });
+  }
+
+  /** Atomically checks the shared cap across processes, records a hold, and persists before returning. */
+  async reserveAtomic(input: ReserveBudgetInput): Promise<string> {
+    return await this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      const callId = this.reserve(input);
+      await this.writeToDiskUnlocked();
+      return callId;
+    });
+  }
+
+  /**
+   * Reserves atomically under the exact same hard cap as `reserveAtomic`, but when parallel workers
+   * temporarily fill the ceiling with in-flight upper-bound holds (while settled + nextHold <= cap),
+   * waits up to `maxWaitMs` for sibling holds to settle instead of aborting early.
+   * Fails closed immediately whenever settled + nextHold exceeds the cap or no holds are in flight.
+   */
+  async reserveAtomicWaiting(
+    input: ReserveBudgetInput,
+    options: { readonly maxWaitMs?: number; readonly pollIntervalMs?: number; readonly signal?: AbortSignal } = {},
+  ): Promise<string> {
+    const maxWaitMs = options.maxWaitMs ?? 120_000;
+    const pollIntervalMs = options.pollIntervalMs ?? 200;
+    const deadline = Date.now() + maxWaitMs;
+    for (;;) {
+      if (options.signal?.aborted) {
+        throw options.signal.reason ?? new Error('Aborted while waiting for budget hold capacity.');
+      }
+      try {
+        return await this.reserveAtomic(input);
+      } catch (error) {
+        if (!(error instanceof EvalBudgetExceededError)) throw error;
+        if (error.heldMicros <= 0 || error.settledMicros + error.requestedHoldMicros > error.budgetMicros) {
+          throw error;
+        }
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw error;
+        await new Promise<void>((resolveWait, rejectWait) => {
+          const onAbort = () => {
+            clearTimeout(timer);
+            rejectWait(options.signal?.reason ?? new Error('Aborted while waiting for budget hold capacity.'));
+          };
+          const timer = setTimeout(() => {
+            options.signal?.removeEventListener('abort', onAbort);
+            resolveWait();
+          }, Math.min(pollIntervalMs, remainingMs));
+          options.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      }
+    }
+  }
+
+  /** Atomically settles a held reservation across processes and persists the updated ledger. */
+  async settleAtomic(callId: string, actualMicros: number, note?: string): Promise<void> {
+    await this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      this.settle(callId, actualMicros, note);
+      await this.writeToDiskUnlocked();
+    });
+  }
+
+  /** Atomically settles a held reservation fail-closed (retaining full hold) and persists the ledger. */
+  async settleFailClosedAtomic(callId: string, note?: string): Promise<void> {
+    await this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      this.settleFailClosed(callId, note);
+      await this.writeToDiskUnlocked();
+    });
+  }
+
+  /** Atomically releases an unsent hold across processes and persists the ledger. */
+  async releaseUnsentAtomic(callId: string, note?: string): Promise<void> {
+    await this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      this.releaseUnsent(callId, note);
+      await this.writeToDiskUnlocked();
+    });
+  }
+
   snapshot(): BudgetLedgerSnapshot {
     return Object.freeze({
       budgetMicros: this.budgetMicros,
@@ -205,7 +471,8 @@ export class EvalBudgetTracker {
 
   async persist(): Promise<void> {
     if (!this.ledgerPath) return;
-    await mkdir(dirname(this.ledgerPath), { recursive: true });
-    await writeFile(this.ledgerPath, JSON.stringify(this.snapshot(), null, 2) + '\n', 'utf8');
+    await this.runLocked(async () => {
+      await this.writeToDiskUnlocked();
+    });
   }
 }

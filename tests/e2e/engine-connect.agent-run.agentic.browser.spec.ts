@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { ASK_COPY, ASK_ENGINE_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ENGINE_CONNECTION_COPY as COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { GENERAL_IMAGE_COPY as TASK } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
@@ -79,15 +79,16 @@ test('discovers a fake worker, connects once, confirms the first send and sends 
   expect(connects).toBe(1);
 });
 
-test('reveals the command on setup and retains engine starting points and a typed request', async ({ page }) => {
+test('reveals the command on setup, hides offline engine starters, and offers dismissible inline setup without re-stuffing the composer', async ({ page }) => {
   const writes: string[] = [];
   await page.route(`${origin}/**`, route => {
     if (route.request().method() !== 'GET') writes.push(route.request().method());
     return route.abort();
   });
   const host = await open(page);
-  // Opening Ask makes no engine request; engine setup sits under More Options while Ask works on the device.
+  // Opening Ask makes no engine request; offline engine starters stay hidden and setup sits under More Options.
   await expect(host.locator('[data-engine-connection]')).toHaveCount(0);
+  await expect(host.locator('[data-ask-starter="engine"]')).toHaveCount(0);
   await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(host.getByRole('button', { name: COPY.copy })).toHaveCount(0);
@@ -101,19 +102,26 @@ test('reveals the command on setup and retains engine starting points and a type
     await expect(command).toContainText(`npm run ${script} -- --origin '${new URL(page.url()).origin}'`);
     await expect(command).not.toContainText('--image-cost-micros');
   }
-  await host.getByRole('button', { name: ASK_ENGINE_STARTERS[1]!.label, exact: true }).click();
+  await host.getByText(ASK_COPY.moreOptions, { exact: true }).click();
   const composer = host.locator('[data-ask-composer]');
-  await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
-  // The starter opens setup and keeps its descriptive text in the composer.
+  await composer.fill('Remove the red promotional text');
+  await composer.press('Enter');
+  await expect(composer).toHaveValue('');
+  await host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true }).click();
+  // Clicking Connect Image Engine… opens inline dismissible setup without re-stuffing the composer.
   const setup = host.locator('[data-engine-setup]');
   await expect(setup).toBeVisible();
+  await expect(composer).toHaveValue('');
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
   await expect(page.locator('[data-general-image-task]')).toHaveCount(0);
   await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toHaveCount(0);
   await expect(host.getByRole('button', { name: COPY.showSetup, exact: true })).toHaveCount(0);
   await setup.getByRole('button', { name: COPY.checkAgain, exact: true }).click();
   await expect(host.locator('[data-engine-connection="absent"]')).toContainText(COPY.absent);
-  await expect(composer).toHaveValue(ASK_ENGINE_STARTERS[1]!.text);
+  await expect(composer).toHaveValue('');
+  await setup.getByRole('button', { name: COPY.dismissAriaLabel, exact: true }).click();
+  await expect(setup).toHaveCount(0);
+  await expect(host.getByRole('button', { name: ASK_COPY.connectEngine, exact: true })).toBeVisible();
   expect(writes).toEqual([]);
   await expect(host.getByText(ASK_COPY.staleDraft, { exact: true })).toHaveCount(0);
 });

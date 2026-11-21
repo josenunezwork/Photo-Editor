@@ -52,7 +52,7 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 /** The on-device version Ask sent for an engine-only request, and how far it has got. */
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+export type AskExperienceProps = BaseAskExperienceProps & Readonly<{ canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -291,7 +291,7 @@ export function AskExperience(props: AskExperienceProps) {
       && !(readSubjectBackgroundRequest(clause.wording, 'local')?.some(r => r.target === 'subject' || r.target === 'background') === true)))
     && creativeAssignmentFollowUpV1(clause.wording)?.kind !== 'undo').map(clause => clause.wording) ?? [];
   if (toolWords.length === 0 && (onDeviceCannot || (currentFailure === ASK_REFUSAL_COPY['needs-target'] && !canDraftInRegion))) toolWords.push(latestWords || engineWords);
-  const wordsForTools = describeImageEngineFallback(latestWords) ? [latestWords] : toolWords;
+  const wordsForTools = !view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords) ? [latestWords] : toolWords;
   const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
   const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
@@ -357,7 +357,7 @@ export function AskExperience(props: AskExperienceProps) {
     openedEngineFor.current = sendCount;
     onOpenEngine?.(engineWords);
   }, [subjectBackgroundFailure, hasTools, engineReply, engineWords, onOpenEngine, sendCount]);
-  const engineStarters = props.onOpenEngineStarter ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
+  const engineStarters = props.onOpenEngineStarter && props.engineConnected !== false ? [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS] : [];
   const openDocument = useEditorStore(s => s.document);
   const activeAskArea = useActiveAskArea(openDocument);
   const selectedAreaView = selectedArea?.getView();
@@ -428,7 +428,7 @@ export function AskExperience(props: AskExperienceProps) {
     const imageUrl = lookUrl ?? plainUrl;
     const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
     return <button type="button" key={starter.id}
-      className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted ${lookUrl ? '' : 'invisible'}`}
+      className="focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted"
       data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
       data-ask-starter-tile={room}
       onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}
@@ -438,7 +438,7 @@ export function AskExperience(props: AskExperienceProps) {
       onClick={() => chooseStarter(starter)}>
       <span aria-hidden="true"
         data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
-        className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
+        className={`relative w-full overflow-hidden rounded-t ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse'} ${frameHeight}`}>
         {imageUrl ? <img src={imageUrl} alt="" decoding="async"
           className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
         {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}
@@ -580,6 +580,7 @@ export function AskExperience(props: AskExperienceProps) {
     ?? (toolOnlyReply ? null
     : enginePrompt.kind === 'full' ? enginePrompt.message
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
+    : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? latestMessage.reply ?? null
     : askReplyLineV1(view)));
   const retainedReplyLine = replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : null);
@@ -741,7 +742,7 @@ export function AskExperience(props: AskExperienceProps) {
   // its task owns the body, or as the answer to a request the quick edits cannot serve when no engine is offered (its
   // one line says how to start one). With an engine offered or connected the answer is the engine reply instead.
   const engineEntryShown = taskWorkspaceActive || optionsOpen
-    || enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
+    || !props.engineSetupOpen && enginePrompt.kind === 'none' && onConnectEngine === undefined && !subjectBackgroundFailure && !engineReply && !hasTools && !currentRequestDrafted && (sentOnce || !simplifiedEmpty) && onDeviceCannot;
   // A demonstration review is the pending decision, and Follow This Edit lives in More Options: keep that open for it.
   const demonstrationPending = !taskWorkspaceActive && view.decision?.kind === 'demonstration';
   useEffect(() => {
@@ -754,7 +755,7 @@ export function AskExperience(props: AskExperienceProps) {
   // (R27: an attempt announces the reason it actually has).
   const duplicateAreaStatus = needsAreaHint && currentFailure === ASK_REFUSAL_COPY['needs-target'] && (hasRequests || view.brief !== null);
   // A failed action on a kept result (Export) is not a request that went unserved; it speaks for itself.
-  const statusShown = keptActionFailure !== null || unservedReply === null && (subjectBackgroundFailure !== null || enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply));
+  const statusShown = keptActionFailure !== null || unservedReply === null && (subjectBackgroundFailure !== null || !props.engineSetupOpen && enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply));
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
@@ -852,7 +853,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
-          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
+          {subjectBackgroundFailure ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? <span key={`engine-setup-${replyRequestKey}`}>{ASK_COPY.enginePromptForRequest(engineWords)}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
             : requestReply ? <span key={`reply-${replyRequestKey}`}>{requestReply}</span>

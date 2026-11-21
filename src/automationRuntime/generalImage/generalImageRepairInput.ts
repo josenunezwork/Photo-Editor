@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_REPAIR_INPUT_PURPOSE, 
 import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageLocalRepairScope, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { readGeneralImageRetainedNativeFootprint, type GeneralImageRetainedNativeFootprint } from './generalImageNativeAdjustmentFootprint';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_LOCAL_REPAIR_FINDING_SCOPE_MAX_AREA_FRACTION, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, generalImageMaskCoverageRatio, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, resolveGeneralImageFindingScope, type GeneralImageFindingScope } from '@/lib/automation/generalImage/findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS, GENERAL_IMAGE_LOCAL_REPAIR_FINDING_SCOPE_MAX_AREA_FRACTION, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, expandRepeatedPartFindingBoxes, generalImageMaskCoverageRatio, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, resolveGeneralImageFindingScope, type GeneralImageFindingScope } from '@/lib/automation/generalImage/findingScopedFootprint';
 import type { GeneralImageQualityFinding } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -97,7 +97,7 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
   const openBoxes = input.localParent && input.repairScope === 'full-mask'
     ? []
     : generalImageOpenFindingBoxes(input.findings, context.source.width, context.source.height);
-  const boxes = openBoxes.length > 0
+  const compositeExpanded = openBoxes.length > 0
     ? expandCompositeGroundingFindingBoxes({
         goal: context.goal,
         userDirections: context.userDirections,
@@ -108,6 +108,13 @@ export async function activateGeneralImageRepairSelection(input: RepairActivatio
         height: context.source.height,
       })
     : openBoxes;
+  const boxes = compositeExpanded.length > 0
+    ? expandRepeatedPartFindingBoxes({
+        source: context.source,
+        citedBoxes: compositeExpanded,
+        ...(verifiedCleanBoxes.length > 0 ? { verifiedCleanBoxes } : {}),
+      })
+    : compositeExpanded;
   if (boxes.length > 0) {
     const baseHeld = origin.repairBase ?? origin.footprint;
     const baseAsset = baseHeld === origin.footprint ? footprint : readGeneralImageRetainedNativeFootprint(baseHeld, context.mask);

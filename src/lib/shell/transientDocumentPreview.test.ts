@@ -97,6 +97,20 @@ describe('createTransientDocumentPreview', () => {
     expect(createTransientDocumentPreview(source, showRequest(source, { ...derived(source), dpi: source.dpi + 1 }), 'lease-1', -2)).toBeNull();
   });
 
+  it('admits a dimension-changed preview only when allowDimensionChange is explicitly set', () => {
+    const source = makeSingleLayerDocument();
+    const expanded = { ...derived(source), width: 100, height: 100 };
+    const req = showRequest(source, expanded);
+    const optedIn = { ...req, presentation: { ...req.presentation, allowDimensionChange: true } };
+    const lease = createTransientDocumentPreview(source, optedIn, 'lease-1', -2);
+    expect(lease).not.toBeNull();
+    expect(lease!.previewDocument.width).toBe(100);
+    expect(lease!.previewDocument.height).toBe(100);
+    expect(lease!.presentation.allowDimensionChange).toBe(true);
+    // DPI drift is still refused even with allowDimensionChange.
+    expect(createTransientDocumentPreview(source, { ...optedIn, previewDocument: { ...expanded, dpi: source.dpi + 1 } }, 'lease-1', -2)).toBeNull();
+  });
+
   it('refuses the source object as its own preview', () => {
     const source = makeSingleLayerDocument();
 

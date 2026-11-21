@@ -119,6 +119,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineOverBudget: 'The estimated cost for the set is higher than your engine spending limit for one photo. Review Engine Options before sending.',
   openEngineButton: 'Review in Image Engine…',
   noDraft: 'No draft was made.',
+  noReusableEdit: 'Make an edit on a photo first, then ask to apply it across the set.',
   legacyUndoHint: ' Undo is beside each kept photo.',
   savedPhotos: (count: number) => `Review ${countNoun(count, 'saved photo')}`,
   savedPhotoVersions: (name: string) => `View versions of ${name}`,

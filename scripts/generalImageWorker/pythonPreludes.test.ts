@@ -20,8 +20,15 @@ function decodePythonBase85(text: string): Buffer {
 }
 
 function shippedEntries(prelude: string): Array<{ name: string; source: string }> {
-  const packed = /b85decode\('([^']+)'\)/.exec(prelude)![1]!;
-  const parts = inflateSync(decodePythonBase85(packed)).toString('utf8').split('\0');
+  const ascii = /b85decode\('([^']+)'\)/.exec(prelude)?.[1];
+  const compressed = ascii === undefined
+    ? Buffer.from(Array.from(/for c in '([^']+)'/.exec(prelude)![1]!).flatMap(character => {
+      const code = character.codePointAt(0)!;
+      const word = code - (code < 0xe000 ? 0x100 : 0x900);
+      return [word >> 8, word & 0xff];
+    }))
+    : decodePythonBase85(ascii);
+  const parts = inflateSync(compressed).toString('utf8').split('\0');
   const entries: Array<{ name: string; source: string }> = [];
   for (let i = 0; i < parts.length; i += 2) entries.push({ name: parts[i]!, source: parts[i + 1]! });
   return entries;
@@ -120,6 +127,9 @@ describe('host-shipped Python helper preludes', () => {
     // An 8,700-character caller program using all 4 composite helpers fits cleanly without compile:resource-limit.
     const largeCaller = composite4Caller + '#'.repeat(8_700) + '\n';
     expect(prepareGeneralImageProgram(largeCaller)).not.toBeNull();
+    const fullCaller = composite4Caller + '#'.repeat(GENERAL_IMAGE_LIMITS.maxProgramCharacters - composite4.program.length);
+    expect(prepareGeneralImageProgram(fullCaller)?.program.length).toBe(GENERAL_IMAGE_LIMITS.maxProgramCharacters);
+    expect(prepareGeneralImageProgram(fullCaller + '#')).toBeNull();
   });
 
   it('round-trips base85 encoding and executes the packed 4-helper prelude cleanly in Python 3', () => {
@@ -148,9 +158,9 @@ describe('host-shipped Python helper preludes', () => {
     expect(harmonize).toContain('measurements (flat\n    numbers, <= 20 keys');
     const shadow = generalImagePythonHelperSource(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME);
     expect(shadow).toContain(`CONTACT_SHADOW_REVISION = "${GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION}"`);
-    expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=0.0,');
-    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v4');
-    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all",\n                       bridge_gap_px=0):');
+    expect(shadow).toContain('def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_strength=0.5, cast_strength=None,');
+    expect(GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION).toBe('add-contact-shadow-v7');
+    expect(shadow).toContain('ground_mask=None, edit_mask=None, components="all",\n                       bridge_gap_px=0, protect_mask=None, fill_floor_holes_px=0):');
     expect(shadow).toContain('measurements (<= 18 keys');
     const refine = generalImagePythonHelperSource(GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_NAME);
     expect(refine).toContain(`REFINE_MASK_EDGES_REVISION = "${GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION}"`);
@@ -158,7 +168,7 @@ describe('host-shipped Python helper preludes', () => {
     const recolorSource = generalImagePythonHelperSource(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_NAME);
     expect(recolorSource).toContain(`RECOLOR_TO_TARGET_REVISION = "${GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION}"`);
     expect(GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION).toBe('recolor-to-target-v9');
-    expect(recolorSource).toContain('keep_details=True, grow_px=4,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True):');
+    expect(recolorSource).toContain('keep_details=True, grow_px=4,\n                      refine_edges=True, protect_mask=None, unmix_edges=True, texture=1.0, exclude_white_holes=True, protect_hardware=True):');
     const unmixSource = generalImagePythonHelperSource(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME);
     expect(unmixSource).toContain(`UNMIX_OVERLAY_TEXT_REVISION = "${GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION}"`);
     expect(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION).toBe('unmix-overlay-text-v2');

@@ -80,3 +80,215 @@ describe('deadline reserve', () => {
     for (const other of [candidate('c', 'rejected', [finding('minor')]), candidate('c', 'revise'), candidate('c', 'revise', [finding('none', 'nonissue')]), candidate('c', 'revise', [finding('minor')], { hardChecks: 'failed' }), candidate('c', 'revise', [finding('minor')], { reviewRevision: 1 })]) expect(generalImageMinorFindingDelivery([other], 0)).toBeNull();
   });
 });
+
+describe('paid-draft uncertain recovery (T3 and T5 traces)', () => {
+  // 600x2 (> 512 px) so real overview previews are genuinely downsampled and 100% native crops add real uncovered detail.
+  const wideBytes = new Uint8Array(600 * 2 * 4);
+  for (let i = 0; i < 600 * 2; i += 1) wideBytes.set([200, 190, 185, 255], i * 4);
+  const wideSource: GeneralImageAsset = { id: 'source', name: 'mailbox.jpg', role: 'source', ...encodeGeneralImagePixels(600, 2, wideBytes)! };
+  const wideResult = (delta: number) => {
+    const out = new Uint8Array(wideBytes);
+    for (let i = 0; i < 600 * 2; i += 1) out[i * 4] = Math.max(0, 200 - delta);
+    return encodeGeneralImagePixels(600, 2, out)!;
+  };
+  const paidEdit: GeneralImageProposal = {
+    kind: 'image-edit',
+    sourceAssetId: 'source',
+    maskAssetId: null,
+    prompt: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+    explanation: 'Bounded paid edit to remove red promotional overlay text.',
+  };
+  const refineLocal: GeneralImageProposal = {
+    kind: 'experiment',
+    program: 'def edit(images, context):\n    return refine_overlay_residue(images["previous-candidate"], images[context["sourceAssetId"]], images["source"][..., 0] > 0)',
+    explanation: 'Refine remaining faint trace on device.',
+  };
+  const inspectBox = (x: number): GeneralImageProposal => ({ kind: 'inspect', views: [{ assetId: 'source', rect: { x, y: 0, width: 100, height: 2 } }] });
+
+  async function runMailboxTrace(config: Readonly<{
+    planner: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+    critic: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal;
+  }>) {
+    const planners: GeneralImageModelRequest[] = [];
+    const critics: GeneralImageModelRequest[] = [];
+    let editIndex = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-t3-t5',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'planner',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 10, executionRevision: 'gemini-v4' },
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          planners.push(request);
+          return generalImageTestTurn(request, config.planner(request, planners.length));
+        }
+        critics.push(request);
+        return generalImageTestTurn(request, config.critic(request, critics.length));
+      }),
+      experiment: vi.fn(async () => {
+        editIndex += 1;
+        return { kind: 'candidate' as const, pixels: wideResult(editIndex * 10), report: { summary: 'Refined overlay residue on device.', measurements: {} } };
+      }),
+      imageEdit: vi.fn(async () => {
+        editIndex += 1;
+        return { pixels: wideResult(editIndex * 10), summary: 'Removed red promotional text.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const };
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      now: () => 0,
+      createTaskId: () => 'task-mailbox-uncertain',
+    });
+    await controller.start({
+      goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
+      assets: [wideSource],
+      binding: { documentId: 'doc-mb', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 100,
+      maxModelCostMicros: 10_000_000,
+    });
+    return { worker, controller, planners, critics };
+  }
+
+  it('T3 trace: grants ONE extra inspection turn limited to the uncovered strip when uncertain cites missing coverage, then accepts cleanly', async () => {
+    const f = await runMailboxTrace({
+      planner: () => paidEdit,
+      critic: (request, index) => {
+        if (index === 1) return inspectBox(0);
+        if (index === 2) return inspectBox(100);
+        if (index === 3) {
+          // Critic exhausted its 2 normal inspections and cited an uninspected left side panel.
+          return {
+            kind: 'critique',
+            verdict: 'uncertain',
+            uncertainReason: 'insufficient-evidence',
+            summary: 'Source comparison does not establish a consistent visual outcome.',
+            issues: ['The gray left side panel at x=312, y=224 through x=400, y=593 lacks full paired 2× coverage. No inspections remain in this review.'],
+            qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+          };
+        }
+        if (index === 4) {
+          // Extra turn granted (remainingInspections === 1): inspect the uncovered strip x=200.
+          return inspectBox(200);
+        }
+        return {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'All red promotional text is cleanly removed and every mailbox panel is intact.',
+          issues: [],
+          metRequirementIds: ['req-1'],
+          unmetRequirementIds: [],
+          qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        };
+      },
+    });
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(f.worker.experiment).not.toHaveBeenCalled();
+    expect(f.critics.map(c => c.remainingInspections)).toEqual([2, 1, 0, 1, 0]);
+    expect(f.critics[3]!.feedback).toContain('Extra inspection granted (1 turn only, uncovered area only)');
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-1', inspections: 3 });
+  });
+
+  it('T3 guard: never delivers ready without required 100% coverage and rejects already-covered crops on the extra turn', async () => {
+    const f = await runMailboxTrace({
+      planner: () => paidEdit,
+      critic: (request, index) => {
+        if (index === 1) return inspectBox(0);
+        if (index === 2) return inspectBox(100);
+        if (index === 3) {
+          return {
+            kind: 'critique',
+            verdict: 'uncertain',
+            uncertainReason: 'insufficient-evidence',
+            summary: 'You removed the visible red text, but the close-ups left the finish on the mailbox’s left side unverified.',
+            issues: ['The cleaned left side panel at x=264, y=512, width=66, height=274 lacks a matched 2× crop to verify its finish.'],
+            qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+          };
+        }
+        if (index === 4) {
+          // Attempting to re-inspect an already-covered area (x=0) on the extra turn is refused as redundant -> forced final verdict.
+          return inspectBox(0);
+        }
+        return {
+          kind: 'critique',
+          verdict: 'uncertain',
+          uncertainReason: 'insufficient-evidence',
+          summary: 'Overlay-text acceptance requires a 2× zoomed crop covering each cleaned flat panel.',
+          issues: ['The cleaned left side panel still lacks 2× coverage.'],
+          qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        };
+      },
+    });
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    expect(f.critics.map(c => c.remainingInspections)).toEqual([2, 1, 0, 1, 0]);
+    expect(view.phase).toBe('partial');
+    expect(view.terminalReason).toBe('uncertain-stopped');
+    expect(view.phase).not.toBe('ready');
+    expect(view.inspections).toBe(2);
+  });
+
+  it('T5 trace: after a paid draft receives uncertain without missing coverage, allows ONE zero-cost on-device repair turn (refine_overlay_residue) and accepts when verified', async () => {
+    const f = await runMailboxTrace({
+      planner: (_request, index) => index === 1 ? paidEdit : refineLocal,
+      critic: (request, index) => {
+        if (index === 1) return inspectBox(0);
+        if (index === 2) return inspectBox(100);
+        if (index === 3) {
+          // Paid draft uncertain citing a faint gray patch/residue (not missing inspection coverage) -> triggers 1 on-device repair turn.
+          return {
+            kind: 'critique',
+            verdict: 'uncertain',
+            uncertainReason: 'ambiguous-result',
+            summary: 'Faint gray ghosting may remain on the left side panel.',
+            issues: ['A faint gray patch is visible on the side panel just left of the front trim.'],
+            qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+          };
+        }
+        if (index === 4) {
+          // Expert escalation for ambiguous-result still returns uncertain citing faint gray patch.
+          return {
+            kind: 'critique',
+            verdict: 'uncertain',
+            uncertainReason: 'ambiguous-result',
+            summary: 'Faint gray ghosting may remain on the left side panel.',
+            issues: ['A faint gray patch is visible on the side panel just left of the front trim.'],
+            qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+          };
+        }
+        return {
+          kind: 'critique',
+          verdict: 'accept',
+          summary: 'Refined the faint side-panel residue cleanly on device.',
+          issues: [],
+          metRequirementIds: ['req-1'],
+          unmetRequirementIds: [],
+          qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence!.viewSetDigest, findings: [] },
+        };
+      },
+    });
+    const view = f.controller.getSnapshot();
+    f.controller.dispose();
+
+    // Paid image service was called ONLY once; the recovery turn forced imageServicesAllowed=false and ran refine_overlay_residue on device.
+    expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(f.worker.experiment).toHaveBeenCalledTimes(1);
+    expect(f.planners).toHaveLength(2);
+    expect(f.planners[1]!.imageServicesAllowed).toBe(false);
+    expect(f.planners[1]!.feedback).toContain('refine_overlay_residue');
+    expect(view).toMatchObject({ phase: 'ready', terminalReason: 'accepted', selectedCandidateId: 'candidate-2' });
+  });
+});

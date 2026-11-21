@@ -139,10 +139,26 @@ export class GeneralImageCriticEvidence {
   private focused = false;
   private corrected = false;
   private inspected = 0;
+  private extraCoverageAllowance = 0;
+  private extraCoverageOnly = false;
   read(binding: EvidenceBinding): readonly GeneralImagePreview[] {
     const previous = this.binding;
-    if (!previous || previous.taskId !== binding.taskId || previous.intentEpoch !== binding.intentEpoch || previous.source !== binding.source || previous.candidateId !== binding.candidateId || previous.pixels !== binding.pixels || previous.parentOutputId !== binding.parentOutputId || previous.parent !== binding.parent) { this.binding = binding; this.crops = Object.freeze([]); this.focused = false; this.corrected = false; this.inspected = 0; }
+    if (!previous || previous.taskId !== binding.taskId || previous.intentEpoch !== binding.intentEpoch || previous.source !== binding.source || previous.candidateId !== binding.candidateId || previous.pixels !== binding.pixels || previous.parentOutputId !== binding.parentOutputId || previous.parent !== binding.parent) { this.binding = binding; this.crops = Object.freeze([]); this.focused = false; this.corrected = false; this.inspected = 0; this.extraCoverageAllowance = 0; this.extraCoverageOnly = false; }
     return this.crops;
+  }
+  inspectionsUsed(binding: EvidenceBinding): number {
+    this.read(binding);
+    return this.inspected;
+  }
+  /** Grants at most one additional close-up inspection strictly for an uncovered area when the critic ran out of turns. */
+  grantExtraCoverageInspection(binding: EvidenceBinding): boolean {
+    this.read(binding);
+    if (this.extraCoverageAllowance > 0) return false;
+    if (this.crops.length + GENERAL_IMAGE_LIMITS.maxInspectionViews > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews) return false;
+    if (binding.parentOutputId !== undefined && candidateCropCount(this.crops, binding.candidateId) + 1 > GENERAL_IMAGE_LIMITS.maxInspections) return false;
+    this.extraCoverageAllowance = 1;
+    this.extraCoverageOnly = true;
+    return true;
   }
   inspection(binding: EvidenceBinding, proposal: Inspection, request: InspectionRequest): InspectionAdmission {
     const retained = this.read(binding);
@@ -161,11 +177,13 @@ export class GeneralImageCriticEvidence {
         : nativeCoverage(binding, request, assetId, requestedZoom);
       return !covered(rect, coverage);
     });
+    if (this.extraCoverageOnly) return gainsDetail ? 'detail' : 'redundant';
     return gainsDetail ? 'detail' : this.focused ? 'redundant' : 'focus';
   }
   remainingInspections(binding: EvidenceBinding, request: InspectionRequest): number {
     this.read(binding);
-    const remaining = Math.min(request.remainingInspections, Math.max(0, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS - this.inspected));
+    const remaining = Math.min(request.remainingInspections, Math.max(0, GENERAL_IMAGE_CRITIC_REVIEW_INSPECTIONS + this.extraCoverageAllowance - this.inspected));
+    if (this.extraCoverageOnly) return Math.min(1, remaining);
     if (binding.parent || request.regions?.length) return remaining;
     const assets = [...request.assets.filter(asset => asset.role === 'source' || asset.role === 'reference'), { id: binding.candidateId, ...binding.pixels }];
     const allNative = assets.every(asset => covered({ x: 0, y: 0, width: asset.width, height: asset.height }, nativeCoverage(binding, request, asset.id)));
@@ -187,7 +205,10 @@ export class GeneralImageCriticEvidence {
     if (retained.length > GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews || binding.parentOutputId !== undefined && candidateCropCount(retained, binding.candidateId) > GENERAL_IMAGE_LIMITS.maxInspections) return null;
     this.crops = Object.freeze(retained);
     if (retained.length > previousCount) this.corrected = false;
-    if (inspection) this.inspected += 1;
+    if (inspection) {
+      this.inspected += 1;
+      if (this.extraCoverageOnly) this.extraCoverageOnly = false;
+    }
     this.focused ||= focusOnly; return this.crops;
   }
 }

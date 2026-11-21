@@ -10,14 +10,28 @@
  */
 import type { LocalMethodCapabilitySessionHandle, LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import {
+  CAPABILITY_MASK_OVERLAP_HEX,
+  CAPABILITY_MASK_OVERLAP_RGB,
+  CAPABILITY_MASK_STEP_HEX,
+  CAPABILITY_MASK_STEP_RGB,
+} from './projectMethodMaskColors';
 import { downscaleRgba, type RgbaPixels } from './RgbaView';
+
+export {
+  CAPABILITY_MASK_OVERLAP_HEX,
+  CAPABILITY_MASK_OVERLAP_RGB,
+  CAPABILITY_MASK_STEP_HEX,
+  CAPABILITY_MASK_STEP_RGB,
+};
 
 const DEFAULT_MAX_EDGE = 320;
 const PRODUCT_MASK_THRESHOLD = 128;
+const OUTLINE_DARK_LUMINANCE_THRESHOLD = 85;
 
-// `--ask` coral (#ff7a50) for step mask, `--warn` amber (#f59e0b) for product overlap.
-const CORAL = [255, 122, 80] as const;
-const AMBER = [245, 158, 11] as const;
+// 1 px exterior halo around mask edges: dark ink on light/grey/tan photos, crisp off-white on dark photos.
+const OUTLINE_DARK = [18, 18, 22] as const;
+const OUTLINE_LIGHT = [245, 245, 248] as const;
 
 export interface CapabilityMaskPreviewResult {
   readonly pixels: RgbaPixels;
@@ -78,10 +92,19 @@ function isBoundary(mask: Uint8Array, width: number, height: number, x: number, 
     || mask[idx + width] === 0;
 }
 
+function hasMaskedNeighbor(mask: Uint8Array, width: number, height: number, x: number, y: number): boolean {
+  const idx = y * width + x;
+  return (x > 0 && mask[idx - 1]! > 0)
+    || (x < width - 1 && mask[idx + 1]! > 0)
+    || (y > 0 && mask[idx - width]! > 0)
+    || (y < height - 1 && mask[idx + width]! > 0);
+}
+
 /**
- * Composites a `<= maxEdge` RGBA preview showing the step mask in coral (`#ff7a50`) and any
- * overlap with the host foreground guard mask in amber (`#f59e0b`), with unmasked pixels dimmed
- * to 85% brightness for figure/ground contrast.
+ * Composites a `<= maxEdge` RGBA preview showing the step mask in coral (`#ff5a3c`) and any
+ * overlap with the host foreground guard mask in amber (`#ffc400`). Darkens and desaturates the
+ * underlying photo and draws a 1 px contrasting outline around mask edges so both hues stay
+ * legible on white, grey, tan, and dark photographs.
  */
 export function renderCapabilityMaskPreview(input: {
   readonly source: RgbaPixels;
@@ -119,33 +142,47 @@ export function renderCapabilityMaskPreview(input: {
       const g = scaled.rgba[p + 1]!;
       const b = scaled.rgba[p + 2]!;
       const a = scaled.rgba[p + 3]!;
+      const lum = (r * 77 + g * 150 + b * 29) >> 8;
+      // Strongly desaturate and compress brightness so warm/light photos never compete with coral or amber.
+      const desatR = lum * 0.85 + r * 0.15;
+      const desatG = lum * 0.85 + g * 0.15;
+      const desatB = lum * 0.85 + b * 0.15;
+      const darkR = Math.round(desatR * 0.45 + 10);
+      const darkG = Math.round(desatG * 0.45 + 10);
+      const darkB = Math.round(desatB * 0.45 + 10);
 
       if (overlapMask[i]! > 0) {
         if (isBoundary(overlapMask, width, height, x, y)) {
-          out[p] = AMBER[0];
-          out[p + 1] = AMBER[1];
-          out[p + 2] = AMBER[2];
+          out[p] = CAPABILITY_MASK_OVERLAP_RGB[0];
+          out[p + 1] = CAPABILITY_MASK_OVERLAP_RGB[1];
+          out[p + 2] = CAPABILITY_MASK_OVERLAP_RGB[2];
         } else {
-          out[p] = Math.round(r * 0.45 + AMBER[0] * 0.55);
-          out[p + 1] = Math.round(g * 0.45 + AMBER[1] * 0.55);
-          out[p + 2] = Math.round(b * 0.45 + AMBER[2] * 0.55);
+          out[p] = Math.round(darkR * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[0] * 0.78);
+          out[p + 1] = Math.round(darkG * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[1] * 0.78);
+          out[p + 2] = Math.round(darkB * 0.22 + CAPABILITY_MASK_OVERLAP_RGB[2] * 0.78);
         }
         out[p + 3] = 255;
       } else if (scaledMask[i]! > 0) {
         if (isBoundary(scaledMask, width, height, x, y)) {
-          out[p] = CORAL[0];
-          out[p + 1] = CORAL[1];
-          out[p + 2] = CORAL[2];
+          out[p] = CAPABILITY_MASK_STEP_RGB[0];
+          out[p + 1] = CAPABILITY_MASK_STEP_RGB[1];
+          out[p + 2] = CAPABILITY_MASK_STEP_RGB[2];
         } else {
-          out[p] = Math.round(r * 0.55 + CORAL[0] * 0.45);
-          out[p + 1] = Math.round(g * 0.55 + CORAL[1] * 0.45);
-          out[p + 2] = Math.round(b * 0.55 + CORAL[2] * 0.45);
+          out[p] = Math.round(darkR * 0.25 + CAPABILITY_MASK_STEP_RGB[0] * 0.75);
+          out[p + 1] = Math.round(darkG * 0.25 + CAPABILITY_MASK_STEP_RGB[1] * 0.75);
+          out[p + 2] = Math.round(darkB * 0.25 + CAPABILITY_MASK_STEP_RGB[2] * 0.75);
         }
         out[p + 3] = 255;
+      } else if (hasMaskedNeighbor(scaledMask, width, height, x, y)) {
+        const outline = a >= 128 && lum < OUTLINE_DARK_LUMINANCE_THRESHOLD ? OUTLINE_LIGHT : OUTLINE_DARK;
+        out[p] = outline[0];
+        out[p + 1] = outline[1];
+        out[p + 2] = outline[2];
+        out[p + 3] = 255;
       } else {
-        out[p] = Math.round(r * 0.85);
-        out[p + 1] = Math.round(g * 0.85);
-        out[p + 2] = Math.round(b * 0.85);
+        out[p] = darkR;
+        out[p + 1] = darkG;
+        out[p + 2] = darkB;
         out[p + 3] = a;
       }
     }

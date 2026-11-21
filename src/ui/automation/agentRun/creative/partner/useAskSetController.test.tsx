@@ -16,6 +16,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { AskDocumentConversations, bindActiveAskDocumentConversations } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
@@ -188,21 +189,24 @@ it('drafts the selected project rather than the unrelated editor photo’s proje
   useAgentWorkspaceStore.setState({ projectScopeId: null });
 });
 
-it('keeps a chosen review scope for later requests until the person changes it', async () => {
+it('keeps a chosen review scope for later auto-scope requests until the person changes it, while explicit all-photos requests expand to the project', async () => {
   rememberProjectPhotoSelection(project.id, ['photo-1']);
   const { result } = renderHook(() => useAskSetController({ actions: null }));
   await act(() => result.current.startSetDraft(compile('make these consistent')));
   expect(result.current.view.scope).toBe('selection');
   await act(async () => result.current.changeScope('project'));
   expect(result.current.view.scope).toBe('project');
-  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.startSetDraft(compile('make these warmer')));
   expect(result.current.view.scope).toBe('project');
   expect(result.current.view.tiles).toHaveLength(3);
   await act(() => result.current.startSetDraft(compile('make selected photos brighter')));
   expect(result.current.view.scope).toBe('selection');
-  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.startSetDraft(compile('make these warmer')));
   expect(result.current.view.scope).toBe('selection');
   expect(result.current.view.tiles).toHaveLength(1);
+  await act(() => result.current.startSetDraft(compile('make all the photos warmer')));
+  expect(result.current.view.scope).toBe('project');
+  expect(result.current.view.tiles).toHaveLength(3);
 });
 
 it('does not carry a chosen scope into another project', async () => {
@@ -212,7 +216,7 @@ it('does not carry a chosen scope into another project', async () => {
   const other = { ...project, id: 'other-project' };
   useLibraryStore.setState({ projects: [project, other], hubProjectId: other.id });
   rememberProjectPhotoSelection(other.id, ['photo-2']);
-  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.startSetDraft(compile('make these warmer')));
   expect(result.current.view.scope).toBe('selection');
   expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
 });
@@ -236,7 +240,7 @@ it('uses the grid selection after explicitly reopening project Ask', async () =>
       rememberProjectPhotoSelection(project.id, ['photo-2']);
       expect(openHubAskEntry(true, project.id)).toBe(true);
     });
-    await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+    await act(() => result.current.startSetDraft(compile('make these warmer')));
     expect(result.current.view.scope).toBe('selection');
     expect(result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2']);
   } finally {
@@ -1025,4 +1029,74 @@ it('drafts a project set whose stored thumbnails cannot be read, leaving only th
   await act(() => result.current.startSetDraft(compile('make these consistent')));
   expect(result.current.view.tiles).toHaveLength(3);
   expect(result.current.view.tiles.every(tile => tile.status === 'ready')).toBe(true);
+});
+
+it('resolves editor-mode set requests to the whole project when only the open photo tile is selected', async () => {
+  const openDoc = createBlankDocument(20, 20, 'Photo 1');
+  rememberProjectDocumentLink(openDoc.id, { projectId: project.id, refId: 'photo-1' });
+  useEditorStore.setState({ document: openDoc, hubOpen: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null });
+  // Double-clicking a tile in ProjectDetail leaves that 1 open photo selected.
+  rememberProjectPhotoSelection(project.id, ['photo-1']);
+  const actions = {
+    sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(150) })),
+  } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+
+  const consistentIntent = readAskSetRequest('make all the photos consistent on a pure white background', {
+    hasOpenDocument: true,
+    availableSetCount: 3,
+  })!;
+  await act(() => result.current.startSetDraft(consistentIntent));
+  expect(result.current.view.scope).toBe('project');
+  expect(result.current.view.tiles).toHaveLength(3);
+
+  // Even an auto-scope set phrase ("make these consistent") ignores the 1-tile open-photo selection in editor mode.
+  const autoIntent = readAskSetRequest('make these consistent', {
+    hasOpenDocument: true,
+    availableSetCount: 3,
+  })!;
+  await act(() => result.current.startSetDraft(autoIntent));
+  expect(result.current.view.scope).toBe('project');
+  expect(result.current.view.tiles).toHaveLength(3);
+});
+
+it('applies the current photo’s reusable look across the whole project on "do this to all of them" and refuses cleanly when no edit exists', async () => {
+  const openDoc = createBlankDocument(20, 20, 'Photo 1');
+  rememberProjectDocumentLink(openDoc.id, { projectId: project.id, refId: 'photo-1' });
+  useEditorStore.setState({ document: openDoc, hubOpen: false });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null });
+  rememberProjectPhotoSelection(project.id, ['photo-1']);
+  const actions = {
+    sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(150) })),
+  } as unknown as CanvasActions;
+  const reply = vi.fn();
+  const conversations = new AskDocumentConversations();
+  bindActiveAskDocumentConversations(conversations);
+  try {
+    const { result } = renderHook(() => useAskSetController({ actions, onReply: reply }));
+    const reuseIntent = readAskSetRequest('do this to all of them', {
+      hasOpenDocument: true,
+      availableSetCount: 3,
+    })!;
+    expect(reuseIntent.reuseCurrentLook).toBe(true);
+
+    // Without any prior edit, no engine-only sheet opens.
+    await act(() => result.current.startSetDraft(reuseIntent));
+    expect(result.current.view.open).toBe(false);
+    expect(reply).toHaveBeenLastCalledWith(COPY.noReusableEdit, false, expect.any(String));
+
+    // With a drafted/kept edit on the current photo, "do this to all of them" drafts across all 3 project photos.
+    const conv = conversations.visit(openDoc.id);
+    conv.sequence = ['brighten it'];
+    conversations.recordOperations(openDoc.id, [{ kind: 'exposure', exposureMilliEv: 350 }]);
+    await act(() => result.current.startSetDraft(reuseIntent));
+    expect(result.current.view.open).toBe(true);
+    expect(result.current.view.scope).toBe('project');
+    expect(result.current.view.intent?.engineStepWords).toBeNull();
+    expect(result.current.view.tiles).toHaveLength(3);
+    expect(result.current.view.tiles.every(tile => tile.status === 'ready' && tile.checked)).toBe(true);
+  } finally {
+    bindActiveAskDocumentConversations(null);
+  }
 });

@@ -834,11 +834,11 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
     }
     case 'composite-grounding':
       return hasToolkit
-        ? ' Intent: composite room grounding. Try the deterministic on-device Python helpers first: segment the subject and floor, then combine lighting match (harmonize_subject_to_scene on the subject mask with its default 2 px inward feathered blend so outer cabinet edges integrate cleanly against the wall without halos) and floor contact shadow (add_contact_shadow with the SAM subject mask, the SAM floor mask as ground_mask, and bridge_gap_px=12 so narrow SAM boundary gaps right under the base never detach the shadow — add_contact_shadow tracks diagonal/sloped bases per column natively, so never warp or shift columns to level a base and leave softness_px unset unless a review asks otherwise — plus defringe_subject_edges for any visible outer cut-out rim) in the same on-device experiment using maskRegionIds with targetRegionId null; call the image service only if the deterministic pass fails the gate or leaves visible seams, shadows, or reflections unresolved. Do not split lighting match and contact shadow into separate from-source passes, never omit lighting match for a later pass, and never combine maskRegionIds with a non-null targetRegionId. When two candidates solved complementary regions (for example, one has the right subject lighting/colours and another — available as images["previous-candidate"] or images["REPAIR"] — produced a good floor contact shadow), do NOT discard the good region or hand-write a shadow loop: use maskRegionIds carrying the SAM subject and floor masks (targetRegionId null, on an ordinary experiment or input "repair-integration") and call pythonTools merge_candidate_regions(base, donor, floor_mask, source_rgba=src, mode="darken_ratio", protect_mask=subject_mask, edit_mask=approved_mask) or composite_floor_shadow(base, images["previous-candidate"], floor_mask, source_rgba=src, subject_mask=subject_mask, edit_mask=approved_mask) to transfer ONLY the desired region (such as the floor shadow strictly inside the floor-only approved area) while keeping subject colours, frames, people, and outside-mask bytes unchanged. If an image-edit is needed, authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room lighting integration, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.'
+        ? ' Intent: composite room grounding. Try the deterministic on-device Python helpers first: segment the subject, continuous visible floor (including floor markings) and any nearby people to preserve. Combine harmonize_subject_to_scene on the subject with the protected people and floor in protect_mask, then add_contact_shadow using the harmonized pixels, lit["subjectMask"] as subject_mask, the floor as ground_mask, the people as protect_mask and bridge_gap_px=12. The repaired subject mask closes small SAM gaps. Name the subject and floor with maskRegionIds so the host does not clip the bridged seam to either SAM mask. Use the original task edit_mask when supplied, including only the permitted part of the bridge. For small enclosed holes confirmed to be visible floor, set fill_floor_holes_px to their area limit, so the shadow does not leave light islands. Leave cast_strength and softness_px unset for a wide standing object and light_dir_deg unset unless a room shadow shows a direction. Keep the shadow away from nearby people if a reliable person mask is unavailable. Use defringe_subject_edges for any separately visible outer cut-out rim in the same on-device experiment using maskRegionIds with targetRegionId null; call the image service only if the deterministic pass fails the gate or leaves visible seams, shadows, or reflections unresolved. Do not split lighting match and contact shadow into separate from-source passes, never omit lighting match for a later pass, and never combine maskRegionIds with a non-null targetRegionId. When two candidates solved complementary regions (for example, one has the right subject lighting/colours and another — available as images["previous-candidate"] or images["REPAIR"] — produced a good floor contact shadow), do NOT discard the good region or hand-write a shadow loop: use maskRegionIds carrying the SAM subject and floor masks (targetRegionId null, on an ordinary experiment or input "repair-integration") and call pythonTools merge_candidate_regions(base, donor, floor_mask, source_rgba=src, mode="darken_ratio", protect_mask=subject_mask, edit_mask=approved_mask) or composite_floor_shadow(base, images["previous-candidate"], floor_mask, source_rgba=src, subject_mask=subject_mask, edit_mask=approved_mask) to transfer ONLY the desired region (such as the floor shadow strictly inside the floor-only approved area) while keeping subject colours, frames, people, and outside-mask bytes unchanged. If an image-edit is needed, authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room lighting integration, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.'
         : ' Intent: composite room grounding. Authorize a continuous floor contact shadow across the full subject-to-floor seam from end to end (darkest right against the base and fading smoothly into the floor without stopping partway), room colour-temperature/contrast matching, and a clean feathered blend along outer cabinet edges without halos; keep "do not change anything outside the area" brief.';
     case 'recolor':
       return hasToolkit
-        ? ` Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (with unpainted chrome/silver handles, locks, and number plates protected via keep_details=True or protect_mask; recolor_to_target already excludes studio-white holes and applies background-guarded 4 px edge dilation) before calling the image service. Keep perimeter-fleck, thin edge-strip, missed-rim, and white-hole repairs on device: if review cites residual source-colour strips, perimeter flecks, missed rail/upright/foot edges, or white-vent tinting after recolor_to_target, do NOT call image-edit — refine or extend the SAM mask (or raise grow_px up to 6 / pass protect_mask for hardware) and re-run recolor_to_target from source; call the image service only if the deterministic pass fails the gate or requires material/finish synthesis that pixel recolouring cannot express.${isRecolorPerimeterFleckRepair(request, pythonTools) ? ' Open review findings on this recolour are perimeter flecks, thin edge strips, or white-hole bleed: keep this repair strictly on device (do not call image-edit) by refining/extending the SAM region mask or raising grow_px (up to 6) and re-running recolor_to_target from source.' : ''} For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.`
+        ? ` Intent: product recolour. Try the deterministic on-device Python helper recolor_to_target first (it auto-protects neutral metallic/hardware regions such as silver handles, locks, and number plates via protect_hardware=True by default — pass protect_hardware=False only if the person explicitly asked to recolour hardware — and already excludes studio-white holes and applies background-guarded 4 px edge dilation; pass protect_mask for any additional non-metallic part to keep) before calling the image service. Keep perimeter-fleck, thin edge-strip, missed-rim, and white-hole repairs on device: if review cites residual source-colour strips, perimeter flecks, missed rail/upright/foot edges, or white-vent tinting after recolor_to_target, do NOT call image-edit — refine or extend the SAM mask (or raise grow_px up to 6 / pass protect_mask for hardware) and re-run recolor_to_target from source; call the image service only if the deterministic pass fails the gate or requires material/finish synthesis that pixel recolouring cannot express.${isRecolorPerimeterFleckRepair(request, pythonTools) ? ' Open review findings on this recolour are perimeter flecks, thin edge strips, or white-hole bleed: keep this repair strictly on device (do not call image-edit) by refining/extending the SAM region mask or raising grow_px (up to 6) and re-running recolor_to_target from source.' : ''} For any synthesis prompt, preserve object geometry, louver/perforation patterns, seams, and metal hardware; keep "do not change anything outside the area" brief.`
         : ' Intent: product recolour. Recolour only the painted surface while keeping metal handles, locks, number plates, seams, and perforation geometry crisp and untouched; keep "do not change anything outside the area" brief.';
     case 'upscale-detail': {
       const exceeds = upscaleExceedsSourceDimensions(request);
@@ -1336,10 +1336,75 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
         };
       })()
     : null;
-  const metadata: Record<string, unknown> = critic ? review : { ...review, ...(plannerProgramBudget ? { programCharacterBudget: plannerProgramBudget } : {}), ...taskTime(request) };
+  const plannerPythonInputs = !critic && request.remainingExperiments !== 0
+    ? buildPlannerPythonInputsMetadata(request, localRepair, repair)
+    : null;
+  const metadata: Record<string, unknown> = critic
+    ? review
+    : {
+        ...review,
+        ...(plannerProgramBudget ? { programCharacterBudget: plannerProgramBudget } : {}),
+        ...(plannerPythonInputs ? { pythonInputs: plannerPythonInputs } : {}),
+        ...taskTime(request),
+      };
   const stableKeys: readonly string[] = critic ? CRITIC_STABLE_KEYS : [...PLANNER_STATIC_KEYS, ...PLANNER_TASK_KEYS];
   const pick = (stable: boolean) => Object.fromEntries((stable ? stableKeys.filter(key => Object.hasOwn(metadata, key)) : Object.keys(metadata).filter(key => !stableKeys.includes(key))).map(key => [key, metadata[key]]));
   return { stable: JSON.stringify(pick(true)), turn: JSON.stringify(pick(false)) };
+}
+
+/** Exact per-turn Python `images` and `context` keys available to an experiment on this turn (placed in turnMetadata after the cached prefix). */
+interface PlannerPythonInputsMetadata {
+  readonly defaultImagesKeys: readonly string[];
+  readonly repairIntegrationImagesKeys?: readonly string[];
+  readonly repairIntegrationAvailable?: false;
+  readonly optionalMaskRegionKeys?: readonly string[];
+  readonly contextKeys: readonly string[];
+  readonly openFindingBoxesItemKeys?: readonly string[];
+}
+
+function buildPlannerPythonInputsMetadata(
+  request: GeneralImageModelRequest,
+  localRepair: GeneralImageLocalRepairInputPlanningContext | null,
+  repair: GeneralImageRepairInputPlanningContext | null,
+): PlannerPythonInputsMetadata {
+  const baseAssetKeys = request.assets.map(asset => asset.id);
+  const hasPreviousCandidate = request.previews.some(preview => preview.assetId === 'previous-candidate' && !preview.crop);
+  const hasOpenFindings = priorOpenFindings(request).length > 0
+    || (localRepair?.findings?.length ?? 0) > 0
+    || (repair?.findings?.length ?? 0) > 0
+    || /\bOpen repair finding boxes for images\[/.test(request.feedback);
+  const defaultImagesKeys = [...new Set([
+    ...baseAssetKeys,
+    ...(hasPreviousCandidate ? ['previous-candidate'] : []),
+    ...(hasOpenFindings ? ['finding_mask'] : []),
+  ])];
+  const repairIntegrationImagesKeys = localRepair
+    ? [...new Set([
+        ...baseAssetKeys,
+        GENERAL_IMAGE_REPAIR_ASSET_ID,
+        ...(localRepair.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID ? [GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID] : []),
+        ...(hasOpenFindings ? ['finding_mask'] : []),
+      ])]
+    : null;
+  const optionalMaskRegionKeys = regionMaskIds(request);
+  const contextKeys = [
+    'sourceAssetId',
+    ...(hasOpenFindings ? ['openFindingBoxes'] : []),
+  ];
+  return {
+    defaultImagesKeys,
+    ...(repairIntegrationImagesKeys !== null
+      ? { repairIntegrationImagesKeys }
+      : { repairIntegrationAvailable: false as const }),
+    ...(optionalMaskRegionKeys.length > 0 ? { optionalMaskRegionKeys } : {}),
+    contextKeys,
+    ...(hasOpenFindings ? { openFindingBoxesItemKeys: ['x', 'y', 'width', 'height', 'severity', 'category', 'origin'] } : {}),
+  };
+}
+
+function plannerPythonInputsTurnGuidance(request: GeneralImageModelRequest): string {
+  if (request.role !== 'planner' || request.remainingExperiments === 0) return '';
+  return ' Exact per-turn Python inputs are listed in turnMetadata.pythonInputs: only index images[...] keys present in defaultImagesKeys (or repairIntegrationImagesKeys when repairIntegrationAvailable is not false; images["REPAIR"] is NOT present otherwise) and context[...] keys present in contextKeys (when openFindingBoxes is listed, context["openFindingBoxes"] is a tuple of dicts with keys x, y, width, height, severity, category, origin in working-image pixels, not 4-tuples).';
 }
 
 /** Remaining task time and the host's cycle estimate (added by the controller); last in the per-turn metadata part. */
@@ -1956,6 +2021,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),
     (localRepair ? LOCAL_REPAIR_PLANNER_GUIDANCE : ''),
+    plannerPythonInputsTurnGuidance(request),
     (isPostCandidateRepairRequest(request) ? POST_CANDIDATE_REPAIR_CONCISENESS_GUIDANCE : ''),
     (defringePlanning(request, pythonTools) ? DEFRINGE_PLANNER_GUIDANCE : ''),
     (overlayResiduePlanning(request, pythonTools) ? OVERLAY_RESIDUE_PLANNER_GUIDANCE : ''),

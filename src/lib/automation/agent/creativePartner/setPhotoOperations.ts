@@ -206,13 +206,18 @@ export function compileSetPhotoOperations(
   }
 
   if (input.intent.directAdjustmentWords) {
-    lists.push(
-      compileMeasuredDirectWordsForPhoto(
-        input.intent.directAdjustmentWords,
-        input.size,
-        input.statistics,
-      ),
+    const direct = compileMeasuredDirectWordsForPhoto(
+      input.intent.directAdjustmentWords,
+      input.size,
+      input.statistics,
     );
+    if (direct.length > 0) {
+      lists.push(direct);
+    } else if (input.intent.reusedOperations && input.intent.reusedOperations.length > 0) {
+      lists.push(input.intent.reusedOperations);
+    }
+  } else if (input.intent.reusedOperations && input.intent.reusedOperations.length > 0) {
+    lists.push(input.intent.reusedOperations);
   }
 
   if (input.followUpOperations && input.followUpOperations.length > 0) {

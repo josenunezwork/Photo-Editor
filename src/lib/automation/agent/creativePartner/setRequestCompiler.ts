@@ -1,5 +1,6 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
+import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import { SET_FRAMING_COPY } from './setFramingCopy';
@@ -41,11 +42,16 @@ export interface AskSetCompiledIntent {
   readonly referenceLook: AskSetReferenceIntent | null;
   readonly directAdjustmentWords: string | null;
   readonly engineStepWords: string | null;
+  /** True when deictic wording ("do this to all of them") defers to the current photo's reusable look. */
+  readonly reuseCurrentLook?: boolean;
+  /** Exact operations captured from the source photo, used when relative words hit a per-photo no-op guard. */
+  readonly reusedOperations?: readonly CreativeAssignmentOperationValueV1[];
 }
 
 export interface ReadAskSetRequestOptions {
   readonly hasOpenDocument?: boolean;
   readonly availableSetCount?: number;
+  readonly reusableAdjustmentWords?: string | null;
 }
 
 const ORDINAL_WORDS: Readonly<Record<string, number>> = {
@@ -86,6 +92,24 @@ function parseReferenceOrdinal(phrase: string): number | null {
   return null;
 }
 
+const MATCH_THIS_TO_OTHERS_RE =
+  /^match\s+(?:this(?:\s+(?:photo|image|picture|shot|one))?|it)\s+to\s+(?:the\s+others|the\s+rest(?:\s+of\s+(?:the\s+(?:project|set|photos|images|catalogue|catalog)|them))?|(?:the\s+)?other\s+(?:photos|images|pictures|shots|ones))$/iu;
+
+const DEICTIC_SET_TARGET_SOURCE =
+  '(?:all of (?:them|these)|all (?:the )?(?:(?:open|selected) )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:(?:open|selected) )?(?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images|items)|open (?:photos|tabs)|them(?: all)?|these(?: (?:photos|images|products|portraits|items))?)';
+
+const DEICTIC_SET_REUSE_RE = new RegExp(
+  `^(?:(?:do|apply|try|use|repeat|copy)\\s+(?:this|that|it|the same(?:\\s+(?:edit|look|changes?|adjustments?|treatment))?)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE}|(?:the\\s+)?same\\s+(?:edit|look|changes?|treatment)\\s+(?:to|on|for|across)\\s+${DEICTIC_SET_TARGET_SOURCE})$`,
+  'iu',
+);
+
+/** Recognizes single-photo tone-match requests aimed at matching the open photo to the rest of its set. */
+export function isMatchPhotoToOthersRequest(rawText: string): boolean {
+  if (typeof rawText !== 'string' || !rawText.trim() || rawText.length > 2000) return false;
+  const repaired = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  return repaired.length > 0 && MATCH_THIS_TO_OTHERS_RE.test(repaired);
+}
+
 function hasExplicitSetTarget(text: string): boolean {
   return /\b(?:all of (?:these|them)|all (?:the )?(?:open )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one)|(?:these|the) (?:photos|images|products|portraits|items)|(?:the )?whole (?:project|set|batch)|this (?:project|set)|selected (?:photos|images)|open photos|make (?:them|these)(?: all)?|put (?:them|these)(?: all)?|match (?:these|them|all)|bring (?:these|them|all)|across (?:the )?(?:set|project|photos))\b/iu.test(
     text,
@@ -93,13 +117,16 @@ function hasExplicitSetTarget(text: string): boolean {
 }
 
 function detectScope(text: string): AskSetRequestedScope {
-  if (/\b(?:all (?:the )?open photos|open photos|open tabs|every open photo)\b/iu.test(text)) {
+  if (/\b(?:all (?:of )?(?:the )?open (?:photos|images|tabs)|open (?:photos|tabs)|every open (?:photo|image|tab))\b/iu.test(text)) {
     return 'tabs';
   }
-  if (/\b(?:selected (?:photos|images|items)|the selection)\b/iu.test(text)) {
+  if (/\b(?:(?:all (?:of )?(?:the )?|every )?selected (?:photos|images|pictures|shots|products|portraits|items)|(?:in|of) (?:the )?selection|the selection)\b/iu.test(text)) {
     return 'selection';
   }
-  if (/\b(?:whole project|this project|entire project|every photo in (?:the|this) project|across (?:the|this) project)\b/iu.test(text)) {
+  if (
+    /\b(?:whole project|this project|entire project|every photo in (?:the|this) project|across (?:the|this) project)\b/iu.test(text)
+    || /\b(?:all of them|all (?:the )?(?:photos|images|pictures|shots|products|portraits|items)|every (?:photo|image|picture|shot|product|portrait|item|one)|each (?:photo|image|product|portrait|item|one))\b/iu.test(text)
+  ) {
     return 'project';
   }
   return 'auto';
@@ -338,6 +365,43 @@ export function readAskSetRequest(
     && /^apply (?:this|that|the same(?: edit)?) to all (?:the )?open photos$/iu.test(repaired)
   ) {
     return null;
+  }
+
+  // Single-photo tone match to the rest of the set stays on the single-photo draft path.
+  if (MATCH_THIS_TO_OTHERS_RE.test(repaired)) {
+    return null;
+  }
+
+  if (DEICTIC_SET_REUSE_RE.test(repaired)) {
+    const scope = detectScope(repaired);
+    const subjectFilter = detectSubjectFilter(repaired);
+    const reusableWords = options.reusableAdjustmentWords?.trim();
+    if (reusableWords) {
+      const compiled = readAskSetRequest(reusableWords, {
+        hasOpenDocument: false,
+        availableSetCount: Math.max(1, options.availableSetCount ?? 1),
+      });
+      if (compiled) {
+        return Object.freeze({
+          ...compiled,
+          originalText: rawText.trim(),
+          scope,
+          subjectFilter,
+        });
+      }
+    }
+    return Object.freeze({
+      originalText: rawText.trim(),
+      summaryLabel: 'same edit',
+      scope,
+      subjectFilter,
+      backgroundFill: null,
+      toneMatch: 'none' as const,
+      referenceLook: null,
+      directAdjustmentWords: null,
+      engineStepWords: null,
+      reuseCurrentLook: true,
+    });
   }
 
   const explicitSet = hasExplicitSetTarget(repaired);

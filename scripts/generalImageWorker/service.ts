@@ -885,10 +885,10 @@ function preserveLocalRepairOutcome(
   return verifyWorkingImagePreservation(sourceAsset, localRepair.pixels, result.pixels, permissionMask, localRepair.effectiveMask) ? result : null;
 }
 
-/** Cap on post-candidate planner repair turns so runaway thinking settles promptly when a candidate exists. */
-export const GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS = 90_000;
+/** Cap on post-candidate planner repair turns (150 s: headroom above observed 19 s median / 86 s max repair turns so normal repairs finish while runaway thinking settles). */
+export const GENERAL_IMAGE_POST_CANDIDATE_TURN_TIMEOUT_MS = 150_000;
 
-/** Bounds the deadline handed to a model turn, capping post-candidate planner repair turns to 90 s. */
+/** Bounds the deadline handed to a model turn, capping post-candidate planner repair turns to 150 s. */
 function resolveModelTurnDeadline(
   requestDeadline: number,
   grant: { readonly expires: number; readonly successfulImageCalls: number; readonly experiments: number },

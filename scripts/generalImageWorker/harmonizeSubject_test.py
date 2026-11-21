@@ -1,4 +1,4 @@
-"""Behaviour of harmonize_subject_to_scene v1 on synthetic pasted subjects.
+"""Behaviour of harmonize_subject_to_scene on synthetic pasted subjects.
 
 Run with host python3 (NumPy/SciPy): python3 -I scripts/generalImageWorker/harmonizeSubject_test.py
 """
@@ -162,6 +162,34 @@ class HarmonizeTest(unittest.TestCase):
         self.assertGreater(rim_delta_hard, interior_delta_default * 0.85, "feather_px=0 applies full shift at outer edge")
         with self.assertRaises(ValueError):
             harmonize(img, inside, feather_px=-1.0)
+
+    def test_repaired_mask_matches_solid_metal_without_writing_people_or_unapproved_pixels(self):
+        img, inside = scene(9)
+        img[inside, :3] = (79, 76, 72)
+        cover = inside.astype(float)
+        cover[64:82, 66:82] = 0.05  # An enclosed dropout larger than a pinhole.
+        cover[48:88, 95:98] = 0.0
+        cover[40:50, 96] = 0.0  # A hairline opening to the outer edge.
+        cover[92:108, 69:84] = 0.55  # Low SAM confidence inside the same sheet metal.
+        people = np.zeros_like(inside)
+        people[52:110, 103:118] = True  # Partially overlaps the proposed subject mask.
+        img[people, :3] = (60, 83, 114)  # Clothing is protected even without detectable skin.
+        allowed = inside.copy()
+        allowed[73:77, 68:72] = False
+
+        repaired = harmonize(img, cover, edit_mask=allowed, protect_mask=people)
+        solid = harmonize(img, inside, edit_mask=allowed, protect_mask=people)
+        out = repaired["pixels"]
+        core = inside & allowed & ~people
+        core[:44] = False
+        core[116:] = False
+        core[:, :54] = False
+        core[:, 106:] = False
+        self.assertGreater(repaired["filledHolePixels"], 200)
+        self.assertTrue(repaired["subjectMask"][52:86, 96].all(), "the open hairline must close")
+        self.assertTrue((out[~allowed | people] == img[~allowed | people]).all())
+        self.assertTrue((out[core] == solid["pixels"][core]).all())
+        self.assertTrue((out[core] != img[core]).any())
 
 
 if __name__ == "__main__":

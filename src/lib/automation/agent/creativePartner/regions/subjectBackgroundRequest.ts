@@ -2,7 +2,11 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
-import { readBackgroundReplacementRequestV1 } from './backgroundReplacement';
+import {
+  readBackgroundReplacementRequestV1,
+  readFloorShadowRequestV1,
+  readProductFramingRequestV1,
+} from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -95,6 +99,14 @@ export function readSubjectBackgroundRequest(
       opacityPermille: 1000,
       transparentPermille: replacement.kind === 'transparent' ? 1000 : 0,
     }])]);
+  }
+  const framing = readProductFramingRequestV1(text);
+  if (framing) {
+    return Object.freeze([at('subject', [framing])]);
+  }
+  const floorShadow = readFloorShadowRequestV1(text);
+  if (floorShadow) {
+    return Object.freeze([at('subject', [floorShadow])]);
   }
   if (new RegExp(`^(?:(?:whiten|clean up) ${background}|make ${background} (?:whiter|cleaner)|(?:whiter|cleaner) background)$`, 'u').test(text)) {
     return Object.freeze([at('background', [

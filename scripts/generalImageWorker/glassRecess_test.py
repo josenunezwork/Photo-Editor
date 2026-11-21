@@ -511,6 +511,84 @@ class GlassRecessTests(unittest.TestCase):
                 if outer2.any():
                     self.assertLessEqual(float(dl[sl][outer2].max()), 0.0, f"{label} comp={cid}")
 
+    def test_erodes_frame_and_keypad_spillover_before_shading_without_touching_outside_mask(self):
+        glass_recess, _ = load_helper()
+        src, tight_mask, boxes = make_pane_bank(rows=2, cols=2, pw=54, ph=92, gap_x=28, gap_y=24, margin=22)
+        # Neutral grey metal locker door frame + high-contrast digital keypad immediately left of each pane.
+        src[~tight_mask, :3] = (80, 79, 77)
+        keypad_mask = np.zeros(tight_mask.shape, dtype=bool)
+        for x0, y0, x1, y1 in boxes:
+            # Dark cavity top + bright red/yellow item filling lower cubby.
+            src[y0:y0 + 30, x0:x1, :3] = (12, 13, 15)
+            # Keypad bezel 2..11 px left of the pane with bright silver button grid.
+            ky0, ky1 = y0 + 20, y1 - 20
+            kx0, kx1 = x0 - 11, x0 - 2
+            src[ky0:ky1, kx0:kx1, :3] = (46, 46, 48)
+            keypad_mask[ky0:ky1, kx0:kx1] = True
+            for by in range(ky0 + 4, ky1 - 4, 6):
+                for bx in range(kx0 + 2, kx1 - 1, 3):
+                    src[by:by + 3, bx:bx + 2, :3] = (205, 205, 210)
+        # Loose SAM-style pane mask spilling 4 px onto the metal door frame and overlapping the right edge of each keypad.
+        loose_mask = ndi.binary_dilation(tight_mask, iterations=4)
+        spill_only = loose_mask & (~tight_mask)
+        keypad_spill = loose_mask & keypad_mask
+        self.assertGreater(int(spill_only.sum()), 1000)
+        self.assertGreater(int(keypad_spill.sum()), 40)
+
+        out = glass_recess(src, loose_mask, light_dir="top-right")["pixels"]
+        # Outside loose_mask stays strictly byte-identical.
+        self.assertTrue(np.array_equal(out[~loose_mask], src[~loose_mask]))
+        # Keypad spillover pixels and >=90% of flat frame spillover pixels are eroded before shading (left unchanged).
+        spill_diff = np.abs(out[spill_only, :3].astype(np.int16) - src[spill_only, :3].astype(np.int16)).max(axis=-1)
+        kp_diff = np.abs(out[keypad_spill, :3].astype(np.int16) - src[keypad_spill, :3].astype(np.int16)).max(axis=-1)
+        self.assertGreater(float((spill_diff == 0).mean()), 0.90)
+        self.assertGreater(float((kp_diff == 0).mean()), 0.85)
+        # Meanwhile the real glass interior inside tight_mask is still deeply recessed.
+        inner_dl = luma(out)[tight_mask] - luma(src)[tight_mask]
+        self.assertLess(float(inner_dl.mean()), -15.0)
+
+    def test_cubby_floor_and_wall_ambient_occlusion_grounds_items_meeting_edges(self):
+        glass_recess, _ = load_helper()
+        h, w = 140, 100
+        src = np.full((h, w, 4), 255, dtype=np.uint8)
+        src[..., :3] = (62, 60, 58)
+        mask = np.zeros((h, w), dtype=bool)
+        mask[16:124, 18:82] = True
+        # Dark upper cavity + uniform bright item extending all the way to cubby side walls and cubby floor (0 px shelf below).
+        src[16:52, 18:82, :3] = (14, 15, 17)
+        src[52:124, 18:82, :3] = (212, 92, 66)
+
+        with_ao = glass_recess(src, mask, light_dir="top", contact_strength=0.72, reflection_strength=0.0)["pixels"]
+        no_contact = glass_recess(src, mask, light_dir="top", contact_strength=0.0, reflection_strength=0.0)["pixels"]
+
+        # Floor contact AO darkens the bottom strip where the item rests on the cubby floor even with 0 px shelf below.
+        floor_with = float(luma(with_ao)[114:123, 28:72].mean())
+        floor_without = float(luma(no_contact)[114:123, 28:72].mean())
+        self.assertLess(floor_with, floor_without - 10.0)
+
+        # Side-wall AO darkens the item's left & right flanks meeting the cubby walls relative to its front center.
+        center_luma = float(luma(with_ao)[74:102, 42:58].mean())
+        left_wall_luma = float(luma(with_ao)[74:102, 19:25].mean())
+        right_wall_luma = float(luma(with_ao)[74:102, 75:81].mean())
+        self.assertLess(left_wall_luma, center_luma - 12.0)
+        self.assertLess(right_wall_luma, center_luma - 12.0)
+
+    def test_bank_wide_specular_sheen_is_legible_and_consistent_across_the_bank(self):
+        glass_recess, _ = load_helper()
+        src, mask, boxes = make_pane_bank(rows=3, cols=4)
+        dark_bank = src.copy()
+        for x0, y0, x1, y1 in boxes:
+            dark_bank[y0:y1, x0:x1, :3] = (20, 22, 24)
+        with_sheen = glass_recess(dark_bank, mask, light_dir="top-right", seed=7)["pixels"]
+        no_sheen = glass_recess(dark_bank, mask, light_dir="top-right", reflection_strength=0.0, seed=7)["pixels"]
+        delta = luma(with_sheen) - luma(no_sheen)
+        pane_lifts = [float(delta[y0 + 4:y1 - 4, x0 + 4:x1 - 4].mean()) for x0, y0, x1, y1 in boxes]
+        # Peak specular sheen is clearly legible (>= 4.5 sRGB on dark cavities) and non-milky (< 14.0).
+        self.assertGreater(max(pane_lifts), 4.5)
+        self.assertLess(max(pane_lifts), 14.0)
+        # Upper row panes across the whole bank share a faint continuous Fresnel sheen (> 0.5 sRGB even off-peak).
+        self.assertGreater(min(pane_lifts[:4]), 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

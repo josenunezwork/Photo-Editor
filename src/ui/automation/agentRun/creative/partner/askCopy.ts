@@ -323,6 +323,7 @@ export const ASK_SHOP_SET_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
+  { id: 'subject-white-background', label: 'White background', text: 'make the background pure white', group: 'background' },
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },
   { id: 'colour-pop', label: 'Colour pop', text: 'Colour pop', group: 'background' },

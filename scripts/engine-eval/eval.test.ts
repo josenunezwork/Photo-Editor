@@ -1,4 +1,5 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -32,7 +33,22 @@ import {
 } from './matrix';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { buildDisclosedEvalReferences, buildManagedEngineArgs, classifyImagePricingBasis, detectAgyQuotaBlock, extractImageEditUpstreamFailure, formatModelTurnError, loopbackHttpFetch, parseCliArgs } from './run';
+import {
+  allocateWorkerPorts,
+  buildDisclosedEvalReferences,
+  buildManagedEngineArgs,
+  canonicalPairUri,
+  classifyExperimentStart,
+  classifyImagePricingBasis,
+  createLoopbackPortRouter,
+  detectAgyQuotaBlock,
+  extractImageEditUpstreamFailure,
+  formatModelTurnError,
+  loopbackHttpFetch,
+  parseCliArgs,
+  runTaskQueue,
+} from './run';
+import { buildAllSheetsAndSummary } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
@@ -1282,5 +1298,601 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(extractImageEditUpstreamFailure(err)).toEqual(upstreamFailure);
     expect(extractImageEditUpstreamFailure(new GeneralImageImageServiceError('unknown', 'sent'))).toBeNull();
     expect(extractImageEditUpstreamFailure(new Error('plain'))).toBeNull();
+  });
+});
+
+describe('parallel bench execution, atomic budget cap, failure recovery, and report determinism', () => {
+  it('enforces one shared hard budget cap atomically across racing trackers and OS processes without overspending', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
+    try {
+      // 1. In-process race across 8 independent EvalBudgetTracker instances sharing one ledger file.
+      const inProcLedger = join(dir, 'in-proc-ledger.json');
+      const capMicros = 3_000_000;
+      const holdMicros = 1_000_000;
+      const trackers = await Promise.all(
+        Array.from({ length: 8 }, () => EvalBudgetTracker.open(inProcLedger, capMicros)),
+      );
+      let maxObservedAccounted = 0;
+      const inProcOutcomes = await Promise.all(
+        trackers.map(async (tracker, idx) => {
+          try {
+            const callId = await tracker.reserveAtomic({
+              taskRunId: `T-race-${String(idx)}`,
+              kind: 'image-edit',
+              holdMicros,
+              taskImageCap: 3,
+            });
+            const snap = tracker.snapshot();
+            maxObservedAccounted = Math.max(maxObservedAccounted, snap.settledMicros + snap.heldMicros);
+            await new Promise(resolveWait => setTimeout(resolveWait, 20));
+            const actual = idx % 2 === 0 ? 850_000 : 1_000_000;
+            await tracker.settleAtomic(callId, actual, `settled-${String(idx)}`);
+            return { granted: true as const, actual };
+          } catch (error) {
+            expect(error).toBeInstanceOf(EvalBudgetExceededError);
+            return { granted: false as const, actual: 0 };
+          }
+        }),
+      );
+      const grantedInProc = inProcOutcomes.filter(o => o.granted);
+      expect(grantedInProc).toHaveLength(3);
+      expect(maxObservedAccounted).toBeLessThanOrEqual(capMicros);
+      const finalInProc = await EvalBudgetTracker.open(inProcLedger, capMicros);
+      expect(finalInProc.heldMicros()).toBe(0);
+      expect(finalInProc.settledMicros()).toBe(grantedInProc.reduce((sum, o) => sum + o.actual, 0));
+      expect(finalInProc.settledMicros()).toBeLessThanOrEqual(capMicros);
+
+      // 2. Real cross-process race: 6 independent OS processes racing to reserve from one shared ledger file.
+      const crossProcLedger = join(dir, 'cross-proc-ledger.json');
+      const workerScript = join(dir, 'race-worker.mts');
+      const budgetModulePath = resolve(process.cwd(), 'scripts/engine-eval/budget.ts');
+      await writeFile(
+        workerScript,
+        [
+          `import { EvalBudgetExceededError, EvalBudgetTracker } from ${JSON.stringify(budgetModulePath)};`,
+          'const ledgerPath = process.argv[2]!;',
+          'const workerId = process.argv[3]!;',
+          'const cap = Number(process.argv[4]!);',
+          'const hold = Number(process.argv[5]!);',
+          'const tracker = await EvalBudgetTracker.open(ledgerPath, cap);',
+          'let granted = 0;',
+          'let blocked = 0;',
+          'let peak = 0;',
+          'for (let attempt = 0; attempt < 2; attempt += 1) {',
+          '  try {',
+          '    const callId = await tracker.reserveAtomic({ taskRunId: `proc-${workerId}`, kind: "image-edit", holdMicros: hold, taskImageCap: 3 });',
+          '    const snap = tracker.snapshot();',
+          '    peak = Math.max(peak, snap.settledMicros + snap.heldMicros);',
+          '    granted += 1;',
+          '    await new Promise(r => setTimeout(r, 35));',
+          '    await tracker.settleAtomic(callId, hold, `proc-${workerId}-attempt-${attempt}`);',
+          '  } catch (err) {',
+          '    if (err instanceof EvalBudgetExceededError) { blocked += 1; } else { throw err; }',
+          '  }',
+          '}',
+          'process.stdout.write(JSON.stringify({ workerId, granted, blocked, peak }) + "\\n");',
+        ].join('\n') + '\n',
+        'utf8',
+      );
+
+      const spawnChild = (id: number) =>
+        new Promise<{ workerId: string; granted: number; blocked: number; peak: number }>((resolveChild, rejectChild) => {
+          const child = spawn(
+            process.execPath,
+            ['--experimental-transform-types', workerScript, crossProcLedger, String(id), String(capMicros), String(holdMicros)],
+            { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+          );
+          let stdout = '';
+          let stderr = '';
+          child.stdout.on('data', chunk => { stdout += String(chunk); });
+          child.stderr.on('data', chunk => { stderr += String(chunk); });
+          child.once('error', rejectChild);
+          child.once('close', code => {
+            if (code !== 0) {
+              rejectChild(new Error(`race-worker ${String(id)} exited ${String(code)}: ${stderr}`));
+              return;
+            }
+            const lastLine = stdout.trim().split('\n').pop() ?? '';
+            resolveChild(JSON.parse(lastLine) as { workerId: string; granted: number; blocked: number; peak: number });
+          });
+        });
+
+      const childResults = await Promise.all(Array.from({ length: 6 }, (_, idx) => spawnChild(idx)));
+      const totalGranted = childResults.reduce((sum, r) => sum + r.granted, 0);
+      const totalBlocked = childResults.reduce((sum, r) => sum + r.blocked, 0);
+      const maxChildPeak = Math.max(...childResults.map(r => r.peak));
+      expect(totalGranted).toBe(3);
+      expect(totalBlocked).toBe(9);
+      expect(maxChildPeak).toBeLessThanOrEqual(capMicros);
+
+      const finalCross = await EvalBudgetTracker.open(crossProcLedger, capMicros);
+      expect(finalCross.heldMicros()).toBe(0);
+      expect(finalCross.settledMicros()).toBe(3_000_000);
+      expect(finalCross.settledMicros()).toBeLessThanOrEqual(capMicros);
+      expect(finalCross.snapshot().entries).toHaveLength(3);
+      // Lock file is cleaned up after release.
+      await expect(access(`${crossProcLedger}.lock`)).rejects.toThrow();
+
+      // 3. Corrupt ledger fails closed instead of resetting cumulative spend to 0.
+      const corruptLedger = join(dir, 'corrupt-ledger.json');
+      await writeFile(corruptLedger, '{not-valid-json', 'utf8');
+      await expect(EvalBudgetTracker.open(corruptLedger, capMicros)).rejects.toThrow(/Unreadable budget ledger/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('completes the entire queue when a worker fails at startup or crashes mid-task, and fails if all workers die', async () => {
+    // 1. Startup failure on slot 1: surviving slots 0 and 2 drain all 6 tasks in canonical result order.
+    const items = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+    const closedStartupSlots: number[] = [];
+    const startupRes = await runTaskQueue<string, { slot: number }, string>({
+      items,
+      concurrency: 3,
+      startWorker: async slot => {
+        if (slot === 1) throw new Error('worker-1 failed to bind port');
+        return { slot };
+      },
+      closeWorker: async worker => {
+        closedStartupSlots.push(worker.slot);
+      },
+      runItem: async (worker, item) => {
+        await new Promise(resolveWait => setTimeout(resolveWait, 10));
+        return `${item}@w${String(worker.slot)}`;
+      },
+    });
+    expect(startupRes.completedCount).toBe(6);
+    expect(startupRes.itemErrors.size).toBe(0);
+    expect(startupRes.workerFailures).toHaveLength(1);
+    expect(startupRes.workerFailures[0]).toMatchObject({ slot: 1, stage: 'startup' });
+    expect(startupRes.results.map(r => r?.split('@')[0])).toEqual(items);
+    expect(closedStartupSlots.sort()).toEqual([0, 2]);
+
+    // 2. Mid-task crash on slot 1 while slot 0 is waiting on an otherwise-empty queue: interrupted item is re-queued and completed.
+    const closedCrashSlots: number[] = [];
+    const midCrashRes = await runTaskQueue<string, { slot: number }, string>({
+      items: ['A', 'B'],
+      concurrency: 2,
+      startWorker: async slot => ({ slot }),
+      closeWorker: async worker => {
+        closedCrashSlots.push(worker.slot);
+      },
+      runItem: async (worker, item) => {
+        if (worker.slot === 1) {
+          // Wait longer than slot 0 so slot 0 enters the idle wait state before slot 1 crashes.
+          await new Promise(resolveWait => setTimeout(resolveWait, 40));
+          throw new Error(`worker-1 crashed during ${item}`);
+        }
+        await new Promise(resolveWait => setTimeout(resolveWait, 5));
+        return `ok:${item}:w${String(worker.slot)}`;
+      },
+    });
+    expect(midCrashRes.completedCount).toBe(2);
+    expect(midCrashRes.itemErrors.size).toBe(0);
+    expect(midCrashRes.workerFailures).toHaveLength(1);
+    expect(midCrashRes.workerFailures[0]).toMatchObject({ slot: 1, stage: 'task' });
+    expect(midCrashRes.results).toEqual(['ok:A:w0', 'ok:B:w0']);
+    expect(closedCrashSlots.sort()).toEqual([0, 1]);
+
+    // 3. All workers failing at startup throws rather than hanging or silently skipping items.
+    await expect(
+      runTaskQueue<string, { slot: number }, string>({
+        items: ['T1', 'T2'],
+        concurrency: 2,
+        startWorker: async slot => {
+          throw new Error(`slot-${String(slot)}-dead`);
+        },
+        closeWorker: async () => undefined,
+        runItem: async () => 'unreachable',
+      }),
+    ).rejects.toThrow(/All 2 worker\(s\) failed/);
+  });
+
+  it('produces byte-identical sheets, summaries, comparisons, and matrix reports at concurrency 4 vs concurrency 1 even when tasks finish out of order', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'engine-eval-determinism-'));
+    try {
+      const tasksPath = join(root, 'tasks.json');
+      const fixtureTasks = [
+        { id: 'T1-det', category: 'glass', rgb: [120, 130, 140] as const, totalMs: 4_000, calls: 1, pass: true },
+        { id: 'T2-det', category: 'composite', rgb: [140, 150, 160] as const, totalMs: 6_500, calls: 2, pass: false },
+        { id: 'T3-det', category: 'overlay-text', rgb: [160, 170, 180] as const, totalMs: 3_200, calls: 1, pass: true },
+        { id: 'T4-det', category: 'old-badge', rgb: [180, 190, 200] as const, totalMs: 2_100, calls: 0, pass: true },
+      ];
+      await writeFile(
+        tasksPath,
+        JSON.stringify({
+          version: 1,
+          defaultPhotoRoot: root,
+          tasks: fixtureTasks.map(t => ({
+            id: t.id,
+            category: t.category,
+            photoPaths: [`${t.id}.png`],
+            prompt: `Fix ${t.id}`,
+            approvedArea: 'engine-finds-it',
+            evaluationTargetBoxes: [{ x: 0, y: 0, width: 4, height: 4 }],
+            cropBoxes: [{ label: 'roi', x: 0, y: 0, width: 4, height: 4 }],
+            paidCallCap: 3,
+            rubric: [
+              { id: 'c1', check: 'Check 1' },
+              { id: 'c2', check: 'Check 2' },
+              { id: 'c3', check: 'Check 3' },
+            ],
+          })),
+        }),
+        'utf8',
+      );
+
+      const makeSolid = (r: number, g: number, b: number) => {
+        const data = new Uint8Array(8 * 8 * 4);
+        for (let i = 0; i < 64; i += 1) {
+          data[i * 4] = r;
+          data[i * 4 + 1] = g;
+          data[i * 4 + 2] = b;
+          data[i * 4 + 3] = 255;
+        }
+        return { width: 8, height: 8, data };
+      };
+
+      interface FixtureRunSpec {
+        readonly runKey: string;
+        readonly taskId: string;
+        readonly runTag: string | null;
+        readonly category: EvalTaskRunRecord['category'];
+        readonly rgb: readonly [number, number, number];
+        readonly totalMs: number;
+        readonly calls: number;
+        readonly pass: boolean;
+        readonly finishDelayMs: number;
+      }
+
+      const runSpecs: readonly FixtureRunSpec[] = [
+        ...fixtureTasks.map((t, idx) => ({
+          runKey: t.id,
+          taskId: t.id,
+          runTag: null,
+          category: t.category as EvalTaskRunRecord['category'],
+          rgb: t.rgb,
+          totalMs: t.totalMs,
+          calls: t.calls,
+          pass: t.pass,
+          finishDelayMs: (fixtureTasks.length + 1 - idx) * 20,
+        })),
+        {
+          runKey: 'T1-det__r2',
+          taskId: 'T1-det',
+          runTag: 'r2',
+          category: 'glass',
+          rgb: [122, 132, 142] as const,
+          totalMs: 4_200,
+          calls: 1,
+          pass: true,
+          finishDelayMs: 5,
+        },
+      ];
+
+      const executeFixtureRun = async (outDir: string, concurrency: number): Promise<string[]> => {
+        const completionOrder: string[] = [];
+        await mkdir(join(outDir, 'runs'), { recursive: true });
+        await runTaskQueue<FixtureRunSpec, { slot: number }, EvalTaskRunRecord>({
+          items: runSpecs,
+          concurrency,
+          startWorker: async slot => ({ slot }),
+          closeWorker: async () => undefined,
+          runItem: async (_worker, spec) => {
+            await new Promise(resolveWait => setTimeout(resolveWait, spec.finishDelayMs));
+            const runDir = join(outDir, 'runs', spec.runKey);
+            await mkdir(runDir, { recursive: true });
+            await writePngRgba(join(runDir, 'source.png'), makeSolid(90, 90, 90));
+            await writePngRgba(join(runDir, 'result.png'), makeSolid(spec.rgb[0], spec.rgb[1], spec.rgb[2]));
+            const record: EvalTaskRunRecord = {
+              schemaVersion: 1,
+              runKey: spec.runKey,
+              taskId: spec.taskId,
+              runTag: spec.runTag,
+              category: spec.category,
+              dryRun: false,
+              startedAt: '2026-11-20T00:00:00.000Z',
+              finishedAt: '2026-11-20T00:00:10.000Z',
+              sourcePhoto: join(root, `${spec.taskId}.png`),
+              sourceWidth: 8,
+              sourceHeight: 8,
+              workingWidth: 8,
+              workingHeight: 8,
+              prompt: `Fix ${spec.taskId}`,
+              approvedArea: 'engine-finds-it',
+              paidCallCap: 3,
+              imageHoldMicrosPerCall: 1_500_000,
+              plannerProvider: 'agy-cli',
+              plannerModel: 'gemini-4-carbon',
+              criticProvider: 'agy-cli',
+              criticModel: 'gemini-4-carbon',
+              modelServiceTier: null,
+              imageProvider: 'gemini',
+              imageModel: 'gemini-nano-banana-2.1',
+              finalPhase: 'ready',
+              terminalReason: 'accepted',
+              finalSummary: `done ${spec.runKey}`,
+              deliveryBasis: 'accepted',
+              selectedCandidateId: 'cand-1',
+              resultFile: `runs/${spec.runKey}/result.png`,
+              resultWidth: 8,
+              resultHeight: 8,
+              sourceFile: `runs/${spec.runKey}/source.png`,
+              effectiveMaskFile: null,
+              firstResultMs: Math.round(spec.totalMs / 2),
+              totalMs: spec.totalMs,
+              paidImageCalls: spec.calls,
+              settledImageMicros: spec.calls * 50_000,
+              heldImageMicros: 0,
+              modelCalls: 2,
+              experimentsCount: 0,
+              regionCallsCount: 1,
+              wholePhotoPauses: [],
+              autonomousAnswers: [],
+              cappedReason: null,
+              plannerTurns: [
+                {
+                  turnIndex: 1, role: 'planner', route: 'routine', startedAtMs: 0, durationMs: 1_500,
+                  provider: 'agy-cli', model: 'gemini-4-carbon', proposalKind: 'image-edit', explanation: 'edit',
+                  summary: null, prompt: 'edit', program: null, verdict: null, issues: [], metRequirementIds: [],
+                  unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+                },
+                {
+                  turnIndex: 2, role: 'critic', route: 'critic', startedAtMs: 1_500, durationMs: 1_000,
+                  provider: 'agy-cli', model: 'gemini-4-carbon', proposalKind: 'critique', explanation: null,
+                  summary: spec.pass ? 'clean' : 'needs work', prompt: null, program: null,
+                  verdict: spec.pass ? 'accept' : 'revise', issues: [], metRequirementIds: [],
+                  unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+                },
+              ],
+              regions: [],
+              experiments: [],
+              imageEdits: [],
+              deliveryGateResults: [],
+              candidates: [],
+              outsideChange: null,
+              judge: {
+                model: 'gemini-4-carbon',
+                overallPass: spec.pass,
+                checks: [
+                  { id: 'c1', pass: spec.pass, reason: 'ok' },
+                  { id: 'c2', pass: true, reason: 'ok' },
+                  { id: 'c3', pass: true, reason: 'ok' },
+                ],
+                summary: spec.pass ? 'pass' : 'fail',
+                inputTokens: 100,
+                outputTokens: 20,
+                settledMicros: 15_000,
+                durationMs: 500,
+                error: null,
+              },
+              error: null,
+            };
+            await writeFile(join(outDir, 'runs', `${spec.runKey}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+            completionOrder.push(spec.runKey);
+            return record;
+          },
+        });
+        await buildAllSheetsAndSummary({ outRoot: outDir, tasksPath });
+        return completionOrder;
+      };
+
+      const cfg = parseMatrixConfigSpec('agy-carbon=agy-cli:gemini-4-carbon');
+      const out1Root = join(root, 'matrix-c1');
+      const out4Root = join(root, 'matrix-c4');
+      const sub1 = join(out1Root, cfg.id);
+      const sub4 = join(out4Root, cfg.id);
+
+      const order1 = await executeFixtureRun(sub1, 1);
+      const order4 = await executeFixtureRun(sub4, 4);
+      // Confirm concurrency 4 actually completed out of canonical task order.
+      expect(order1).toEqual(['T1-det', 'T2-det', 'T3-det', 'T4-det', 'T1-det__r2']);
+      expect(order4).not.toEqual(order1);
+
+      // Summary markdown, JSON, and every rendered contact sheet PNG must match byte-for-byte.
+      expect(await readFile(join(sub4, 'sheets/summary.md'), 'utf8')).toBe(await readFile(join(sub1, 'sheets/summary.md'), 'utf8'));
+      expect(await readFile(join(sub4, 'sheets/summary.json'), 'utf8')).toBe(await readFile(join(sub1, 'sheets/summary.json'), 'utf8'));
+      for (const spec of runSpecs) {
+        const png1 = await readFile(join(sub1, `sheets/${spec.runKey}-sheet.png`));
+        const png4 = await readFile(join(sub4, `sheets/${spec.runKey}-sheet.png`));
+        expect(png4.equals(png1)).toBe(true);
+      }
+
+      // Matrix comparison report and formatted markdown must match identically (ignoring generatedAt and outRoot path).
+      const report1 = await buildMatrixComparisonReport({ outRoot: out1Root, configs: [cfg], exitCodes: { [cfg.id]: 0 } });
+      const report4 = await buildMatrixComparisonReport({ outRoot: out4Root, configs: [cfg], exitCodes: { [cfg.id]: 0 } });
+      expect(report4.configs.map(({ subDir: _s, ...rest }) => rest)).toEqual(
+        report1.configs.map(({ subDir: _s, ...rest }) => rest),
+      );
+      expect(report4.tasks).toEqual(report1.tasks);
+      const fixedTs = '2026-11-20T00:00:00.000Z';
+      expect(formatMatrixMarkdown({ ...report4, generatedAt: fixedTs })).toBe(formatMatrixMarkdown({ ...report1, generatedAt: fixedTs }));
+
+      // Side-by-side comparison outputs must also match byte-for-byte in task order.
+      const cmpOut1 = join(root, 'cmp-c1');
+      const cmpOut4 = join(root, 'cmp-c4');
+      await buildComparisonSheetsAndMetrics({ baselineDir: sub1, combinedDir: sub1, outRoot: cmpOut1, tasksPath });
+      await buildComparisonSheetsAndMetrics({ baselineDir: sub1, combinedDir: sub4, outRoot: cmpOut4, tasksPath });
+      expect(await readFile(join(cmpOut4, 'sheets/compare.json'), 'utf8')).toBe(await readFile(join(cmpOut1, 'sheets/compare.json'), 'utf8'));
+      for (const spec of runSpecs) {
+        const cmpPng1 = await readFile(join(cmpOut1, `sheets/${spec.runKey}-compare.png`));
+        const cmpPng4 = await readFile(join(cmpOut4, `sheets/${spec.runKey}-compare.png`));
+        expect(cmpPng4.equals(cmpPng1)).toBe(true);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('parses --concurrency/--repeat-only, allocates distinct ports, routes concurrent Bearer tokens to distinct worker ports, and stops all workers on abort', async () => {
+    const parsedDefault = parseCliArgs(['--out', '/tmp/eval-c1']);
+    expect(parsedDefault.concurrency).toBe(1);
+    expect(parsedDefault.repeatOnly).toBeNull();
+    expect(parsedDefault.repeatTag).toBe('r2');
+
+    const parsedParallel = parseCliArgs([
+      '--out', '/tmp/eval-c4',
+      '--concurrency', '4',
+      '--port', '48920',
+      '--repeat-only', 'T1-glass,T3-mailbox-text-02',
+      '--repeat-tag', 'r3',
+    ]);
+    expect(parsedParallel.concurrency).toBe(4);
+    expect(parsedParallel.repeatOnly).toEqual(['T1-glass', 'T3-mailbox-text-02']);
+    expect(parsedParallel.repeatTag).toBe('r3');
+
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--concurrency', '0'])).toThrow('--concurrency');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--concurrency', '17'])).toThrow('--concurrency');
+    expect(() => parseCliArgs(['--out', '/tmp/x', '--concurrency', '2', '--attach', `http://127.0.0.1:48732#${'a'.repeat(64)}`])).toThrow('--attach');
+
+    expect(allocateWorkerPorts(48732, 1)).toEqual([48732]);
+    expect(allocateWorkerPorts(48731, 3)).toEqual([48731, 48733, 48734]);
+    expect(() => allocateWorkerPorts(65535, 2)).toThrow('65535');
+
+    // Token-keyed loopback port router isolates concurrent workers on distinct ports.
+    const startEchoServer = async (label: string) => {
+      const srv = createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ label, auth: req.headers.authorization ?? null, origin: req.headers.origin ?? null }));
+      });
+      await new Promise<void>(resolveListen => srv.listen(0, '127.0.0.1', () => resolveListen()));
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      return { srv, port };
+    };
+    const s1 = await startEchoServer('worker-A');
+    const s2 = await startEchoServer('worker-B');
+    const tokenA = 'a'.repeat(64);
+    const tokenB = 'b'.repeat(64);
+    const router = createLoopbackPortRouter();
+    try {
+      const pA = canonicalPairUri(`http://127.0.0.1:${String(s1.port)}#${tokenA}`);
+      const pB = canonicalPairUri(`http://127.0.0.1:${String(s2.port)}#${tokenB}`);
+      router.register(pA.token, pA.port);
+      router.register(pB.token, pB.port);
+
+      const [resA, resB] = await Promise.all([
+        fetch('http://127.0.0.1:48732/v1/status', { headers: { Authorization: `Bearer ${tokenA}` } }),
+        fetch('http://127.0.0.1:48732/v1/status', { headers: { Authorization: `Bearer ${tokenB}` } }),
+      ]);
+      expect(await resA.json()).toEqual({ label: 'worker-A', auth: `Bearer ${tokenA}`, origin: 'http://127.0.0.1:5173' });
+      expect(await resB.json()).toEqual({ label: 'worker-B', auth: `Bearer ${tokenB}`, origin: 'http://127.0.0.1:5173' });
+      await expect(
+        fetch('http://127.0.0.1:48732/v1/status', { headers: { Authorization: `Bearer ${'c'.repeat(64)}` } }),
+      ).rejects.toThrow(/No managed image worker port registered/);
+    } finally {
+      router.restore();
+      await Promise.all([
+        new Promise<void>(r => s1.srv.close(() => r())),
+        new Promise<void>(r => s2.srv.close(() => r())),
+      ]);
+    }
+
+    // AbortSignal (Ctrl-C path) stops dispatching and closes every active worker.
+    const abort = new AbortController();
+    const started: number[] = [];
+    const closed: number[] = [];
+    const queueRes = await runTaskQueue<number, { slot: number }, number>({
+      items: [1, 2, 3, 4, 5, 6],
+      concurrency: 3,
+      signal: abort.signal,
+      startWorker: async slot => {
+        started.push(slot);
+        return { slot };
+      },
+      closeWorker: async worker => {
+        closed.push(worker.slot);
+      },
+      runItem: async (_worker, item, _slot, sig) => {
+        if (item === 1) {
+          setTimeout(() => abort.abort(new Error('SIGINT')), 15);
+        }
+        await new Promise<void>((resolveWait, rejectWait) => {
+          const timer = setTimeout(resolveWait, 200);
+          sig.addEventListener('abort', () => {
+            clearTimeout(timer);
+            rejectWait(sig.reason);
+          }, { once: true });
+        });
+        return item;
+      },
+    });
+    expect(queueRes.stoppedEarly).toBe(true);
+    expect(queueRes.completedCount).toBeLessThan(6);
+    expect(closed.sort()).toEqual(started.sort());
+  });
+
+  it('queues concurrent holds safely under reserveAtomicWaiting without exceeding cap, and fails closed when settled spend or stale holds exceed cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'engine-eval-wait-budget-'));
+    try {
+      const ledgerPath = join(dir, 'ledger.json');
+      const tracker = await EvalBudgetTracker.open(ledgerPath, 5_000_000);
+
+      // Fill $4.50 of temporary holds across 3 concurrent image edits against the $5.00 cap.
+      const h1 = await tracker.reserveAtomic({ taskRunId: 'T1', kind: 'image-edit', holdMicros: 1_500_000 });
+      const h2 = await tracker.reserveAtomic({ taskRunId: 'T2', kind: 'image-edit', holdMicros: 1_500_000 });
+      const h3 = await tracker.reserveAtomic({ taskRunId: 'T3', kind: 'image-edit', holdMicros: 1_500_000 });
+      expect(tracker.accountedMicros()).toBe(4_500_000);
+
+      // A 4th concurrent $1.50 hold waits until h1 settles down to $0.05, never exceeding $5.00.
+      let peakAccounted = tracker.accountedMicros();
+      const waitPromise = tracker.reserveAtomicWaiting(
+        { taskRunId: 'T4', kind: 'image-edit', holdMicros: 1_500_000 },
+        { maxWaitMs: 5_000, pollIntervalMs: 15 },
+      );
+      await new Promise(resolveWait => setTimeout(resolveWait, 40));
+      await tracker.settleAtomic(h1, 50_000);
+      const h4 = await waitPromise;
+      peakAccounted = Math.max(peakAccounted, tracker.accountedMicros());
+      expect(peakAccounted).toBeLessThanOrEqual(5_000_000);
+      await tracker.settleAtomic(h2, 50_000);
+      await tracker.settleAtomic(h3, 50_000);
+      await tracker.settleAtomic(h4, 50_000);
+      expect(tracker.settledMicros()).toBe(200_000);
+      expect(tracker.heldMicros()).toBe(0);
+
+      // Stale hold that never settles fails closed after maxWaitMs.
+      const stale = await tracker.reserveAtomic({ taskRunId: 'T5', kind: 'image-edit', holdMicros: 4_000_000 });
+      await expect(
+        tracker.reserveAtomicWaiting(
+          { taskRunId: 'T6', kind: 'image-edit', holdMicros: 1_500_000 },
+          { maxWaitMs: 60, pollIntervalMs: 15 },
+        ),
+      ).rejects.toBeInstanceOf(EvalBudgetExceededError);
+      await tracker.settleAtomic(stale, 4_000_000);
+
+      // When settled spend alone leaves less than requestedHold, fail closed immediately without waiting.
+      const t0 = Date.now();
+      await expect(
+        tracker.reserveAtomicWaiting(
+          { taskRunId: 'T7', kind: 'image-edit', holdMicros: 1_500_000 },
+          { maxWaitMs: 5_000, pollIntervalMs: 50 },
+        ),
+      ).rejects.toBeInstanceOf(EvalBudgetExceededError);
+      expect(Date.now() - t0).toBeLessThan(1_000);
+
+      // Experiment start-from classification distinguishes source, REPAIR parent, and previous-candidate.
+      expect(classifyExperimentStart({ program: 'out = SOURCE.copy()' })).toBe('source');
+      expect(
+        classifyExperimentStart({
+          program: 'out = refine_overlay_residue(REPAIR, SOURCE, MASK)',
+          localRepairInput: { parent: { kind: 'registered-parent' } },
+        }),
+      ).toBe('REPAIR');
+      expect(
+        classifyExperimentStart({
+          program: 'out = SOURCE.copy()',
+          localRepairInput: { parent: { kind: 'registered-parent' } },
+        }),
+      ).toBe('source');
+      expect(
+        classifyExperimentStart({
+          program: 'out = previous_candidate.copy()',
+          assets: [{ id: 'previous-candidate' }],
+        }),
+      ).toBe('previous-candidate');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -123,7 +123,7 @@ export function readWholeFrameLook(text: string): Readonly<{ text: string; inclu
   return { includingBackground: true, text: stripConversationalEdgesV1(stripped).length > 0 ? stripped : '' };
 }
 
-const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise']);
+const WHOLE_PHOTO_ONLY_KINDS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow']);
 
 /** Scope changes retain operation identity and values so steering never compounds the look. */
 export function scopeLightBackgroundLook<T extends { graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 }>(input: T, region: CreativeAssignmentRegionV1, protect: boolean, forceProtection = false): T {

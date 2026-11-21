@@ -1,6 +1,7 @@
-// On-device Ask adjusts global or masked tone and colour; compositing requests (matching elements to a scene,
-// adding contact/floor shadows, or blending/defringing cut-out edges) need the image engine and must never be
-// split so a single noun like "colour" turns into a whole-photo saturation slider.
+// On-device Ask adjusts global or masked tone and colour and can synthesize grounded floor/contact
+// shadows under isolated products; scene-compositing requests (matching elements to a scene,
+// casting directional wall/scene shadows, or blending/defringing cut-out edges) need the image
+// engine and must never be split so a single noun like "colour" turns into a whole-photo slider.
 
 const COMPOSITE_MATCH_RE = new RegExp(
   [
@@ -16,17 +17,19 @@ const COMPOSITE_MATCH_RE = new RegExp(
   'iu',
 );
 
+const GROUNDED_PRODUCT_SHADOW_RE = /^(?:please\s+)?(?:add|put|give(?:\s+(?:it|the\s+(?:product|subject|item)))?|create|render)\s+(?:a\s+|an\s+|some\s+)?(?:(?:soft|subtle|natural|gentle|light|strong|darker)\s+)?(?:(?:floor|ground|contact|drop|underneath)\s+)?shadow(?:\s+(?:underneath|under(?:\s+(?:it|the\s+(?:product|subject|item)))?|beneath(?:\s+(?:it|the\s+(?:product|subject|item)))?|on\s+the\s+(?:floor|ground)))?[.!?]*$/iu;
+
 const COMPOSITE_SHADOW_ACTION_RE = new RegExp(
   [
-    // Adding, casting, or painting new shadows (distinct from tone edits like "lift/deepen/soften the shadows").
-    '\\b(?:add|adding|create|creating|put|putting|paint|painting|draw|drawing|generate|generating|render|rendering|cast|casting|drop|dropping|give|giving)\\s+(?:(?:a|an|some|the|soft|subtle|natural|realistic|gentle|dark|floor|ground|contact|cast|drop)\\s+){0,3}shadows?\\b',
+    // Casting or painting directional/scene shadows (distinct from tone edits and standalone grounded floor shadows).
+    '\\b(?:add|adding|create|creating|put|putting|paint|painting|draw|drawing|generate|generating|render|rendering|cast|casting|drop|dropping|give|giving)\\s+(?:(?:a|an|some|the|soft|subtle|natural|realistic|gentle|dark|dramatic|long|sunset|directional|floor|ground|contact|cast|drop)\\s+){0,4}shadows?\\b',
     '\\b(?:contact|floor|ground)\\s+shadows?\\b',
-    '\\bground\\s+(?:the\\s+|these\\s+|those\\s+|every\\s+|all\\s+)?(?:[\\w\'-]+\\s+){0,3}(?:with\\s+shadows?|on\\s+the\\s+(?:floor|ground))\\b',
+    '\\bground\\s+(?:the\\s+|these\\s+|those\\s+|every\\s+|all\\s+)?(?:[\\w\'-]+\\s+){0,6}(?:with\\s+shadows?|on\\s+the\\s+(?:floor|ground))\\b',
   ].join('|'),
   'iu',
 );
 
-const COMPOSITE_SHADOW_PLACEMENT_RE = /\bshadows?\s+(?:on\s+the\s+(?:floor|ground|table|surface|wall)|under(?:neath)?|beneath|behind)\b/iu;
+const COMPOSITE_SHADOW_PLACEMENT_RE = /\bshadows?\s+(?:(?:across|against|onto|on)\s+the\s+(?:floor|ground|table|surface|wall)|under(?:neath)?|beneath|behind)\b/iu;
 const TONE_SHADOW_EDIT_RE = /\b(?:lift|brighten|lighten|open(?:\s+up)?|deepen|darken|crush|recover|boost|raise|reduce|bring\s+up|pull\s+up|soften)\s+(?:the\s+|those\s+|these\s+)?shadows?\b/iu;
 
 const COMPOSITE_EDGE_RE = new RegExp(
@@ -41,13 +44,14 @@ const COMPOSITE_EDGE_RE = new RegExp(
 
 /**
  * True when the clause or request asks to composite or integrate elements into a scene — matching elements'
- * lighting or colour to a scene, adding contact or floor shadows, or softening/blending cut-out edges.
- * Tone edits to existing shadows (such as "lift the shadows under the bridge") are excluded.
+ * lighting or colour to a scene, casting directional/scene shadows, or softening/blending cut-out edges.
+ * Tone edits to existing shadows and standalone grounded floor/contact product shadows are excluded.
  */
 export function isCompositeIntegrationRequestV1(text: string): boolean {
   if (typeof text !== 'string') return false;
   const cleaned = text.trim().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' ');
   if (!cleaned || cleaned.length > 2000) return false;
+  if (GROUNDED_PRODUCT_SHADOW_RE.test(cleaned)) return false;
   const hasShadowComposite = COMPOSITE_SHADOW_ACTION_RE.test(cleaned)
     || (COMPOSITE_SHADOW_PLACEMENT_RE.test(cleaned) && !TONE_SHADOW_EDIT_RE.test(cleaned));
   return COMPOSITE_MATCH_RE.test(cleaned)

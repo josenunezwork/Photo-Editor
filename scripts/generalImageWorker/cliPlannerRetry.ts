@@ -8,3 +8,9 @@ export function formatInvalidProposalRetryMessage(role: 'planner' | 'critic', ra
   const detail = rawDetail?.trim() || 'The proposal did not match the output schema or request capabilities.';
   return `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
 }
+
+/** Formats a short in-session format correction when a model turn emits prose or malformed JSON instead of one raw JSON object. */
+export function formatInvalidJsonRetryMessage(role: 'planner' | 'critic', compactSchemaReminder?: string): string {
+  const lead = `Your previous reply could not be parsed as one raw JSON object. Return ONLY one raw JSON object {"proposal": ...} for this ${role} turn with no prose, no markdown fences, and no tool calls.`;
+  return compactSchemaReminder ? `${lead}\n${compactSchemaReminder}` : lead;
+}

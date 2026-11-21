@@ -45,6 +45,15 @@ it('opens complete setup directly when Ask requests it', () => {
   expect(screen.getByRole('button', { name: COPY.copyDoctor })).toBeTruthy();
 });
 
+it('renders a Dismiss button with accessible label when onDismiss is provided', () => {
+  const onDismiss = vi.fn();
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} setupRequest={1} onDismiss={onDismiss} />);
+  const dismiss = screen.getByRole('button', { name: COPY.dismissAriaLabel });
+  expect(dismiss.textContent).toBe(COPY.dismiss);
+  fireEvent.click(dismiss);
+  expect(onDismiss).toHaveBeenCalledOnce();
+});
+
 it('keeps task status compact and restores full setup after Back to Ask', () => {
   absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, imageService: null };
   const view = render(<GeneralImageConnectionStatus active={false} working={false} compact onConnected={vi.fn()} />);

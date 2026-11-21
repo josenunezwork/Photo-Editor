@@ -5,7 +5,7 @@
 import numpy as _hrm_np
 from scipy import ndimage as _hrm_ndi
 
-HARMONIZE_REVISION = "harmonize-subject-to-scene-v1"
+HARMONIZE_REVISION = "harmonize-subject-to-scene-v2"
 _hrm_RIM = 2  # subject rim excluded from its statistics, px
 _hrm_L_SHIFT = 12.0  # max L mean shift, Lab units
 _hrm_L_GAIN = (0.8, 1.25)  # L std gain clamp
@@ -53,20 +53,44 @@ def _hrm_stats(lab):
     return lab.mean(0), lab[:, 0].std(), chroma.std(), neutral
 
 
+def _hrm_repair_support(inside, protected, close_px, cap):
+    def rejected_holes(labels):
+        rejected = _hrm_np.bincount(labels.ravel()) > cap
+        rejected[labels[protected]] = True
+        rejected[0] = False
+        return rejected[labels]
+
+    original_holes = _hrm_ndi.binary_fill_holes(inside) & ~inside
+    blocked = rejected_holes(_hrm_ndi.label(original_holes)[0])
+    # Extend the image edge for the closing so a cropped subject keeps its existing border.
+    if close_px:
+        padded = _hrm_np.pad(inside, close_px, mode="edge")
+        closed = _hrm_ndi.binary_closing(padded, iterations=close_px)[close_px:-close_px, close_px:-close_px]
+        closed = inside | (closed & ~protected & ~blocked)
+    else:
+        closed = inside
+    # Fill only enclosed components, and keep a real opening if it contains protected pixels.
+    enclosed = _hrm_ndi.binary_fill_holes(closed) & ~closed
+    holes = enclosed & ~rejected_holes(_hrm_ndi.label(enclosed)[0]) & ~blocked
+    # Preserve the hole measurements when closing alone seals a tiny pinhole.
+    filled = holes | (closed & original_holes)
+    return closed | holes, int(filled.sum()), _hrm_ndi.label(filled)[1]
+
+
 def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_px=24, edit_mask=None,
                                match=("tone", "color", "contrast"), protect_skin=True, fill_holes=True,
-                               hole_px=64, hole_fraction=0.005, feather_px=2.0):
+                               hole_px=4096, hole_fraction=0.08, feather_px=2.0,
+                               close_px=None, protect_mask=None):
     """Pull the subject's tone, contrast and color cast toward the surrounding scene.
 
-    Returns dict: revision, pixels, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
+    Returns dict: revision, pixels, subjectMask, gains, skinProtectedPixels, filledHolePixels, filledHoleCount and measurements (flat
     numbers, <= 20 keys). All alpha bytes are unchanged.
     """
     # image_rgba: uint8 straight-alpha sRGB HxWx4; subject_mask: HxW bool or float in [0,1] (>=0.5 is subject).
     # strength: 0..1; band_px: 4..96 scene ring outside subject; edit_mask: optional HxW bool.
     # match: any of "tone" (|L|<=12), "contrast" (0.8..1.25) and "color" (|a|,|b|<=6, chroma 0.9..1.1).
     # protect_skin: keeps skin luminance harmonization while capping skin a*/b* shift, chroma loss and hue drift.
-    # fill_holes: fills only tiny enclosed pinholes up to min(hole_px, hole_fraction * subject_area) so real
-    # background gaps (such as between an arm and torso) are never recoloured.
+    # Pass people and known scene openings in protect_mask to exclude them from edits and measurements.
     img = _hrm_np.asarray(image_rgba)
     if img.dtype != _hrm_np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError("harmonize image must be uint8 HxWx4 RGBA")
@@ -90,18 +114,14 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
         raise ValueError("subject_mask needs both subject and scene pixels")
     if int(hole_px) < 0 or not 0.0 <= float(hole_fraction) <= 1.0:
         raise ValueError("hole_px must be >= 0 and hole_fraction 0..1")
-    filled_hole_px = filled_hole_count = 0
-    cap = min(int(hole_px), int(int(inside.sum()) * float(hole_fraction)))
-    if fill_holes and cap > 0:
-        lbl, _ = _hrm_ndi.label(_hrm_ndi.binary_fill_holes(inside) & ~inside)
-        sm = _hrm_np.bincount(lbl.ravel()) <= cap
-        sm[0] = False
-        filled_hole_count = int(sm.sum())
-        holes = sm[lbl]
-        filled_hole_px = int(holes.sum())
-        if filled_hole_px:
-            inside |= holes
-            cover = _hrm_np.where(holes, 1.0, cover)
+    if close_px is None:
+        if fill_holes:
+            extent = max(_hrm_np.count_nonzero(inside.any(0)), _hrm_np.count_nonzero(inside.any(1)))
+            close_px = min(12, max(2, round(0.014 * extent)))
+        else:
+            close_px = 0
+    if int(close_px) != close_px or not 0 <= int(close_px) <= 12:
+        raise ValueError("close_px must be an integer 0..12")
     strength = float(strength)
     if not 0.0 <= strength <= 1.0:
         raise ValueError("strength must be 0..1")
@@ -117,7 +137,17 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     allowed = _hrm_np.ones((h, w), bool) if edit_mask is None else _hrm_np.asarray(edit_mask).astype(bool)
     if allowed.shape != (h, w):
         raise ValueError("edit_mask must be HxW on the image grid")
-    visible = img[..., 3] > 0
+    protected = _hrm_np.zeros((h, w), bool) if protect_mask is None else _hrm_np.asarray(protect_mask).astype(bool)
+    if protected.shape != (h, w):
+        raise ValueError("protect_mask must be HxW on the image grid")
+    filled_hole_px = filled_hole_count = 0
+    soft = mask.dtype != _hrm_np.bool_ and bool(((cover > 0.02) & (cover < 0.98)).any())
+    cap = min(int(hole_px), int(int(inside.sum()) * float(hole_fraction)))
+    if fill_holes and (close_px or cap):
+        repaired, filled_hole_px, filled_hole_count = _hrm_repair_support(inside, protected, int(close_px), cap)
+        cover[repaired & ~inside] = 1.0
+        inside = repaired
+    visible = (img[..., 3] > 0) & ~protected
     depth_in = _hrm_ndi.distance_transform_edt(inside)
     depth_out = _hrm_ndi.distance_transform_edt(~inside)
     core = inside & (depth_in > _hrm_RIM) & visible
@@ -171,14 +201,16 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             out[:, 2] += sw * (cc * _hrm_np.sin(h0 + dh) - out[:, 2])
         return out
 
-    # Ramp: soft-mask coverage, or an inward distance feather of a hard outline; only subject pixels change.
-    soft = mask.dtype != _hrm_np.bool_ and bool(((cover > 0.02) & (cover < 0.98)).any())
-    if soft:
-        ramp = cover
-    elif feather > 0.0:
-        ramp = _hrm_np.clip((depth_in - 0.5) / feather, 0.0, 1.0)
+    # Use one colour transfer on the repaired interior. Residual SAM confidence and feathering
+    # belong at the outer rim, where they cannot form mottled islands across a flat material.
+    if feather > 0.0:
+        distance = _hrm_np.clip((depth_in - 0.5) / feather, 0.0, 1.0)
+        ramp = distance * distance * (3.0 - 2.0 * distance)
+        if soft:
+            rim_cover = _hrm_ndi.gaussian_filter(cover, 1.0)
+            ramp += (1.0 - ramp) * rim_cover
     else:
-        ramp = cover
+        ramp = inside
     target = inside & allowed & visible & (ramp > 0)
     result = img.copy()
     skin_px = 0
@@ -197,8 +229,8 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
         wgt = ramp[target][:, None]
         result[..., :3][target] = _hrm_np.clip(_hrm_np.rint(src * (1.0 - wgt) + new * wgt), 0, 255).astype(_hrm_np.uint8)
     result[..., 3] = img[..., 3]
-    delta = _hrm_np.abs(result[..., :3].astype(int) - img[..., :3].astype(int)).max(-1)
-    after_core = core & allowed
+    delta = _hrm_np.abs(result[..., :3].astype(_hrm_np.int16) - rgb).max(-1)
+    after_core = core & target
     lab_after = _hrm_lab(result[..., :3][core])  # the cast is re-measured on the same neutral pixels
     mu_after = lab_after.mean(0)
     cast_after = lab_after[neu_s, 1:].mean(0) if neu_s.any() else None
@@ -216,4 +248,6 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             "ringL": round(float(mu_r[0]), 2), "subjectLBefore": round(float(mu_s[0]), 2),
             "subjectLAfter": round(float(mu_after[0]), 2),
             "changedPixels": int((delta > 0).sum()), "maxChannelDelta": int(delta.max())}
-    return {"revision": HARMONIZE_REVISION, "pixels": result, "gains": gains, "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "filledHoleCount": filled_hole_count, "measurements": flat}
+    return {"revision": HARMONIZE_REVISION, "pixels": result, "subjectMask": inside & ~protected, "gains": gains,
+            "skinProtectedPixels": skin_px, "filledHolePixels": filled_hole_px, "filledHoleCount": filled_hole_count,
+            "measurements": flat}

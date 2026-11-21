@@ -662,3 +662,207 @@ export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRe
     for (const alpha of matchedAlphas) alpha.fill(0);
   }
 }
+
+export interface RepeatedPartFindingExpansionInput {
+  readonly source: GeneralImagePixels;
+  readonly citedBoxes: readonly GeneralImageInspectionRect[];
+  readonly verifiedCleanBoxes?: readonly GeneralImageInspectionRect[];
+  readonly personMasks?: readonly Uint8Array[];
+  readonly personMarginPx?: number;
+}
+
+const REPEATED_PART_ZNCC_THRESHOLD = 0.78;
+const REPEATED_PART_MIN_LUMA_STD = 10;
+
+/**
+ * When a localized finding cites one small repeated hardware part (such as a single silver number plate or recessed
+ * handle on a multi-door cabinet), matches visually identical repeated parts on the source photo by downsampled
+ * zero-mean normalized cross-correlation (ZNCC) and extends the repair boxes to cover all matching siblings.
+ */
+export function expandRepeatedPartFindingBoxes(input: RepeatedPartFindingExpansionInput): readonly GeneralImageInspectionRect[] {
+  const { source, citedBoxes, verifiedCleanBoxes, personMasks, personMarginPx } = input;
+  const { width, height } = source;
+  if (citedBoxes.length === 0 || citedBoxes.length >= LIMITS.maxBoxes || width < 16 || height < 16) return citedBoxes;
+  const smallSeeds = citedBoxes.filter(box =>
+    box.width >= 8
+    && box.height >= 8
+    && box.width <= width * 0.25
+    && box.height <= height * 0.25
+    && box.width * box.height <= width * height * 0.04,
+  );
+  if (smallSeeds.length === 0) return citedBoxes;
+  const rgba = decodeGeneralImagePixels(source);
+  if (!rgba) return citedBoxes;
+
+  const scale = Math.max(width, height) > 512 ? 2 : 1;
+  const sw = Math.floor(width / scale);
+  const sh = Math.floor(height / scale);
+  const luma = new Float32Array(sw * sh);
+  const chroma = new Float32Array(sw * sh);
+  if (scale === 2) {
+    for (let y = 0; y < sh; y += 1) {
+      const y0 = y * 2;
+      for (let x = 0; x < sw; x += 1) {
+        const x0 = x * 2;
+        let lSum = 0;
+        let cSum = 0;
+        for (let dy = 0; dy < 2; dy += 1) {
+          const row = (y0 + dy) * width;
+          for (let dx = 0; dx < 2; dx += 1) {
+            const off = (row + x0 + dx) * 4;
+            const r = rgba[off]!;
+            const g = rgba[off + 1]!;
+            const b = rgba[off + 2]!;
+            lSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            cSum += Math.max(r, g, b) - Math.min(r, g, b);
+          }
+        }
+        luma[y * sw + x] = lSum * 0.25;
+        chroma[y * sw + x] = cSum * 0.25;
+      }
+    }
+  } else {
+    for (let i = 0; i < sw * sh; i += 1) {
+      const off = i * 4;
+      const r = rgba[off]!;
+      const g = rgba[off + 1]!;
+      const b = rgba[off + 2]!;
+      luma[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      chroma[i] = Math.max(r, g, b) - Math.min(r, g, b);
+    }
+  }
+  rgba.fill(0);
+
+  const erodedClean = (verifiedCleanBoxes ?? []).map(box => erodeRect(box, 2));
+  const result: GeneralImageInspectionRect[] = citedBoxes.map(box => Object.freeze({ x: box.x, y: box.y, width: box.width, height: box.height }));
+  const stride = sw * sh > 128 * 128 ? 2 : 1;
+
+  for (const seed of smallSeeds) {
+    if (result.length >= LIMITS.maxBoxes) break;
+    // Include a small surrounding border in the template so tight hardware crops carry their edge contrast against paint.
+    const pad = Math.min(8, Math.max(4, Math.round(Math.min(seed.width, seed.height) * 0.25)));
+    const px0 = Math.max(0, seed.x - pad);
+    const py0 = Math.max(0, seed.y - pad);
+    const px1 = Math.min(width, seed.x + seed.width + pad);
+    const py1 = Math.min(height, seed.y + seed.height + pad);
+    const tx0 = Math.floor(px0 / scale);
+    const ty0 = Math.floor(py0 / scale);
+    const tw = Math.min(sw - tx0, Math.max(4, Math.floor((px1 - px0) / scale)));
+    const th = Math.min(sh - ty0, Math.max(4, Math.floor((py1 - py0) / scale)));
+    const n = tw * th;
+    if (n < 16 || tw >= sw || th >= sh) continue;
+
+    const tpl = new Float32Array(n);
+    let tSum = 0;
+    let tChromaSum = 0;
+    for (let dy = 0; dy < th; dy += 1) {
+      const row = (ty0 + dy) * sw + tx0;
+      for (let dx = 0; dx < tw; dx += 1) {
+        const v = luma[row + dx]!;
+        tpl[dy * tw + dx] = v;
+        tSum += v;
+        tChromaSum += chroma[row + dx]!;
+      }
+    }
+    const tMean = tSum / n;
+    const tChroma = tChromaSum / n;
+    let tSq = 0;
+    for (let i = 0; i < n; i += 1) {
+      const d = tpl[i]! - tMean;
+      tpl[i] = d;
+      tSq += d * d;
+    }
+    const tNorm = Math.sqrt(tSq);
+    if (tNorm / Math.sqrt(n) < REPEATED_PART_MIN_LUMA_STD) continue;
+
+    const chromaTol = Math.max(14, tChroma * 0.6);
+    const scoreAt = (sx: number, sy: number): number => {
+      let pSum = 0;
+      let pChromaSum = 0;
+      for (let dy = 0; dy < th; dy += 1) {
+        const row = (sy + dy) * sw + sx;
+        for (let dx = 0; dx < tw; dx += 1) {
+          pSum += luma[row + dx]!;
+          pChromaSum += chroma[row + dx]!;
+        }
+      }
+      const pMean = pSum / n;
+      if (Math.abs(pMean - tMean) > 28) return -1;
+      const pChroma = pChromaSum / n;
+      if (Math.abs(pChroma - tChroma) > chromaTol) return -1;
+      let dot = 0;
+      let pSq = 0;
+      for (let dy = 0; dy < th; dy += 1) {
+        const row = (sy + dy) * sw + sx;
+        const tRow = dy * tw;
+        for (let dx = 0; dx < tw; dx += 1) {
+          const d = luma[row + dx]! - pMean;
+          dot += tpl[tRow + dx]! * d;
+          pSq += d * d;
+        }
+      }
+      const pNorm = Math.sqrt(pSq);
+      return pNorm > 1e-3 ? dot / (tNorm * pNorm) : -1;
+    };
+
+    const coarseThreshold = stride > 1 ? 0.45 : REPEATED_PART_ZNCC_THRESHOLD;
+    const coarseHits: Array<{ score: number; sx: number; sy: number }> = [];
+    const maxY = sh - th;
+    const maxX = sw - tw;
+    for (let sy = 0; sy <= maxY; sy += stride) {
+      for (let sx = 0; sx <= maxX; sx += stride) {
+        const score = scoreAt(sx, sy);
+        if (score >= coarseThreshold) coarseHits.push({ score, sx, sy });
+      }
+    }
+    const refinedHits: Array<{ score: number; sx: number; sy: number }> = [];
+    for (const hit of coarseHits) {
+      let bestScore = hit.score;
+      let bestX = hit.sx;
+      let bestY = hit.sy;
+      if (stride > 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = hit.sx + dx;
+            const ny = hit.sy + dy;
+            if (nx < 0 || ny < 0 || nx > maxX || ny > maxY) continue;
+            const s = scoreAt(nx, ny);
+            if (s > bestScore) { bestScore = s; bestX = nx; bestY = ny; }
+          }
+        }
+      }
+      if (bestScore >= REPEATED_PART_ZNCC_THRESHOLD) {
+        refinedHits.push({ score: bestScore, sx: bestX, sy: bestY });
+      }
+    }
+    refinedHits.sort((a, b) => b.score - a.score);
+
+    const addedForSeed: GeneralImageInspectionRect[] = [];
+    for (const hit of refinedHits) {
+      if (result.length + addedForSeed.length >= LIMITS.maxBoxes) break;
+      const centerX = (hit.sx + tw * 0.5) * scale;
+      const centerY = (hit.sy + th * 0.5) * scale;
+      const bx = Math.max(0, Math.min(width - seed.width, Math.round(centerX - seed.width * 0.5)));
+      const by = Math.max(0, Math.min(height - seed.height, Math.round(centerY - seed.height * 0.5)));
+      const candidateBox: GeneralImageInspectionRect = Object.freeze({ x: bx, y: by, width: seed.width, height: seed.height });
+      const nearExisting = [...result, ...addedForSeed].some(other =>
+        Math.abs(other.x + other.width * 0.5 - (bx + seed.width * 0.5)) < Math.max(seed.width, other.width) * 0.65
+        && Math.abs(other.y + other.height * 0.5 - (by + seed.height * 0.5)) < Math.max(seed.height, other.height) * 0.65,
+      );
+      if (nearExisting) continue;
+      if (erodedClean.some(clean => boxesIntersect(candidateBox, clean, 0))) continue;
+      addedForSeed.push(candidateBox);
+    }
+
+    const safeAdded = personMasks?.length
+      ? trimRectsOutsidePersonMasks(addedForSeed, personMasks, width, height, personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
+      : addedForSeed;
+    for (const box of safeAdded) {
+      if (result.length >= LIMITS.maxBoxes) break;
+      result.push(box);
+    }
+  }
+
+  return result;
+}

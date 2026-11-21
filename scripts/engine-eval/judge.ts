@@ -62,6 +62,8 @@ export async function runMultimodalJudge(input: {
   readonly apiKey: string;
   readonly model?: string;
   readonly fetcher?: typeof fetch;
+  readonly waitForCapacityMs?: number;
+  readonly signal?: AbortSignal;
 }): Promise<JudgeResult> {
   const model = input.model ?? GEMINI_LATEST_MODEL;
   const fetcher = input.fetcher ?? fetch;
@@ -82,13 +84,18 @@ export async function runMultimodalJudge(input: {
   }
 
   const holdMicros = judgeHoldMicros(model);
-  const callId = input.budget.reserve({
+  const reserveInput = {
     taskRunId: input.budgetTaskRunId ?? input.runKey,
-    kind: 'judge',
+    kind: 'judge' as const,
     holdMicros,
     note: `judge ${model}`,
-  });
-  await input.budget.persist();
+  };
+  const callId = (input.waitForCapacityMs ?? 0) > 0
+    ? await input.budget.reserveAtomicWaiting(reserveInput, {
+        maxWaitMs: input.waitForCapacityMs,
+        signal: input.signal,
+      })
+    : await input.budget.reserveAtomic(reserveInput);
 
   const sourceB64 = prepareJudgeImage(input.source);
   const resultB64 = prepareJudgeImage(input.result);
@@ -152,8 +159,7 @@ export async function runMultimodalJudge(input: {
 
     if (!response.ok) {
       await response.body?.cancel();
-      input.budget.settleFailClosed(callId, `judge HTTP ${response.status}`);
-      await input.budget.persist();
+      await input.budget.settleFailClosedAtomic(callId, `judge HTTP ${response.status}`);
       return Object.freeze({
         model,
         overallPass: false,
@@ -175,7 +181,7 @@ export async function runMultimodalJudge(input: {
       inputTokens = usage.inputTokens;
       outputTokens = usage.outputTokens;
       settledMicros = usage.estimatedCostMicros;
-      input.budget.settle(callId, settledMicros, `judge ${inputTokens}in/${outputTokens}out`);
+      await input.budget.settleAtomic(callId, settledMicros, `judge ${inputTokens}in/${outputTokens}out`);
     } else if (isRecord(payload.usageMetadata)) {
       const promptTok = typeof payload.usageMetadata.promptTokenCount === 'number' ? payload.usageMetadata.promptTokenCount : 0;
       const candTok = typeof payload.usageMetadata.candidatesTokenCount === 'number' ? payload.usageMetadata.candidatesTokenCount : 0;
@@ -184,14 +190,13 @@ export async function runMultimodalJudge(input: {
         inputTokens = promptTok;
         outputTokens = candTok + thoughtTok;
         settledMicros = upperGeminiModelCostMicros(model, inputTokens, outputTokens);
-        input.budget.settle(callId, settledMicros, `judge fallback-usage ${inputTokens}in/${outputTokens}out`);
+        await input.budget.settleAtomic(callId, settledMicros, `judge fallback-usage ${inputTokens}in/${outputTokens}out`);
       } else {
-        input.budget.settleFailClosed(callId, 'judge missing usageMetadata');
+        await input.budget.settleFailClosedAtomic(callId, 'judge missing usageMetadata');
       }
     } else {
-      input.budget.settleFailClosed(callId, 'judge missing usageMetadata');
+      await input.budget.settleFailClosedAtomic(callId, 'judge missing usageMetadata');
     }
-    await input.budget.persist();
 
     const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
     const first = candidates[0];
@@ -238,8 +243,7 @@ export async function runMultimodalJudge(input: {
       error: null,
     });
   } catch (error) {
-    input.budget.settleFailClosed(callId, error instanceof Error ? error.message.slice(0, 120) : 'judge-error');
-    await input.budget.persist();
+    await input.budget.settleFailClosedAtomic(callId, error instanceof Error ? error.message.slice(0, 120) : 'judge-error');
     return Object.freeze({
       model,
       overallPass: false,

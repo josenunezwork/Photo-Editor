@@ -168,7 +168,7 @@ describe('terminal delivery gate safety by construction', () => {
     expect(view.candidates.map(c => c.id)).toEqual(['candidate-1', 'candidate-2', 'candidate-3']);
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.selectedCandidateId).not.toBe('candidate-3');
-    expect(view.delivery).toBeNull();
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'stalled-no-progress', gate: { pass: true } });
   });
 
   it('stalled-no-progress (2 repair-turn deadlines): never leaves a gate-failed latest candidate selected', async () => {
