@@ -1506,10 +1506,12 @@ export class AutomationJobsDatabase {
   }
 
   async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null,
-    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget, expectedCandidateDigest?: string): Promise<AutomationJobMutationResult> {
+    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget, expectedCandidateDigest?: string,
+    publication?: ProjectMethodPublicationData): Promise<AutomationJobMutationResult> {
     const write = captureMethodJournalWrite({ ordinal, expected, journal, undoTarget, expectedCandidateDigest });
     if (!write) return { status: 'invalid-transition' };
-    return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [write]))[0]!;
+    const marker = publication && structuredClone(publication);
+    return (await (await this.loadMethodStorage()).writeMethodKeepJournals(jobId, [write], marker))[0]!;
   }
 
   /** Settles finished photo actions together; an update that loses its compare-and-set leaves its row alone. */

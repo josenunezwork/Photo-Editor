@@ -113,6 +113,22 @@ function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPix
   }
 }
 
+function validMethodPublicationData(data: ProjectMethodPublicationData): boolean {
+  return !data.priorRef.originalHandle && ['handle', 'snapshot'].includes(data.priorSourceKind)
+    && !!data.operationId && !!data.commandId && !!data.nextTileDocumentId
+    && Number.isSafeInteger(data.nextRevision) && data.nextRevision >= 0
+    && data.id === projectMethodPublicationId(data.operationId);
+}
+
+function methodPublicationMatchesTarget(job: AutomationJobRecord, intent: ProjectMethodKeepJournal, data: ProjectMethodPublicationData): boolean {
+  const target = job.plan.projectMethod?.targets[data.ordinal];
+  return job.id === data.jobId && job.plan.target.kind === 'project' && job.plan.target.projectId === data.projectId
+    && !!target && intent.state === 'intent' && intent.operationId === data.operationId && data.priorRef.id === target.documentRefId
+    && data.priorRef.source.kind === 'snapshot' && (target.headTileDocumentId === null ? data.priorSourceKind === 'handle'
+      : data.priorSourceKind === 'snapshot' && data.priorRef.source.tileDocumentId === target.headTileDocumentId)
+    && (data.priorRef.revisionAtAdd ?? null) === target.revisionAtAdd && (data.priorRef.versions?.length ?? 0) === target.versionCount;
+}
+
 /** Detached result storage opens only on a method operation, before any IndexedDB transaction starts. */
 export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   const { requestResult, canonicalJson, bumpedTime, isLeaseCurrent, validateRecord } = ports;
@@ -120,10 +136,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
   return {
     /** The exact prior row is stored before the Library transaction, never in portable method metadata. */
     async writeMethodPublicationData(data: ProjectMethodPublicationData): Promise<boolean> {
-      if (data.priorRef.originalHandle || !['handle', 'snapshot'].includes(data.priorSourceKind)) return false;
+      if (!validMethodPublicationData(data)) return false;
       const digest = await sha256Text(canonicalJson(data));
-      if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
-        || data.id !== projectMethodPublicationId(data.operationId)) return false;
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const [rawJob, rawItem] = await Promise.all([
           requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)),
@@ -131,11 +145,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         ]);
         const job = decodeAutomationJobRecord(rawJob);
         const item = decodeAutomationJobItem(rawItem);
-        const target = job?.plan.projectMethod?.targets[data.ordinal];
-        if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
-          || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
-          || data.priorRef.source.kind !== 'snapshot' || (target.headTileDocumentId === null ? data.priorSourceKind !== 'handle' : data.priorSourceKind !== 'snapshot' || data.priorRef.source.tileDocumentId !== target.headTileDocumentId)
-          || (data.priorRef.revisionAtAdd ?? null) !== target.revisionAtAdd || (data.priorRef.versions?.length ?? 0) !== target.versionCount) return false;
+        if (!job || !item?.methodKeep || !methodPublicationMatchesTarget(job, item.methodKeep, data)) return false;
         const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
         if (await requestResult(publications.get(data.id))) return false;
         await requestResult(publications.add({ ...data, digest }));
@@ -393,7 +403,12 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     },
 
     /** Compare-and-set each journal against the live job and item in one transaction. */
-    async writeMethodKeepJournals(jobId: string, writes: readonly CapturedMethodJournalWrite[]): Promise<AutomationJobMutationResult[]> {
+    async writeMethodKeepJournals(jobId: string, writes: readonly CapturedMethodJournalWrite[],
+      publication?: ProjectMethodPublicationData): Promise<AutomationJobMutationResult[]> {
+      const invalid = { status: 'invalid-transition' } as const;
+      if (publication && (writes.length !== 1 || writes[0]?.ordinal !== publication.ordinal
+        || writes[0].expectedCandidateDigest === undefined || !validMethodPublicationData(publication))) return writes.map(() => invalid);
+      const marker = publication && { ...publication, digest: await sha256Text(canonicalJson(publication)) };
       const result = await ports.transact<AutomationJobMutationResult[]>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -402,7 +417,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           Promise.all(writes.map(({ ordinal }) => requestResult(items.get([jobId, ordinal])))),
         ]);
         const record = decodeAutomationJobRecord(rawJob);
-        const invalid = { status: 'invalid-transition' } as const;
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease
           || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)) return writes.map(() => invalid);
         const updated = await Promise.all(writes.map(async ({ ordinal, expectedJson, journal, undoTarget, expectedCandidateDigest }, index) => {
@@ -432,6 +446,13 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
             : journal.rasterPayloadDigest === from.rasterPayloadDigest);
           if (!startsKeep && (!continuesAttempt || !keepsRasterProof
             || from?.publication && canonicalJson(from.publication) !== canonicalJson(journal.publication))) return null;
+          if (marker) {
+            if (!startsKeep || !methodPublicationMatchesTarget(record, journal, marker)) return null;
+            const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
+            if (await requestResult(publications.getKey(marker.id))) return null;
+            // A detached result already has both tile reservations. Recover its intent and preimage together.
+            await requestResult(publications.add(marker));
+          }
           // A settled Undo needs only its journal. Retire this attempt's marker in the same transaction.
           if (journal.state === 'undone') {
             const publications = store(AUTOMATION_METHOD_PUBLICATIONS_STORE);
