@@ -15,7 +15,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
-- **Pending integration — Image engine sets** can prepare separate raster drafts across photos under one confirmed allowance. A Collection starts with one test photo and can work on up to four at once after you continue.
+- **Image engine sets** prepare separate drafts across photos under one confirmed allowance. A Collection starts with one test photo and can work on up to four at once after you continue.
+- **Keep editable Ask results across photos.** Keep native adjustments, editable layer compositions, and edits limited to a selected area. Each open photo has its own Undo, and closed project photos save an editable version you can undo independently.
+- When configured with both image providers, Ask can offer **New Request** with OpenAI after an eligible Gemini refusal. The new Send card names OpenAI and requires fresh sharing consent and a sufficient spending limit.
 - In the agentic build, **Teach a Step** can use the optional image engine to write a step for a saved look. The editor checks sample and held-out photos on this device before you can save the step. Saved steps run locally, and portable look files leave out photo-specific proofs.
 - The optional **image engine** can use OpenAI Images with any supported planner. Its standalone image service can use reference photos explicitly selected for sending. The evaluation bench can select its image service and rubric judge separately.
 - **Ask** can edit single-layer transparent cutout PNGs on this device, using their own transparency as the subject boundary. Ask can also add a grounded product shadow and extend cutouts or simple studio backdrops to a square.
@@ -49,15 +51,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
-- **Pending integration — Engine evaluation** sends native-scale preservation crops to the selected judge and stops new dispatch after an OpenAI Images billing or rate-limit refusal.
-- **Pending integration — Project photos** can be prepared on this device while the grid is idle. Keeping a look across several photos prepares results in the background and updates Review as each Keep settles.
-- **Pending integration — Image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
-- **Pending integration — Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
-- **Pending integration — Teach a Step** asks again before sharing when the sample list or engine recipient changes. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
+- **Engine evaluation** sends paired native-scale preservation crops to the selected judge.
+- **Pending integration — Engine evaluation** stops new dispatch after a sent OpenAI Images billing or rate-limit refusal.
+- **Project photos** can be prepared on this device while the grid is idle. Review updates as each Keep settles.
+- **Pending integration — Keep All Ready** prepares several photos in the background before saving each result.
+- The **image engine** can finish a parallel round after one locally prepared draft passes its checks, and offers **Keep Going** when it stops because another approach is needed.
+- **Project looks** carry the chosen samples and size group into Proof and Apply. Review links jump to the matching result group, and older checks remain available by batch.
+- **Teach a Step** asks again before sharing when the sample list or engine recipient changes. **Export Photos** uses the confirmed photo scope and saved appearance, and retries confirm only the files that failed.
 - The **image engine** can compare several local approaches for difficult glass and composite edits. It retains the best checked draft through a stalled repair and limits suitable local repairs to the area where the reviewer found a problem.
 - **Ask** follows the requested set when you say “every photo” and carries the displayed or kept edit to other photos when you ask for the same change. **Match to Others** names the matching product group and what it adjusted. Set review distinguishes edge checks, photos that need you to choose the product, and scene photos you can skip.
 - Returning to the **Project Hub** keeps unsaved photo tabs open. Dropping multiple photos into the Hub opens the full project grid with **Make These Consistent** available.
-- **Pending integration — Image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
+- The **image engine** tries local relighting for items behind glass. An automatic paid fallback on a worker that supports local relighting waits for two failed local attempts and sends a single masked cubby crop under the approved allowance.
 - **Pending integration — Apply Look** prepares photos in parallel on this device. Existing Jobs are retained through the local database upgrade. Reload an older editor tab to use Jobs after the upgrade.
 - In **Ask**, “pure white” requests a solid white backdrop. If a square crop would clip the product, Ask can warn and offer a full-product framing draft alongside the requested crop.
 - On-device looks send photos with overlay text, clipped captions at the frame edge, or stray fragments to **Need a check**, and older saved looks are retried on samples before applying.
@@ -109,8 +113,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
-- Local image-engine edits keep glass reflections coherent across panes, carry floor shadows through small gaps in floor masks, and protect metal fittings when recolouring with detail preservation.
-- **Pending integration — Image engine** checks that overlay text removal preserves underlying seams, locks and original plates before a result can be delivered or kept.
+- Local image-engine edits separate neighbouring glass panes, keep reflections coherent, and seat objects on their shelves. Composite repairs smooth the floor seam and reduce halos near protected people. Recolouring with detail preservation keeps silver handle rims continuous.
+- The **image engine** checks that overlay text removal preserves underlying seams, locks and original plates before offering a result to Keep. Local cleanup fits the overlay's shadow to the source photo to reduce leftover lettering.
 - An initial, standalone request **Ask** cannot fulfil stays in the conversation without leaving an unrelated **Still to Address** item on the next draft. Inline **Undo** reopens the draft for refinement, and keyboard or menu Undo restores the photo and opens Ask ready for a new edit.
 - **Ask** shows engine starting points only while connected. A small corner mark leads straight to **Healing Brush** and **Clone**. Larger retouch requests can also open a fresh Send review.
 - The project title and its actions stay on one row with Ask open. The compact **Add Photos** button meets the touch target minimum on phones.
