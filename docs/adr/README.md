@@ -184,3 +184,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0175 | [Project Look Choices Carry Through Review and Export](0175-project-look-choices-carry-through-review-and-export.md) |
 | 0176 | [Stop Local Branches When the Result Is Ready](0176-stop-local-branches-when-the-result-is-ready.md) |
 | 0177 | [Image Sets Share One Approved Allowance](0177-image-sets-share-one-approved-allowance.md) |
+| 0178 | [Prepare Project Photos Off-Thread and Publish in Order](0178-prepare-project-photos-off-thread-and-publish-in-order.md) |
