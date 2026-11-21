@@ -29,7 +29,7 @@ async function loadStore() {
 }
 
 it('replays an ordinary edit without retaining an extra preimage for expected-command Undo', async () => {
-  const { useEditorStore } = await loadStore();
+  const { useEditorStore, verifiedUndoCommandForDocument } = await loadStore();
   const before = createBlankDocument(4, 4, 'Photo');
   useEditorStore.getState().setDocument(before);
   useEditorStore.getState().setLayerName(before.activeLayerId!, 'Ordinary edit');
@@ -37,8 +37,32 @@ it('replays an ordinary edit without retaining an extra preimage for expected-co
   const command = useEditorStore.getState().history.undoStack.at(-1)!;
   expect(useEditorStore.getState().undoExpectedCommand(command)).toEqual({ code: 'undone', preimage: null });
   expect(useEditorStore.getState().document).toBe(before);
+  expect(verifiedUndoCommandForDocument(before, useEditorStore.getState().history)).toBeNull();
   useEditorStore.getState().redo();
   expect(useEditorStore.getState().document).toBe(after);
+});
+
+it('exposes a native Undo receipt only at its exact published preimage and cursor', async () => {
+  const { useEditorStore, verifiedUndoCommandForDocument } = await loadStore();
+  const before = createBlankDocument(4, 4, 'Uncropped');
+  useEditorStore.getState().setDocument(before);
+  const undoResources = vi.fn();
+  useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    'Crop', before, { ...before, width: 2, height: 2 }, () => {}, undoResources, undefined, 1024,
+  );
+  const published = useEditorStore.getState();
+  const keep = published.history.undoStack.at(-1);
+  expect(verifiedUndoCommandForDocument(published.document, published.history)).toBeNull();
+  published.undo();
+  const settled = useEditorStore.getState();
+  expect(undoResources).toHaveBeenCalledOnce();
+  expect(settled.document).toBe(before);
+  expect(verifiedUndoCommandForDocument(before, settled.history)).toBe(keep);
+  expect(verifiedUndoCommandForDocument({ ...before }, settled.history)).toBeNull();
+  settled.setLayerName(before.activeLayerId!, 'Another edit');
+  useEditorStore.getState().undo();
+  expect(useEditorStore.getState().document).toBe(before);
+  expect(verifiedUndoCommandForDocument(before, useEditorStore.getState().history)).toBeNull();
 });
 
 describe('expected-command Undo of a disk-backed command', () => {

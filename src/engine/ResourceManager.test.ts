@@ -805,6 +805,38 @@ describe('lossless local photo paging', () => {
     vi.stubGlobal('window', { addEventListener: vi.fn() });
   }
 
+  it('carries History identity only through exact hydration of the original raster and mask', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      resources.createLayerTexture('photo', 3, 2);
+      resources.createMaskTexture('photo', 3, 2);
+      const original = resources.captureLayerResourceSnapshot('photo', 1024);
+      const proof = resources.captureHistoryResourceIdentity('photo')!;
+      for (let pass = 0; pass < 2; pass++) {
+        expect(await resources.pageLayerResource('photo')).toBe(true);
+        expect(resources.historyResourceIdentityMatches('photo', proof)).toBe(false);
+        await resources.hydrateLayerResource('photo');
+        expect(resources.historyResourceIdentityMatches('photo', proof)).toBe(true);
+        expect(resources.captureLayerResourceSnapshot('photo', 1024)).toEqual(original);
+      }
+      resources.getMask('photo')!.uploadPixels(new Uint8Array(24).fill(123), gl.UNSIGNED_BYTE);
+      expect(resources.historyResourceIdentityMatches('photo', proof)).toBe(false);
+      await resources.pageLayerResource('photo');
+      await resources.hydrateLayerResource('photo');
+      expect(resources.historyResourceIdentityMatches('photo', proof)).toBe(false);
+      const edited = resources.captureHistoryResourceIdentity('photo')!;
+      resources.dispose('photo');
+      resources.createLayerTexture('photo', 3, 2);
+      resources.createMaskTexture('photo', 3, 2);
+      expect(resources.historyResourceIdentityMatches('photo', edited)).toBe(false);
+    } finally {
+      resources.disposeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('releases each completed source before loading the next and preserves exact pixels and masks', async () => {
     await localStorage();
     const { gl } = fakeGlHarness();

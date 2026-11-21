@@ -347,7 +347,6 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let committedResources = new Map<string, RetainedResource>();
   let pendingResources: Map<string, RetainedResource> | null = null;
   let pendingOwner: CreativePartnerResourceOwnerV1 | null = null;
-  // Native History outlives the workspace. Its owner uses this source lease without UI liveness.
   const immutableResourceCurrent = () => creativePartnerDocumentModelV1(original) === sourceModel
     && witnesses.every(witness => renderer.layerResourceWitnessMatches(witness))
     && baselineMasksCurrent()
@@ -642,13 +641,27 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             if (previous.acceptanceId !== mask.region.acceptanceId || previous.referenceKey !== referenceKey || !registry.isInstalled(previous.handle)) throw new Error('cp-resource-alias');
             after.set(resource.targetLayerId, previous); continue;
           }
-          const ownerInput = { layer, mask, renderer, bridge: initial.bridge, sourceIsCurrent: immutableResourceCurrent, bridgeIsCurrent: immutableResourceCurrent, onRecovery: block };
+          // Capture the original used by this command. A later Keep can rebase the adapter,
+          // and a tab switch replaces textures through checked local pages.
+          const historySource = original;
+          const historySourceModel = sourceModel;
+          const sourceProofs = original.layers.filter(item => item.type === 'raster' || item.hasMask)
+            .map(item => renderer.captureLayerHistoryResourceProof(item.id, item.sourceSize.w, item.sourceSize.h));
+          const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
+            && sourceProofs.every(proof => proof?.() === true);
+          const bridgeIsCurrent = () => {
+            const state = useEditorStore.getState();
+            return state.document?.id === historySource.id && state.resourceBridge === initial.bridge;
+          };
+          const ownerInput = { layer, mask, renderer, bridge: initial.bridge, sourceIsCurrent, bridgeIsCurrent,
+            retainAcrossPaging: true, onRecovery: block };
           const c = claimCandidates.get(p);
           const owner = resource.kind === 'frozen-reference'
             ? c?.protection && createCreativePartnerFrozenReferenceResourceOwnerV1({ ...ownerInput, reference: c.protection.pixels })
             : createCreativePartnerAdjustmentMaskResourceOwnerV1(ownerInput);
           if (!owner) throw new Error('cp-mask-owner-unavailable');
-          const handle = registry.register(owner, () => renderer.layerResourceAbsent(resource.targetLayerId));
+          const handle = registry.register(owner, () => bridgeIsCurrent() && renderer.layerResourceAbsent(resource.targetLayerId)
+            && !renderer.resources.isLayerResourcePaged(resource.targetLayerId));
           if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
           after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
         }

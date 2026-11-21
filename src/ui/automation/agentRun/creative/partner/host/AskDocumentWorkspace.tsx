@@ -25,6 +25,7 @@ export interface AskDocumentPrepareOptions {
 
 export interface AskDocumentPort {
   prepare(requests: readonly string[], reuseText?: string, options?: AskDocumentPrepareOptions): Promise<boolean>;
+  canKeep(): boolean;
   keep(): Promise<boolean>;
 }
 export interface AskDocumentMatchOutcome {
@@ -131,7 +132,8 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         const ticket = tickets.current.get(target);
         const authorized = !keep || source === ticket?.source.deref() && entry?.generation === ticket?.generation;
         const prepareOptions = fallbackOperations.length > 0 ? { fallbackOperations } : undefined;
-        if (live && authorized && (keep ? await live.keep() : await live.prepare(requests, target !== origin ? requestText : undefined, prepareOptions))) {
+        if (live && authorized && (keep ? live.canKeep() && await live.keep()
+          : await live.prepare(requests, target !== origin ? requestText : undefined, prepareOptions) && live.canKeep())) {
           completed.push(target);
           if (!keep && source && entry) tickets.current.set(target, { source: new WeakRef(source), generation: entry.generation });
         }

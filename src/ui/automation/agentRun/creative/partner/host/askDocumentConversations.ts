@@ -39,6 +39,10 @@ export function askKeepInHistory(undoStack: readonly Command[]): boolean {
   return undoStack.some(command => askKeepCommands.has(command));
 }
 
+export function isAskKeepCommand(command: Command | null): boolean {
+  return command !== null && askKeepCommands.has(command);
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;

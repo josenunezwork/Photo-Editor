@@ -20,7 +20,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -56,7 +56,7 @@ import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
@@ -127,7 +127,7 @@ const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
-/** MAGIC1 A1: how long after Ask's own Undo the restored photo is admitted again (Continue From This Photo's path). */
+/** Allow the canvas to render the restored photo before asking its native session to admit it. */
 const UNDO_ADMISSION_DELAY_MS = 250;
 const generalImageTasksAvailable = __AGENTIC_PROVIDERS__;
 const subscribeNoEngine = () => () => undefined;
@@ -1038,6 +1038,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const keptUndo = useGeneralImageKeptUndo(conversation.keptUndo);
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
   const [undone, setUndone] = useState(false);
+  const undoHistory = useEditorStore(state => state.history);
+  const settledUndoCursor = useRef<typeof undoHistory | null>(null);
 
   // UX10 F1 — with the editor panels shown, the card stands on the canvas only while Ask needs the
   // person or has something to show them (or the person asked to look at the canvas); an idle Ask
@@ -1170,6 +1172,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setUndone(true);
     const preimage = settled.preimage;
     if (!preimage) return;
+    settledUndoCursor.current = useEditorStore.getState().history;
     const receipt = settled.payload;
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
@@ -1213,6 +1216,26 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       });
     }, UNDO_ADMISSION_DELAY_MS);
   };
+  const admitAfterExternalUndo = useRef(admitSource);
+  admitAfterExternalUndo.current = admitSource;
+  useEffect(() => {
+    if (!active || !session || !currentDocumentId || !currentDocumentRevision || settledUndoCursor.current === undoHistory
+      || !session.client.getView().source
+      || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+    const timer = window.setTimeout(() => {
+      if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
+        || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+      settledUndoCursor.current = undoHistory;
+      conversation.generation++;
+      conversation.pending = [];
+      conversation.candidate = [];
+      conversation.sequence = [];
+      conversation.strength = null;
+      setUndone(true);
+      void admitAfterExternalUndo.current(undefined, currentDocumentRevision);
+    }, UNDO_ADMISSION_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1819,7 +1842,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (memory) recordAskPhotoKeep(storageKey, memory);
     } catch { /* Remembering is a convenience; the Keep has already completed. */ }
   };
-  const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0]): Promise<boolean> => {
+  const keepPhotoDraft = async (review: Parameters<CreativePartnerCanvasSessionV1['keep']>[0], batch = false): Promise<boolean> => {
     const live = sessionRef.current;
     if (!live) return false;
     const keepingView = live.client.getView();
@@ -1832,7 +1855,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
-      if (!mounted.current) return true;
+      if (!mounted.current) return !batch;
       retireUnmetClauses(keepingView);
       clearAskMarkedArea();
       const keptRequests = conversation.pending;
@@ -1861,19 +1884,30 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           }
         } catch { /* A failed thumbnail never changes a completed Keep. */ }
       }
+      return !batch || !!(beforeKeep && keptDocument && documentCommandHasUndoPreimage(outcome.historyCommand, beforeKeep));
     }
 
-    return outcome.code === 'committed';
+    return false;
   };
-  const photoPortRef = useRef<{ prepare: (requests: readonly string[], reuseText?: string, prepareOptions?: AskDocumentPrepareOptions) => Promise<boolean>; keep: () => Promise<boolean> }>({ prepare: (requests, reuseText, prepareOptions) => preparePhotoRequests(requests, true, reuseText, prepareOptions), keep: async () => false });
-  photoPortRef.current = { prepare: (requests, reuseText, prepareOptions) => preparePhotoRequests(requests, true, reuseText, prepareOptions), keep: async () => {
+  const currentBatchReview = () => {
     const current = sessionRef.current?.client.getView();
-    if (!current || !askCanReviewKeep(current) || !current.publicationReview) return false;
-    return keepPhotoDraft(current.publicationReview);
-  } };
+    const editor = useEditorStore.getState();
+    return current && askCanReviewKeep(current) && current.displayedFrame?.attempt.origin === 'local'
+      && !editor.effectDraft && !editor.opacityDraft && !editor.automationIsolationQuarantine ? current.publicationReview : null;
+  };
+  const photoPortRef = useRef<import('./AskDocumentWorkspace').AskDocumentPort>(null!);
+  photoPortRef.current = {
+    prepare: (requests, reuseText, prepareOptions) => preparePhotoRequests(requests, true, reuseText, prepareOptions),
+    canKeep: () => currentBatchReview() !== null,
+    keep: async () => {
+      const review = currentBatchReview();
+      return review !== null && keepPhotoDraft(review, true);
+    },
+  };
   useEffect(() => {
     if (!session || restoring) return;
-    return workspaceRef.current.register({ prepare: (requests, reuseText, prepareOptions) => photoPortRef.current.prepare(requests, reuseText, prepareOptions), keep: () => photoPortRef.current.keep() });
+    return workspaceRef.current.register({ prepare: (requests, reuseText, prepareOptions) => photoPortRef.current.prepare(requests, reuseText, prepareOptions),
+      canKeep: () => photoPortRef.current.canKeep(), keep: () => photoPortRef.current.keep() });
   }, [session, restoring]);
   // ── 5. Ask Surface Composition ───────────────────────────────────────────────
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"

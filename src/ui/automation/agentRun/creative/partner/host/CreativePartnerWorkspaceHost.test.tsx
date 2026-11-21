@@ -1532,6 +1532,21 @@ describe('Ask production workspace host', () => {
     expect(await host.sayUndo()).toBe(host.snapshots.at(-1));
   });
 
+  it('readmits exactly the photo restored by editor Undo of Ask Keep', async () => {
+    const host = await keepUndoHost();
+    const original = useEditorStore.getState().document;
+    await host.keep();
+    host.fixture.admitSource.mockClear();
+    act(() => useEditorStore.getState().undo());
+    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original));
+    const { document, history } = useEditorStore.getState();
+    expect(document).toBe(original);
+    expect(history.undoStack).toHaveLength(0);
+    expect(history.redoStack).toHaveLength(1);
+    act(() => useEditorStore.getState().setLayerName(original!.activeLayerId!, 'Manual edit'));
+    expect(host.fixture.admitSource).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a disk-backed Keep Undo that fails after it started, and restores no draft', async () => {
     const host = await keepUndoHost();
     await host.keep();

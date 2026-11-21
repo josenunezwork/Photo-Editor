@@ -1359,6 +1359,22 @@ interface CompletedDocumentCommandWitness {
 }
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
+const verifiedUndoPublications = new WeakMap<HistoryState, { readonly command: Command; readonly preimage: Document }>();
+
+/** The current cursor must still be the one History verified after replay settled. */
+export function verifiedUndoCommandForDocument(document: Document | null, history: HistoryState): Command | null {
+  const state = useEditorStore.getState();
+  if (!document || state.document !== document || state.history !== history
+    || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return null;
+  const undo = verifiedUndoPublications.get(history);
+  return undo?.preimage === document ? undo.command : null;
+}
+
+/** Batch publication is limited to commands with an exact document predecessor. */
+export function documentCommandHasUndoPreimage(command: Command, before: Document): boolean {
+  return completedDocumentCommandWitnesses.get(command)?.before === before
+    || completedResourceCommandWitnesses.get(command)?.predecessor === before;
+}
 
 /** Resource Redo publishes the History witness, which can differ by identity from the initial commit. */
 export function matchesDocumentResourceRedo(command: Command, before: Document, after: Document): boolean {
@@ -3664,6 +3680,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (historyJumpDepth === 0) {
         try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
       }
+    }
+    if (verifiedPreimage !== null) {
+      verifiedUndoPublications.set(result.history, { command: result.command, preimage: verifiedPreimage });
     }
     return verifiedPreimage;
   };

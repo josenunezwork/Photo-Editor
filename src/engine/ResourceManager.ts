@@ -68,6 +68,14 @@ export interface LayerResources {
   mask?: Texture;
 }
 
+interface ResidentContentIdentity {
+  readonly token: object;
+  readonly sourceGeneration: number;
+  readonly mask: Texture | undefined;
+  readonly maskGeneration: number | undefined;
+  readonly maskLifecycle: number;
+}
+
 export const RESOURCE_MANAGER_SNAPSHOT_VERSION = 1 as const;
 
 export interface LayerResourceSnapshot {
@@ -103,6 +111,8 @@ export class ResourceManager {
   private readonly formats: GLTextureFormats;
   private resources = new Map<string, LayerResources>();
   private pagedResources = new Map<string, import('./documentResourcePage').DocumentResourcePage>();
+  private residentContent = new WeakMap<LayerResources, ResidentContentIdentity>();
+  private pagedContent = new WeakMap<import('./documentResourcePage').DocumentResourcePage, object>();
   private backingPages = new Map<string, {
     page: import('./documentResourcePage').DocumentResourcePage;
     resource: LayerResources;
@@ -128,6 +138,40 @@ export class ResourceManager {
   }
 
   isLayerResourcePaged(id: string): boolean { return this.pagedResources.has(id); }
+
+  private contentIdentity(id: string, resource: LayerResources, token?: object): ResidentContentIdentity {
+    return { token: token ?? Object.freeze({}), sourceGeneration: resource.texture.storageMutationGeneration,
+      mask: resource.mask, maskGeneration: resource.mask?.storageMutationGeneration, maskLifecycle: this.getMaskGeneration(id) };
+  }
+
+  private currentContent(id: string, resource: LayerResources): ResidentContentIdentity | undefined {
+    const identity = this.residentContent.get(resource);
+    return identity && identity.sourceGeneration === resource.texture.storageMutationGeneration
+      && identity.mask === resource.mask && identity.maskGeneration === resource.mask?.storageMutationGeneration
+      && identity.maskLifecycle === this.getMaskGeneration(id) ? identity : undefined;
+  }
+
+  /** History can follow a checked local page across texture replacement. The token only verifies while resident. */
+  captureHistoryResourceIdentity(id: string): object | null {
+    const resource = this.resources.get(id);
+    if (!resource) return null;
+    const identity = this.currentContent(id, resource) ?? this.contentIdentity(id, resource);
+    this.residentContent.set(resource, identity);
+    return identity.token;
+  }
+
+  historyResourceIdentityMatches(id: string, token: object): boolean {
+    const resource = this.resources.get(id);
+    return !!resource && this.currentContent(id, resource)?.token === token;
+  }
+
+  private publishResourcePage(id: string, resource: LayerResources, page: import('./documentResourcePage').DocumentResourcePage) {
+    const identity = this.currentContent(id, resource);
+    if (identity) this.pagedContent.set(page, identity.token);
+    else this.pagedContent.delete(page);
+    this.dispose(id, true);
+    this.pagedResources.set(id, page);
+  }
 
   pagedResourceSignature(): string { return JSON.stringify([this.pagingStarted, ...[...this.pagedResources.keys()].sort()]); }
 
@@ -159,23 +203,24 @@ export class ResourceManager {
       this.backingPages.delete(id);
       if (backing.sourceRevision === sourceRevision && backing.resource === resource && backing.sourceGeneration === resource.texture.storageMutationGeneration
         && backing.mask === resource.mask && backing.maskGeneration === resource.mask?.storageMutationGeneration && canRelease()) {
-        this.dispose(id, true);
-        this.pagedResources.set(id, backing.page);
+        this.publishResourcePage(id, resource, backing.page);
         return true;
       }
       void backing.page.remove().catch(() => {});
     }
     const sourceGeneration = resource.texture.storageMutationGeneration;
-    const maskGeneration = resource.mask?.storageMutationGeneration;
+    const mask = resource.mask;
+    const maskGeneration = mask?.storageMutationGeneration;
+    const maskLifecycle = this.getMaskGeneration(id);
     const { writeDocumentResourcePage } = await import('./documentResourcePage');
     const metadata = (texture: Texture) => ({ width: texture.width, height: texture.height, storage: rawTextureStorageForInternalFormat(this.gl, texture.internalFormat) });
-    const page = await writeDocumentResourcePage(metadata(resource.texture), resource.mask ? metadata(resource.mask) : null,
-      (kind, rect) => captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : resource.mask!,
+    const page = await writeDocumentResourcePage(metadata(resource.texture), mask ? metadata(mask) : null,
+      (kind, rect) => captureRawTextureTileAsync(this.gl, kind === 'layer' ? resource.texture : mask!,
         kind === 'layer' ? 'resource-color' : 'resource-mask', rect));
     if (this.pagingSuspended || this.resources.get(id) !== resource || !canRelease() || this.gl.isContextLost()
-      || sourceGeneration !== resource.texture.storageMutationGeneration || maskGeneration !== resource.mask?.storageMutationGeneration) { await page.remove(); return false; }
-    this.dispose(id, true);
-    this.pagedResources.set(id, page);
+      || sourceGeneration !== resource.texture.storageMutationGeneration || mask !== resource.mask
+      || maskGeneration !== mask?.storageMutationGeneration || maskLifecycle !== this.getMaskGeneration(id)) { await page.remove(); return false; }
+    this.publishResourcePage(id, resource, page);
     this.pageSourceRevisions.set(id, sourceRevision);
     return true;
   }
@@ -200,6 +245,8 @@ export class ResourceManager {
         this.resources.set(id, next);
       } catch (error) { next.texture.destroy(); next.mask?.destroy(); throw error; }
       this.pagedResources.delete(id);
+      const token = this.pagedContent.get(page);
+      if (token) this.residentContent.set(next, this.contentIdentity(id, next, token));
       // An unchanged photo can page out again without another GPU readback or disk write.
       this.backingPages.set(id, { page, resource: next, sourceGeneration: next.texture.storageMutationGeneration,
         maskGeneration: next.mask?.storageMutationGeneration, mask: next.mask, sourceRevision: this.pageSourceRevisions.get(id) ?? 0 });

@@ -46,18 +46,19 @@ function fixture() {
     useEditorStore.setState({ document: tab!.session!.document });
   });
   const prepared = vi.fn(async () => true), keep = vi.fn(async () => true);
+  const canKeep = vi.fn(() => true);
   let binding: AskDocumentWorkspaceBinding;
   function CurrentPhoto({ value }: Readonly<{ value: AskDocumentWorkspaceBinding }>) {
     binding = value;
     useEffect(() => value.register({ prepare: async requests => {
       value.conversation.pending = [...requests]; value.conversation.sequence = [...requests]; value.conversation.generation++;
       return prepared();
-    }, keep }), [value]);
+    }, canKeep, keep }), [value]);
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <CurrentPhoto key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);
   binding!.conversation.sequence = ['fix the lighting', 'make it warmer'];
-  return { prepared, keep, documents, current: () => binding! };
+  return { prepared, canKeep, keep, documents, current: () => binding! };
 }
 
 it('drafts all open photos and waits for the explicit Keep All gesture before any publication', async () => {
@@ -104,6 +105,17 @@ it('refuses to Keep All a photo whose draft was changed after the set was prepar
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
   await screen.findByText(COPY.batchFailed);
   expect(f.keep).toHaveBeenCalledTimes(2);
+});
+
+it('excludes drafts without a keepable exact review and rechecks the review at publication', async () => {
+  const f = fixture();
+  f.canKeep.mockImplementation(() => useEditorStore.getState().document?.name !== 'B');
+  act(() => f.current().onAllPhotos());
+  await screen.findByText(COPY.batchFailed);
+  f.canKeep.mockImplementation(() => useEditorStore.getState().document?.name !== 'C');
+  fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
+  await waitFor(() => expect(f.keep).toHaveBeenCalledOnce());
+  await screen.findByText(COPY.batchFailed);
 });
 
 it('refuses to Keep All a document edited after its draft was prepared', async () => {
@@ -154,7 +166,7 @@ it('opens the next project photo on onNextPhoto and drafts the reusable edit wit
   let binding!: AskDocumentWorkspaceBinding;
   function Photo({ value }: Readonly<{ value: AskDocumentWorkspaceBinding }>) {
     binding = value;
-    useEffect(() => value.register({ prepare: prepared, keep }), [value]);
+    useEffect(() => value.register({ prepare: prepared, canKeep: () => true, keep }), [value]);
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <Photo key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);
@@ -204,7 +216,7 @@ it('matches this photo to the other project photos on-device and prepares an unk
   let binding!: AskDocumentWorkspaceBinding;
   function Photo({ value }: Readonly<{ value: AskDocumentWorkspaceBinding }>) {
     binding = value;
-    useEffect(() => value.register({ prepare: prepared, keep: async () => true }), [value]);
+    useEffect(() => value.register({ prepare: prepared, canKeep: () => true, keep: async () => true }), [value]);
     return <>{value.batchControls}</>;
   }
   render(<AskDocumentWorkspace>{value => <Photo key={useEditorStore.getState().document?.id} value={value} />}</AskDocumentWorkspace>);

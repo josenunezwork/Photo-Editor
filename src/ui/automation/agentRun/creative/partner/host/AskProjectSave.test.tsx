@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -43,6 +44,30 @@ it('stays hidden on a clean untouched project photo until edits are kept', () =>
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
   expect(saveButton.className).toContain('bg-action');
   expect(saveButton.className).toContain('text-white');
+});
+
+it('reads the restored editor savepoint while the tab still shows the previously kept edit', () => {
+  const tabs = useDocumentTabsStore.getState();
+  const original = createBlankDocument(4000, 3000, 'Original');
+  const editor = useEditorStore.getState();
+  editor.setDocument(original);
+  rememberProjectDocumentLink(original.id, projectDocumentLink(project.id, project.documents[0]!, original.revision, project.createdAt));
+  useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    'Crop', original, { ...original, width: 3800 }, () => {}, () => {},
+  );
+  const kept = useEditorStore.getState().captureDocumentSession();
+  useDocumentTabsStore.setState({ activeTabId: 'savepoint', tabs: [{
+    ...createEmptyDocumentTab('savepoint'), kind: 'document', dirty: true, session: kept,
+  }] });
+  try {
+    render(<AskProjectSave actions={actions} active />);
+    expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) })).toBeTruthy();
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toBe(original);
+    expect(screen.queryByRole('button', { name: COPY.saveToProject(project.name) })).toBeNull();
+  } finally {
+    useDocumentTabsStore.setState({ tabs: tabs.tabs, activeTabId: tabs.activeTabId });
+  }
 });
 
 it('hides the save control once an editable project save receipt matches the current tab', () => {
