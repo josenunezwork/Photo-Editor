@@ -313,17 +313,20 @@ export function undoProjectMethodResult(jobId: string, ordinal: number, ports: P
   return createProjectMethodUndo(jobId, ports)(ordinal);
 }
 
-export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepPorts) {
+type UndoRead = Awaited<ReturnType<AutomationJobsDatabase['loadItemsWithJob']>>;
+
+export function createProjectMethodUndo(jobId: string, ports: ProjectMethodKeepPorts, prefetched?: UndoRead) {
   const loadPlan = projectMethodPlanReader();
   return (ordinal: number): Promise<ProjectMethodUndoOutcome> =>
-    withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy', () => undoOne(jobId, ordinal, ports, loadPlan));
+    withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy', () => undoOne(jobId, ordinal, ports, loadPlan, prefetched));
 }
 
 async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepPorts,
-  loadPlan: typeof readProjectMethodPlan): Promise<ProjectMethodUndoOutcome> {
+  loadPlan: typeof readProjectMethodPlan, prefetched?: UndoRead): Promise<ProjectMethodUndoOutcome> {
   let intentAttempted = false;
   try {
-    const { job, item } = await ports.database.loadItemWithJob(jobId, ordinal);
+    const { job, item } = prefetched ? { job: prefetched.job, item: prefetched.items.get(ordinal) }
+      : await ports.database.loadItemWithJob(jobId, ordinal);
     if (!job || job.lease) return 'unavailable';
     const { scope, projectId } = await loadPlan(job.plan);
     const journal = item?.methodKeep;
@@ -331,7 +334,7 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
     const receipt = journal?.publication;
     if (!item || journal?.state !== 'kept' || !receipt || !target || item.documentRefId !== target.documentRefId) return 'unavailable';
     return await withProjectPhotoWrite<ProjectMethodUndoOutcome>(projectId, item.documentRefId, async () => {
-      const project = await ports.getProject(projectId);
+      const project = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       const refs = project?.documents.filter(row => row.id === item.documentRefId) ?? [];
       if (project?.createdAt !== scope.projectCreatedAt || refs.length !== 1 || !matchesKeptHead(refs[0], target, receipt)) return 'unavailable';
       const request = { projectId, projectCreatedAt: scope.projectCreatedAt, documentRefId: item.documentRefId, receipt };
@@ -339,7 +342,8 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
       let started = false;
       const outcome = await ports.undo(request, async () => {
         intentAttempted = true;
-        started = (await ports.database.writeMethodKeepJournal(jobId, ordinal, journal, intent)).status === 'updated';
+        started = (await measureProjectMethodTiming('undo.journal-intent', () => ports.database.writeMethodKeepJournal(jobId, ordinal,
+          journal, intent, prefetched && { projectId, projectCreatedAt: scope.projectCreatedAt, target }))).status === 'updated';
         return started;
       });
       if (outcome !== true) {
@@ -351,9 +355,10 @@ async function undoOne(jobId: string, ordinal: number, ports: ProjectMethodKeepP
         }
         return outcome;
       }
-      const restored = await ports.getProject(projectId);
+      const restored = await measureProjectMethodTiming('undo.head-read', () => ports.getProject(projectId));
       if (!started || !projectMethodTargetCurrent(restored, scope, target)) return 'uncertain';
-      return (await ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'undone' })).status === 'updated' ? 'undone' : 'uncertain';
+      return (await measureProjectMethodTiming('undo.journal-commit',
+        () => ports.database.writeMethodKeepJournal(jobId, ordinal, intent, { ...intent, state: 'undone' }))).status === 'updated' ? 'undone' : 'uncertain';
     });
   } catch { return intentAttempted ? 'uncertain' : 'unavailable'; }
 }

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { AUTOMATION_JOBS_STORE } from './database';
 import { readProjectMethodCoverage } from './projectMethodCoverage';
 import { keepProjectMethodResults, reconcileProjectMethodUndo, type ProjectMethodKeepPorts } from './projectMethodKeep';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
@@ -32,16 +33,49 @@ it('puts back every kept photo in order through the per-photo Undo, and coverage
   const coverage = async () => (await readProjectMethodCoverage(s.project, [s.version.methodId], s.database)).get(s.version.methodId);
   expect(await coverage()).toMatchObject({ kept: ALL.length, total: ALL.length });
   const seen: [number, string, number, number][] = [];
+  const prefetch = vi.spyOn(s.database, 'loadItemsWithJob');
+  const readOne = vi.spyOn(s.database, 'loadItemWithJob');
   const report = await undoProjectMethodResults('method-job', ALL, s.ports, {
     onResult: (result, done, total) => { seen.push([result.ordinal, result.outcome, done, total]); },
   });
   expect(report).toEqual({ results: ALL.map(ordinal => ({ ordinal, outcome: 'undone' })), notTried: [] });
+  expect(prefetch.mock.calls).toEqual([['method-job', ALL]]);
+  expect(readOne).not.toHaveBeenCalled();
   expect(seen).toEqual(ALL.map((ordinal, i) => [ordinal, 'undone', i + 1, ALL.length]));
   expect(s.publication.undo.mock.calls.map(([request]) => request.documentRefId)).toEqual(s.originals.map(ref => ref.id));
   expect(s.project.documents).toEqual(s.originals);
   for (const journal of (await s.journals()).values()) expect(journal?.state).toBe('undone');
   expect(await coverage())
     .toEqual({ kept: 0, prepared: 0, total: ALL.length, newPhotoIds: [] });
+});
+
+it('refuses an Undo All intent when the prefetched project target no longer matches the live job', async () => {
+  const s = await keptRun();
+  const read = s.database.loadItemsWithJob.bind(s.database);
+  vi.spyOn(s.database, 'loadItemsWithJob').mockImplementationOnce(async (...args) => {
+    const result = await read(...args);
+    const job = result.job!;
+    const scope = job.plan.projectMethod!;
+    const alteredTarget = { ...scope.targets[0]!, versionCount: scope.targets[0]!.versionCount + 1 };
+    await new Promise<void>((resolve, reject) => {
+      const open = s.indexedDb.open(s.databaseName);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        tx.objectStore(AUTOMATION_JOBS_STORE).put({ ...job, plan: {
+          ...job.plan, projectMethod: { ...scope, targets: [alteredTarget, ...scope.targets.slice(1)] },
+        } });
+      };
+    });
+    return result;
+  });
+  expect((await undoProjectMethodResults('method-job', [0, 1], s.ports)).results)
+    .toEqual([{ ordinal: 0, outcome: 'uncertain' }, { ordinal: 1, outcome: 'undone' }]);
+  expect(s.project.documents[0]).toEqual(s.kept[0]);
+  expect((await s.journals()).get(0)).toEqual(s.keptJournals.get(0));
 });
 
 it('leaves each refused photo kept with its own reason and writes nothing for it, while the rest are put back', async () => {

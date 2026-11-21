@@ -25,6 +25,7 @@ import {
   type ProjectMethodKeepJournal,
   type ProjectMethodMarkLearningOutcome,
   type ProjectMethodReviewOverride,
+  type ProjectMethodTarget,
 } from './projectMethodTypes';
 import { decodeAutomationJobItem, decodeAutomationJobRecord, type AutomationJobFence, type AutomationJobItem, type AutomationJobRecord } from './types';
 import { automationJobPhotoCountsLabel } from './jobOutcomeCopy';
@@ -47,7 +48,14 @@ interface ProjectMethodStoragePorts {
   bumpedTime(record: AutomationJobRecord, now: number): number;
   isLeaseCurrent(record: AutomationJobRecord, fence: AutomationJobFence, now: number): boolean;
   validateRecord(record: AutomationJobRecord): AutomationJobRecord;
+  advanceJournalRevision(record: AutomationJobRecord): AutomationJobRecord;
   readProject?: (projectId: string) => Promise<LibraryProject | null>;
+}
+
+export interface PrefetchedMethodUndoTarget {
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  readonly target: ProjectMethodTarget;
 }
 
 function nextMarginTextRevealedFailureValid(nextFailureJson: string, expectedPixelDigest: string): boolean {
@@ -73,8 +81,12 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       if (!data.operationId || !data.commandId || !data.nextTileDocumentId || !Number.isSafeInteger(data.nextRevision) || data.nextRevision < 0
         || data.id !== projectMethodPublicationId(data.operationId)) return false;
       return ports.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
-        const job = decodeAutomationJobRecord(await requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)));
-        const item = decodeAutomationJobItem(await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])));
+        const [rawJob, rawItem] = await Promise.all([
+          requestResult(store(AUTOMATION_JOBS_STORE).get(data.jobId)),
+          requestResult(store(AUTOMATION_JOB_ITEMS_STORE).get([data.jobId, data.ordinal])),
+        ]);
+        const job = decodeAutomationJobRecord(rawJob);
+        const item = decodeAutomationJobItem(rawItem);
         const target = job?.plan.projectMethod?.targets[data.ordinal];
         if (!job || job.plan.target.kind !== 'project' || job.plan.target.projectId !== data.projectId || !target || item?.methodKeep?.state !== 'intent'
           || item.methodKeep.operationId !== data.operationId || data.priorRef.id !== target.documentRefId
@@ -287,14 +299,24 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
     },
 
     /** Compare-and-set journals fence duplicate clicks and uncertain cross-database publication. */
-    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string, captured: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+    async writeMethodKeepJournal(jobId: string, ordinal: number, expectedJson: string,
+      captured: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget): Promise<AutomationJobMutationResult> {
       const result = await ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
-        const record = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
-        const item = decodeAutomationJobItem(await requestResult(items.get([jobId, ordinal])));
+        const [rawJob, rawItem] = await Promise.all([
+          requestResult(jobs.get(jobId)),
+          requestResult(items.get([jobId, ordinal])),
+        ]);
+        const record = decodeAutomationJobRecord(rawJob);
+        const item = decodeAutomationJobItem(rawItem);
         if (!record || record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.lease || !['succeeded', 'interrupted', 'cancelled', 'failed', 'paused'].includes(record.status)
           || !item?.methodResult || item.status !== 'succeeded' || canonicalJson(item.methodKeep ?? null) !== expectedJson) return { status: 'invalid-transition' };
+        // A batch read schedules work. Only the current job and row authorize one restore.
+        if (undoTarget && (captured.state !== 'undo-intent' || record.id !== jobId || item.jobId !== jobId || item.ordinal !== ordinal
+          || record.plan.target.kind !== 'project' || record.plan.target.projectId !== undoTarget.projectId
+          || record.plan.projectMethod?.projectCreatedAt !== undoTarget.projectCreatedAt || item.documentRefId !== undoTarget.target.documentRefId
+          || canonicalJson(record.plan.projectMethod.targets[ordinal]) !== canonicalJson(undoTarget.target))) return { status: 'invalid-transition' };
         if (!await requestResult(store(AUTOMATION_METHOD_CANDIDATES_STORE).getKey(item.methodResult.candidateId))) return { status: 'invalid-transition' };
         const from = item.methodKeep;
         const startsKeep = captured.state === 'intent' && captured.retryFrom !== undefined
@@ -314,9 +336,11 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           const marker = await requestResult(publications.get(projectMethodPublicationId(captured.operationId))) as ProjectMethodPublicationData | undefined;
           if (marker?.jobId === jobId && marker.ordinal === ordinal) await requestResult(publications.delete(marker.id));
         }
-        const next = validateRecord({ ...record, updatedAt: bumpedTime(record, ports.now()) });
-        await requestResult(items.put({ ...item, methodKeep: captured }));
-        await requestResult(jobs.put(next));
+        const next = ports.advanceJournalRevision(record);
+        await Promise.all([
+          requestResult(items.put({ ...item, methodKeep: captured })),
+          requestResult(jobs.put(next)),
+        ]);
         return { status: 'updated', job: next };
       });
       // Intent is still in flight across two databases. Peers show the settled transition.

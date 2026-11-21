@@ -1,5 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
+import type { PrefetchedMethodUndoTarget } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
@@ -417,6 +418,10 @@ function canonicalJson(value: unknown): string {
 function assertRecordStorable(record: AutomationJobRecord, policy: AutomationJobsPolicy): AutomationJobRecord {
   const decoded = decodeAutomationJobRecord(record);
   if (!decoded) throw new Error('Refusing to persist an invalid automation job record.');
+  return assertDecodedRecordWithinPolicy(decoded, policy);
+}
+
+function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: AutomationJobsPolicy): AutomationJobRecord {
   if (utf8AutomationBytes(decoded.plan) > policy.maxPlanBytes) throw new Error('Refusing to persist an oversized automation job plan.');
   if (decoded.attempts.length > policy.maxAttemptsPerJob || decoded.artifacts.length > policy.maxArtifactsPerJob) {
     throw new Error('Refusing to persist an automation job over its record limits.');
@@ -1370,6 +1375,25 @@ export class AutomationJobsDatabase {
     });
   }
 
+  /** Undo All prefetches only the requested journals. Each later intent still compares its journal against live storage. */
+  async loadItemsWithJob(jobId: string, ordinals: readonly number[]): Promise<{
+    job: AutomationJobRecord | null; items: ReadonlyMap<number, AutomationJobItem>;
+  }> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readonly', async ({ store }) => {
+      const items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const [job, rows] = await Promise.all([
+        requestResult(store(AUTOMATION_JOBS_STORE).get(jobId)),
+        Promise.all(ordinals.map(ordinal => requestResult(items.get([jobId, ordinal])))),
+      ]);
+      const selected = new Map<number, AutomationJobItem>();
+      for (const [index, row] of rows.entries()) {
+        const item = decodeAutomationJobItem(row);
+        if (item?.ordinal === ordinals[index] && item.jobId === jobId) selected.set(item.ordinal, item);
+      }
+      return { job: decodeAutomationJobRecord(job), items: selected };
+    });
+  }
+
   private async loadMethodStorage() {
     if (this.methodStorage) return this.methodStorage;
     const { createProjectMethodStorage } = await import('./projectMethodStorage');
@@ -1382,6 +1406,12 @@ export class AutomationJobsDatabase {
       bumpedTime,
       isLeaseCurrent,
       validateRecord: record => assertRecordStorable(record, this.policy),
+      advanceJournalRevision: record => {
+        // The live record has already been decoded. Only its numeric revision changes.
+        const updatedAt = bumpedTime(record, this.now);
+        if (!Number.isFinite(updatedAt)) throw new Error('Refusing to persist an invalid automation job record.');
+        return assertDecodedRecordWithinPolicy({ ...record, updatedAt }, this.policy);
+      },
       readProject: this.options.readProject,
     });
   }
@@ -1429,13 +1459,14 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).releaseMethodKeepIntent(jobId, ordinal, canonicalJson(intent), intent.operationId, confirmedNoOp, previous);
   }
 
-  async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null, journal: ProjectMethodKeepJournal): Promise<AutomationJobMutationResult> {
+  async writeMethodKeepJournal(jobId: string, ordinal: number, expected: ProjectMethodKeepJournal | null,
+    journal: ProjectMethodKeepJournal, undoTarget?: PrefetchedMethodUndoTarget): Promise<AutomationJobMutationResult> {
     const parsed = decodeProjectMethodKeep(journal);
     if (!parsed) return { status: 'invalid-transition' };
     assertDurableAutomationMetadataSafe(parsed);
     const captured = JSON.parse(canonicalJson(parsed)) as ProjectMethodKeepJournal;
     const expectedJson = canonicalJson(expected);
-    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured);
+    return (await this.loadMethodStorage()).writeMethodKeepJournal(jobId, ordinal, expectedJson, captured, undoTarget);
   }
 
   async recordProjectMethodMarkLearning(

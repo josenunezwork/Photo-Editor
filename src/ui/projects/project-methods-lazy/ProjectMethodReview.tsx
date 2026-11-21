@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
-  type ProjectMethodKeepRefusal } from '@/lib/automation/project/jobs/projectMethodKeep';
+  type ProjectMethodKeepRefusal, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -273,9 +273,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     return states;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor values are triggers: the card state reads the editor store itself.
   }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
+  const settlingPhotos = activity?.kind === 'keep' || activity?.kind === 'undo' || activity?.kind === 'undo-all';
   useEffect(() => {
     // Staged candidates may contain full-size photos. Read one at a time and retain only the display copies.
-    if (loading.current) return;
+    if (loading.current || settlingPhotos) return;
     const undone = !busy && terminal && actions && scope
       ? rows.find(row => row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
     const next = undone ?? rows.find(row => isPrepared(row) && !previews.has(row.ordinal));
@@ -300,7 +301,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
       const operationId = undone?.undoneOperationId;
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
-  }, [actions, busy, jobId, rows, previews, projectId, scope, targets, terminal, undoneCheckCurrent]);
+  }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const refreshHeadroom = useCallback(() => {
     const request = projectSnapshotStorageHeadroom().catch(() => null);
@@ -429,20 +430,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
     setShowOnly(null);
     setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
     setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
-    const outcomes = new Map<number, string>();
+    const outcomes = new Map<number, ProjectMethodUndoOutcome>();
     try {
       await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, ports, {
         shouldStop: () => stopUndoAll.current,
         onResult: async ({ ordinal, outcome }, done, total) => {
           outcomes.set(ordinal, outcome);
-          setMessages(current => {
-            const next = new Map(current);
-            if (outcome === 'undone') next.delete(ordinal);
-            else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
-            return next;
-          });
-          keepRequests.current.delete(ordinal);
-          setKeepChecks(current => { const next = new Map(current); next.delete(ordinal); return next; });
           setActivity({ kind: 'undo-all', done, total });
           setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
           if (outcome === 'undone') setRows(current => current.map(row =>
@@ -450,6 +443,20 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, onDone
         },
       }));
     } finally {
+      setMessages(current => {
+        const next = new Map(current);
+        for (const [ordinal, outcome] of outcomes) {
+          if (outcome === 'undone') next.delete(ordinal);
+          else next.set(ordinal, { text: COPY.undoOutcome[outcome], state: 'kept' });
+        }
+        return next;
+      });
+      for (const ordinal of outcomes.keys()) keepRequests.current.delete(ordinal);
+      setKeepChecks(current => {
+        const next = new Map(current);
+        for (const ordinal of outcomes.keys()) next.delete(ordinal);
+        return next;
+      });
       setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')) });
       setUndoAllPhase(null);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);

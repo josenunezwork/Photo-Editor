@@ -1,4 +1,5 @@
 import { createProjectMethodUndo, type ProjectMethodKeepPorts, type ProjectMethodUndoOutcome } from './projectMethodKeep';
+import { measureProjectMethodTiming } from './projectMethodTiming';
 
 export interface ProjectMethodUndoAllResult {
   readonly ordinal: number;
@@ -19,20 +20,23 @@ export interface ProjectMethodUndoAllOptions {
 }
 
 /**
- * Called only by the person's Undo All Kept action. It is the per-photo Undo, run for each photo in order and one at a
- * time, so every photo passes the same item lock, photo write lock, History check and stored-head comparison inside the
- * write transaction as the card's own Undo. There is deliberately no batch write: a batch would need fences of its own,
- * and a refusal or failure on one photo must leave that photo kept, with its journal as its own Undo left it, while the
- * rest continue.
+ * Prefetch journals for the person's Undo All Kept action. Each restore still runs in order through the item lock,
+ * photo write lock, live journal comparison, History check and stored-head comparison of the card's own Undo.
  */
 export async function undoProjectMethodResults(jobId: string, ordinals: readonly number[], ports: ProjectMethodKeepPorts,
   options: ProjectMethodUndoAllOptions = {}): Promise<ProjectMethodUndoAllReport> {
   const selected = [...ordinals];
-  if (selected.some(n => !Number.isSafeInteger(n) || n < 0) || new Set(selected).size !== selected.length) {
+  if (!selected.length || selected.some(n => !Number.isSafeInteger(n) || n < 0)
+    || new Set(selected).size !== selected.length || options.shouldStop?.()) {
     return { results: [], notTried: selected };
   }
   const results: ProjectMethodUndoAllResult[] = [];
-  const undo = createProjectMethodUndo(jobId, ports);
+  let prefetched: Awaited<ReturnType<ProjectMethodKeepPorts['database']['loadItemsWithJob']>> | undefined;
+  if (selected.length > 1) {
+    try { prefetched = await measureProjectMethodTiming('undo.prefetch', () => ports.database.loadItemsWithJob(jobId, selected)); }
+    catch { /* The per-photo reader can still retry individual reads. */ }
+  }
+  const undo = createProjectMethodUndo(jobId, ports, prefetched);
   for (const [index, ordinal] of selected.entries()) {
     if (options.shouldStop?.()) return { results, notTried: selected.slice(index) };
     let outcome: ProjectMethodUndoOutcome;
