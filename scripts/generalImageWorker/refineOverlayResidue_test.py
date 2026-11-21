@@ -221,6 +221,111 @@ class RefineOverlayResidueTests(unittest.TestCase):
         self.assertLess(res["measurements"]["maxDeltaAfter"], 3.0)
         self.assertLess(peak, 90_000_000)
 
+    def test_removes_dark_whiskers_and_notches_along_straight_cabinet_silhouette_with_clean_antialiased_edge(self):
+        _, refine = load_helpers()
+        h, w = 320, 320
+        # 4x supersampled dark bronze cabinet with straight vertical left edge (x=104),
+        # slightly tilted straight right edge (x = 220 - 0.03 * y), and straight top edge (y=48).
+        yy4, xx4 = np.mgrid[0:h * 4, 0:w * 4]
+        cab4 = (
+            (xx4 >= 104.2 * 4.0)
+            & (xx4 <= (220.4 - 0.03 * (yy4 / 4.0)) * 4.0)
+            & (yy4 >= 48.3 * 4.0)
+            & (yy4 <= 292.0 * 4.0)
+        ).astype(np.float32)
+        cab_cov = ndimage.gaussian_filter(cab4.reshape(h, 4, w, 4).mean(axis=(1, 3)), sigma=0.45)
+
+        yy, xx = np.mgrid[0:h, 0:w]
+        bronze_door = np.empty((h, w, 3), dtype=np.float64)
+        bronze_door[..., 0] = 66.0 + 0.02 * (xx - 104.0) - 0.01 * (yy - 48.0)
+        bronze_door[..., 1] = 48.0 + 0.015 * (xx - 104.0) - 0.008 * (yy - 48.0)
+        bronze_door[..., 2] = 40.0 + 0.012 * (xx - 104.0) - 0.006 * (yy - 48.0)
+        clean_rgb = cab_cov[..., None] * bronze_door + (1.0 - cab_cov[..., None]) * 255.0
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        clean[..., :3] = np.round(np.clip(clean_rgb, 0.0, 255.0)).astype(np.uint8)
+        clean[..., 3] = 244
+        # Unrelated dark grey caption mark on the white backdrop well away from the cabinet (x=28..56, y=130..145).
+        clean[130:145, 28:56, :3] = (140, 140, 140)
+
+        # Antialiased diagonal red strokes crossing left, right, and top cabinet edges onto pure white.
+        hi = np.zeros((h * 4, w * 4), dtype=np.float32)
+        d_diag1 = np.abs((yy4 - 165 * 4) * 0.62 + (xx4 - 160 * 4) * 0.78)
+        d_diag2 = np.abs((yy4 - 60 * 4) * 0.75 - (xx4 - 162 * 4) * 0.66)
+        hi[(d_diag1 < 14 * 4) & (xx4 >= 64 * 4) & (xx4 <= 258 * 4) & (yy4 >= 88 * 4) & (yy4 <= 250 * 4)] = 1.0
+        hi[(d_diag2 < 11 * 4) & (xx4 >= 120 * 4) & (xx4 <= 205 * 4) & (yy4 >= 22 * 4) & (yy4 <= 105 * 4)] = 1.0
+        aa_cov = ndimage.gaussian_filter(hi.reshape(h, 4, w, 4).mean(axis=(1, 3)), sigma=0.7)
+        alpha_map = np.clip(aa_cov * 0.64, 0.0, 0.64)
+        overlay_rgb = np.array([205.0, 68.0, 48.0], dtype=np.float64)
+        src_f = alpha_map[..., None] * overlay_rgb + (1.0 - alpha_map[..., None]) * clean[..., :3].astype(np.float64)
+        src_u8 = np.full((h, w, 4), 255, dtype=np.uint8)
+        src_u8[..., :3] = np.round(np.clip(src_f, 0.0, 255.0)).astype(np.uint8)
+        src_u8[..., 3] = clean[..., 3]
+        grown_mask = ndimage.binary_dilation(aa_cov > 0.02, iterations=8)
+
+        # Simulate a refined door candidate that still has dark bronze whiskers sticking onto the white backdrop
+        # and pale/dark notches bitten into the 1-3 px cabinet silhouette rim where the red stroke rim crossed.
+        base = clean.copy()
+        stroke_rim = (aa_cov > 0.04) & (aa_cov < 0.92)
+        right_x = 220.4 - 0.03 * yy
+        left_whiskers = stroke_rim & (xx >= 92) & (xx < 104) & (yy >= 80) & (yy <= 260)
+        right_whiskers = stroke_rim & (xx > right_x + 0.5) & (xx <= right_x + 12.0) & (yy >= 80) & (yy <= 260)
+        top_whiskers = stroke_rim & (yy >= 36) & (yy < 48) & (xx >= 115) & (xx <= 205)
+        whiskers = left_whiskers | right_whiskers | top_whiskers
+        base[whiskers, :3] = (86, 74, 70)
+
+        # Pale notch bitten into the left cabinet rim and dark smudge on the right rim.
+        left_notch = stroke_rim & (xx >= 104) & (xx <= 107) & (yy >= 160) & (yy <= 235)
+        right_notch = stroke_rim & (xx >= right_x - 3.0) & (xx <= right_x) & (yy >= 90) & (yy <= 155)
+        base[left_notch, :3] = (196, 188, 184)
+        base[right_notch, :3] = (18, 14, 14)
+
+        res = refine(base, src_u8, grown_mask, edit_mask=grown_mask, overlay_color="red")
+        out = res["pixels"]
+
+        # Outside footprint & edit_mask and all alpha bytes remain byte-identical; unrelated backdrop caption untouched.
+        self.assertTrue(np.array_equal(out[..., 3], base[..., 3]))
+        self.assertTrue(np.array_equal(out[~grown_mask], base[~grown_mask]))
+        self.assertTrue(np.array_equal(out[130:145, 28:56], clean[130:145, 28:56]))
+
+        # Zero dark whiskers remain on the white backdrop (>= 2 px outside the straight cabinet silhouette).
+        backdrop_left = left_whiskers & (xx <= 102)
+        backdrop_right = right_whiskers & (xx >= right_x + 2.0)
+        backdrop_top = top_whiskers & (yy <= 46)
+        self.assertGreater(int(backdrop_left.sum()), 30)
+        self.assertGreater(int(backdrop_right.sum()), 30)
+        self.assertGreater(int(backdrop_top.sum()), 15)
+        self.assertEqual(int(out[backdrop_left, :3].min()), 255)
+        self.assertEqual(int(out[backdrop_right, :3].min()), 255)
+        self.assertEqual(int(out[backdrop_top, :3].min()), 255)
+
+        # Notches on the left and right cabinet rim are healed without altering the refined door interior.
+        notch_before_mae = float(np.abs(base[left_notch | right_notch, :3].astype(float) - clean[left_notch | right_notch, :3].astype(float)).mean())
+        notch_after_mae = float(np.abs(out[left_notch | right_notch, :3].astype(float) - clean[left_notch | right_notch, :3].astype(float)).mean())
+        self.assertGreater(notch_before_mae, 40.0)
+        self.assertLess(notch_after_mae, 8.0)
+
+        # Clean antialiased silhouette edge matches original clean transition closely (no hard step or notch).
+        edge_band = stroke_rim & (
+            ((xx >= 103) & (xx <= 105) & (yy >= 160) & (yy <= 235))
+            | ((np.abs(xx - right_x) <= 1.2) & (yy >= 90) & (yy <= 155))
+        )
+        edge_mae = float(np.abs(out[edge_band, :3].astype(float) - clean[edge_band, :3].astype(float)).mean())
+        self.assertLess(edge_mae, 14.0)
+
+        # Product interior (refined door away from rim) stays exact to the refined door.
+        door_interior = (aa_cov > 0.2) & (xx >= 112) & (xx <= right_x - 8.0) & (yy >= 58) & (yy <= 280)
+        door_mae = float(np.abs(out[door_interior, :3].astype(float) - base[door_interior, :3].astype(float)).mean())
+        self.assertLess(door_mae, 1.5)
+
+        # Box-scoped call around only the left crossing cleans left whiskers while leaving right side byte-identical.
+        left_box = [0.25, 0.50, 0.14, 0.30]  # x=80..125, y=160..256
+        res_box = refine(base, src_u8, grown_mask, edit_mask=grown_mask, boxes=[left_box], overlay_color="red")
+        out_box = res_box["pixels"]
+        box_mask = np.zeros((h, w), dtype=bool)
+        box_mask[160:256, 80:125] = True
+        self.assertTrue(np.array_equal(out_box[~box_mask], base[~box_mask]))
+        self.assertEqual(int(out_box[backdrop_left & box_mask, :3].min()), 255)
+
 
 if __name__ == "__main__":
     unittest.main()

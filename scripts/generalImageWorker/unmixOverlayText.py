@@ -1036,6 +1036,233 @@ def _ror_harmonic_fill(field, fixed_mask, valid_mask, n_iter):
     return out
 
 
+def _ror_fit_lines_1d(t_arr, u_arr, n_t):
+    """Fits long straight edge lines u = m*t + b (|m| <= 0.35) deterministically via slope-binned Hough + IRLS."""
+    min_pts = max(18, min(32, n_t // 12))
+    if len(t_arr) < min_pts:
+        return []
+    rem = np.ones(len(t_arr), dtype=bool)
+    slopes = np.linspace(-0.35, 0.35, 141)
+    lines = []
+    for _ in range(4):
+        if int(rem.sum()) < min_pts:
+            break
+        ts, us = t_arr[rem], u_arr[rem]
+        best = (0, 0.0, 0.0)
+        for m in slopes:
+            bv = us - m * ts
+            b_min = float(bv.min())
+            counts = np.bincount(np.floor(bv - b_min).astype(np.int64))
+            pair = counts[:-1] + counts[1:] if len(counts) > 1 else counts
+            k = int(np.argmax(pair))
+            if int(pair[k]) > best[0]:
+                best = (int(pair[k]), float(m), b_min + k + (1.0 if len(counts) > 1 else 0.5))
+        if best[0] < min_pts:
+            break
+        m_fit, b_fit = best[1], best[2]
+        inlier = rem & (np.abs(u_arr - (m_fit * t_arr + b_fit)) <= 1.75)
+        for tol in (1.5, 1.15, 0.95):
+            if int(inlier.sum()) < min_pts:
+                break
+            ti, ui = t_arr[inlier], u_arr[inlier]
+            coef, _, _, _ = np.linalg.lstsq(np.stack([ti, np.ones_like(ti)], axis=1), ui, rcond=None)
+            m_fit, b_fit = float(coef[0]), float(coef[1])
+            if abs(m_fit) > 0.38:
+                break
+            inlier = rem & (np.abs(u_arr - (m_fit * t_arr + b_fit)) <= tol)
+        if int(inlier.sum()) >= min_pts and abs(m_fit) <= 0.36:
+            ti, ui = t_arr[inlier], u_arr[inlier]
+            res = np.abs(ui - (m_fit * ti + b_fit))
+            t_sorted = np.sort(np.unique(np.rint(ti).astype(np.int64)))
+            breaks = np.concatenate(([0], np.nonzero(np.diff(t_sorted) > 2)[0] + 1, [len(t_sorted)]))
+            if float(ti.max() - ti.min()) >= 24.0 and int(np.diff(breaks).max()) >= 12 and float(np.median(res)) <= 0.45 and float(np.percentile(res, 90)) <= 0.95:
+                lines.append((m_fit, b_fit, t_sorted))
+        rem &= np.abs(u_arr - (m_fit * t_arr + b_fit)) > 2.5
+    return lines
+
+
+def _ror_detect_straight_silhouettes(src_f, stroke_raw, allowed, ov_c):
+    """Detects long straight product-vs-white-backdrop silhouette edges from clean original pixels outside strokes."""
+    ch_h, ch_w = ov_c.shape
+    clean_src = ~ndimage.binary_dilation(stroke_raw, iterations=3)
+    src_luma = _uot_luma(src_f)
+    src_chroma = np.abs(src_f - src_f.mean(axis=-1, keepdims=True)).max(axis=-1)
+    bw_lbl, _ = ndimage.label((src_luma >= np.float32(242.0)) & (src_chroma <= np.float32(10.0)) & clean_src)
+    b_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
+    clean_white = np.isin(bw_lbl, list(b_ids)) if b_ids else np.zeros((ch_h, ch_w), dtype=bool)
+    del src_chroma, bw_lbl
+    if int(clean_white.sum()) < 32:
+        return [], np.full(3, 255.0, dtype=np.float32), np.zeros((ch_h, ch_w), dtype=bool)
+    bg_rgb = np.median(src_f[clean_white], axis=0).astype(np.float32)
+    if float(bg_rgb.min()) >= 252.0:
+        bg_rgb = np.full(3, 255.0, dtype=np.float32)
+    clean_prod = clean_src & (~clean_white) & (src_luma < np.float32(float(_uot_luma(bg_rgb)) - 24.0))
+    bridge = ndimage.binary_dilation(stroke_raw, iterations=5) | ndimage.binary_dilation(allowed, iterations=3)
+    st3, st9 = np.ones((1, 3), dtype=bool), np.ones((1, 9), dtype=bool)
+    detected = []
+    for axis in ("v", "h"):
+        la, wa, pa, ca, ba, aa = (src_luma, clean_white, clean_prod, clean_src, bridge, allowed) if axis == "v" else (src_luma.T, clean_white.T, clean_prod.T, clean_src.T, bridge.T, allowed.T)
+        n_t, n_u = la.shape
+        if n_t < 30 or n_u < 14:
+            continue
+        c_band = ndimage.binary_erosion(ca, structure=st9)[:, 4:n_u - 4]
+        w3, p3 = ndimage.binary_erosion(wa, structure=st3), ndimage.binary_erosion(pa, structure=st3)
+        for side in (1, -1):
+            cand = c_band & (w3[:, 1:n_u - 7] & p3[:, 7:n_u - 1] if side == 1 else p3[:, 1:n_u - 7] & w3[:, 7:n_u - 1])
+            grad = (la[:, 3:n_u - 5] - la[:, 5:n_u - 3]) * np.float32(side)
+            cand &= grad >= np.float32(24.0)
+            if not np.any(cand):
+                continue
+            gp = np.pad(np.where(cand, grad, np.float32(-1.0)), ((0, 0), (1, 1)), constant_values=np.float32(-1.0))
+            ts_idx, us_off = np.where(cand & (grad >= gp[:, :-2]) & (grad > gp[:, 2:]))
+            if len(ts_idx) < 18:
+                continue
+            pts = []
+            for ti_i, ui_i in zip(ts_idx.tolist(), (us_off + 4).tolist()):
+                wl = float(np.median(la[ti_i, ui_i - 4:ui_i - 1] if side == 1 else la[ti_i, ui_i + 2:ui_i + 5]))
+                pl = float(np.median(la[ti_i, ui_i + 2:ui_i + 5] if side == 1 else la[ti_i, ui_i - 4:ui_i - 1]))
+                if wl - pl < 24.0:
+                    continue
+                mid = 0.5 * (wl + pl)
+                pu, pv = None, 0.0
+                for cu in (range(ui_i - 2, ui_i + 3) if side == 1 else range(ui_i + 2, ui_i - 3, -1)):
+                    cv = float(la[ti_i, cu])
+                    if pu is not None and pv >= mid >= cv and pv > cv + 1.0:
+                        pts.append((float(ti_i), float(pu) + ((pv - mid) / (pv - cv)) * float(cu - pu), min(2.2, max(1.0, (wl - pl) / max(pv - cv, 1.0)))))
+                        break
+                    pu, pv = cu, cv
+            if len(pts) < 18:
+                continue
+            arr = np.asarray(pts, dtype=np.float64)
+            for m_fit, b_fit, t_in in _ror_fit_lines_1d(arr[:, 0], arr[:, 1], n_t):
+                active_t = np.zeros(n_t, dtype=bool)
+                active_t[t_in] = True
+                for k in range(len(t_in) - 1):
+                    ta, tb = int(t_in[k]), int(t_in[k + 1])
+                    if tb - ta <= 6:
+                        active_t[ta:tb + 1] = True
+                    else:
+                        gt = np.arange(ta + 1, tb)
+                        gu = np.clip(np.rint(m_fit * gt + b_fit).astype(np.int64), 0, n_u - 1)
+                        if float(np.any([ba[gt, np.clip(gu + du, 0, n_u - 1)] for du in range(-3, 4)], axis=0).mean()) >= 0.45:
+                            active_t[ta:tb + 1] = True
+                t_act = np.where(active_t)[0]
+                u_act = np.clip(np.rint(m_fit * t_act + b_fit).astype(np.int64), 0, n_u - 1)
+                if len(t_act) and any(bool(np.any(aa[ti_i, max(0, ui_i - 12):min(n_u, ui_i + 13)])) for ti_i, ui_i in zip(t_act.tolist(), u_act.tolist())):
+                    in_m = np.abs(arr[:, 1] - (m_fit * arr[:, 0] + b_fit)) <= 1.1
+                    w_aa = float(np.clip(np.median(arr[in_m, 2]) if np.any(in_m) else 1.35, 1.0, 2.2))
+                    detected.append((axis, side, m_fit, b_fit, active_t, t_in, w_aa))
+    return detected, bg_rgb, clean_prod
+
+
+def _ror_silhouette_backdrop_mask(line, allowed, plate_guard, clean_prod, max_whisker_px):
+    """Returns allowed & ~plate_guard pixels on the backdrop side of a straight silhouette up to any clean-object barrier."""
+    axis, side, m_fit, b_fit, active_t, _, w_aa = line
+    inv_norm, half_aa = 1.0 / math.hypot(1.0, m_fit), 0.5 * w_aa
+    aa = allowed if axis == "v" else allowed.T
+    barrier = (clean_prod | plate_guard) if axis == "v" else (clean_prod | plate_guard).T
+    n_t, n_u = aa.shape
+    mask_a = np.zeros((n_t, n_u), dtype=bool)
+    for ti in np.where(active_t & aa.any(axis=1))[0].tolist():
+        u0 = m_fit * float(ti) + b_fit
+        u_start = int(math.floor(u0 - half_aa / inv_norm)) if side == 1 else int(math.ceil(u0 + half_aa / inv_norm))
+        for k in range(max_whisker_px + 1):
+            u = u_start - side * k
+            if u < 0 or u >= n_u or barrier[ti, u]:
+                break
+            if (float(u) - u0) * float(side) * inv_norm <= -half_aa and aa[ti, u]:
+                mask_a[ti, u] = True
+    return mask_a if axis == "v" else mask_a.T
+
+
+def _ror_finalize_straight_silhouettes(out_c, src_f, sil_lines, bg_rgb, allowed, footprint, plate_guard, clean_prod, max_whisker_px):
+    """Repairs silhouette-rim notches parallel to straight edges and composites a clean antialiased backdrop edge."""
+    ch_h, ch_w, _ = out_c.shape
+    fixed_px, deltas_b, deltas_a = 0, [], []
+    aa_cov = np.ones((ch_h, ch_w), dtype=np.float32)
+    aa_touch = np.zeros((ch_h, ch_w), dtype=bool)
+    aa_prod_rgb = np.zeros((ch_h, ch_w, 3), dtype=np.float32)
+    for line in sil_lines:
+        axis, side, m_fit, b_fit, active_t, t_in, w_aa = line
+        inv_norm, half_aa = 1.0 / math.hypot(1.0, m_fit), 0.5 * w_aa
+        bg_mask = _ror_silhouette_backdrop_mask(line, allowed, plate_guard, clean_prod, max_whisker_px)
+        if np.any(bg_mask):
+            err = np.abs(out_c[bg_mask] - bg_rgb[None, :]).max(axis=-1)
+            nz = err > np.float32(1.5)
+            if np.any(nz):
+                deltas_b.append(err[nz])
+                deltas_a.append(np.zeros(int(nz.sum()), dtype=np.float32))
+                fixed_px += int(nz.sum())
+            out_c[bg_mask] = bg_rgb
+
+        if axis == "v":
+            out_a, src_a, aa, fpa, ga, cov_a, tch_a, pr_a = out_c, src_f, allowed, footprint, plate_guard, aa_cov, aa_touch, aa_prod_rgb
+        else:
+            out_a, src_a, aa, fpa, ga, cov_a, tch_a, pr_a = np.swapaxes(out_c, 0, 1), np.swapaxes(src_f, 0, 1), allowed.T, footprint.T, plate_guard.T, aa_cov.T, aa_touch.T, np.swapaxes(aa_prod_rgb, 0, 1)
+        n_t, n_u = aa.shape
+        anchors = np.asarray([int(t) for t in t_in if 0 <= int(round(m_fit * float(t) + b_fit + side * 2.0)) < n_u and not fpa[int(t), int(round(m_fit * float(t) + b_fit + side * 2.0))]], dtype=np.int64)
+        pcache = {}
+        for ti in np.where(active_t & aa.any(axis=1))[0].tolist():
+            u0 = m_fit * float(ti) + b_fit
+            u_lo = max(0, int(math.floor(u0 - (half_aa if side == 1 else 6.0) / inv_norm - 1.0)))
+            u_hi = min(n_u - 1, int(math.ceil(u0 + (6.0 if side == 1 else half_aa) / inv_norm + 1.0)))
+            if not np.any(aa[ti, u_lo:u_hi + 1] & (~ga[ti, u_lo:u_hi + 1])):
+                continue
+            rim_ref = None
+            if len(anchors) >= 2:
+                pos = int(np.searchsorted(anchors, ti))
+                if 0 < pos < len(anchors) and int(anchors[pos] - anchors[pos - 1]) <= 280:
+                    tp, tn = int(anchors[pos - 1]), int(anchors[pos])
+                    for tc in (tp, tn):
+                        if tc not in pcache:
+                            rows = anchors[max(0, int(np.searchsorted(anchors, tc - 4))):min(len(anchors), int(np.searchsorted(anchors, tc + 5)))]
+                            rows = rows if len(rows) else np.array([tc], dtype=np.int64)
+                            pcache[tc] = [np.median(src_a[rows, np.clip(np.rint(m_fit * rows + b_fit + side * float(max(1, k))).astype(np.int64), 0, n_u - 1)], axis=0) for k in range(6)]
+                    rim_ref = (pcache[tp], pcache[tn], float(ti - tp) / float(max(1, tn - tp)))
+            for u in range(u_lo, u_hi + 1):
+                if not aa[ti, u] or ga[ti, u]:
+                    continue
+                d = (float(u) - u0) * float(side) * inv_norm
+                if half_aa <= d <= 5.2 and rim_ref is not None:
+                    k = min(5, max(1, int(round(d))))
+                    pp, pn, frac = rim_ref
+                    if float(np.abs(pp[k] - pn[k]).max()) < 32.0:
+                        ref_rgb = (1.0 - frac) * pp[k] + frac * pn[k]
+                        err = float(np.abs(out_a[ti, u] - ref_rgb).max())
+                        if err > 6.5:
+                            w_rim = min(1.0, max(0.0, (5.2 - d) / 1.8)) * min(1.0, (err - 5.5) / 5.0)
+                            if w_rim > 0.0:
+                                new_rgb = (1.0 - w_rim) * out_a[ti, u] + w_rim * ref_rgb
+                                deltas_b.append(np.array([err], dtype=np.float32))
+                                deltas_a.append(np.array([float(np.abs(new_rgb - ref_rgb).max())], dtype=np.float32))
+                                out_a[ti, u] = new_rgb
+                                fixed_px += 1
+            edge_prod = out_a[ti, int(np.clip(round(u0 + float(side) * max(1.6, (half_aa + 0.8) / inv_norm)), 0, n_u - 1))].copy()
+            for u in range(u_lo, u_hi + 1):
+                if not aa[ti, u] or ga[ti, u]:
+                    continue
+                d = (float(u) - u0) * float(side) * inv_norm
+                if -half_aa < d < half_aa:
+                    cov = float(np.clip(0.5 + d / w_aa, 0.0, 1.0))
+                    if cov < cov_a[ti, u]:
+                        cov_a[ti, u] = cov
+                        pr_a[ti, u] = edge_prod
+                    tch_a[ti, u] = True
+    if np.any(aa_touch):
+        cw = aa_cov[aa_touch, None]
+        tgt = cw * aa_prod_rgb[aa_touch] + (np.float32(1.0) - cw) * bg_rgb[None, :]
+        err_aa = np.abs(out_c[aa_touch] - tgt).max(axis=-1)
+        nz = err_aa > np.float32(1.5)
+        if np.any(nz):
+            deltas_b.append(err_aa[nz])
+            deltas_a.append(np.zeros(int(nz.sum()), dtype=np.float32))
+            fixed_px += int(nz.sum())
+            cur = out_c[aa_touch]
+            cur[nz] = tgt[nz]
+            out_c[aa_touch] = cur
+    return fixed_px, deltas_b, deltas_a
+
+
 def refine_overlay_residue(
     base_rgba,
     source_rgba,
@@ -1108,7 +1335,7 @@ def refine_overlay_residue(
     oy, ox = np.where(ov_full & perm_full)
     if len(oy) == 0:
         return _empty_result()
-    pad = 56
+    pad = 96
     cy0, cy1 = max(0, int(oy.min()) - pad), min(h, int(oy.max()) + pad + 1)
     cx0, cx1 = max(0, int(ox.min()) - pad), min(w, int(ox.max()) + pad + 1)
     del oy, ox
@@ -1160,7 +1387,6 @@ def refine_overlay_residue(
         del deep
     else:
         unmix_luma = luma_base
-    del src_f
     det_plates, _, _, _ = _uot_detect_plates(unmix_luma, stroke_seed, stroke_fringe, cx0, cy0)
     del unmix_luma
     plate_guard = ndimage.binary_dilation(det_plates, iterations=2)
@@ -1232,11 +1458,16 @@ def refine_overlay_residue(
         del med_h, h_left, h_right, h_consist, h_diff, fix_h
     del horiz_zone
 
-    # Stage 2: Studio-white exterior backdrop snap strictly inside allowed & ~plate_guard.
+    # Stage 2: Studio-white exterior backdrop snap + straight-silhouette whisker separation strictly inside allowed & ~plate_guard.
     luma_w = _uot_luma(work)
     chroma_w = np.abs(work - work.mean(axis=-1, keepdims=True)).max(axis=-1)
     ext_white = np.zeros((ch_h, ch_w), dtype=bool)
+    sil_lines = []
+    bg_rgb = np.full(3, 255.0, dtype=np.float32)
+    clean_prod = None
+    max_whisker_px = max(36, 5 * aa + 16)
     if clean_white_backdrop and _uot_has_studio_white_border(src_c, ov_c):
+        sil_lines, bg_rgb, clean_prod = _ror_detect_straight_silhouettes(src_f, stroke_raw, allowed, ov_c)
         near_white = (luma_w > np.float32(236.0)) & (chroma_w < np.float32(14.0))
         bw_lbl, _ = ndimage.label(near_white)
         b_ids = set(np.unique(np.concatenate([bw_lbl[0, :], bw_lbl[-1, :], bw_lbl[:, 0], bw_lbl[:, -1]]))) - {0}
@@ -1246,14 +1477,18 @@ def refine_overlay_residue(
         speck_in_white = ext_closed & (~ext_white) & allowed & (~plate_guard) & (luma_w > np.float32(165.0))
         ext_white = ext_white | speck_in_white
         del ext_closed, speck_in_white
+        for line in sil_lines:
+            sil_bg = _ror_silhouette_backdrop_mask(line, allowed, plate_guard, clean_prod, max_whisker_px)
+            if np.any(sil_bg):
+                ext_white |= sil_bg
         snap_white = allowed & ext_white & (~plate_guard)
         if np.any(snap_white):
-            w_err = (np.float32(255.0) - work[snap_white]).max(axis=-1)
+            w_err = np.abs(bg_rgb[None, :] - work[snap_white]).max(axis=-1)
             w_res = w_err > np.float32(1.5)
             white_found = int(w_res.sum())
             if white_found > 0:
                 deltas_before_list.append(w_err[w_res])
-                work[snap_white] = np.float32(255.0)
+                work[snap_white] = bg_rgb
                 deltas_after_list.append(np.zeros(white_found, dtype=np.float32))
                 white_fixed = white_found
             del w_err, w_res
@@ -1282,7 +1517,7 @@ def refine_overlay_residue(
     surface_ok = ~struct_guard
     near_allowed = ndimage.binary_dilation(allowed, iterations=40)
     comp_lbl, _ = ndimage.label(surface_ok & (allowed | near_allowed))
-    del surface_ok, near_allowed, struct_guard, ext_white, plate_guard
+    del surface_ok, near_allowed, struct_guard, ext_white
 
     out_c = work.copy()
     panels_refined = 0
@@ -1434,6 +1669,15 @@ def refine_overlay_residue(
         panels_refined += 1
 
     del comp_lbl, sur_exclude, work, base_c
+    if sil_lines and clean_prod is not None:
+        sil_fixed, sil_db, sil_da = _ror_finalize_straight_silhouettes(
+            out_c, src_f, sil_lines, bg_rgb, allowed, footprint, plate_guard, clean_prod, max_whisker_px
+        )
+        edge_ghosts_found += sil_fixed
+        edge_ghosts_fixed += sil_fixed
+        deltas_before_list.extend(sil_db)
+        deltas_after_list.extend(sil_da)
+    del src_f, plate_guard, clean_prod
     out_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
     del out_c
 
