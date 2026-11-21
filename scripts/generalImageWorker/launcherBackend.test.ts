@@ -98,6 +98,22 @@ describe('General Image launcher recipient configuration', () => {
     });
   });
 
+  it('pairs a CLI planner with the standalone OpenAI image service without contacting either provider at status time', async () => {
+    const config = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'openai', '--image-cost-micros', '500000']);
+    const fetcher = vi.fn<typeof fetch>();
+    const environment = { OPENAI_API_KEY: 'local-test-key', get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
+    const backend = createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/codex' }, environment, 'worker-1', fetcher);
+    const status = await backend.status(new AbortController().signal);
+    expect(status.modelRouting.plannerProvider).toBe('codex-cli');
+    expect(status.imageService).toEqual({
+      provider: 'openai',
+      model: 'gpt-image-2.6-sunburst',
+      maxCostMicrosPerCall: 500_000,
+      executionRevision: 'openai-image-png-v6',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('does not read the unselected Gemini credential for default OpenAI planning', async () => {
     const environment = { OPENAI_API_KEY: '', get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
     const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker-1');

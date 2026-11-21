@@ -160,6 +160,7 @@ export interface RecordedImageEditCall {
   readonly costStatus: string | null;
   readonly usageStatus?: string | null;
   readonly pricingBasis?: RecordedImagePricingBasis | null;
+  readonly pricingDetails?: string;
   readonly usage: unknown;
   readonly summary: string | null;
   readonly measurements: Readonly<Record<string, number>> | null;
@@ -222,6 +223,8 @@ export interface JudgeCheckVerdict {
 }
 
 export interface JudgeResult {
+  readonly provider?: 'codex-cli';
+  readonly usageStatus?: 'subscription';
   readonly model: string;
   readonly overallPass: boolean;
   readonly checks: readonly JudgeCheckVerdict[];
@@ -291,5 +294,7 @@ export interface EvalTaskRunRecord {
   readonly candidates: readonly RecordedCandidate[];
   readonly outsideChange: OutsideChangeReport | null;
   readonly judge: JudgeResult | null;
+  readonly judgeProvider?: 'gemini' | 'codex-cli';
+  readonly judgeSharesCriticModel?: boolean;
   readonly error: string | null;
 }

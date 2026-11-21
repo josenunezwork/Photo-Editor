@@ -14,6 +14,7 @@ import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createOpenAIImageService } from './openAIImageService';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
 import { createGeneralImageHybridBackend } from './hybridBackend';
@@ -121,7 +122,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
   const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || imageProvider === 'gemini' && imageCost < GEMINI_IMAGE_MIN_RESERVATION_MICROS)) throw new Error('Invalid --image-cost-micros value.');
-  if (plannerProvider !== 'openai' && imageProvider === 'openai' && imageCost !== null) throw new Error('The OpenAI image service needs --planner-provider openai; select --image-provider gemini or omit --image-cost-micros.');
+  if (plannerProvider !== 'openai' && imageProvider === 'openai' && imageCost !== null && !args.includes('--image-provider')) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
   const originalReference = stringArgument('--image-original-reference') ?? 'disabled';
   if (!['disabled', 'enabled'].includes(originalReference) || originalReference === 'enabled' && (imageProvider !== 'gemini' || imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   const rawBestOf = stringArgument('--image-best-of');
@@ -220,7 +221,6 @@ function createSingleModelBackend(options: Readonly<{
   readonly turnTimeoutMs?: number;
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
-  readonly openAIImageCost: number | null;
 }>): GeneralImageWorkerBackend {
   const cliRoutes = buildCliRoutes({
     plannerModel: options.plannerModel,
@@ -278,19 +278,16 @@ function createSingleModelBackend(options: Readonly<{
     maxRepairCallsPerTask: options.maxRepairCallsPerTask,
     maxConcurrentModelCalls: options.maxConcurrentModelCalls,
     environment: { OPENAI_API_KEY: options.environment.OPENAI_API_KEY },
-    imageService: options.openAIImageCost !== null ? { maxCostMicrosPerCall: options.openAIImageCost } : null,
   });
 }
 
 /** Only the selected model recipient(s) receive credentials (a CLI provider receives none); image recipients are selected independently. */
 export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
-  if (configuration.plannerProvider !== 'openai' && configuration.imageProvider === 'openai' && configuration.imageCost !== null) throw new Error('The OpenAI image service needs the OpenAI planner.');
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
-  const openAIImageCost = configuration.imageProvider === 'openai' && configuration.imageCost !== null ? configuration.imageCost : null;
   let modelBackend: GeneralImageWorkerBackend;
   const agyCriticProviderCap = configuration.criticProvider === 'agy-cli';
   if (!isHybrid) {
@@ -311,7 +308,6 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
-      openAIImageCost,
     });
   } else {
     const plannerEfforts = configuration.reasoningEffort
@@ -341,7 +337,6 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
-      openAIImageCost,
     });
     const critic = createSingleModelBackend({
       provider: effectiveCriticProvider,
@@ -357,14 +352,23 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
       maxConcurrentModelCalls: configuration.maxConcurrentModelCalls,
-      openAIImageCost: null,
     });
     modelBackend = createGeneralImageHybridBackend({ planner, critic });
   }
-  if (configuration.imageProvider !== 'gemini' || configuration.imageCost === null) return modelBackend;
+  if (configuration.imageCost === null) return modelBackend;
+  const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
+  if (configuration.imageProvider === 'openai') {
+    const imageService = createOpenAIImageService({
+      apiKey: environment.OPENAI_API_KEY ?? '',
+      maxCostMicrosPerCall: configuration.imageCost,
+      allowApprovedReferences: true,
+      fetcher,
+      ...imageRequestTimeout,
+    });
+    return createGeneralImageMixedBackend({ planner: modelBackend, imageService });
+  }
   const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
   const unavailableImageService = { status: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); }, imageEdit: async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); } };
-  const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
   const geminiService = key
     ? (configuration.originalReference
       ? createGeminiOriginalReferenceImageService({ apiKey: key, maxCostMicrosPerCall: configuration.imageCost, fetcher, ...imageRequestTimeout })

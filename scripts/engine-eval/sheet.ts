@@ -190,10 +190,14 @@ function gateSummary(record: EvalTaskRunRecord): string {
 }
 
 function judgeSummary(record: EvalTaskRunRecord): string {
-  if (!record.judge) return record.dryRun ? 'dry-run' : 'none';
-  if (record.judge.error) return `error(${record.judge.error})`;
-  const passed = record.judge.checks.filter(c => c.pass).length;
-  return `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${passed}/${record.judge.checks.length})`;
+  const judge = record.judge;
+  const caveat = record.judgeSharesCriticModel ? ' · Sol also served as critic' : '';
+  const provider = judge?.provider === 'codex-cli' ? ' · Codex CLI subscription' : '';
+  const notes = provider + caveat;
+  if (!judge) return `${record.dryRun ? 'dry-run' : 'none'}${notes}`;
+  if (judge.error) return `error(${judge.error})${notes}`;
+  const passed = judge.checks.filter(c => c.pass).length;
+  return `${judge.overallPass ? 'PASS' : 'FAIL'} (${passed}/${judge.checks.length})${notes}`;
 }
 
 function outsideChangedSummary(record: EvalTaskRunRecord): string {

@@ -27,6 +27,7 @@ export function splitQuoteMicros(totalQuoteMicros: number, count: number): reado
  */
 export interface AdapterSettlementEvidence {
   readonly quoteMicros: number;
+  readonly pricingBasis?: string;
   /**
    * Published single-image price at the requested size (micro-dollars), used only when the call failed
    * before producing an image with no usage reported and provider documentation does not state non-billing.
@@ -449,6 +450,7 @@ export function createPaidImageCallRunner(
       reservedMicros,
       ...(validated.usage ? { usage: validated.usage } : {}),
       ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
+      ...(validated.costStatus === 'actual' && evidence?.pricingBasis ? { pricingBasis: evidence.pricingBasis } : {}),
     });
     const record = await ledger.settle(
       reservationId,
@@ -504,6 +506,7 @@ export function createPaidImageCallRunner(
         ...(validated.usage ? { usage: validated.usage } : {}),
         ...(validated.usageStatus ? { usageStatus: validated.usageStatus } : {}),
         ...(validated.upstreamFailure ? { upstreamFailure: validated.upstreamFailure } : {}),
+        ...(validated.costStatus === 'actual' && evidence?.pricingBasis ? { pricingBasis: evidence.pricingBasis } : {}),
       });
       const record = await ledger.settle(
         reservationId,

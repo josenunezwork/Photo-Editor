@@ -131,5 +131,7 @@ it('prices GPT Image 2.6 at 2.5 rates with the calculator scale at low and mediu
   // The 2.6 floor is the scaled low output, so usage below it is not trusted.
   const reported = (output: number) => ({ input_tokens: 110, output_tokens: output, input_tokens_details: { text_tokens: 10, image_tokens: 100 } });
   expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.5-sunburst' })).not.toBeNull();
-  expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.6-sunburst' })).toBeNull();
+  const usageContext = { width: 1024, height: 1024, count: 1, partialImages: 0, model: next.model };
+  expect(openAIImageUsage(reported(500), usageContext)).toBeNull();
+  expect(openAIImageUsage(reported(823), usageContext)?.imageOutputTokens).toBe(823);
 });

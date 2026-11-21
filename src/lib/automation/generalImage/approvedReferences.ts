@@ -8,7 +8,7 @@ import type {
   GeneralImageServiceRequest,
 } from './types';
 
-/** Bounded limits matching the Gemini read-only selected-reference carrier (ADR 0164). */
+/** Bounded limits for the read-only selected-reference carrier (ADR 0164). */
 export const GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS = /*#__PURE__*/ Object.freeze({
   maxCount: 4,
   maxEdge: 2048,
@@ -23,12 +23,14 @@ export const GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE =
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+export const OPENAI_REFERENCE_IMAGE_EXECUTION_REVISION = 'openai-image-png-v6';
 
 /** Returns true only when the paired image service admits disclosed person-attached references. */
 export function imageServiceSupportsApprovedReferences(
-  service: Pick<GeneralImageImageServiceDescriptor, 'provider'> | null | undefined,
+  service: (Pick<GeneralImageImageServiceDescriptor, 'provider'> & Partial<Pick<GeneralImageImageServiceDescriptor, 'executionRevision'>>) | null | undefined,
 ): boolean {
-  return service?.provider === 'gemini';
+  return service?.provider === 'gemini'
+    || (service?.provider === 'openai' && service.executionRevision === OPENAI_REFERENCE_IMAGE_EXECUTION_REVISION);
 }
 
 /** Computes bounded reference dimensions fitting both `maxEdge` and `maxPixels` without upscaling. */
