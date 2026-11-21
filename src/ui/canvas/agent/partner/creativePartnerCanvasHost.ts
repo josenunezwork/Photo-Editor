@@ -14,6 +14,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
+import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -569,6 +570,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       let targets = readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source);
       if (hasMarkedAskArea && !targets?.some(target => target.recolor) && !/\b(?:subject|background|faces?)\b/iu.test(request.text)) targets = null;
       let interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1> | null = null;
+      const markRemoval = request.attempt.origin === 'local' ? readMarkRemovalRequest(request.text) : null;
+      if (markRemoval) {
+        const adapter = native;
+        const markRemovalReady = request.scope.kind === 'whole-photo' && !hasMarkedAskArea
+          && request.graph.operations.length === 0 && request.graph.regions.length === 0 && !request.graph.protection
+          && !!(await adapter?.prepareMarkRemoval?.(request.attempt, markRemoval, signal));
+        if (signal.aborted) return refused('cancelled');
+        if (adapter !== native || !environmentCurrent()) return refused('stale-source');
+        if (!markRemovalReady) return refused('unsupported');
+        interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady });
+      }
       const readDraggedAreaAlpha8 = (width: number, height: number): Uint8Array | null => {
         const activeArea = bound ? resolveActiveAskArea(bound.document) : null;
         if (!activeArea?.hasArea || !activeArea.featheredMask || activeArea.featheredMask.length !== width * height) return null;
@@ -1244,7 +1256,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const controller = createCreativeAssignmentCoordinatorV1({ sessionId, assignmentId, source: null, graph: null,
     stages: provider.composition.stages, coverage: provider.composition.coverage,
     restoreLocalDraft: stages.showRetained,
-    getOrigin: provider.composition.getOrigin,
+    getOrigin: (text, graph) => readMarkRemovalRequest(text) || graph.operations.some(op => op.kind === 'mark-removal')
+      ? 'local' : provider.composition.getOrigin(),
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     targetForSubjectBackgroundRegion: region => [...subjectBackgroundRegions].find(([, binding]) =>
       binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,

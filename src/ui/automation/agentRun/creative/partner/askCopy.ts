@@ -71,6 +71,7 @@ export const ASK_COPY = Object.freeze({
   retouchTools: (target: string, engine: boolean) => engine
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
+  markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
   matchNoPeers: (project: string | null) => project
     ? `I couldn’t find comparable photos in “${project}”. This photo stayed as it was.`
     : 'I couldn’t find comparable photos among the open photos. This photo stayed as it was.',

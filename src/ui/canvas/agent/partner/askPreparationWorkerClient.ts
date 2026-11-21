@@ -1,6 +1,8 @@
 import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import type { BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import {
   checkAlpha8Support,
   computeRawSha256Hex,
@@ -273,6 +275,13 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
   }
 
   return {
+    async prepareMarkRemoval(source: BrandMarkRaster, target: MarkRemovalRequest, signal: AbortSignal) {
+      const response = await callWorker(id => ({
+        request: { id, kind: 'mark-removal', source, target },
+        transfer: source.rgba.buffer instanceof ArrayBuffer ? [source.rgba.buffer] : [],
+      }), signal);
+      return response?.ok && response.kind === 'mark-removal' ? response.patch : null;
+    },
     async analysePhotoStatistics(input: Readonly<{
       width: number;
       height: number;

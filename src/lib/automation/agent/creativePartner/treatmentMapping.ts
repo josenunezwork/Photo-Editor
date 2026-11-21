@@ -17,7 +17,7 @@ export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([
   'gaussian-blur',
   'sharpen',
 ] as const);
-const NON_ADJUSTMENT_OPERATIONS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow']);
+const NON_ADJUSTMENT_OPERATIONS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal']);
 export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1).filter(kind => !NON_ADJUSTMENT_OPERATIONS.has(kind)) as CreativeAssignmentOperationValueV1['kind'][]);
 

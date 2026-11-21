@@ -15,6 +15,7 @@ export interface MarkRemovalPatch {
 export function prepareMarkRemovalPatch(source: BrandMarkRaster, request: MarkRemovalRequest): MarkRemovalPatch | null {
   if (!request.supported) return null;
   const { width, height, rgba } = source;
+  if (width < 32 || height < 32 || rgba.length !== width * height * 4) return null;
   // A transparent hole cannot be repaired with a colour overlay. The batch guard also admits transparent backdrops.
   for (let p = 3; p < rgba.length; p += 4) if (rgba[p] !== 255) return null;
   const working = localMethodWorkingSource(source);
@@ -23,15 +24,18 @@ export function prepareMarkRemovalPatch(source: BrandMarkRaster, request: MarkRe
     .filter(mark => request.corner === null || mark.corner === request.corner) : [];
   const candidates = corners.length || request.cornerOnly || request.target === 'logo'
     ? corners
-    : proposeDetachedMarginMarks(raster).marks.filter(mark => !mark.ambiguous);
+    : proposeDetachedMarginMarks(raster).marks;
   if (candidates.length !== 1) return null;
-  const { box, backgroundRgb } = candidates[0]!;
+  const mark = candidates[0]!;
+  if ('ambiguous' in mark && mark.ambiguous) return null;
+  const { box, backgroundRgb } = mark;
   const scaleX = width / working.width;
   const scaleY = height / working.height;
-  const left = Math.max(0, Math.floor((box.x - 2) * scaleX));
-  const top = Math.max(0, Math.floor((box.y - 2) * scaleY));
-  const right = Math.min(width, Math.ceil((box.x + box.width + 2) * scaleX));
-  const bottom = Math.min(height, Math.ceil((box.y + box.height + 2) * scaleY));
+  // Map the working box back to native pixels without sweeping nearby hardware into the ink mask.
+  const left = Math.max(0, Math.floor((box.x - 1) * scaleX));
+  const top = Math.max(0, Math.floor((box.y - 1) * scaleY));
+  const right = Math.min(width, Math.ceil((box.x + box.width + 1) * scaleX));
+  const bottom = Math.min(height, Math.ceil((box.y + box.height + 1) * scaleY));
   const mask = new Uint8Array(width * height);
   let red = 0;
   let ink = 0;

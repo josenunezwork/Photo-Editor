@@ -48,6 +48,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   subjectStandOut: 'Brought out with more contrast and colour',
   subjectPopped: 'Brought out the subject and dimmed the background',
   inverted: 'Inverted', inversionRemoved: 'Inversion removed', inversion: 'inversion',
+  markRemoved: 'Removed the mark.',
+  markCleanupWider: 'Cleaned farther around the mark.',
+  markCleanupSofter: 'Softened the mark removal.',
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
   nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
@@ -171,6 +174,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
   scalePermille: fw('sharpness', 'Sharper', 'Less sharp', 'less sharp', 'sharper'),
   angleMillidegrees: fw('straightening', 'Straightened', 'Straightened', 'less straightening', 'less straightening'),
   denoisePermille: fw('noise reduction', 'Reduced noise', 'Less noise reduction', 'less noise reduction', 'more noise reduction'),
+  retouchPermille: fw('mark removal', 'Removed the mark', 'Less cleanup', 'less cleanup', 'more cleanup'),
   marginPermille: fwl('margin', 'More margin', 'Less margin', 'margin', 'tight'),
   strengthPermille: fwl('floor shadow', 'Stronger floor shadow', 'Softer floor shadow', 'shadow', 'soft'),
   opacityPermille: fw('background fill', 'Filled'),
@@ -226,6 +230,7 @@ const UNDO_ACTION: Readonly<Record<string, readonly [string, string]>> = Object.
   whitePermille: ['white brightening', 'white softening'], present: ['colour inversion', 'removal of the colour inversion'],
   glowPermille: ['glow', 'glow reduction'], sepiaPermille: ['sepia tone', 'sepia reduction'],
   grainPermille: ['film grain', 'grain reduction'], vignettePermille: ['white vignette', 'vignette'],
+  retouchPermille: ['mark cleanup', 'reduction in mark cleanup'],
 });
 
 function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): string {
@@ -360,6 +365,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);
   if (readWholeFrameLook(repairedInput.text).includingBackground) return reply(copy.includingBackground);
   if (changes.length === 0) return reply(copy.noChange);
+  if (changes.length === 1 && changes[0]!.kind === 'mark-removal') {
+    const { from, to } = changes[0]!;
+    return reply(from === 0 ? copy.markRemoved : to > from ? copy.markCleanupWider : copy.markCleanupSofter);
+  }
   const recolor = requests?.[0]?.recolor;
   if (recolor && target === 'subject' && changes.every(change => change.kind === 'color-range')) {
     return reply(copy.surfaceRecolored(recolor.destinationText), false);
@@ -868,6 +877,9 @@ export function describeCreativeAssignmentGraphSummaryV1(
         break;
       case 'denoise':
         if (op.denoisePermille > 0) record('reduced noise', op.denoisePermille * 0.65);
+        break;
+      case 'mark-removal':
+        if (op.retouchPermille > 0) record('mark removal', op.retouchPermille);
         break;
       case 'frame-subject':
         record(op.square === 1 ? 'extended to 1:1' : 'centred with an even margin', 860);

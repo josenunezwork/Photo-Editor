@@ -105,6 +105,21 @@ it('readmits the exact same photo over a restored draft and retires that draftâ€
   expect(f.session.client.getView().publicationReview?.finalFrameId).not.toBe(retired.finalFrameId);
 });
 
+it('prepares a mark removal on the device when the model route is selected', async () => {
+  const f = fixture();
+  const prepare = vi.fn(async () => true);
+  f.adapter.prepareMarkRemoval = prepare;
+  expect(await f.session.admitSource(f.document)).toEqual({ code: 'admitted' });
+  f.session.provider.setRoute('model');
+  expect(f.session.provider.getView().route).toBe('model');
+  expect(f.session.client.dispatch({ type: 'submit', text: 'remove the watermark', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+  await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ origin: 'local' }),
+    expect.objectContaining({ target: 'watermark' }), expect.any(AbortSignal));
+  expect(f.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({ kind: 'mark-removal' });
+  expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+});
+
 describe('source-bound subject proposals through the canvas host', () => {
   it('recolors only the requested finish of the subject and carries the exclusion into Keep', async () => {
     const width = 40, height = 30;

@@ -17,7 +17,7 @@ export function readMarkRemovalRequest(words: string): MarkRemovalRequest | null
   if (target !== 'logo' && target !== 'watermark' && target !== 'text') return null;
   const text = stripConversationalEdgesV1(words);
   const corner = /\b((?:top|bottom)[- ](?:left|right))\b/u.exec(text)?.[1]?.replace(' ', '-') as BrandMarkCorner | undefined;
-  const supported = /^(?:remove|erase|delete|retouch|clean up|get rid of|take off|wipe(?: out)?) (?:(?:the|a|this|that) )?(?:(?:small|tiny|red|promotional|promo|corner|overlay|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right) )*(?:logo|watermark|text|lettering|words)(?: (?:in|from|on|at|near) (?:the |this )?(?:(?:(?:top|bottom)[- ](?:left|right)(?: corner)?|corner|margin|background|photo|image)))?$/u.test(text);
+  const supported = /^(?:remove|erase|delete|retouch|clean up|get rid of|take off|wipe(?: out)?) (?:(?:the|a|this|that) )?(?:(?:small|tiny|red|promotional|promo|corner|overlay|(?:top|bottom)[- ](?:left|right)) )*(?:logo|watermark(?: text)?|text|lettering|words)(?: (?:in|from|on|at|near) (?:(?:the|this) )?(?:(?:top|bottom)[- ](?:left|right)(?: corner)?|corner|margin|background|photo|image))?$/u.test(text);
   return { target, corner: corner ?? null, cornerOnly: /\bcorner\b/u.test(text) || corner !== undefined,
     red: /\bred\b/u.test(text), supported };
 }

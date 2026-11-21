@@ -10,6 +10,9 @@ import {
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
+import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import type { BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import type {
   AskSetTileAnalyzeInput,
   AskSetTileAnalyzeOutput,
@@ -74,7 +77,8 @@ export type AskPreparationWorkerRequest =
   | AskPrepExpandMaskRequest
   | AskPrepDigestMaskRequest
   | AskPrepSetTileAnalyzeRequest
-  | AskPrepSetTileRenderRequest;
+  | AskPrepSetTileRenderRequest
+  | Readonly<{ id: number; kind: 'mark-removal'; source: BrandMarkRaster; target: MarkRemovalRequest }>;
 
 export interface AskPrepPhotoStatisticsResponse {
   readonly id: number;
@@ -140,6 +144,7 @@ export type AskPreparationWorkerResponse =
   | AskPrepDigestMaskResponse
   | AskPrepSetTileAnalyzeResponse
   | AskPrepSetTileRenderResponse
+  | Readonly<{ id: number; ok: true; kind: 'mark-removal'; patch: MarkRemovalPatch | null }>
   | AskPrepErrorResponse;
 
 const ALPHA8_TO_UNIT_FLOAT = new Float32Array(256);
@@ -279,6 +284,13 @@ export async function executeAskPreparationRequest(
   request: AskPreparationWorkerRequest,
 ): Promise<{ readonly response: AskPreparationWorkerResponse; readonly transfer: Transferable[] }> {
   try {
+    if (request.kind === 'mark-removal') {
+      const { prepareMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
+      const patch = prepareMarkRemovalPatch(request.source, request.target);
+      const transfer: Transferable[] = patch ? [patch.rgba.buffer, patch.core.buffer].filter(buffer => buffer instanceof ArrayBuffer) : [];
+      return { response: { id: request.id, ok: true, kind: request.kind, patch }, transfer };
+    }
+
     if (request.kind === 'photo-statistics') {
       const dimensions = { width: request.width, height: request.height };
       const whole = analysePhotoStatistics(request.rgba, undefined, dimensions);

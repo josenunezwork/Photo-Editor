@@ -1,6 +1,9 @@
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
+import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { addMarkRemovalLayer, commitMarkRemovalKeep, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
@@ -120,6 +123,7 @@ export interface CreativePartnerManualDemonstrationV1 {
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerCandidateAdapterV1 {
+  prepareMarkRemoval?(attempt: CreativeAssignmentAttemptV1, target: MarkRemovalRequest, signal: AbortSignal): Promise<boolean>;
   inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
   acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
@@ -181,6 +185,7 @@ interface Candidate {
   readonly draft: CreativeAssignmentDraftV1;
   readonly split: SplitCreativeAssignmentGraphV1;
   readonly subjectFrameContext: SubjectFrameRenderContextV1 | null;
+  readonly markRepair: Readonly<{ patch: MarkRemovalPatch; pixels: Uint8Array; digest: string }> | null;
   readonly ids: CreativeAssignmentNativeIdsV1;
   readonly compiled: CreativeAssignmentCompiledV1;
   readonly documentUnitInstanceIds: readonly string[];
@@ -334,6 +339,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && attempt.intentRevision === retainedScope.intentRevision && attempt.workEpoch === retainedScope.workEpoch
     && same(attempt.source, retainedScope.source);
   const frames = new WeakMap<object, Candidate>();
+  const markPatches = new Map<string, Readonly<{ source: CreativeAssignmentSourceV1; patch: MarkRemovalPatch }>>();
+  const resolveMarkPatch = (operation: SplitCreativeAssignmentGraphV1['markRemoval']) => {
+    const entry = operation ? markPatches.get(operation.instanceId) : undefined;
+    return entry?.source === source ? entry.patch : null;
+  };
   const demonstrations = new WeakMap<object, { selection: DemonstrationSelectionV1; graph: CreativeAssignmentGraphV1; beforeAnchor: CreativePartnerNativeEnvironmentV1; environment: CreativePartnerNativeEnvironmentV1 }>();
   const masks = new Map<string, Mask>();
   const refinedMasks = new WeakMap<Mask, Uint8Array>();
@@ -503,6 +513,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     let preparedLayerId: string | null = null;
     try {
       let previewDocument = c.compiled.document;
+      let patchLayer: ReturnType<typeof markRemovalLayer> | null = null;
+      if (c.markRepair) {
+        patchLayer = markRemovalLayer(c.markRepair.patch);
+        preparedLayerId = patchLayer.id;
+        renderer.uploadPixelsToLayer(patchLayer.id, c.markRepair.patch.width, c.markRepair.patch.height, c.markRepair.pixels);
+        previewDocument = addMarkRemovalLayer(previewDocument, patchLayer);
+      }
       if (c.split.denoise) {
         const denoisedPreview = await prepareDenoisePreviewDocumentV1({
           compiledDocument: previewDocument,
@@ -541,7 +558,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!absent(c)) return refused('ownership-changed');
       const allowDimensionChange = previewDocument.width !== anchor.document.width || previewDocument.height !== anchor.document.height;
       const shown = ports.previewTransientDocument({ kind: 'show', ownerToken: ports.ownerToken, sourceDocument: anchor.document,
-        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local', ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
+        // Composite the repair with its source before viewport sampling so the original stroke cannot show through a sampled edge.
+        previewDocument, affectedEffectNodeIds: c.compiled.affectedEffectIds, presentation: { ...ports.presentation, previewAtViewport: c.attempt.origin === 'local' && !c.markRepair, ...(allowDimensionChange ? { allowDimensionChange: true } : {}) },
         onCleared() { if (active === c && c.lease === ownLease) { active = null; c.lease = null; c.displayed = null; if (!releasePreviewOwners(c) || !absent(c)) block(); } } });
       if (shown.code !== 'shown') { releasePreviewOwners(c); return refused('stale-frame'); }
       c.lease = shown.leaseToken; ownLease = shown.leaseToken; active = c;
@@ -586,6 +604,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!owner.prepare()) throw new Error('cp-protection-install-unavailable');
       }
       const resourceWitnesses = c.compiled.resourcePlan.map(resource => renderer.captureLayerResourceWitness(resource.targetLayerId, sourceDocument.width, sourceDocument.height));
+      if (patchLayer) resourceWitnesses.push(renderer.captureLayerResourceWitness(patchLayer.id, patchLayer.sourceSize.w, patchLayer.sourceSize.h));
       if (resourceWitnesses.some(witness => !witness)) { clearVisit(); return refused('ownership-changed'); }
       c.resourceWitnesses = resourceWitnesses as LayerResourceResidencyWitnessV1[];
       if (!visitCurrent()) { clearVisit(); return refused('cancelled'); }
@@ -606,6 +625,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const proof = c.attempt.origin === 'local' && !c.protection
         ? { nativeDigest: null, proofDigest: await sha256Bytes(new TextEncoder().encode(JSON.stringify({
           graph: c.draft.graphDigest, document: c.model, masks: c.masks.map(mask => mask.region.maskDigest),
+          ...(c.markRepair ? { patch: c.markRepair.digest } : {}),
         }))), kinds: ['native-operations'] as const }
         : await proveCreativePartnerMaskedGraphV1({ renderer, sourceDocument, compiled: c.compiled,
           draft: c.draft, masks: c.masks, protection: c.protection, isCurrent: proofCurrent });
@@ -801,6 +821,28 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   }
   const adapter: CreativePartnerCandidateAdapterV1 = {
     inspectAcceptedRegion: reviewedInspection.inspect,
+    async prepareMarkRemoval(attempt, target, signal) {
+      if (!target.supported || attempt.origin !== 'local' || !anchorCurrent() || signal.aborted
+        || !same(attempt.source, source) || anchor.document.selection !== null || anchor.document.layers.length !== 1
+        || !(simpleSource || streamedSourceShape)) return false;
+      const expectedSource = source;
+      const expectedDocument = anchor.document;
+      const sample = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
+      if (!sample || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
+      const patch = await askPreparationWorkerClient.prepareMarkRemoval(
+        { width: sample.width, height: sample.height, rgba: sample.data }, target, signal,
+      );
+      if (!patch || signal.aborted || !anchorCurrent() || source !== expectedSource) return false;
+      // Only the graph instance minted for this observation may use the patch. New observations
+      // cannot replace the bytes owned by a displayed or retained draft.
+      const instanceId = `owned-${attempt.intentRevision}-0`;
+      if (markPatches.has(instanceId)) return false;
+      markPatches.set(instanceId, { source, patch });
+      for (const [id] of markPatches) {
+        if (id !== instanceId && ![...candidates.values()].some(candidate => candidate.split.markRemoval?.instanceId === id)) markPatches.delete(id);
+      }
+      return true;
+    },
     native: {
       async prepare(inputAttempt, inputDraft, signal) {
         const invocation = ++preparationEpoch;
@@ -815,9 +857,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const accepted = draft.graph.regions.map(r => masks.get(r.acceptanceId));
         if (accepted.some((m, i) => !m || !same(m.region, draft.graph.regions[i]))) return refused('stale-region');
         const split = splitCreativeAssignmentGraphV1(draft.graph);
+        const markPatch = resolveMarkPatch(split.markRemoval);
+        if (split.markRemoval && (!markPatch || draft.graph.operations.length !== 1)) return refused('unsupported');
         const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
         const subjectFrameContext = hasSubjectFrame ? ports.resolveSubjectFrameContext?.(draft.graph) ?? null : null;
-        if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
+        if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
           || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0)
           || (hasSubjectFrame && !subjectFrameContext)
           || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -828,6 +872,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const documentUnitInstanceIds = unitIds(split.mappedGraph, attempt.origin);
         const compiled = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph, ownedIds: nativeIds, regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds });
         if (compiled.code !== 'compiled') return compiled;
+        let markRepair: Candidate['markRepair'] = null;
+        if (markPatch && split.markRemoval) {
+          const { renderMarkRemovalPatch } = await import('@/lib/automation/agent/creativePartner/markRemovalPatch');
+          const pixels = renderMarkRemovalPatch(markPatch, split.markRemoval.retouchPermille);
+          const digest = await sha256Bytes(pixels);
+          markRepair = { patch: markPatch, pixels, digest };
+        }
         if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
         let publicationContext: CreativePartnerPublicationContextV1 | null = null;
         if (ports.capturePublicationContext) {
@@ -854,7 +905,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, subjectFrameContext, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
+        const c: Candidate = { inputAttempt, publicationContext, protection: frozenProtection, previewOwners: [], attempt, draft, split, subjectFrameContext, markRepair, ids: nativeIds, compiled, documentUnitInstanceIds, anchor, masks: accepted as Mask[], keepMasks: null, controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: creativePartnerDocumentModelV1(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, suspended: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };
@@ -1025,8 +1076,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (!same(draft.graph.protection, frozenProtection?.binding ?? null)) return refused('proof-unavailable');
       if (draft.graph.regions.some(region => !same(masks.get(region.acceptanceId)?.region, region))) return refused('stale-region');
       const split = splitCreativeAssignmentGraphV1(draft.graph);
+      if (split.markRemoval && (!resolveMarkPatch(split.markRemoval) || draft.graph.operations.length !== 1)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
-      if (split.hasGeometryOrDenoise && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
+      if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || tier === 'S4' || draft.graph.protection !== null
         || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0)
         || (hasSubjectFrame && !ports.resolveSubjectFrameContext?.(draft.graph))
         || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
@@ -1157,7 +1209,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
             await new Promise<void>(resolve => setTimeout(resolve, 0));
           }
         }
-        if (c?.split.hasGeometryOrDenoise) {
+        if (c?.split.changesDocumentPixelsOrGeometry) {
           const claimed = claims.get(ticket.token);
           claims.delete(ticket.token);
           if (!claimed || claimed.signal.aborted || !current(c) || !c.proof
@@ -1228,6 +1280,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               if (frameOutcome.code === 'refused') return frameOutcome;
               if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
               historyCommand = frameOutcome.historyCommand;
+            } else if (c.markRepair) {
+              const repair = commitMarkRemovalKeep({
+                document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
+                ...c.markRepair, isCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c),
+              });
+              if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+              if (repair.code === 'uncertain') return { code: 'uncertain' as const };
+              historyCommand = repair.historyCommand;
             } else if (c.split.denoise !== null) {
               const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
                 beforeDocument: claimed.anchor.document,
@@ -1247,9 +1307,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
 
             const postState = useEditorStore.getState();
             const published = postState.document;
-            const liveEnv = ports.readEnvironment();
-            if (!published || !liveEnv || liveEnv.document !== published
-              || published.revision !== claimed.anchor.document.revision + 1
+            if (!published || published.revision !== claimed.anchor.document.revision + 1
               || !historyCommand || commandPublishedForDocument(published) !== historyCommand
               || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
             const refreshedWitnesses: LayerResourceResidencyWitnessV1[] = [];
@@ -1270,12 +1328,18 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
               allowTranslucent: singleLayerCutoutCandidate,
               isCurrent: () => useEditorStore.getState().document === published,
             }))?.nativeDigest ?? null;
-            if (!keptDigest) return { code: 'uncertain' as const };
+            // The tab mirror can lag the store publication until the next render. Use the
+            // verified published document for the readback, then require the mirror to agree.
+            const liveEnv = ports.readEnvironment();
+            if (!keptDigest || !liveEnv || liveEnv.document !== published || liveEnv.history !== postState.history
+              || liveEnv.bridge !== initialBridge || liveEnv.renderer !== renderer
+              || liveEnv.documentEpoch !== initial.documentEpoch || liveEnv.contextGeneration !== initialContextGeneration) return { code: 'uncertain' as const };
 
             for (const value of committedResources.values()) registry.release(value.handle);
             committedResources.clear();
             for (const retained of candidates.values()) if (retained !== c) release(retained);
             candidates.clear();
+            markPatches.clear();
             masks.clear();
             subjectBackgroundRegions = [];
             subjectBackgroundCapability = undefined;
@@ -1383,7 +1447,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         } };
       return Object.freeze(handle);
     },
-    dispose() { dropAudition(); denoiseRunner.dispose(); reviewedInspection.retire(); for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
+    dispose() { dropAudition(); denoiseRunner.dispose(); reviewedInspection.retire(); for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); markPatches.clear(); masks.clear(); frozenProtection = null;
       for (const value of committedResources.values()) registry.release(value.handle); committedResources.clear(); },
   };
   // Cleanup surrounds the existing algorithms, including direct private-adapter callers.

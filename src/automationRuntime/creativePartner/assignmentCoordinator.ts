@@ -86,7 +86,7 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
     coversRequest?(request: CreativeAssignmentStageRequestV1): boolean;
   }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
-  readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
+  readonly getOrigin?: (text: string, graph: CreativeAssignmentGraphV1) => CreativeAssignmentAttemptV1['origin'];
   readonly targetForSubjectBackgroundRegion?: (region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
   readonly isSubjectBackgroundFeatureless?: () => boolean;
   readonly getSubjectBackgroundCapability?: () => SubjectBackgroundCapabilityV1 | undefined;
@@ -1271,7 +1271,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const nextEpoch = state.workEpoch + 1;
     const attempt = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
       intentRevision: state.intentRevision + 1, workEpoch: nextEpoch, attemptId: `attempt-${++attemptSerial}`,
-      source: state.view.source, parentBranchId: directGraph ? directParent : state.view.currentDraft?.branchId ?? null, origin: directGraph ? 'local' : options.getOrigin?.() ?? 'local' });
+      source: state.view.source, parentBranchId: directGraph ? directParent : state.view.currentDraft?.branchId ?? null, origin: directGraph ? 'local' : options.getOrigin?.(input.text, state.graph) ?? 'local' });
     if (!attempt) { stageRefused('invalid-input'); return; }
     const signal = interruption.begin(attempt);
     if (!signal) return;
