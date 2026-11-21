@@ -57,6 +57,15 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
   sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
+  sampleCheckProgress: (checked: number, total: number) => checked === total
+    ? `${checked} of ${total} sample checks finished.`
+    : `Checking samples on this device… ${checked} of ${total} checked.`,
+  sampleSuggestionsProvisional: 'Suggestions may change as checks finish.',
+  sampleSuggestionChanged: (previous: string, next: string) => `Suggested “${next}” in place of “${previous}” after checking the originals.`,
+  sampleSuggestionsChanged: (count: number) => `Updated ${countNoun(count, 'suggestion')} after checking the originals.`,
+  sampleSubstituteChecking: 'Checking another photo on this device…',
+  sampleSubstitute: (title: string) => `Try “${title}” Instead`,
+  sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
   detectedLogoScopeProject: (total: number) => `the ${countNoun(total, 'photo')} in this project`,
   detectedLogoScopeSelection: (total: number) => `the ${countNoun(total, 'selected photo')}`,
   detectedLogoScopeThese: (total: number) => `these ${countNoun(total, 'photo')}`,
@@ -248,7 +257,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   mostPhotosSize: (width: number, height: number) => `Most photos here · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
   measuredMargin: 'Margin set so no product in the samples is enlarged.',
-  measuringChosenPhotos: 'Measuring the chosen photos…',
   largerSizeWarning: (count: number) => `Larger than ${countNoun(count, 'photo')} here. Check ${count === 1 ? 'its result' : 'their results'} for enlargement.`,
   smallerPhotos: (count: number, width: number, height: number) =>
     `${countNoun(count, 'photo')} ${count === 1 ? 'is' : 'are'} smaller than ${dimensionText(width, height)}. Check ${count === 1 ? 'its result' : 'their results'}, or make a second look for ${count === 1 ? 'it' : 'them'}.`,
@@ -297,6 +305,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
   fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
   fixSampleRemoveLogo: 'Remove Logo and Try Again',
+  fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
   previousSampleSettings: 'This result used the previous settings.',
   tryOtherSamples: 'Try Remaining Samples with This Look',
   rejectedHelp: 'Replace this sample or go back to change the look.',

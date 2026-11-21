@@ -188,6 +188,8 @@ it('suggests three samples at once without waiting for originals, checks only ch
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   const proceed = screen.getByRole('button', { name: COPY.continue });
   expect(proceed).toHaveProperty('disabled', false);
+  expect(proceed.getAttribute('aria-describedby')).toBe('project-method-sample-readiness');
+  expect(screen.getByText(`${COPY.sampleCheckProgress(0, 3)} ${COPY.sampleSuggestionsProvisional}`)).toBeTruthy();
   expect(suggestions()).toEqual(['a', 'b', 'c']);
   expect(chosen().sort()).toEqual(['a', 'b', 'c']);
   expect(within(tile('d')).queryByText(warning)).toBeNull();
@@ -200,6 +202,7 @@ it('suggests three samples at once without waiting for originals, checks only ch
   expect(within(tile('b')).getByText(warning)).toBeTruthy();
   expect(suggestions()).toEqual(['a', 'c', 'd']);
   expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(screen.getByText(text => text.includes(COPY.sampleSuggestionChanged('Photo b', 'Photo d')))).toBeTruthy();
   await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
   workers.at(-1)!.finish(found);
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
@@ -225,6 +228,8 @@ it('checks newly chosen photos, skips unselected ones, and keeps an in-flight ch
   worker.finish(refusal);
   expect(within(tile('d')).getByText(warning)).toBeTruthy();
   expect(chosen().sort()).toEqual(['a', 'c', 'd']);
+  expect(screen.getByText(COPY.sampleCheckProgress(3, 3))).toBeTruthy();
+  expect(screen.queryByText(text => text.includes(COPY.sampleSuggestionsProvisional))).toBeNull();
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
@@ -276,7 +281,7 @@ it('cancels queued chosen checks when the picker closes and discards a late work
   expect(worker.reads()).toEqual(['a', 'b']);
 });
 
-it('keeps Continue and Try on Samples interactive while chosen photos finish measuring beside Margin', async () => {
+it('carries the local check count into settings and updates the measured margin', async () => {
   const { photos, workers } = stubPickerChecks({ missing: 'a' });
   const documents = photos.documents.map(photo => ({ ...photo, width: 1000, height: 1000 }));
   const framing = { sourceSize: { width: 1000, height: 1000 }, bounds: { x: 120, y: 120, width: 760, height: 760 } };
@@ -291,15 +296,66 @@ it('keeps Continue and Try on Samples interactive while chosen photos finish mea
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
   expect(screen.getByRole('option', { name: COPY.sameAsPhotos(1000, 1000) })).toHaveProperty('selected', true);
-  expect(screen.getByText(COPY.measuringChosenPhotos)).toBeTruthy();
+  expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
-  while (screen.queryByText(COPY.measuringChosenPhotos)) {
+  while (!screen.queryByText(COPY.sampleCheckProgress(3, 3))) {
     workers.at(-1)!.finish({ ...found, framing });
   }
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '12');
   expect(screen.getByText(new RegExp(COPY.measuredMargin))).toBeTruthy();
   expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
+});
+
+it('offers a checked substitute for a failed provisional suggestion and keeps accepted comparisons', async () => {
+  const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
+  const blueLocker = '64-18-23364BLU_f';
+  const catalogue = { ...photos, documents: photos.documents.map(ref => ref.id === 'b' ? { ...ref, title: blueLocker } : ref) };
+  const reason = projectMethodReasonText(['overlay-text']);
+  mocks.accept.mockResolvedValue(true);
+  mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress) =>
+    refIds.map((refId, index) => {
+      const trial = refId === 'b' ? { refId, trial: null, reason } : {
+        refId, reason: null, trial: { sample: { id: refId }, result: { status: 'checks-passed', receipt: { checks: [] }, candidate: {
+          transform: { scale: 1, translateX: 0, translateY: 0 }, source: { width: 1, height: 1, rgba: new Uint8Array(4) },
+          preview: { width: 1, height: 1, rgba: new Uint8Array(4) },
+        } } },
+      };
+      onProgress(index + 1, trial);
+      return trial;
+    }));
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  try {
+    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={catalogue} selectedIds={[]} /></TooltipProvider>);
+    await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+    await screen.findByText(reason);
+    expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
+    const firstComparison = document.querySelector('[data-project-method-sample="a"]');
+    fireEvent.click(screen.getByRole('button', { name: COPY.acceptRemaining }));
+    await screen.findByText(COPY.acceptedCount(2, 3));
+    expect(screen.queryByRole('button', { name: COPY.sampleSubstitute('Photo d') })).toBeNull();
+    workers[0]!.finish(found);
+    workers[0]!.finish(found);
+    workers[0]!.finish({ subjectConfidence: 0, subjectRefusal: { reason: 'overlay-text', route: 'mark-evidence' } });
+    await waitFor(() => expect(workers.at(-1)?.reads().at(-1)).toBe('d'));
+    workers.at(-1)!.finish(found);
+    const refusedCard = document.querySelector<HTMLElement>('[data-project-method-sample="b"]')!;
+    fireEvent.click(await within(refusedCard).findByRole('button', { name: COPY.sampleSubstitute('Photo d') }));
+    await screen.findByText(COPY.sampleSubstituteUsed(blueLocker, 'Photo d'));
+    await waitFor(() => expect(cards()).toEqual(['a', 'c', 'd']));
+    expect(mocks.tryOnSamples.mock.calls[0]![3]).toEqual(['a', 'c', 'b']);
+    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(['d']);
+    expect(mocks.tryOnSamples.mock.calls[1]![1]).toBe(mocks.tryOnSamples.mock.calls[0]![1]);
+    expect(document.querySelector('[data-project-method-sample="a"]')).toBe(firstComparison);
+    expect(mocks.accept.mock.calls.map(([trial]) => trial.refId)).toEqual(['a', 'c']);
+    expect(screen.getByText(COPY.acceptedCount(2, 3))).toBeTruthy();
+  } finally {
+    canvas.mockRestore();
+  }
 });
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
@@ -580,10 +636,12 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
 
     fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
     const removeBtn = await screen.findByRole('button', { name: COPY.fixSampleRemoveLogo });
+    expect(screen.getByText(COPY.fixSampleRemoveLogoHelp)).toBeTruthy();
     expect(screen.getByText(overlapReason)).toBeTruthy();
     fireEvent.click(removeBtn);
     await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
     expect(mocks.tryOnSamples.mock.calls[1]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+    expect(mocks.tryOnSamples.mock.calls[1]![3]).toEqual(mocks.tryOnSamples.mock.calls[0]![3]);
     await waitFor(() => expect(screen.queryByRole('button', { name: COPY.fixSampleRemoveLogo })).toBeNull());
   } finally {
     canvas.mockRestore();

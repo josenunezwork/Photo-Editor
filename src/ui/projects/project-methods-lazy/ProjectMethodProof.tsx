@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -18,14 +18,16 @@ export interface ProjectMethodSampleMaskInspector {
   readonly loadMask: () => Promise<CapabilityMaskPreviewResult | null>;
 }
 
-export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, previousSettings, maskInspector }: {
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, fix, substitute, previousSettings, maskInspector }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
-  readonly fix?: { readonly label: string; readonly retry: () => void; readonly reason?: string };
+  readonly fix?: { readonly label: string; readonly retry: () => void; readonly reason?: string; readonly help?: string };
+  readonly substitute?: { readonly label: string; readonly retry?: () => void };
   readonly previousSettings?: boolean;
   readonly maskInspector?: ProjectMethodSampleMaskInspector;
   readonly onAccept: () => void; readonly onReject: () => void; readonly onReplace: () => void;
 }) {
+  const fixHelpId = useId();
   const [maskView, setMaskView] = useState<'original' | 'mask'>('original');
   const [maskState, setMaskState] = useState<
     | { readonly status: 'idle' }
@@ -139,9 +141,14 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       <button aria-pressed={rejected} className={TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? <><span className="text-[11px] text-secondary">{COPY.rejectedHelp}</span>
         <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button></> : null}
-    </div> : <div className="flex flex-wrap gap-2">
-      {fix ? <button className={PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
-      <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>
-    </div>}
+    </div> : <>
+      {substitute && !substitute.retry ? <p className="text-[11px] text-secondary" role="status">{substitute.label}</p> : null}
+      {fix?.help ? <p className="text-[11px] text-secondary" id={fixHelpId}>{fix.help}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {substitute?.retry ? <button className={PRIMARY} disabled={busy} onClick={substitute.retry} type="button">{substitute.label}</button> : null}
+        {fix ? <button aria-describedby={fix.help ? fixHelpId : undefined} className={substitute?.retry ? BUTTON : PRIMARY} disabled={busy} onClick={fix.retry} type="button">{fix.label}</button> : null}
+        <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{COPY.replace}</button>
+      </div>
+    </>}
   </li>;
 }
